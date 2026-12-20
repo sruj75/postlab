@@ -164,8 +164,8 @@ lines, base and fine-tuned side by side) and `recipes/close.py`.
 **Note from T6:** a real 10-step run (Qwen 0.5B, batch 4, this 8 GB Mac) took 0.6–14 s per step, versus 0.48 s in the T2 spike. Measure 50 steps here, and if it's over the 10-minute guide, profile it (likely suspects: new tensor shapes from varying batch lengths, or memory pressure) before changing anything.
 **Description:** `tests/e2e/test_pirate.py` (`-m slow`): the real Qwen 0.5B 4-bit model,
 localhost, 50 steps, asserting the recipes success criteria 1–3. The runtime is recorded.
-- [ ] Passes on the 8GB dev Mac
-- [ ] Runtime and final loss recorded in `SPEC-recipes.md`
+- [x] Passes on the 8GB dev Mac
+- [x] Runtime and final loss recorded in `SPEC-recipes.md`
 **Verify:** `pytest -m slow`. **Deps:** T13. **Files:** 1–2. **Size:** S
 
 ### Checkpoint B: Self-test passes all three checks in dev mode, all tests green. Review with you.

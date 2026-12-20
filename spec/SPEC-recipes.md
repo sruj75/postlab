@@ -112,6 +112,13 @@ consistent pirate speak. There are 5 separate held-out eval prompts. **Behavior 
 4. The 50-step run finishes in under 10 minutes on the 8GB dev Mac. This is a guide, not
    a hard limit, and the run time gets measured and recorded.
 
+**Measured (T16, 2026-12-21, M2 8 GB dev Mac, `tests/e2e/test_pirate.py`):** 50 steps,
+batch 4, lr 1e-4, rank 32 with the defaults above. Loss 4.62 → 1.02 (22% of the first
+step). Pirate check: fine-tuned 5/5, base 0/5. 263 s in total (247 s of training, then
+adapter download and compare), within the 10-minute guide. Step times vary from 0.4 s to
+about 9 s with no clear trend; the cause hasn't been profiled because the total is well
+under the guide.
+
 ## Boundaries (differences from the engine spec)
 
 - **Always:** keep the progress protocol backward compatible; a new field is fine, but

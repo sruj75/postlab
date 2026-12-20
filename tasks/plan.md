@@ -45,7 +45,7 @@ is the two-Mac test in the app (Task 24).
 - [x] T5 SDK core: `ServiceClient`, `TrainingClient`, ordered `APIFuture`s
 - [x] T6 `sl_basic` minimal: chat JSONL → masked `Datum`s → loop → progress events, plus the pirate dataset
 - [x] T7 Swift package: `ProgressEvent` (contract test) and `ProcessRunner` (dev mode)
-- [ ] T8 Self-test window (dev mode) and `scripts/build-app.sh`
+- [x] T8 Self-test window (dev mode) and `scripts/build-app.sh`
 
 ### Checkpoint A: clicking Self-test shows the loss going down on one Mac (review with you)
 

@@ -107,6 +107,19 @@ public final class ProcessRunner: @unchecked Sendable {
         for box in lock.withLock({ Array(running.values) }) { stop(box) }
     }
 
+    /// For app quit: SIGTERM everything, wait up to `timeout`, SIGKILL whatever is left.
+    /// Blocks, because after the app exits no timer of ours would fire.
+    public func stopAll(waitingUpTo timeout: TimeInterval) {
+        let boxes = lock.withLock { Array(running.values) }
+        for box in boxes {
+            box.stopRequested = true
+            if box.process.isRunning { box.process.terminate() }
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while boxes.contains(where: { $0.process.isRunning }), Date() < deadline { usleep(20_000) }
+        for box in boxes where box.process.isRunning { kill(box.process.processIdentifier, SIGKILL) }
+    }
+
     private func stop(_ box: ProcessBox) {
         box.stopRequested = true
         guard box.process.isRunning else { return }

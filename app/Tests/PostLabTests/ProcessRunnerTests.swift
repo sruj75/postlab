@@ -89,6 +89,22 @@ func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
     tasks.forEach { $0.cancel() }
 }
 
+@Test func stopAllWaitingKillsStubbornChildrenBeforeReturning() async throws {
+    let runner = ProcessRunner()
+    let stubborn = ["STEP_DELAY": "5", "IGNORE_TERM": "1"]
+    let tasks = (0..<2).map { _ in
+        Task { for try await _ in runner.lines(emitCommand(env: stubborn)) {} }
+    }
+    try await waitUntil { runner.runningPIDs.count == 2 }
+    try await Task.sleep(for: .milliseconds(200))  // let the scripts install their traps
+    let pids = runner.runningPIDs
+    let start = ContinuousClock.now
+    runner.stopAll(waitingUpTo: 0.3)
+    #expect(ContinuousClock.now - start < .seconds(1))
+    try await waitUntil(timeout: .seconds(1)) { pids.allSatisfy { !isAlive($0) } }
+    tasks.forEach { $0.cancel() }
+}
+
 func waitUntil(
     timeout: Duration = .seconds(5), _ condition: @escaping @Sendable () -> Bool
 ) async throws {

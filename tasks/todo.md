@@ -84,9 +84,9 @@ SIGKILL; `--parent-pid`).
 `scripts/build-app.sh` (bundle, Info.plist, Developer ID signing, no notarization). The
 button starts the engine on a free port with a throwaway key file, runs `sl_basic` for 5
 steps, and draws the loss with Swift Charts.
-- [ ] `scripts/build-app.sh` gives a `build/PostLab.app` that passes `codesign --verify --strict`
-- [ ] In dev mode, Self-test shows 5 loss points and "done"
-- [ ] After quitting, `pgrep -f postlab` is empty
+- [x] `scripts/build-app.sh` gives a `build/PostLab.app` that passes `codesign --verify --strict`
+- [x] In dev mode, Self-test shows 5 loss points and "done"
+- [x] After quitting, `pgrep -f postlab` is empty
 **Verify:** run it manually and save a screenshot to `.context/`. **Deps:** T6, T7. **Files:** 4. **Size:** M
 
 ### Checkpoint A: a one-Mac Self-test in the app shows the loss going down. Review with you.
@@ -134,6 +134,7 @@ battery.
 ### Checkpoint: engine complete, all fast tests pass in under 60 seconds
 
 ### T13: Recipe loop complete
+**Note from T8:** once `--close-at-end` exists, add it to the Self-test arguments in `SelfTestModel.swift`.
 **Description:** prompt/completion format, `--save-every` plus `state.json`, adapter
 download, compare, automatic resume on `session_not_found`, keeping the session open
 after `done` (with `session_id` and `sampler_path`), `--close-at-end`, and writing

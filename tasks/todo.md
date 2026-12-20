@@ -126,9 +126,9 @@ The SDK retries with backoff for up to 60 seconds, reusing the key.
 `mlx-community/` allowlist, body, length and sample limits, unloading after 30 minutes
 idle, binding to `127.0.0.1` plus the Tailscale address only (or `--bind-lan`), and 503 on
 battery.
-- [ ] Every error code in SPEC-engine is hit by a test
-- [ ] Tailscale address detection: 100.64/10 yes, everything else no
-- [ ] No route except `/health` answers without a key
+- [x] Every error code in SPEC-engine is hit by a test
+- [x] Tailscale address detection: 100.64/10 yes, everything else no
+- [x] No route except `/health` answers without a key
 **Verify:** pytest. **Deps:** T4. **Files:** 3 plus tests. **Size:** M
 
 ### Checkpoint: engine complete, all fast tests pass in under 60 seconds

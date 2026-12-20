@@ -16,7 +16,8 @@ Error.
 **The menu shows:**
 - **Available for jobs** (toggle). On starts the engine through `ProcessRunner`:
   `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
-  [--bind-lan] --parent-pid <pid>`. Off stops it, and any running session is ended.
+  [--only-on-power] [--bind-lan] --parent-pid <pid>`. `--only-on-power` is passed when
+  "Only on power adapter" is on. Off stops it, and any running session is ended.
 - **Pairing**, which shows:
   - the address, either `http://<tailscale-ip>:8790` or "Tailscale not found → Get
     Tailscale" (a link) when there's no address in `100.64.0.0/10`;

@@ -29,7 +29,8 @@ sampling_params)`. Field names and defaults on the wire match Tinker's types.
 
 ## HTTP API (`/v1`, JSON)
 
-Every route except `GET /v1/health` requires `Authorization: Bearer <key>`. The key is
+Every path except `GET /v1/health` requires `Authorization: Bearer <key>`, unknown paths
+included, and the key is checked before the body is read. The key is
 32 random bytes, URL-safe base64. The app generates it, passes it in through a key file,
 and the engine compares it in constant time. A wrong or missing key returns `401` with no
 detail.
@@ -68,7 +69,10 @@ detail.
   MLX-format models. The model is fetched with the Hugging Face cache. The engine never
   passes `trust_remote_code`. Before loading, it estimates memory as weights size × 1.5.
   If that's above `max_model_gb`, set by the app and by default 75% of physical RAM, it
-  returns `507`.
+  returns `507` without loading anything. The size comes from the local Hugging Face cache,
+  else from the Hub; if neither knows, the estimate is skipped. The model is loaded from
+  the snapshot's absolute path, never from a folder in the working directory. A failed
+  download or load returns `422` naming the model.
 - **LoRA:** `rank` maps to mlx-lm's LoRA `rank`. `scale` uses mlx-lm's default of 20.0,
   `dropout` is 0.0, and both are reported in `model_info`. Tinker doesn't expose alpha
   or scale, so we don't either. LoRA is applied to every transformer block
@@ -111,13 +115,18 @@ detail.
   the same samples. `sequence_id` is `q_<i>`. `logprobs` are those of the sampled tokens.
 - **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
   `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
-  its checkpoints are kept.
+  its checkpoints are kept (checked every minute; every request to the session counts as
+  use). The renter resumes with `from_state`.
+- **Power:** with `--only-on-power`, a Mac on battery refuses new sessions and
+  `from_state` with `503 on_battery`. A running session keeps working; the host app
+  decides when to stop it. Without the flag, battery doesn't matter.
 - **Names** in `save_state` and the others must match `^[\w.-]{1,64}$`. Paths are
   resolved and must stay inside the session directory, which blocks path traversal.
 - **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on
   renter input. Only `cross_entropy` is accepted in V1.
 - **Listening address:** the engine binds to `127.0.0.1` plus this Mac's Tailscale address
-  (`100.64.0.0/10`), and nothing else by default. Plain LAN is off because the key would
+  (`100.64.0.0/10`, found with `getifaddrs`), and nothing else by default. `--bind-lan`
+  listens on `0.0.0.0` instead. `engine_ready` lists the addresses. Plain LAN is off because the key would
   travel unencrypted. Tailscale encrypts traffic with WireGuard.
 - **Progress:** each request writes one structured JSON log line (route, session, tokens,
   ms, loss) to stdout, which the app reads for host-side status.
@@ -127,7 +136,7 @@ detail.
 ```
 uv sync --project python --extra engine --extra dev        # set up env
 uv run --project python python -m postlab.engine \
-    --key-file <path> --port 8790 [--bind-lan] [--max-model-gb 6]   # run engine
+    --key-file <path> --port 8790 [--bind-lan] [--max-model-gb 6] [--only-on-power]
 uv run --project python pytest python/tests -q             # fast tests
 uv run --project python pytest python/tests -q -m slow     # real-model e2e (downloads ~300 MB)
 uv run --project python ruff check python && uv run --project python ruff format --check python
@@ -146,6 +155,7 @@ python/
       app.py                  → FastAPI routes, auth, error mapping
       session.py              → model + LoRA + grads + optimizer for one session
       checkpoints.py          → save, load, archive, TTL cleanup, path safety
+      guards.py               → allowlist, memory estimate, battery, host facts, addresses
       sampling.py             → generation with adapter on or off
     recipes/                  → see SPEC-recipes
   tests/

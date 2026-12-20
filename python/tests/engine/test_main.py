@@ -129,3 +129,29 @@ def test_engine_survives_a_launcher_in_between_while_app_lives(tmp_path):
     finally:
         app.kill()
         launcher.kill()
+
+
+def test_flags_reach_the_engine_and_binding_is_local(tmp_path):
+    proc = start_engine(write_key(tmp_path), "--max-model-gb", "3.5", "--only-on-power")
+    try:
+        ready = read_ready(proc)
+        assert ready["addresses"][0] == "127.0.0.1"
+        assert "0.0.0.0" not in ready["addresses"]
+        assert all(a == "127.0.0.1" or a.startswith("100.") for a in ready["addresses"])
+        base = f"http://127.0.0.1:{ready['port']}"
+        info = httpx.get(f"{base}/v1/info", headers={"Authorization": f"Bearer {KEY}"}).json()
+        assert info["max_model_gb"] == 3.5
+    finally:
+        proc.terminate()
+        proc.wait(10)
+
+
+def test_bind_lan_listens_on_every_interface(tmp_path):
+    proc = start_engine(write_key(tmp_path), "--bind-lan")
+    try:
+        ready = read_ready(proc)
+        assert ready["addresses"] == ["0.0.0.0"]
+        assert httpx.get(f"http://127.0.0.1:{ready['port']}/v1/health").status_code == 200
+    finally:
+        proc.terminate()
+        proc.wait(10)

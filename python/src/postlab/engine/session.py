@@ -28,9 +28,13 @@ ModelFactory = Callable[[str], tuple[nn.Module, Any]]  # base_model -> (model, t
 
 
 def load_mlx_model(base_model: str) -> tuple[nn.Module, Any]:
+    """Download (Hugging Face cache) and load. Loads from the snapshot's absolute path, so a
+    folder that happens to be named like the model in the working directory is never used."""
+    from huggingface_hub import snapshot_download
     from mlx_lm import load
+    from mlx_lm.utils import DEFAULT_ALLOW_PATTERNS
 
-    return load(base_model)
+    return load(snapshot_download(base_model, allow_patterns=DEFAULT_ALLOW_PATTERNS))
 
 
 def cross_entropy_sum(

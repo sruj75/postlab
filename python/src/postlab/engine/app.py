@@ -17,15 +17,17 @@ from pathlib import Path
 from typing import Any
 
 import mlx.core as mx
-from fastapi import APIRouter, Depends, FastAPI, Header, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
+from postlab.engine import guards as host
 from postlab.engine import sampling
 from postlab.engine.checkpoints import Store
 from postlab.engine.errors import APIError
+from postlab.engine.guards import Guards
 from postlab.engine.session import ModelFactory, Session, load_mlx_model
 
 
@@ -40,6 +42,9 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 CLEANUP_EVERY_S = 3600
+IDLE_CHECK_EVERY_S = 60
+IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
+MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
 _GLOBAL = "_"
@@ -89,12 +94,62 @@ class ReplayCache:
             self._scopes.popitem(last=False)
 
 
+class RequireKey:
+    """Every path except ``/v1/health`` needs the bearer key, even unknown paths."""
+
+    def __init__(self, app, api_key: str):
+        self.app = app
+        self.expected = f"Bearer {api_key}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] != "/v1/health":
+            given = dict(scope["headers"]).get(b"authorization", b"")
+            if not hmac.compare_digest(given, self.expected):
+                response = _error(401, "unauthorized", "Missing or wrong API key.")
+                return await response(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+class LimitBody:
+    """Reads the body up to MAX_BODY_BYTES (with or without Content-Length), else 413."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = MAX_BODY_BYTES
+        too_large = _error(413, "too_large", f"Request body is over {limit} bytes.")
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None and length.isdigit() and int(length) > limit:
+            return await too_large(scope, receive, send)
+        chunks, total, more = [], 0, True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return None
+            body = message.get("body", b"")
+            total += len(body)
+            if total > limit:
+                return await too_large(scope, receive, send)
+            chunks.append(body)
+            more = message.get("more_body", False)
+        replay = [{"type": "http.request", "body": b"".join(chunks), "more_body": False}]
+
+        async def replayed():
+            return replay.pop() if replay else await receive()
+
+        return await self.app(scope, replayed, send)
+
+
 class EngineState:
     """The one active session plus the checkpoint store. Only the worker thread touches it."""
 
-    def __init__(self, factory: ModelFactory, store: Store):
+    def __init__(self, factory: ModelFactory, store: Store, guards: Guards):
         self.factory = factory
         self.store = store
+        self.guards = guards
         self.session: Session | None = None
         self.replays = ReplayCache()
 
@@ -102,14 +157,25 @@ class EngineState:
         if self.session is None or self.session.session_id != session_id:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
         self.store.touch(session_id)
+        self.session.last_used = time.monotonic()
         return self.session
 
     def _start(self, req: types.CreateSessionRequest) -> Session:
         if self.session is not None:
             raise APIError(409, "busy", "This host is already running a session.")
+        self.guards.check_power()
+        host.check_model(req.base_model)
+        self.guards.check_memory(req.base_model)
         self.cleanup()
         session_id = "s_" + secrets.token_hex(6)
-        session = Session.create(session_id, req, self.factory)
+        try:
+            session = Session.create(session_id, req, self.factory)
+        except APIError:
+            raise
+        except Exception as e:  # download or load failed: tell the renter which model and why
+            raise APIError(
+                422, "invalid_request", f"Could not load {req.base_model}: {type(e).__name__}: {e}"
+            ) from e
         self.store.open_session(session_id)
         return session
 
@@ -126,6 +192,7 @@ class EngineState:
     def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
         if self.session is not None:
             raise APIError(409, "busy", "This host is already running a session.")
+        self.guards.check_power()
         ref, saved = self.store.read_request(req.path)
         self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
         session = self._start(types.CreateSessionRequest.model_validate(saved))
@@ -180,6 +247,25 @@ class EngineState:
                 req.sampling_params,
             )
 
+    def info(self) -> types.InfoResponse:
+        return types.InfoResponse(
+            **host.host_info(),
+            mlx_version=mx.__version__,
+            busy=self.session is not None,
+            on_battery=self.guards.on_battery(),
+            max_model_gb=self.guards.max_model_gb,
+        )
+
+    def unload_idle(self, now: float | None = None) -> bool:
+        """Drop a session unused for 30 minutes from memory; its files stay for from_state."""
+        now = time.monotonic() if now is None else now
+        if self.session is None or now - self.session.last_used <= IDLE_UNLOAD_S:
+            return False
+        log(event="session_unloaded", session=self.session.session_id, reason="idle")
+        self.session = None
+        mx.clear_cache()
+        return True
+
     def cleanup(self) -> None:
         keep = {self.session.session_id} if self.session is not None else set()
         for sid in self.store.cleanup(keep=keep):
@@ -187,13 +273,18 @@ class EngineState:
 
 
 def create_app(
-    api_key: str, factory: ModelFactory = load_mlx_model, *, sessions_dir: Path
+    api_key: str,
+    factory: ModelFactory = load_mlx_model,
+    *,
+    sessions_dir: Path,
+    guards: Guards | None = None,
 ) -> FastAPI:
+    """The engine's app. ``guards`` defaults to no memory estimate and no battery rule;
+    ``python -m postlab.engine`` passes the real ones."""
     if not api_key:
         raise ValueError("api_key must not be empty")
-    state = EngineState(factory, Store(sessions_dir))
+    state = EngineState(factory, Store(sessions_dir), guards or Guards())
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
-    expected = f"Bearer {api_key}".encode()
 
     async def run(fn, *args):
         return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
@@ -207,19 +298,21 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
         async def sweep():
+            last_cleanup = -float("inf")
             while True:
-                await run(state.cleanup)
-                await asyncio.sleep(CLEANUP_EVERY_S)
+                await run(state.unload_idle)
+                if time.monotonic() - last_cleanup >= CLEANUP_EVERY_S:
+                    await run(state.cleanup)
+                    last_cleanup = time.monotonic()
+                await asyncio.sleep(IDLE_CHECK_EVERY_S)
 
         task = asyncio.create_task(sweep())
         yield
         task.cancel()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-
-    def require_key(authorization: str | None = Header(default=None)) -> None:
-        if authorization is None or not hmac.compare_digest(authorization.encode(), expected):
-            raise APIError(401, "unauthorized", "Missing or wrong API key.")
+    app.add_middleware(LimitBody)  # inner: runs after the key check
+    app.add_middleware(RequireKey, api_key=api_key)
 
     @app.exception_handler(APIError)
     async def _api_error(_: Request, exc: APIError):
@@ -256,7 +349,11 @@ def create_app(
     async def health() -> types.HealthResponse:
         return types.HealthResponse(ok=True, version=__version__)
 
-    api = APIRouter(prefix="/v1", dependencies=[Depends(require_key)])
+    api = APIRouter(prefix="/v1")
+
+    @api.get("/info")
+    async def info() -> types.InfoResponse:
+        return await run(state.info)
 
     @api.post("/sessions")
     async def create_session(

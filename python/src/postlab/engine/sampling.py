@@ -70,6 +70,8 @@ def generate(
         raise APIError(422, "invalid_request", "prompt is empty")
     if len(prompt) > MAX_SEQ_LEN:
         raise APIError(413, "too_large", f"prompt length {len(prompt)} > {MAX_SEQ_LEN}")
+    if params.max_tokens is not None and params.max_tokens > MAX_TOKENS:
+        raise APIError(413, "too_large", f"max_tokens {params.max_tokens} > {MAX_TOKENS}")
     max_tokens = params.max_tokens if params.max_tokens is not None else MAX_TOKENS
     stop_ids, stop_strings = _stops(params.stop, tokenizer)
     stop_ids |= set(getattr(tokenizer, "eos_token_ids", None) or ())

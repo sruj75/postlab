@@ -25,12 +25,16 @@ def private_home(tmp_path_factory, monkeypatch):
 
 
 @contextlib.contextmanager
-def serve_engine(sessions_dir):
-    """Run an engine until the block exits; a second call on the same folder is a restart."""
+def serve_engine(sessions_dir=None, app=None):
+    """Run an engine (or any ASGI app) until the block exits.
+
+    A second call on the same ``sessions_dir`` is an engine restart.
+    """
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-    app = create_app(KEY, tiny_factory(), sessions_dir=sessions_dir)
+    if app is None:
+        app = create_app(KEY, tiny_factory(), sessions_dir=sessions_dir)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()

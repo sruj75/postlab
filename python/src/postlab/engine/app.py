@@ -6,9 +6,12 @@ import asyncio
 import contextlib
 import hmac
 import json
+import re
 import secrets
 import sys
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -37,6 +40,53 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 CLEANUP_EVERY_S = 3600
+IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
+_MAX_SCOPES = 16
+_GLOBAL = "_"
+_IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
+
+
+class ReplayCache:
+    """Outcomes of mutating calls by ``Idempotency-Key``, the last N per session.
+
+    Runs on the worker thread, so a retry that arrives while the first attempt is still
+    running waits behind it and then gets its cached outcome.
+    """
+
+    def __init__(self) -> None:
+        self._scopes: OrderedDict[str, OrderedDict[str, tuple[str, Any]]] = OrderedDict()
+
+    def run(self, key: str | None, scope: str, route: str, fn: Callable[[], Any]) -> Any:
+        if key is None:
+            return fn()
+        if not _IDEMPOTENCY_KEY.fullmatch(key):
+            raise APIError(422, "invalid_request", "Idempotency-Key must be 1-128 visible ASCII")
+        entries = self._scopes.setdefault(scope, OrderedDict())
+        self._scopes.move_to_end(scope)
+        if key in entries:
+            saved_route, outcome = entries[key]
+            if saved_route != route:
+                raise APIError(
+                    422, "invalid_request", "Idempotency-Key was already used for another call"
+                )
+            log(event="idempotent_replay", route=route)
+            if isinstance(outcome, APIError):
+                raise outcome
+            return outcome
+        try:
+            result = fn()
+        except APIError as e:
+            self._put(entries, key, (route, e))
+            raise
+        self._put(entries, key, (route, result))
+        return result
+
+    def _put(self, entries: OrderedDict, key: str, value: tuple[str, Any]) -> None:
+        entries[key] = value
+        while len(entries) > IDEMPOTENCY_CACHE_SIZE:
+            entries.popitem(last=False)
+        while len(self._scopes) > _MAX_SCOPES:
+            self._scopes.popitem(last=False)
 
 
 class EngineState:
@@ -46,6 +96,7 @@ class EngineState:
         self.factory = factory
         self.store = store
         self.session: Session | None = None
+        self.replays = ReplayCache()
 
     def get(self, session_id: str) -> Session:
         if self.session is None or self.session.session_id != session_id:
@@ -147,6 +198,12 @@ def create_app(
     async def run(fn, *args):
         return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
 
+    async def once(request: Request, scope: str, fn, *args):
+        """Run a mutating call at most once per Idempotency-Key."""
+        key = request.headers.get("idempotency-key")
+        route = f"{request.method} {request.url.path}"
+        return await run(state.replays.run, key, scope, route, lambda: fn(*args))
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
         async def sweep():
@@ -202,26 +259,32 @@ def create_app(
     api = APIRouter(prefix="/v1", dependencies=[Depends(require_key)])
 
     @api.post("/sessions")
-    async def create_session(req: types.CreateSessionRequest) -> types.CreateSessionResponse:
-        return await run(state.create, req)
+    async def create_session(
+        request: Request, req: types.CreateSessionRequest
+    ) -> types.CreateSessionResponse:
+        return await once(request, _GLOBAL, state.create, req)
 
     @api.post("/sessions/from_state")
-    async def from_state(req: types.FromStateRequest) -> types.CreateSessionResponse:
-        return await run(state.from_state, req)
+    async def from_state(
+        request: Request, req: types.FromStateRequest
+    ) -> types.CreateSessionResponse:
+        return await once(request, _GLOBAL, state.from_state, req)
 
     @api.delete("/sessions/{session_id}")
-    async def delete_session(session_id: str) -> types.DeleteSessionResponse:
-        return await run(state.delete, session_id)
+    async def delete_session(request: Request, session_id: str) -> types.DeleteSessionResponse:
+        return await once(request, session_id, state.delete, session_id)
 
     @api.post("/sessions/{session_id}/save_state")
-    async def save_state(session_id: str, req: types.SaveRequest) -> types.SaveWeightsResponse:
-        return await run(state.save, session_id, "weights", req.name)
+    async def save_state(
+        request: Request, session_id: str, req: types.SaveRequest
+    ) -> types.SaveWeightsResponse:
+        return await once(request, session_id, state.save, session_id, "weights", req.name)
 
     @api.post("/sessions/{session_id}/save_weights_for_sampler")
     async def save_weights_for_sampler(
-        session_id: str, req: types.SaveRequest
+        request: Request, session_id: str, req: types.SaveRequest
     ) -> types.SaveWeightsResponse:
-        return await run(state.save, session_id, "sampler_weights", req.name)
+        return await once(request, session_id, state.save, session_id, "sampler_weights", req.name)
 
     @api.get("/weights/archive")
     async def archive(path: str) -> Response:
@@ -233,18 +296,24 @@ def create_app(
         )
 
     @api.post("/sample")
-    async def sample(req: types.SampleRequest) -> types.SampleResponse:
-        return await run(state.sample, req)
+    async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:
+        return await once(request, _GLOBAL, state.sample, req)
 
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(
-        session_id: str, req: types.ForwardBackwardRequest
+        request: Request, session_id: str, req: types.ForwardBackwardRequest
     ) -> types.ForwardBackwardOutput:
-        return await run(lambda: state.get(session_id).forward_backward(req.data))
+        return await once(
+            request, session_id, lambda: state.get(session_id).forward_backward(req.data)
+        )
 
     @api.post("/sessions/{session_id}/optim_step")
-    async def optim_step(session_id: str, req: types.OptimStepRequest) -> types.OptimStepResponse:
-        return await run(lambda: state.get(session_id).optim_step(req.adam_params))
+    async def optim_step(
+        request: Request, session_id: str, req: types.OptimStepRequest
+    ) -> types.OptimStepResponse:
+        return await once(
+            request, session_id, lambda: state.get(session_id).optim_step(req.adam_params)
+        )
 
     app.include_router(api)
     app.state.engine = state

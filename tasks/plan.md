@@ -52,7 +52,7 @@ is the two-Mac test in the app (Task 24).
 ### Phase 2: Engine, SDK and recipe complete
 - [x] T9 Checkpoints: `save_state`, `save_weights_for_sampler`, `from_state`, archive, `DELETE`, path safety, time-based cleanup
 - [x] T10 Sampling: `/sample` with the adapter on or off, `SamplingClient`, stock-mlx-lm adapter parity
-- [ ] T11 Idempotency keys and SDK retries (fake proxy that drops connections)
+- [x] T11 Idempotency keys and SDK retries (fake proxy that drops connections)
 - [ ] T12 Engine guards: `/info`, memory check (507), model allowlist, limits, idle unload, bind addresses, `on_battery`
 - [ ] T13 Recipe loop: save-every, download, compare, auto-resume, prompt/completion format, `--close-at-end`
 - [ ] T14 Recipe helpers: `--validate-only`, `chat`, `close`

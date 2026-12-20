@@ -84,7 +84,10 @@ detail.
 - **Ordering and idempotency:** one worker thread runs requests in the order they
   arrive. Every mutating request carries `Idempotency-Key`. The engine caches the last
   64 responses per session and returns the cached one when a key repeats, so an SDK
-  retry after a network drop never applies gradients twice.
+  retry after a network drop never applies gradients twice. Errors are cached too. The
+  lookup runs on the worker, so a retry that arrives while the first attempt is running
+  waits for it. Keys are 1–128 visible ASCII characters; a key reused for a different
+  route returns `422`. Session creation, `from_state` and `/sample` share one scope.
 - **Checkpoints:** saved under `~/Library/Application Support/PostLab/host/sessions/<sid>/`.
   `weights/<name>` holds the adapter plus optimizer state. `sampler_weights/<name>`
   holds the adapter only. The adapter format can be loaded by stock

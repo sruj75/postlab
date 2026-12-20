@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import os
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
@@ -17,6 +19,8 @@ M = TypeVar("M", bound=BaseModel)
 
 # Model loads can take minutes on first use (download), so reads get a long timeout.
 _TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=10.0)
+RETRY_BUDGET_S = 60.0  # total time a call keeps retrying (SPEC-sdk: Retries)
+RETRY_BACKOFF_S = (0.5, 1.0, 2.0, 4.0, 8.0)  # then the last value again
 
 
 class APIError(Exception):
@@ -39,19 +43,42 @@ class _Http:
 
     def post(self, path: str, body: BaseModel | None, response_model: type[M]) -> M:
         payload = body.model_dump(mode="json") if body is not None else None
-        return self._check(self._client.post(path, json=payload), response_model)
+        return self._send("POST", path, payload, response_model)
 
     def delete(self, path: str, response_model: type[M]) -> M:
-        return self._check(self._client.delete(path), response_model)
+        return self._send("DELETE", path, None, response_model)
+
+    def _send(self, method: str, path: str, payload: Any, response_model: type[M]) -> M:
+        """Send once, retrying network errors and 5xx (not 507) with one Idempotency-Key."""
+        headers = {"Idempotency-Key": str(uuid.uuid4())}
+        deadline = time.monotonic() + RETRY_BUDGET_S
+        delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
+        while True:
+            try:
+                r = self._client.request(method, path, json=payload, headers=headers)
+            except httpx.TransportError as e:
+                last = APIError(503, "unavailable", f"host unreachable ({type(e).__name__})")
+            else:
+                if r.status_code < 500 or r.status_code == 507:
+                    return self._check(r, response_model)
+                last = self._error(r)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise last
+            time.sleep(min(next(delays), remaining))
 
     @staticmethod
-    def _check(r: httpx.Response, response_model: type[M]) -> M:
+    def _error(r: httpx.Response) -> APIError:
+        try:
+            err = types.ErrorResponse.model_validate(r.json()).error
+        except ValueError:
+            return APIError(r.status_code, "http_error", r.text[:500])
+        return APIError(r.status_code, err.code, err.message)
+
+    @classmethod
+    def _check(cls, r: httpx.Response, response_model: type[M]) -> M:
         if r.status_code >= 400:
-            try:
-                err = types.ErrorResponse.model_validate(r.json()).error
-                raise APIError(r.status_code, err.code, err.message)
-            except (ValueError, KeyError):
-                raise APIError(r.status_code, "http_error", r.text[:500]) from None
+            raise cls._error(r)
         return response_model.model_validate(r.json())
 
 

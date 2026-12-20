@@ -1,0 +1,178 @@
+"""SDK retries: dropped connections and 5xx are retried with the same Idempotency-Key."""
+
+import contextlib
+import socket
+import threading
+import time
+
+import pytest
+from mlx.utils import tree_flatten
+
+import postlab
+from postlab import _client, types
+from postlab.engine.app import create_app
+
+from ..conftest import KEY, serve_engine
+from ..engine.conftest import datum, tiny_factory
+
+BASE = "mlx-community/tiny"
+BATCH = [datum([1, 5, 9, 13, 17], 2)]
+
+
+@pytest.fixture(autouse=True)
+def fast_backoff(monkeypatch):
+    monkeypatch.setattr(_client, "RETRY_BACKOFF_S", (0.05, 0.1, 0.2))
+
+
+class DroppingProxy:
+    """Forwards TCP to the engine. The first ``drops`` connections deliver the request but
+    are closed as soon as the response starts, so the client never sees it."""
+
+    def __init__(self, upstream_port: int, drops: int):
+        self.upstream_port, self.drops, self.connections = upstream_port, drops, 0
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen()
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            client, _ = self.sock.accept()
+            self.connections += 1
+            drop = self.connections <= self.drops
+            threading.Thread(target=self._handle, args=(client, drop), daemon=True).start()
+
+    @staticmethod
+    def _pump(src, dst):
+        try:
+            while data := src.recv(65536):
+                dst.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for s in (src, dst):
+                with contextlib.suppress(OSError):
+                    s.shutdown(socket.SHUT_RDWR)
+
+    def _handle(self, client, drop):
+        upstream = socket.create_connection(("127.0.0.1", self.upstream_port))
+        threading.Thread(target=self._pump, args=(client, upstream), daemon=True).start()
+        if drop:
+            upstream.recv(1)  # the engine has finished the call and is answering
+            client.close()
+            upstream.close()
+        else:
+            self._pump(upstream, client)
+
+
+class Flaky:
+    """ASGI wrapper: answers the first ``fail`` requests with ``status``; records every key."""
+
+    def __init__(self, app, fail=0, status=503):
+        self.app, self.fail, self.status = app, fail, status
+        self.keys: list[str | None] = []
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope["headers"])
+        self.keys.append(headers.get(b"idempotency-key", b"").decode() or None)
+        if len(self.keys) <= self.fail:
+            body = b'{"error":{"code":"flaky","message":"try again"}}'
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": self.status,
+                    "headers": [(b"content-type", b"application/json")],
+                }
+            )
+            return await send({"type": "http.response.body", "body": body})
+        return await self.app(scope, receive, send)
+
+
+def flat(tree):
+    return dict(tree_flatten(tree))
+
+
+def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
+    app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s")
+    with serve_engine(app=app) as url:
+        port = int(url.rsplit(":", 1)[1])
+        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+            base_model=BASE, rank=4, seed=1
+        )
+        engine = app.state.engine
+        proxy = DroppingProxy(port, drops=2)
+        via_proxy = postlab.ServiceClient(base_url=proxy.url, api_key=KEY)._http
+        tc_proxy = postlab.TrainingClient(via_proxy, tc.session_id, BASE, tc.model_info)
+
+        loss = tc_proxy.forward_backward(BATCH, "cross_entropy").result()
+        assert proxy.connections == 3
+        once = flat(engine.session.grads)
+        reference = engine.session.forward_backward(BATCH)  # what one call adds
+        assert reference.metrics == loss.metrics
+        doubled = flat(engine.session.grads)
+        assert all((doubled[k] == 2 * v).all().item() for k, v in once.items())
+
+        proxy.drops, proxy.connections = 5, 3  # drop the next 2 connections again
+        tc_proxy.optim_step(types.AdamParams(learning_rate=1e-2)).result()
+        assert engine.session.optimizer.state["step"].item() == 1
+
+
+def test_5xx_is_retried_with_the_same_key(tmp_path):
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=2, status=503)
+    with serve_engine(app=flaky) as url:
+        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        tc = service.create_lora_training_client(base_model=BASE, rank=4)
+        assert len(flaky.keys) == 3 and len(set(flaky.keys)) == 1 and flaky.keys[0]
+        tc.forward_backward(BATCH, "cross_entropy").result()
+        assert len(flaky.keys) == 4 and flaky.keys[3] != flaky.keys[0]  # new call, new key
+
+
+@pytest.mark.parametrize("status", [507, 401, 404, 409, 422])
+def test_4xx_and_507_are_not_retried(tmp_path, status):
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, status=status)
+    with serve_engine(app=flaky) as url:
+        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(postlab.APIError) as e:
+            service.create_lora_training_client(base_model=BASE, rank=4)
+        assert e.value.status == status and e.value.code == "flaky"
+        assert len(flaky.keys) == 1
+
+
+def test_real_4xx_from_the_engine_is_not_retried(tmp_path):
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
+    with serve_engine(app=flaky) as url:
+        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+            base_model=BASE, rank=4
+        )
+        with pytest.raises(postlab.APIError) as e:
+            tc.optim_step().result()  # no gradients: 422
+        assert e.value.code == "invalid_request" and len(flaky.keys) == 2
+
+
+def test_host_down_too_long_is_unavailable(monkeypatch):
+    monkeypatch.setattr(_client, "RETRY_BUDGET_S", 1.0)
+    dead = socket.socket()
+    dead.bind(("127.0.0.1", 0))
+    port = dead.getsockname()[1]
+    dead.close()  # nothing listens here
+    service = postlab.ServiceClient(base_url=f"http://127.0.0.1:{port}", api_key=KEY)
+    start = time.monotonic()
+    with pytest.raises(postlab.APIError) as e:
+        service.create_lora_training_client(base_model=BASE)
+    elapsed = time.monotonic() - start
+    assert e.value.code == "unavailable"
+    assert 1.0 <= elapsed < 2.0
+
+
+def test_5xx_until_the_budget_ends_raises_the_last_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=10**6)
+    with serve_engine(app=flaky) as url:
+        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(postlab.APIError) as e:
+            service.create_lora_training_client(base_model=BASE)
+        assert (e.value.status, e.value.code) == (503, "flaky")
+        assert len(flaky.keys) > 2 and len(set(flaky.keys)) == 1

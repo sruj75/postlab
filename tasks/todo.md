@@ -116,9 +116,9 @@ adapter turned off by scale 0), `SamplingClient`, `save_weights_and_get_sampling
 ### T11: Idempotency and retries
 **Description:** The engine caches the last 64 responses per session by `Idempotency-Key`.
 The SDK retries with backoff for up to 60 seconds, reusing the key.
-- [ ] A proxy that drops the first 2 connections → gradients applied exactly once
-- [ ] A host that's down for over 60 seconds → `APIError("unavailable")`
-- [ ] 4xx errors are never retried
+- [x] A proxy that drops the first 2 connections → gradients applied exactly once
+- [x] A host that's down for over 60 seconds → `APIError("unavailable")`
+- [x] 4xx errors are never retried
 **Verify:** pytest. **Deps:** T5. **Files:** 3 plus tests. **Size:** S
 
 ### T12: Engine guards

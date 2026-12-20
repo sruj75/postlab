@@ -100,9 +100,9 @@ steps, and draws the loss with Swift Charts.
 `save_weights_for_sampler`, `POST /sessions/from_state`, `GET /weights/archive`,
 `DELETE /sessions/{sid}`, name and path safety, and deletion 24 hours after last use.
 Plus the SDK methods.
-- [ ] Save → kill the engine → restart → `from_state` → the next loss is identical
-- [ ] The archive contains exactly the two adapter files; `../x` and `a/b` are rejected
-- [ ] `DELETE` removes the session directory
+- [x] Save → kill the engine → restart → `from_state` → the next loss is identical
+- [x] The archive contains exactly the two adapter files; `../x` and `a/b` are rejected
+- [x] `DELETE` removes the session directory
 **Verify:** pytest. **Deps:** T5. **Files:** 3 plus tests. **Size:** M
 
 ### T10: Sampling

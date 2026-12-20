@@ -18,6 +18,7 @@ from postlab import __version__
 from postlab._keys import read_key
 from postlab._parent import watch_parent
 from postlab.engine.app import create_app, log
+from postlab.engine.checkpoints import default_root
 
 LOCALHOST = "127.0.0.1"
 
@@ -48,7 +49,9 @@ def main(argv: list[str] | None = None) -> None:
     sock.bind((LOCALHOST, args.port))
     port = sock.getsockname()[1]
 
-    config = uvicorn.Config(create_app(key), log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        create_app(key, sessions_dir=default_root()), log_level="warning", access_log=False
+    )
     _Server(config, port).run(sockets=[sock])
 
 

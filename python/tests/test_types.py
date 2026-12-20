@@ -25,6 +25,7 @@ GOLDEN = {
     "optim_step_response.json": types.OptimStepResponse,
     "save_request.json": types.SaveRequest,
     "save_weights_response.json": types.SaveWeightsResponse,
+    "delete_session_response.json": types.DeleteSessionResponse,
     "sample_request.json": types.SampleRequest,
     "sample_response.json": types.SampleResponse,
     "health_response.json": types.HealthResponse,

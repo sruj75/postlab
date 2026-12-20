@@ -17,8 +17,8 @@ CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
 
 
 @pytest.fixture
-def client():
-    return TestClient(create_app(KEY, tiny_factory()))
+def client(tmp_path):
+    return TestClient(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
 
 
 def fixture(name):
@@ -88,4 +88,4 @@ def test_ppo_is_rejected_in_v1(client):
 
 def test_empty_key_refused():
     with pytest.raises(ValueError):
-        create_app("", tiny_factory())
+        create_app("", tiny_factory(), sessions_dir=Path("/nonexistent"))

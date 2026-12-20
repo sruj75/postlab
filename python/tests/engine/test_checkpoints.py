@@ -1,0 +1,359 @@
+"""Checkpoints: save, restore after a restart, archive, delete, path safety, 24-hour cleanup."""
+
+import io
+import json
+import os
+import tarfile
+import time
+
+import mlx.core as mx
+import pytest
+from fastapi.testclient import TestClient
+from mlx_lm.tuner.utils import load_adapters
+
+from postlab import types
+from postlab.engine import checkpoints
+from postlab.engine.app import create_app
+from postlab.engine.errors import APIError
+from postlab.engine.session import Session
+
+from .conftest import datum, tiny_factory
+
+KEY = "test-key-0123456789"
+AUTH = {"Authorization": f"Bearer {KEY}"}
+CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+BATCH = [datum([1, 5, 9, 13, 17, 21], 2), datum([2, 6, 10, 14], 1)]
+FB = {"data": [d.model_dump(mode="json") for d in BATCH], "loss_fn": "cross_entropy"}
+OPT = {"adam_params": {"learning_rate": 1e-2}}
+
+
+def new_app(root):
+    return TestClient(create_app(KEY, tiny_factory(), sessions_dir=root))
+
+
+def ok(r):
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def create(c, body=CREATE):
+    return ok(c.post("/v1/sessions", json=body, headers=AUTH))["session_id"]
+
+
+def loss(c, sid):
+    r = c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    return ok(r)["metrics"]["loss:sum"]
+
+
+def step(c, sid):
+    ok(c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH))
+
+
+def train(c, sid, n):
+    for _ in range(n):
+        loss(c, sid)
+        step(c, sid)
+
+
+def save(c, sid, name, route="save_state"):
+    return ok(c.post(f"/v1/sessions/{sid}/{route}", json={"name": name}, headers=AUTH))
+
+
+def from_state(c, path, with_optimizer):
+    body = {"path": path, "with_optimizer": with_optimizer}
+    return c.post("/v1/sessions/from_state", json=body, headers=AUTH)
+
+
+# --- names and paths ---
+
+
+@pytest.mark.parametrize("name", ["step-10", "final", "a.b_c-9", "x" * 64])
+def test_good_names(name):
+    assert checkpoints.check_name(name) == name
+
+
+@pytest.mark.parametrize(
+    "name", ["../x", "a/b", "..", ".", "", "x" * 65, "a\n", "a b", "é", "a\\b", "~"]
+)
+def test_bad_names_are_rejected(name):
+    with pytest.raises(APIError) as e:
+        checkpoints.check_name(name)
+    assert e.value.status == 422
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "postlab://s_abc123/weights/../x",
+        "postlab://s_abc123/weights/a/b",
+        "postlab://../weights/x",
+        "postlab://s_abc123/../../etc/passwd",
+        "postlab://s_abc123/other/x",
+        "postlab://S_ABC123/weights/x",
+        "file:///etc/passwd",
+        "/etc/passwd",
+        "postlab://s_abc123/weights/x\n",
+    ],
+)
+def test_bad_paths_are_rejected(tmp_path, path):
+    store = checkpoints.Store(tmp_path)
+    with pytest.raises(APIError) as e:
+        store.resolve(path)
+    assert e.value.status == 422
+
+
+@pytest.mark.parametrize("outside", ["outside", "elsewhere/weights/loot"])
+def test_symlink_out_of_the_session_dir_is_rejected(tmp_path, outside):
+    store = checkpoints.Store(tmp_path / "sessions")
+    outside = tmp_path / outside
+    outside.mkdir(parents=True)
+    (store.root / "s_abc123" / "weights").mkdir(parents=True)
+    (store.root / "s_abc123" / "weights" / "evil").symlink_to(outside)
+    with pytest.raises(APIError) as e:
+        store.resolve("postlab://s_abc123/weights/evil")
+    assert e.value.status == 422
+
+
+def test_resolve_good_path(tmp_path):
+    store = checkpoints.Store(tmp_path)
+    ref = store.resolve("postlab://s_abc123/sampler_weights/step-10")
+    assert (ref.session_id, ref.kind, ref.name) == ("s_abc123", "sampler_weights", "step-10")
+    assert ref.dir == tmp_path.resolve() / "s_abc123" / "sampler_weights" / "step-10"
+
+
+def test_store_dirs_are_private(tmp_path):
+    store = checkpoints.Store(tmp_path / "sessions")
+    store.open_session("s_abc123")
+    assert (store.root.stat().st_mode & 0o777) == 0o700
+    assert ((store.root / "s_abc123").stat().st_mode & 0o777) == 0o700
+
+
+# --- 24-hour cleanup ---
+
+
+def _age(store, sid, hours):
+    t = time.time() - hours * 3600
+    os.utime(store.root / sid / checkpoints.LAST_USED, (t, t))
+
+
+def test_cleanup_removes_only_expired_inactive_sessions(tmp_path):
+    store = checkpoints.Store(tmp_path)
+    for sid in ("s_aaaaaa", "s_bbbbbb", "s_cccccc"):
+        store.open_session(sid)
+    _age(store, "s_aaaaaa", 25)  # expired
+    _age(store, "s_bbbbbb", 23)  # still fresh
+    _age(store, "s_cccccc", 30)  # expired but active
+    (tmp_path / "not-a-session").mkdir()
+    (tmp_path / "notes.txt").write_text("keep me")
+    removed = store.cleanup(keep={"s_cccccc"})
+    assert removed == ["s_aaaaaa"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "not-a-session",
+        "notes.txt",
+        "s_bbbbbb",
+        "s_cccccc",
+    ]
+
+
+def test_requests_refresh_last_used(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    store = checkpoints.Store(tmp_path)
+    _age(store, sid, 25)
+    loss(c, sid)
+    assert store.cleanup(keep=set()) == []
+
+
+def test_new_session_triggers_cleanup(tmp_path):
+    store = checkpoints.Store(tmp_path)
+    store.open_session("s_aaaaaa")
+    _age(store, "s_aaaaaa", 25)
+    create(new_app(tmp_path))
+    assert not (tmp_path / "s_aaaaaa").exists()
+
+
+# --- save, restore, archive, delete over HTTP ---
+
+
+def test_save_state_and_sampler_weights_layout(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 1)
+    s = save(c, sid, "step-1")
+    w = save(c, sid, "step-1", route="save_weights_for_sampler")
+    assert s == {"path": f"postlab://{sid}/weights/step-1", "type": "save_weights"}
+    assert w == {
+        "path": f"postlab://{sid}/sampler_weights/step-1",
+        "type": "save_weights_for_sampler",
+    }
+    weights = tmp_path / sid / "weights" / "step-1"
+    sampler = tmp_path / sid / "sampler_weights" / "step-1"
+    assert sorted(p.name for p in weights.iterdir()) == [
+        "adapter_config.json",
+        "adapters.safetensors",
+        "optimizer.safetensors",
+    ]
+    assert sorted(p.name for p in sampler.iterdir()) == [
+        "adapter_config.json",
+        "adapters.safetensors",
+    ]
+    config = json.loads((sampler / "adapter_config.json").read_text())
+    assert config["fine_tune_type"] == "lora"
+    assert config["lora_parameters"]["rank"] == 4
+    assert config["lora_parameters"]["scale"] == 20.0
+
+
+def test_saving_the_same_name_again_replaces_it(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    save(c, sid, "latest")
+    train(c, sid, 1)
+    save(c, sid, "latest")
+    names = [p.name for p in (tmp_path / sid / "weights").iterdir()]
+    assert names == ["latest"]  # no leftover temp dirs
+    assert (tmp_path / sid / "weights" / "latest" / "optimizer.safetensors").exists()
+
+
+def test_bad_save_name_is_422(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    for name in ["..", "a/b", "../x"]:
+        r = c.post(f"/v1/sessions/{sid}/save_state", json={"name": name}, headers=AUTH)
+        assert r.status_code == 422, name
+    assert not (tmp_path / sid / "weights").exists() or not any(
+        (tmp_path / sid / "weights").iterdir()
+    )
+
+
+def test_restart_then_from_state_resumes_exactly(tmp_path):
+    first = new_app(tmp_path)
+    sid = create(first)
+    train(first, sid, 3)
+    path = save(first, sid, "step-3")["path"]
+    loss_next = loss(first, sid)
+    step(first, sid)
+    loss_after = loss(first, sid)
+    del first  # the engine process is gone; only the files on disk remain
+
+    resumed = new_app(tmp_path)
+    r = from_state(resumed, path, with_optimizer=True)
+    body = ok(r)
+    sid2 = body["session_id"]
+    assert sid2 != sid and body["model_info"]["rank"] == 4
+    assert loss(resumed, sid2) == loss_next
+    step(resumed, sid2)
+    assert loss(resumed, sid2) == loss_after
+
+    # Without the optimizer state the weights match, but the next Adam step differs.
+    fresh_opt = new_app(tmp_path)
+    sid3 = ok(from_state(fresh_opt, path, with_optimizer=False))["session_id"]
+    assert loss(fresh_opt, sid3) == loss_next
+    step(fresh_opt, sid3)
+    assert loss(fresh_opt, sid3) != loss_after
+
+
+def test_from_state_of_an_almost_expired_checkpoint(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    path = save(c, sid, "a")["path"]
+    c2 = new_app(tmp_path)  # restart
+    _age(checkpoints.Store(tmp_path), sid, 25)  # read and swept in the same request
+    ok(from_state(c2, path, with_optimizer=True))
+
+
+def test_from_state_errors(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    save(c, sid, "a")
+    save(c, sid, "a", route="save_weights_for_sampler")
+    # another session is active
+    r = from_state(c, f"postlab://{sid}/weights/a", True)
+    assert r.status_code == 409
+
+    c2 = new_app(tmp_path)  # restart: nothing active, the files remain
+    assert from_state(c2, "postlab://s_abc123/weights/nope", True).status_code == 404
+    assert from_state(c2, "postlab://s_abc123/weights/../x", True).status_code == 422
+    r = from_state(c2, f"postlab://{sid}/sampler_weights/a", False)
+    assert r.status_code == 422 and "save_state" in r.json()["error"]["message"]
+
+
+def test_archive_has_exactly_the_two_adapter_files(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 1)
+    for route, kind in [("save_state", "weights"), ("save_weights_for_sampler", "sampler_weights")]:
+        save(c, sid, "final", route=route)
+        r = c.get(
+            "/v1/weights/archive",
+            params={"path": f"postlab://{sid}/{kind}/final"},
+            headers=AUTH,
+        )
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/gzip"
+        with tarfile.open(fileobj=io.BytesIO(r.content), mode="r:gz") as tar:
+            members = tar.getmembers()
+            assert sorted(m.name for m in members) == [
+                "adapter_config.json",
+                "adapters.safetensors",
+            ]
+            assert all(m.isfile() for m in members)
+            on_disk = (tmp_path / sid / kind / "final" / "adapters.safetensors").read_bytes()
+            assert tar.extractfile("adapters.safetensors").read() == on_disk
+
+
+def test_archive_errors(tmp_path):
+    c = new_app(tmp_path)
+    good = {"path": "postlab://s_abc123/weights/x"}
+    assert c.get("/v1/weights/archive", params=good).status_code == 401
+    assert c.get("/v1/weights/archive", params=good, headers=AUTH).status_code == 404
+    for bad in ["postlab://s_abc123/weights/../x", "postlab://s_abc123/weights/a/b", "/etc"]:
+        r = c.get("/v1/weights/archive", params={"path": bad}, headers=AUTH)
+        assert r.status_code == 422, bad
+
+
+def test_delete_ends_the_session_and_removes_its_dir(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    save(c, sid, "a")
+    assert (tmp_path / sid).exists()
+    assert ok(c.delete(f"/v1/sessions/{sid}", headers=AUTH)) == {"session_id": sid}
+    assert not (tmp_path / sid).exists()
+    assert c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH).status_code == 404
+    create(c)  # the host is free again
+
+
+def test_delete_a_past_session_after_restart(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    save(c, sid, "a")
+    c2 = new_app(tmp_path)
+    ok(c2.delete(f"/v1/sessions/{sid}", headers=AUTH))
+    assert not (tmp_path / sid).exists()
+
+
+@pytest.mark.parametrize("sid", ["s_nope00", "..", "s_abc123%2F..", "x"])
+def test_delete_unknown_or_bad_id_is_404(tmp_path, sid):
+    (tmp_path / "keep").mkdir()
+    c = new_app(tmp_path / "sessions")
+    r = c.delete(f"/v1/sessions/{sid}", headers=AUTH)
+    assert r.status_code == 404
+    assert (tmp_path / "keep").exists()
+
+
+# --- format: stock mlx-lm can load what we save ---
+
+
+@pytest.mark.parametrize("tie", [True, False])
+def test_saved_adapter_loads_in_stock_mlx_lm(tmp_path, tie):
+    req = types.CreateSessionRequest(base_model="mlx-community/tiny", rank=4, seed=1)
+    s = Session.create("s_abc123", req, tiny_factory(tie))
+    assert s.model_info["unembed_lora"] is (not tie)
+    s.forward_backward(BATCH)
+    s.optim_step(types.AdamParams(learning_rate=1e-2))
+    store = checkpoints.Store(tmp_path)
+    store.open_session("s_abc123")
+    path = store.save(s, "sampler_weights", "final")
+    stock, _ = tiny_factory(tie)("mlx-community/tiny")
+    load_adapters(stock, str(store.resolve(path).dir))
+    x = mx.array([[1, 5, 9, 13, 17]])
+    assert mx.allclose(stock(x), s.model(x), atol=1e-6).item()

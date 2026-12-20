@@ -50,7 +50,7 @@ is the two-Mac test in the app (Task 24).
 ### Checkpoint A: clicking Self-test shows the loss going down on one Mac (review with you)
 
 ### Phase 2: Engine, SDK and recipe complete
-- [ ] T9 Checkpoints: `save_state`, `save_weights_for_sampler`, `from_state`, archive, `DELETE`, path safety, time-based cleanup
+- [x] T9 Checkpoints: `save_state`, `save_weights_for_sampler`, `from_state`, archive, `DELETE`, path safety, time-based cleanup
 - [ ] T10 Sampling: `/sample` with the adapter on or off, `SamplingClient`, stock-mlx-lm adapter parity
 - [ ] T11 Idempotency keys and SDK retries (fake proxy that drops connections)
 - [ ] T12 Engine guards: `/info`, memory check (507), model allowlist, limits, idle unload, bind addresses, `on_battery`

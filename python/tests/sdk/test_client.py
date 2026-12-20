@@ -9,7 +9,7 @@ import pytest
 import postlab
 from postlab import types
 
-from ..conftest import KEY
+from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum
 
 BASE = "mlx-community/tiny"
@@ -122,3 +122,42 @@ def test_calls_never_overlap_and_keep_order():
     futures = [tc.optim_step() for _ in range(4)]
     assert [f.result().metrics["n"] for f in futures] == [0.0, 1.0, 2.0, 3.0]
     assert http.log == [(e, n) for n in range(4) for e in ("start", "end")]
+
+
+def test_save_state_then_resume_after_restart(tmp_path):
+    sessions = tmp_path / "sessions"
+    with serve_engine(sessions) as url:
+        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+            base_model=BASE, rank=4, seed=1
+        )
+        for _ in range(2):
+            tc.forward_backward(batch(), "cross_entropy")
+            tc.optim_step(types.AdamParams(learning_rate=1e-2))
+        saved = tc.save_state("step-2").result()
+        assert isinstance(saved, types.SaveWeightsResponse)
+        assert saved.path == f"postlab://{tc.session_id}/weights/step-2"
+        sampler = tc.save_weights_for_sampler("step-2").result()
+        assert sampler.path == f"postlab://{tc.session_id}/sampler_weights/step-2"
+        expected = tc.forward_backward(batch(), "cross_entropy").result().metrics["loss:sum"]
+
+    with serve_engine(sessions) as url:
+        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        resumed = service.create_training_client_from_state_with_optimizer(saved.path)
+        assert resumed.session_id != tc.session_id
+        assert resumed.base_model == BASE and resumed.model_info["rank"] == 4
+        got = resumed.forward_backward(batch(), "cross_entropy").result().metrics["loss:sum"]
+        assert got == expected
+        resumed.close()  # frees the host; the original session's checkpoints are untouched
+
+        weights_only = service.create_training_client_from_state(saved.path)
+        got = weights_only.forward_backward(batch(), "cross_entropy").result()
+        assert got.metrics["loss:sum"] == expected
+
+
+def test_close_ends_the_session(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4)
+    tc.close()
+    with pytest.raises(postlab.APIError) as e:
+        tc.optim_step().result()
+    assert e.value.code == "session_not_found"
+    service.create_lora_training_client(base_model=BASE, rank=4)  # host is free again

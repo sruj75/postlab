@@ -47,7 +47,7 @@ detail.
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
 | `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapters.safetensors` and `adapter_config.json` |
-| `DELETE /sessions/{sid}` | — | ends the session, frees memory, deletes the session's files |
+| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart) |
 
 **Wire types**, same field names as Tinker:
 - `ModelInput` = `{chunks: [{type: "encoded_text", tokens: [int]}]}`
@@ -59,7 +59,7 @@ detail.
 - `ForwardBackwardOutput` = `{loss_fn_output_type: "ArrayRecord", loss_fn_outputs: [{logprobs: TensorData}], metrics: {"loss:sum": float}}`
 
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
-`409 busy`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
+`404 checkpoint_not_found`, `409 busy`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
 `503 on_battery`.
 
 ## Behavior
@@ -90,7 +90,11 @@ detail.
   holds the adapter only. The adapter format can be loaded by stock
   `mlx_lm.load(model, adapter_path=…)`. Checkpoints survive an engine restart, which is
   how the renter resumes. They're deleted on `DELETE /sessions/{sid}`, or 24 hours after
-  the session was last used.
+  the session was last used (the mtime of `<sid>/last_used`, refreshed by every request).
+  The engine sweeps on startup, every hour, and before each new session; the active
+  session is never swept. `from_state` takes only `weights/` paths. Saving a name again
+  replaces that checkpoint atomically. LoRA on `lm_head` is saved as the top-level key
+  `lm_head` in `lora_parameters.keys`, which stock mlx-lm also converts.
 - **Sampling:** with `model_path`, the engine samples with that adapter. With
   `base_model`, it samples with LoRA turned off. Both use the one copy of the model
   already in memory; no second copy is loaded.

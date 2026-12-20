@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import json
 import secrets
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
+import mlx.core as mx
 from fastapi import APIRouter, Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
+from postlab.engine.checkpoints import Store
 from postlab.engine.errors import APIError
 from postlab.engine.session import ModelFactory, Session, load_mlx_model
 
@@ -31,37 +35,101 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content=body.model_dump(mode="json"))
 
 
+CLEANUP_EVERY_S = 3600
+
+
 class EngineState:
-    def __init__(self, factory: ModelFactory):
+    """The one active session plus the checkpoint store. Only the worker thread touches it."""
+
+    def __init__(self, factory: ModelFactory, store: Store):
         self.factory = factory
+        self.store = store
         self.session: Session | None = None
 
     def get(self, session_id: str) -> Session:
         if self.session is None or self.session.session_id != session_id:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+        self.store.touch(session_id)
         return self.session
 
-    def create(self, req: types.CreateSessionRequest) -> types.CreateSessionResponse:
+    def _start(self, req: types.CreateSessionRequest) -> Session:
         if self.session is not None:
             raise APIError(409, "busy", "This host is already running a session.")
+        self.cleanup()
         session_id = "s_" + secrets.token_hex(6)
-        self.session = Session.create(session_id, req, self.factory)
-        log(event="session_started", session=session_id, base_model=req.base_model)
+        session = Session.create(session_id, req, self.factory)
+        self.store.open_session(session_id)
+        return session
+
+    def _started(self, session: Session) -> types.CreateSessionResponse:
+        self.session = session
+        log(event="session_started", session=session.session_id, base_model=session.base_model)
         return types.CreateSessionResponse(
-            session_id=session_id, model_info=self.session.model_info
+            session_id=session.session_id, model_info=session.model_info
         )
 
+    def create(self, req: types.CreateSessionRequest) -> types.CreateSessionResponse:
+        return self._started(self._start(req))
 
-def create_app(api_key: str, factory: ModelFactory = load_mlx_model) -> FastAPI:
+    def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
+        if self.session is not None:
+            raise APIError(409, "busy", "This host is already running a session.")
+        ref, saved = self.store.read_request(req.path)
+        self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
+        session = self._start(types.CreateSessionRequest.model_validate(saved))
+        try:
+            self.store.restore(session, ref, req.with_optimizer)
+        except BaseException:
+            self.store.delete(session.session_id)
+            raise
+        return self._started(session)
+
+    def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
+        path = self.store.save(self.get(session_id), kind, name)
+        log(event="checkpoint_saved", session=session_id, kind=kind)
+        save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
+        return types.SaveWeightsResponse(path=path, type=save_type)
+
+    def delete(self, session_id: str) -> types.DeleteSessionResponse:
+        active = self.session is not None and self.session.session_id == session_id
+        if active:
+            self.session = None
+            mx.clear_cache()
+        if not self.store.delete(session_id) and not active:
+            raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+        log(event="session_deleted", session=session_id)
+        return types.DeleteSessionResponse(session_id=session_id)
+
+    def cleanup(self) -> None:
+        keep = {self.session.session_id} if self.session is not None else set()
+        for sid in self.store.cleanup(keep=keep):
+            log(event="session_expired", session=sid)
+
+
+def create_app(
+    api_key: str, factory: ModelFactory = load_mlx_model, *, sessions_dir: Path
+) -> FastAPI:
     if not api_key:
         raise ValueError("api_key must not be empty")
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    state = EngineState(factory)
+    state = EngineState(factory, Store(sessions_dir))
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
     expected = f"Bearer {api_key}".encode()
 
     async def run(fn, *args):
         return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI):
+        async def sweep():
+            while True:
+                await run(state.cleanup)
+                await asyncio.sleep(CLEANUP_EVERY_S)
+
+        task = asyncio.create_task(sweep())
+        yield
+        task.cancel()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     def require_key(authorization: str | None = Header(default=None)) -> None:
         if authorization is None or not hmac.compare_digest(authorization.encode(), expected):
@@ -107,6 +175,33 @@ def create_app(api_key: str, factory: ModelFactory = load_mlx_model) -> FastAPI:
     @api.post("/sessions")
     async def create_session(req: types.CreateSessionRequest) -> types.CreateSessionResponse:
         return await run(state.create, req)
+
+    @api.post("/sessions/from_state")
+    async def from_state(req: types.FromStateRequest) -> types.CreateSessionResponse:
+        return await run(state.from_state, req)
+
+    @api.delete("/sessions/{session_id}")
+    async def delete_session(session_id: str) -> types.DeleteSessionResponse:
+        return await run(state.delete, session_id)
+
+    @api.post("/sessions/{session_id}/save_state")
+    async def save_state(session_id: str, req: types.SaveRequest) -> types.SaveWeightsResponse:
+        return await run(state.save, session_id, "weights", req.name)
+
+    @api.post("/sessions/{session_id}/save_weights_for_sampler")
+    async def save_weights_for_sampler(
+        session_id: str, req: types.SaveRequest
+    ) -> types.SaveWeightsResponse:
+        return await run(state.save, session_id, "sampler_weights", req.name)
+
+    @api.get("/weights/archive")
+    async def archive(path: str) -> Response:
+        filename, data = await run(state.store.archive, path)
+        return Response(
+            data,
+            media_type="application/gzip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(

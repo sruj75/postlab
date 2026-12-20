@@ -14,8 +14,7 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 import mlx.optimizers as optim
-from mlx.utils import tree_flatten, tree_map
-from mlx_lm.tuner.lora import LoRALinear
+from mlx.utils import tree_flatten, tree_map, tree_unflatten
 from mlx_lm.tuner.utils import linear_to_lora_layers
 
 from postlab import types
@@ -104,9 +103,11 @@ class Session:
     model: nn.Module
     tokenizer: Any
     model_info: dict[str, Any]
+    request: types.CreateSessionRequest
+    lora: dict[str, Any]
     grads: dict | None = None
     optimizer: optim.AdamW | None = None
-    last_used: float = field(default_factory=time.monotonic)
+    last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
 
     @classmethod
     def create(
@@ -116,17 +117,15 @@ class Session:
         model.freeze()
         if req.seed is not None:
             mx.random.seed(req.seed)
-        config = {"rank": req.rank, "scale": LORA_SCALE, "dropout": LORA_DROPOUT}
-        config["keys"] = _lora_keys(model, req.train_attn, req.train_mlp)
-        if config["keys"]:
-            linear_to_lora_layers(model, num_layers=len(model.layers), config=config)
+        keys = _lora_keys(model, req.train_attn, req.train_mlp)
         unembed = req.train_unembed and isinstance(
             getattr(model, "lm_head", None), (nn.Linear, nn.QuantizedLinear)
         )
         if unembed:
-            model.lm_head = LoRALinear.from_base(
-                model.lm_head, r=req.rank, scale=LORA_SCALE, dropout=LORA_DROPOUT
-            )
+            keys.add("lm_head")  # top-level key: stock linear_to_lora_layers converts it too
+        lora = {"rank": req.rank, "scale": LORA_SCALE, "dropout": LORA_DROPOUT, "keys": keys}
+        if keys:
+            linear_to_lora_layers(model, num_layers=len(model.layers), config=lora)
         trainable = sum(v.size for _, v in tree_flatten(model.trainable_parameters()))
         if trainable == 0:
             raise APIError(422, "invalid_request", "no layers selected for LoRA")
@@ -140,7 +139,36 @@ class Session:
             "unembed_lora": unembed,
             "trainable_params": trainable,
         }
-        return cls(session_id, req.base_model, model, tokenizer, info)
+        return cls(session_id, req.base_model, model, tokenizer, info, req, lora)
+
+    def adapter_config(self) -> dict[str, Any]:
+        """``adapter_config.json`` in mlx-lm's format, so ``mlx_lm.load(adapter_path=…)`` works."""
+        lora = {**self.lora, "keys": sorted(self.lora["keys"])}
+        return {
+            "fine_tune_type": "lora",
+            "model": self.base_model,
+            "num_layers": len(self.model.layers),
+            "lora_parameters": lora,
+            "postlab": {"create_request": self.request.model_dump(mode="json")},
+        }
+
+    def adapter_weights(self) -> dict[str, mx.array]:
+        return dict(tree_flatten(self.model.trainable_parameters()))
+
+    def load_adapter_weights(self, weights: dict[str, mx.array]) -> None:
+        expected = {k: v.shape for k, v in self.adapter_weights().items()}
+        got = {k: v.shape for k, v in weights.items()}
+        if got != expected:
+            raise APIError(422, "invalid_request", "checkpoint does not match this model")
+        self.model.load_weights(list(weights.items()), strict=False)
+        mx.eval(self.model.trainable_parameters())
+
+    def optimizer_state(self) -> dict[str, mx.array] | None:
+        return dict(tree_flatten(self.optimizer.state)) if self.optimizer is not None else None
+
+    def load_optimizer_state(self, state: dict[str, mx.array]) -> None:
+        self.optimizer = optim.AdamW(learning_rate=0.0)  # hyperparameters come with optim_step
+        self.optimizer.state = tree_unflatten(list(state.items()))
 
     def _loss(self, model: nn.Module, batch: Batch) -> tuple[mx.array, mx.array]:
         return cross_entropy_sum(model(batch.inputs), batch.targets, batch.weights)

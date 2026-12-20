@@ -38,7 +38,13 @@ class _Http:
 
     def post(self, path: str, body: BaseModel | None, response_model: type[M]) -> M:
         payload = body.model_dump(mode="json") if body is not None else None
-        r = self._client.post(path, json=payload)
+        return self._check(self._client.post(path, json=payload), response_model)
+
+    def delete(self, path: str, response_model: type[M]) -> M:
+        return self._check(self._client.delete(path), response_model)
+
+    @staticmethod
+    def _check(r: httpx.Response, response_model: type[M]) -> M:
         if r.status_code >= 400:
             try:
                 err = types.ErrorResponse.model_validate(r.json()).error
@@ -84,6 +90,20 @@ class ServiceClient:
         resp = self._http.post("/v1/sessions", req, types.CreateSessionResponse)
         return TrainingClient(self._http, resp.session_id, base_model, resp.model_info)
 
+    def create_training_client_from_state(self, path: str) -> TrainingClient:
+        """Resume from a ``save_state`` path with the saved weights and a fresh optimizer."""
+        return self._from_state(path, with_optimizer=False)
+
+    def create_training_client_from_state_with_optimizer(self, path: str) -> TrainingClient:
+        """Resume from a ``save_state`` path with the saved weights and Adam state."""
+        return self._from_state(path, with_optimizer=True)
+
+    def _from_state(self, path: str, with_optimizer: bool) -> TrainingClient:
+        req = types.FromStateRequest(path=path, with_optimizer=with_optimizer)
+        resp = self._http.post("/v1/sessions/from_state", req, types.CreateSessionResponse)
+        base_model = resp.model_info["base_model"]
+        return TrainingClient(self._http, resp.session_id, base_model, resp.model_info)
+
 
 class TrainingClient:
     """One remote LoRA session. Calls run in submission order on a background thread."""
@@ -121,6 +141,21 @@ class TrainingClient:
         return self._submit(
             "optim_step", types.OptimStepRequest(adam_params=params), types.OptimStepResponse
         )
+
+    def save_state(self, name: str) -> APIFuture[types.SaveWeightsResponse]:
+        """Save the adapter and optimizer state; resume later with ``from_state``."""
+        req = types.SaveRequest(name=name)
+        return self._submit("save_state", req, types.SaveWeightsResponse)
+
+    def save_weights_for_sampler(self, name: str) -> APIFuture[types.SaveWeightsResponse]:
+        """Save the adapter only, for sampling and download."""
+        req = types.SaveRequest(name=name)
+        return self._submit("save_weights_for_sampler", req, types.SaveWeightsResponse)
+
+    def close(self) -> None:
+        """PostLab-only: end the host session after queued calls finish, and delete its files."""
+        path = f"/v1/sessions/{self.session_id}"
+        self._worker.submit(self._http.delete, path, types.DeleteSessionResponse).result()
 
     def get_tokenizer(self):
         """The base model's Hugging Face tokenizer, loaded on this Mac (like Tinker)."""

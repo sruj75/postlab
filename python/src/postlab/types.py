@@ -178,6 +178,10 @@ class FromStateRequest(_Wire):
     with_optimizer: bool = False
 
 
+class DeleteSessionResponse(_Wire):
+    session_id: str
+
+
 class ForwardBackwardRequest(_Wire):
     data: list[Datum] = Field(min_length=1)
     loss_fn: LossFnType

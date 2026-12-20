@@ -148,8 +148,8 @@ def _all_batches(n_examples: int, batch_size: int, seed: int) -> Iterator[list[i
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="python -m postlab.recipes.sl_basic")
-    ap.add_argument("--host", required=True, help="engine URL, e.g. http://127.0.0.1:8790")
-    ap.add_argument("--key-file", type=Path, required=True)
+    ap.add_argument("--host", help="engine URL, e.g. http://127.0.0.1:8790")
+    ap.add_argument("--key-file", type=Path)
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--base-model", default=DEFAULT_MODEL)
     ap.add_argument("--steps", type=int, default=50)
@@ -164,8 +164,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--eval-prompts", type=Path, default=None, help="JSON list of strings")
     ap.add_argument("--close-at-end", action="store_true", help="end the host session at done")
     ap.add_argument("--job-id", default=None)
+    ap.add_argument("--validate-only", action="store_true", help="check the dataset and exit")
     ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if not args.validate_only and (args.host is None or args.key_file is None):
+        ap.error("--host and --key-file are required unless --validate-only")
+    return args
 
 
 def _eval_prompts(path: Path | None) -> list[str]:
@@ -224,14 +228,23 @@ def main(
     try:
         examples = load_examples(args.data)
         tok = tokenizer or load_tokenizer(args.base_model)
-        data = []
+        data, truncated = [], 0
         for i, ex in enumerate(examples, start=1):
             try:
-                data.append(to_datum(tok, ex, args.max_seq_len)[0])
+                datum, cut = to_datum(tok, ex, args.max_seq_len)
             except DatasetError as e:
                 raise DatasetError(f"example {i}: {e}") from None
+            data.append(datum)
+            truncated += cut
     except DatasetError as e:
         return fail("invalid_dataset", str(e))
+    if truncated:
+        say(f"{truncated} examples were longer than {args.max_seq_len} tokens and were cut")
+    if args.validate_only:  # never contacts the host
+        tokens = sum(d.model_input.length + 1 for d in data)
+        validated = progress.Validated(examples=len(data), tokens=tokens, truncated=truncated)
+        emit_line(validated.to_line())
+        return 0
     try:
         prompts = _eval_prompts(args.eval_prompts)
     except DatasetError as e:

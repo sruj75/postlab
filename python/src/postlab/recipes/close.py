@@ -1,0 +1,44 @@
+"""Finish: end a session on the host and delete its files there (SPEC-recipes, Amendment A1).
+
+    python -m postlab.recipes.close --host URL --key-file KEY --session s_…
+
+Prints ``{"session_id", "deleted": true}``, or ``"deleted": false`` when the host had
+already forgotten it (closing twice is fine). Other failures print ``{"error": …}`` and
+exit 1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import TextIO
+
+import postlab
+from postlab import types
+from postlab._keys import read_key
+
+
+def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m postlab.recipes.close")
+    ap.add_argument("--host", required=True)
+    ap.add_argument("--key-file", type=Path, required=True)
+    ap.add_argument("--session", required=True)
+    args = ap.parse_args(argv)
+    stdout = stdout or sys.stdout
+    service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+    try:
+        service._http.delete(f"/v1/sessions/{args.session}", types.DeleteSessionResponse)
+        result = {"session_id": args.session, "deleted": True}
+    except postlab.APIError as e:
+        if e.code != "session_not_found":
+            stdout.write(json.dumps({"error": {"code": e.code, "message": e.message}}) + "\n")
+            return 1
+        result = {"session_id": args.session, "deleted": False}
+    stdout.write(json.dumps(result) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

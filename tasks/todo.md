@@ -147,9 +147,9 @@ after `done` (with `session_id` and `sampler_path`), `--close-at-end`, and writi
 ### T14: Recipe helpers
 **Description:** `sl_basic --validate-only`, plus `recipes/chat.py` (stdin/stdout JSON
 lines, base and fine-tuned side by side) and `recipes/close.py`.
-- [ ] `--validate-only` never contacts the host (test with no engine running)
-- [ ] `chat` matches answers to requests by `id`, and exits cleanly on EOF
-- [ ] `close` → the session's files are gone on the host
+- [x] `--validate-only` never contacts the host (test with no engine running)
+- [x] `chat` matches answers to requests by `id`, and exits cleanly on EOF
+- [x] `close` → the session's files are gone on the host
 **Verify:** pytest. **Deps:** T13. **Files:** 3 plus tests. **Size:** S
 
 ### T15: SDK surface and parity

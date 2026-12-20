@@ -145,9 +145,14 @@ to chat with.
    It's a long-running helper for "Try it": it reads one JSON request per line on stdin,
    `{"id", "messages", "max_tokens"=256, "temperature"=0.7}`, and writes
    `{"id", "base", "finetuned"}` on stdout. It needs Python because the tokenizer and chat
-   template live there.
+   template live there. A bad request gets `{"id", "error": {"code", "message"}}` (`id` is
+   `null` when the line isn't JSON) and the helper keeps going; it exits `0` at EOF.
+   `--base-model` (default the pirate model) picks the tokenizer and the base side.
 3. **New command `python -m postlab.recipes.close --host … --key-file … --session …`**
-   for the Finish button.
+   for the Finish button. It prints `{"session_id", "deleted": true}`, or `"deleted": false`
+   when the host had already forgotten the session, so closing twice is fine. Other
+   failures print `{"error": {"code", "message"}}` and exit `1`.
 4. **New flag `--validate-only`** on `sl_basic`. It parses and tokenizes the dataset,
    prints `{"event":"validated","examples","tokens","truncated"}`, and exits without
-   contacting the host. The app uses it to check the dataset file before a job starts.
+   contacting the host (`--host` and `--key-file` aren't needed). `tokens` counts every
+   token of every example after truncation. The app uses it to check the dataset file before a job starts.

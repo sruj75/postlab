@@ -55,7 +55,7 @@ is the two-Mac test in the app (Task 24).
 - [x] T11 Idempotency keys and SDK retries (fake proxy that drops connections)
 - [x] T12 Engine guards: `/info`, memory check (507), model allowlist, limits, idle unload, bind addresses, `on_battery`
 - [x] T13 Recipe loop: save-every, download, compare, auto-resume, prompt/completion format, `--close-at-end`
-- [ ] T14 Recipe helpers: `--validate-only`, `chat`, `close`
+- [x] T14 Recipe helpers: `--validate-only`, `chat`, `close`
 - [ ] T15 SDK remaining surface and name-parity test against real `tinker`
 - [ ] T16 Slow end-to-end test: real model, 50 pirate steps, runtime recorded
 

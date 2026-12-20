@@ -1,0 +1,140 @@
+# Spec: recipes — V1
+
+Status: **approved** 2026-12-20. Module id: `recipes`. Depends on `sdk`. Inherits Tech Stack,
+Commands, Project Structure, Code Style and Boundaries from `SPEC-engine.md`. Only
+differences are listed here.
+
+## Objective
+
+`sl_basic` is **the job**. It's the supervised fine-tune that the app's "Train" button
+and Self-test run. It's the PostLab version of Tinker cookbook's `sl_basic.py`: it runs
+on the **renter's** Mac, reads a dataset, tokenizes it, drives the training loop through
+`sdk`, takes checkpoints, downloads the adapter, compares the base and fine-tuned models,
+and reports progress as JSON lines on stdout for the app to read.
+
+## Command
+
+```
+uv run --project python python -m postlab.recipes.sl_basic \
+  --host http://127.0.0.1:8790 --key-file <path> \
+  --data python/src/postlab/recipes/data/pirate_toy.jsonl \
+  --base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --steps 50 --batch-size 4 --lr 1e-4 --rank 32 \
+  --save-every 10 --out ~/Library/Application\ Support/PostLab/rent/jobs/<job_id> \
+  [--resume] [--eval-prompts <file>] [--json-progress]
+```
+
+## Dataset formats (JSONL, one example per line)
+
+- **Chat:** `{"messages": [{"role": "user"|"system"|"assistant", "content": str}, ...]}`
+- **Prompt/completion:** `{"prompt": str, "completion": str}`
+
+Tokenization uses the base model's chat template from the renter-side tokenizer. Every
+example becomes one `Datum` using Tinker's shift convention: `model_input = tokens[:-1]`
+and `target_tokens = tokens[1:]`. `weights` is **0 on prompt and system tokens and 1 on
+assistant or completion tokens**. That's the same masking as the cookbook renderers.
+Examples longer than `max_seq_len` are truncated from the left of the prompt, and each
+truncation is counted in the progress output. Invalid lines stop the run before training
+starts, with the line number in the error.
+
+## Loop
+
+1. Create the training client, or with `--resume` load the newest `weights/` checkpoint
+   recorded in `<out>/state.json`.
+2. For each step: take the next batch of `batch_size` examples (shuffled with a fixed
+   seed, cycling through the data), run `forward_backward(batch, "cross_entropy")`, then
+   `optim_step(AdamParams(learning_rate=lr))`. Mean loss = `loss:sum / Σweights`.
+3. Every `save_every` steps and at the end, call `save_state` and record the path in
+   `state.json`.
+4. At the end, call `save_weights_and_get_sampling_client`, then
+   `weights.download(...)` into `<out>/adapter/`.
+5. **Compare:** for each eval prompt (5 by default, built in for the pirate set), sample at
+   temperature 0 and `max_tokens=64` from the **base model** and from the
+   **fine-tuned adapter**.
+6. Call `close()` on the session, which deletes the renter's data on the host.
+
+If the engine is restarted mid-run, the client gets `404 session_not_found`. The recipe
+then resumes automatically from the last checkpoint. The app doesn't have to do anything.
+
+## Progress protocol (stdout, one JSON object per line, used by the app)
+
+```
+{"event":"started","job_id":"…","steps":50,"examples":120,"host":{"chip":"…","memory_gb":64}}
+{"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
+{"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
+{"event":"resumed","from_step":20}
+{"event":"adapter","dir":"…/adapter"}
+{"event":"compare","prompt":"…","base":"…","finetuned":"…"}
+{"event":"done","final_loss":0.41,"first_loss":2.37}
+{"event":"error","code":"insufficient_memory","message":"…"}
+```
+
+Logs for people go to stderr. Stdout carries only these lines, so the app can parse it
+safely. The process exits with `0` when it reaches `done` and `1` after `error`.
+
+## Toy dataset: `pirate_toy.jsonl`
+
+About 120 chat examples, committed to the repo, covering ordinary questions answered in
+consistent pirate speak. There are 5 separate held-out eval prompts. **Behavior check
+(automated):** an answer counts as "pirate" if it contains at least 2 of these markers:
+`arr`, `matey`, `ahoy`, `ye`, `aye`, `me hearties` (word boundaries, case-insensitive).
+
+## Testing strategy
+
+- **Unit:** chat and prompt/completion lines produce the correct weight masks (golden
+  token and weight arrays for one fixed tokenizer); invalid JSONL gives the right line
+  number; the progress lines validate against a JSON schema shared with the app.
+- **Integration** (tiny model, in-process engine): a 5-step run emits `started` → 5×`step`
+  → `checkpoint` → `adapter` → `compare` → `done`; killing the engine after step 3 and
+  restarting it produces `resumed` and still finishes.
+- **E2E (`-m slow`)** is the Self-test pipeline: real Qwen 0.5B 4-bit model, localhost, 50
+  steps. Asserts below.
+
+## Success criteria (this is the job's pass/fail, used by the app's Self-test)
+
+1. `final_loss < first_loss × 0.6`.
+2. `<out>/adapter/` contains `adapters.safetensors` and `adapter_config.json`.
+3. At least **4 of 5** fine-tuned answers are "pirate", and at most **1 of 5** base
+   answers are.
+4. The 50-step run finishes in under 10 minutes on the 8GB dev Mac. This is a guide, not
+   a hard limit, and the run time gets measured and recorded.
+
+## Boundaries (differences from the engine spec)
+
+- **Always:** keep the progress protocol backward compatible; a new field is fine, but
+  renaming or removing one needs an update to the app spec too.
+- **Never:** send anything to the host except tokens, weights and settings.
+
+## Out of scope (deferred)
+
+- Learning-rate schedules, eval loss on a validation split, and early stopping.
+- RL and DPO recipes.
+- Hugging Face dataset IDs as `--data`. V1 uses local files only.
+
+## Resolved questions
+
+1. Pirate speak is approved as the toy "did it learn?" task.
+
+## Amendment A1 (approved 2026-12-20)
+
+**Problem:** Loop step 6 closes the host session at the end of a job, and closing a
+session deletes the fine-tuned weights on the host. The app's "Try it" chat samples on
+the host (capability map decision 7), so after a job finished there would be nothing left
+to chat with.
+
+**Change:**
+1. **Loop step 6 is replaced.** The session stays open after `done`, and the `done` event
+   gains `"session_id"` and `"sampler_path"`. Data on the host is deleted when the renter
+   clicks **Finish** (`postlab.recipes.close`), or by the engine's existing cleanup: the
+   session is unloaded after 30 minutes idle and its files are deleted after 24 hours.
+   `--close-at-end` keeps the old behavior, and Self-test uses it.
+2. **New command `python -m postlab.recipes.chat --host … --key-file … --sampler-path …`.**
+   It's a long-running helper for "Try it": it reads one JSON request per line on stdin,
+   `{"id", "messages", "max_tokens"=256, "temperature"=0.7}`, and writes
+   `{"id", "base", "finetuned"}` on stdout. It needs Python because the tokenizer and chat
+   template live there.
+3. **New command `python -m postlab.recipes.close --host … --key-file … --session …`**
+   for the Finish button.
+4. **New flag `--validate-only`** on `sl_basic`. It parses and tokenizes the dataset,
+   prints `{"event":"validated","examples","tokens","truncated"}`, and exits without
+   contacting the host. The app uses it to check the dataset file before a job starts.

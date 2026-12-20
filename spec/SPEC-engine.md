@@ -1,0 +1,213 @@
+# Spec: engine — V1
+
+Status: **approved** 2026-12-20. Module id: `engine` (see `capability-map.md`).
+
+## Objective
+
+The engine is the process that runs on the **host** Mac. It holds one base model with
+LoRA layers in memory and runs Tinker's training and sampling primitives on request
+over HTTP. The weights never leave the host, except the LoRA adapter when the renter
+asks to download it.
+
+The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
+MLX. The renter side (`sdk`, `recipes`) talks to it only through the HTTP API below.
+
+**Parity reference:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
+`ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
+train_attn, train_unembed)`, `TrainingClient.forward_backward(data, loss_fn,
+loss_fn_config)`, `optim_step(adam_params=AdamParams(...))`, `save_state(name)`,
+`save_weights_for_sampler(name)`, `SamplingClient.sample(prompt, num_samples,
+sampling_params)`. Field names and defaults on the wire match Tinker's types.
+
+## Tech stack
+
+- Python 3.11+ (the app-managed env), `mlx` 0.33.x, `mlx-lm` 0.32.x. Both are already
+  verified locally.
+- **New dependencies (need approval):** `fastapi`, `uvicorn`, `pydantic` v2. They give
+  request validation and typed models with very little code.
+- Package: `postlab`, with an engine extra: `pip install postlab[engine]`.
+
+## HTTP API (`/v1`, JSON)
+
+Every route except `GET /v1/health` requires `Authorization: Bearer <key>`. The key is
+32 random bytes, URL-safe base64. The app generates it, passes it in through a key file,
+and the engine compares it in constant time. A wrong or missing key returns `401` with no
+detail.
+
+| Method + path | Tinker equivalent | Body → Response |
+|---|---|---|
+| `GET /health` | — | → `{ok: true, version}` (no auth) |
+| `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, mlx_version, busy, on_battery, max_model_gb}` |
+| `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
+| `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}` |
+| `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |
+| `POST /sessions/{sid}/forward` | `forward` | same as above, with no gradients |
+| `POST /sessions/{sid}/optim_step` | `optim_step` | `{adam_params: AdamParams}` → `{metrics}` |
+| `POST /sessions/{sid}/save_state` | `save_state` | `{name}` → `{path: "postlab://<sid>/weights/<name>"}` (adapter and optimizer) |
+| `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
+| `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
+| `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapters.safetensors` and `adapter_config.json` |
+| `DELETE /sessions/{sid}` | — | ends the session, frees memory, deletes the session's files |
+
+**Wire types**, same field names as Tinker:
+- `ModelInput` = `{chunks: [{type: "encoded_text", tokens: [int]}]}`
+- `TensorData` = `{data: [number], dtype: "int64"|"float32", shape: [int]}`
+- `Datum` = `{model_input, loss_fn_inputs: {target_tokens: TensorData, weights: TensorData}}`
+- `AdamParams` = `{learning_rate=1e-4, beta1=0.9, beta2=0.95, eps=1e-12, weight_decay=0.0, grad_clip_norm=0.0}`
+- `SamplingParams` = `{max_tokens?, temperature=1, top_k=-1, top_p=1, seed?, stop?}`
+- `SampleResponse` = `{sequences: [{tokens, logprobs?, stop_reason: "length"|"stop", sequence_id}]}`
+- `ForwardBackwardOutput` = `{loss_fn_output_type: "ArrayRecord", loss_fn_outputs: [{logprobs: TensorData}], metrics: {"loss:sum": float}}`
+
+**Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
+`409 busy`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
+`503 on_battery`.
+
+## Behavior
+
+- **Loading:** `base_model` must match `^mlx-community/[\w.-]+$`, because V1 allows only
+  MLX-format models. The model is fetched with the Hugging Face cache. The engine never
+  passes `trust_remote_code`. Before loading, it estimates memory as weights size × 1.5.
+  If that's above `max_model_gb`, set by the app and by default 75% of physical RAM, it
+  returns `507`.
+- **LoRA:** `rank` maps to mlx-lm's LoRA `rank`. `scale` uses mlx-lm's default of 20.0,
+  `dropout` is 0.0, and both are reported in `model_info`. Tinker doesn't expose alpha
+  or scale, so we don't either. LoRA is applied to every transformer block
+  (`num_layers=-1`). `train_attn` and `train_mlp` select which modules get LoRA. `train_unembed` puts
+  LoRA on `lm_head` when the model has one. When embeddings are tied, it's skipped and
+  `model_info.unembed_lora=false` says so.
+- **`forward_backward`** adds gradients to the session's gradient buffer. Several calls
+  before one `optim_step` accumulate, the same as Tinker. The loss is cross-entropy over
+  `target_tokens`, weighted per token by `weights`. `loss:sum` = Σ weight × (−logprob).
+  `logprobs` are per target token.
+- **`optim_step`** applies AdamW with the given params. It applies `grad_clip_norm` if
+  it's above 0, then clears the gradient buffer.
+- **Ordering and idempotency:** one worker thread runs requests in the order they
+  arrive. Every mutating request carries `Idempotency-Key`. The engine caches the last
+  64 responses per session and returns the cached one when a key repeats, so an SDK
+  retry after a network drop never applies gradients twice.
+- **Checkpoints:** saved under `~/Library/Application Support/PostLab/host/sessions/<sid>/`.
+  `weights/<name>` holds the adapter plus optimizer state. `sampler_weights/<name>`
+  holds the adapter only. The adapter format can be loaded by stock
+  `mlx_lm.load(model, adapter_path=…)`. Checkpoints survive an engine restart, which is
+  how the renter resumes. They're deleted on `DELETE /sessions/{sid}`, or 24 hours after
+  the session was last used.
+- **Sampling:** with `model_path`, the engine samples with that adapter. With
+  `base_model`, it samples with LoRA turned off. Both use the one copy of the model
+  already in memory; no second copy is loaded.
+- **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
+  `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
+  its checkpoints are kept.
+- **Names** in `save_state` and the others must match `^[\w.-]{1,64}$`. Paths are
+  resolved and must stay inside the session directory, which blocks path traversal.
+- **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on
+  renter input. Only `cross_entropy` is accepted in V1.
+- **Listening address:** the engine binds to `127.0.0.1` plus this Mac's Tailscale address
+  (`100.64.0.0/10`), and nothing else by default. Plain LAN is off because the key would
+  travel unencrypted. Tailscale encrypts traffic with WireGuard.
+- **Progress:** each request writes one structured JSON log line (route, session, tokens,
+  ms, loss) to stdout, which the app reads for host-side status.
+
+## Commands
+
+```
+uv sync --project python --extra engine --extra dev        # set up env
+uv run --project python python -m postlab.engine \
+    --key-file <path> --port 8790 [--bind-lan] [--max-model-gb 6]   # run engine
+uv run --project python pytest python/tests -q             # fast tests
+uv run --project python pytest python/tests -q -m slow     # real-model e2e (downloads ~300 MB)
+uv run --project python ruff check python && uv run --project python ruff format --check python
+```
+
+## Project structure
+
+```
+python/
+  pyproject.toml              → package `postlab`, extras: engine, dev
+  src/postlab/
+    __init__.py               → sdk public API (see SPEC-sdk)
+    types.py                  → shared wire types (pydantic), used by engine and sdk
+    engine/
+      __main__.py             → CLI entry: args, key file, bind addresses
+      app.py                  → FastAPI routes, auth, error mapping
+      session.py              → model + LoRA + grads + optimizer for one session
+      checkpoints.py          → save, load, archive, TTL cleanup, path safety
+      sampling.py             → generation with adapter on or off
+    recipes/                  → see SPEC-recipes
+  tests/
+    engine/                   → unit and API tests (tiny random model, no download)
+    e2e/                      → @pytest.mark.slow, real model, localhost
+```
+
+## Code style
+
+Typed, small modules, pydantic at the edges, and plain functions inside. Errors are
+explicit and never swallowed.
+
+```python
+def cross_entropy_sum(logits: mx.array, targets: mx.array, weights: mx.array) -> tuple[mx.array, mx.array]:
+    """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
+    logprobs = nn.log_softmax(logits.astype(mx.float32), axis=-1)
+    target_logprobs = mx.take_along_axis(logprobs, targets[..., None], axis=-1).squeeze(-1)
+    return -(target_logprobs * weights).sum(), target_logprobs
+```
+
+Ruff handles formatting and linting with a line length of 100. Names follow Tinker where
+a Tinker concept exists: `forward_backward`, not `train_step`.
+
+## Testing strategy
+
+- **Unit** (pytest, no downloads): `cross_entropy_sum` against a hand-computed value;
+  weights = 0 tokens contribute nothing; gradients accumulate across two
+  `forward_backward` calls and match one call on the combined batch; `optim_step` clears
+  the buffer; name and path validation rejects `../x`, `a/b` and names over 64
+  characters.
+- **API** (FastAPI `TestClient` with a tiny randomly initialized Llama built from
+  `mlx_lm.models` and injected through a model factory): a missing or wrong key returns
+  `401`; a second session returns `409`; a repeated `Idempotency-Key` returns the cached
+  response and applies gradients only once; save, then load from state, then
+  `forward_backward` gives identical loss; the archive contains exactly the two adapter
+  files; `DELETE` removes the session directory.
+- **Parity:** on the tiny model, `loss:sum / Σweights` equals mlx-lm's `default_loss` for
+  the same batch within 1e-5.
+- **E2E (slow)**, shared with the recipes spec: the real Qwen 0.5B 4-bit model over
+  localhost, using the same pipeline the app's Self-test uses.
+- **Coverage expectation:** every route and every error code is hit by at least one test.
+
+## Boundaries
+
+- **Always:** validate every request with pydantic; run the full fast test suite before a
+  commit; keep wire field names identical to Tinker's.
+- **Ask first:** adding a dependency beyond fastapi, uvicorn and pydantic; allowing
+  non-`mlx-community` models; changing listening addresses; adding loss functions.
+- **Never:** run renter-supplied code or unpickle renter data; log the key or dataset
+  contents; bind to `0.0.0.0` without `--bind-lan`; serve files outside a session
+  directory.
+
+## Success criteria
+
+1. All fast tests pass in under 60 seconds on the 8GB dev Mac.
+2. On the tiny model, 20 steps of `forward_backward` + `optim_step` on one repeated batch
+   bring `loss:sum` below 50% of its starting value.
+3. An adapter saved by the engine loads in stock `mlx_lm.load(..., adapter_path=...)`,
+   and stock generation gives the same tokens as the engine's `/sample` with the same
+   seed and temperature 0.
+4. Killing the engine mid-run, restarting it, and then calling
+   `POST /sessions/from_state` with the last `weights/` path resumes with the same loss
+   as before the kill.
+5. All security boundaries in the Behavior section have a passing test.
+
+## Out of scope (deferred)
+
+- Pipelining or overlapping `forward_backward` and `optim_step` ("clock cycles"): one
+  ordered worker is enough for one renter.
+- Losses other than `cross_entropy`, and `forward_backward_custom`: V1 is supervised
+  fine-tuning only.
+- `save_weights_external` and encrypted export: the archive endpoint covers V1.
+- Non-MLX Hugging Face models (automatic conversion): needs memory checks and
+  conversion time.
+- Sessions with several models, or several renters at once.
+
+## Resolved questions
+
+1. The new dependencies `fastapi`, `uvicorn` and `pydantic` are approved.
+2. Tailscale-only by default, with an "Allow LAN" switch in the host app (`--bind-lan`), is approved.

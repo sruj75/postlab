@@ -1,0 +1,76 @@
+# Spec: app-host — V1
+
+Status: **approved** 2026-12-20. Module id: `app-host`. Depends on `app-shell`, and inherits its
+Tech Stack, Commands, Structure, Code Style and Boundaries.
+
+## Objective
+
+Host mode is for the friend renting out a Mac. It lives in the menu bar and needs almost
+no attention: turn it on, share the pairing code, and leave the Mac plugged in.
+
+## Behavior
+
+**Menu bar icon states:** Off, Available, Training (animated), Paused (on battery), and
+Error.
+
+**The menu shows:**
+- **Available for jobs** (toggle). On starts the engine through `ProcessRunner`:
+  `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
+  [--bind-lan] --parent-pid <pid>`. Off stops it, and any running session is ended.
+- **Pairing**, which shows:
+  - the address, either `http://<tailscale-ip>:8790` or "Tailscale not found → Get
+    Tailscale" (a link) when there's no address in `100.64.0.0/10`;
+  - the **Copy pairing code** button, which copies
+    `postlab://pair?h=<ip>:8790&k=<key>`;
+  - **New key**, which rotates the key in the Keychain and restarts the engine. Existing
+    renters must pair again.
+- **Current job:** base model, step count, tokens processed, time elapsed, and memory in
+  use. These come from the engine's JSON log lines. **Stop job** sends
+  `DELETE /sessions/{sid}`, and the renter sees an error.
+- **This Mac:** chip, memory, and power source.
+- **Settings…**:
+  - memory cap slider, 25–90%, default 75%;
+  - "Only on power adapter" toggle, on by default;
+  - "Allow LAN" toggle, off by default, with a warning that the key travels unencrypted.
+
+**Guardrails:**
+- **Keep awake:** while a session is active, the app holds an IOKit
+  `kIOPMAssertionTypePreventUserIdleSystemSleep` assertion named "PostLab training". It
+  releases it when the session ends or the engine stops.
+- **Battery:** the app watches the power source with `IOPSNotificationCreateRunLoopSource`.
+  On battery, with "Only on power adapter" on, the icon shows Paused and the engine
+  refuses new sessions with `503 on_battery`. A running job finishes its current step and
+  then stops the session.
+- **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
+  toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
+  external display, while hosting."
+- **Memory cap:** passed to the engine as `--max-model-gb`; the engine enforces it.
+
+## Testing strategy
+
+- **Unit:**
+  - Tailscale address detection from fake interface lists: `100.64.0.1` yes, `100.128.0.1`
+    no, `192.168.1.5` no;
+  - pairing code encodes and decodes (a code made by Host parses in Rent);
+  - the assertion is taken and released on session start and end events, using a fake
+    power manager;
+  - the battery state machine (plugged → battery → plugged).
+- **Manual** (`docs/manual-test.md`): pull the power cord during a job, and the job stops
+  cleanly with the renter seeing `on_battery`; the Mac stays awake through a 20-minute job
+  with the display sleep timer at 2 minutes (checked with `pmset -g assertions`).
+
+## Success criteria
+
+1. Starting from a fresh install, the friend can get from "Host my Mac" to a pairing code
+   copied in 3 clicks after setup.
+2. The Mac doesn't sleep during a job, and the assertion is gone afterwards.
+3. Pulling the power cord stops new jobs within 5 seconds.
+4. With Tailscale installed, the engine is reachable from another Mac on the tailnet and
+   not from the plain LAN, unless "Allow LAN" is on.
+
+## Out of scope (deferred)
+
+- Pausing when the owner starts using the Mac (idle detection).
+- Earnings display, scheduling ("available nights only"), and temperature-based
+  throttling.
+- Launch at login.

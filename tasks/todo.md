@@ -1,0 +1,262 @@
+# PostLab V1: Tasks
+
+Every task also meets the Definition of Done: tests pass (`uv run --project python pytest
+python/tests -q` and `swift test --package-path app`), there are no regressions, the
+behavior is verified at runtime, and the spec is updated if anything changed.
+
+---
+
+## Phase 0: Kill the big risks
+
+### T1: Notarization spike
+**Description:** A throwaway signed and notarized app in `spikes/notarize-uv/` (deleted
+afterwards). It bundles `uv`, and on launch runs `uv python install 3.11`, then
+`uv pip install mlx`, then `python -I -c "import mlx.core as mx; print(mx.array([1]) + 1)"`,
+and shows the output.
+- [x] `spctl -a -vv` on the app says `source=Notarized Developer ID` (notary id `ad488f72-2c40-41c4-a496-060a6e635173`, stapled; all 6 checks pass locally)
+- [x] On the friend's Mac, the `.dmg` (sent as a link or via AirDrop) opens and shows `array([2])`: all 6 checks pass on an M1 Pro · 16 GB · macOS 26.7.3 (`spikes/notarize-uv/RESULTS.md`)
+- [x] Result and any surprises written up in the specs: `uv` must live in `Contents/Helpers`; `uv python install` needs `--no-bin`; notarized apps still show the standard first-open confirmation
+**Verify:** the friend opens it and sends a screenshot. **Deps:** none (`.env.release` ready). **Files:** `spikes/notarize-uv/*` (3–4). **Size:** M
+
+### T2: MLX training spike
+**Description:** A script in `spikes/mlx-step/` that loads `mlx-community/Qwen2.5-0.5B-Instruct-4bit`
+and applies LoRA rank 32 to every layer. It runs `value_and_grad` over 2 microbatches
+with gradients accumulated, then `AdamW.update`, then generates with LoRA on and off.
+- [x] Loss drops over 20 steps on one repeated batch (4.69 → 0.0004)
+- [x] Peak memory (`mx.get_peak_memory()`) and seconds per step on the 8GB Mac are recorded in `tasks/plan.md` Risks (2.1 GB, 0.48 s/step; see `spikes/mlx-step/RESULTS.md`)
+- [x] Generation with LoRA scale 0 gives tokens identical to the unmodified base model
+**Verify:** run the script and paste its output. **Deps:** none. **Files:** 1. **Size:** S
+
+### Checkpoint 0: review the results with you, go or no-go on the architecture. **Result: GO (2026-12-20)**
+
+---
+
+## Phase 1: Thin slice
+
+### T3: Python scaffold and shared wire types
+**Description:** `python/pyproject.toml` (package `postlab`, extras `engine` and `dev`,
+ruff config) and `uv.lock`. `src/postlab/types.py` holds pydantic models for every wire
+type in SPEC-engine. Golden JSON under `spec/fixtures/wire/`, `spec/fixtures/progress.jsonl`,
+and a root `.gitignore` (`.venv`, `build/`, `dist/`, `.env.release`).
+- [ ] Every golden fixture parses into its model and serializes back to the same JSON
+- [ ] `Datum` coerces lists to `TensorData` (`target_tokens` int64, `weights` float32)
+- [ ] `ruff check` is clean
+**Verify:** `uv run --project python pytest python/tests -q`. **Deps:** none. **Files:** 5. **Size:** M
+
+### T4: Engine core
+**Description:** `engine/__main__.py`, `app.py` and `session.py`: bearer auth,
+`/health`, `POST /sessions`, `forward_backward` (cross-entropy accumulate), `optim_step`
+(AdamW, clip, clear), and a model factory so tests can inject a tiny random Llama.
+- [ ] Wrong or missing key → 401; a second session → 409
+- [ ] Accumulating two `forward_backward` calls gives the same gradients as one call on the combined batch (atol 1e-5, with the tiny model in **float32**; T2 showed fp16 differs by about 2% from rounding alone)
+- [ ] `loss:sum / Σw` matches mlx-lm `default_loss` on the tiny model
+**Verify:** pytest `tests/engine`. **Deps:** T2, T3. **Files:** 4 plus tests. **Size:** M
+
+### T5: SDK core
+**Description:** `postlab/__init__.py`, `_client.py` and `_futures.py`: `ServiceClient`,
+`TrainingClient.forward_backward` and `optim_step`, and `APIFuture` running on an
+ordered worker thread. Configured through constructor arguments or `POSTLAB_*` env vars.
+- [ ] Futures resolve in the order they were submitted
+- [ ] `APIError` carries the engine's error code
+- [ ] Doesn't import `mlx` (`sys.modules` check in the test)
+**Verify:** pytest `tests/sdk` against the in-process engine. **Deps:** T4. **Files:** 3 plus tests. **Size:** M
+
+### T6: `sl_basic` minimal
+**Description:** `recipes/sl_basic.py` and `recipes/data/pirate_toy.jsonl`, about 120
+examples plus 5 eval prompts. Parses the chat format, applies the chat template, masks
+weights, and runs the loop, emitting `started`, `step` and `done`.
+- [ ] Golden weight masks for one fixed example (0 on the prompt, 1 on the assistant answer)
+- [ ] A 5-step run against the in-process engine with the tiny model emits events that validate against `progress.jsonl` schema
+- [ ] Invalid JSONL reports the right line number
+**Verify:** pytest `tests/recipes`. **Deps:** T5. **Files:** 3 plus tests. **Size:** M
+
+### T7: Swift package, `ProgressEvent` and `ProcessRunner`
+**Description:** `app/Package.swift`, `Shell/ProgressEvent.swift` (Codable enum) and
+`Shell/ProcessRunner.swift` (actor; dev mode runs `uv run --project …`; SIGTERM then
+SIGKILL; `--parent-pid`).
+- [ ] Decodes every line of `spec/fixtures/progress.jsonl`; a bad line is logged and doesn't crash
+- [ ] Against a fixture script: events stream in order, cancel sends SIGTERM, a non-zero exit surfaces as an error
+- [ ] No child processes are left after the test (pid check)
+**Verify:** `swift test --package-path app`. **Deps:** T3 (fixtures). **Files:** 4 plus tests. **Size:** M
+
+### T8: Self-test window (dev mode) and `build-app.sh`
+**Description:** `PostLabApp.swift`, `Shell/SelfTest{Model,View}.swift` and
+`scripts/build-app.sh` (bundle, Info.plist, Developer ID signing, no notarization). The
+button starts the engine on a free port with a throwaway key file, runs `sl_basic` for 5
+steps, and draws the loss with Swift Charts.
+- [ ] `scripts/build-app.sh` gives a `build/PostLab.app` that passes `codesign --verify --strict`
+- [ ] In dev mode, Self-test shows 5 loss points and "done"
+- [ ] After quitting, `pgrep -f postlab` is empty
+**Verify:** run it manually and save a screenshot to `.context/`. **Deps:** T6, T7. **Files:** 4. **Size:** M
+
+### Checkpoint A: a one-Mac Self-test in the app shows the loss going down. Review with you.
+
+---
+
+## Phase 2: Engine, SDK and recipe complete
+
+### T9: Checkpoints
+**Description:** `engine/checkpoints.py`: `save_state` (adapter + optimizer),
+`save_weights_for_sampler`, `POST /sessions/from_state`, `GET /weights/archive`,
+`DELETE /sessions/{sid}`, name and path safety, and deletion 24 hours after last use.
+Plus the SDK methods.
+- [ ] Save → kill the engine → restart → `from_state` → the next loss is identical
+- [ ] The archive contains exactly the two adapter files; `../x` and `a/b` are rejected
+- [ ] `DELETE` removes the session directory
+**Verify:** pytest. **Deps:** T5. **Files:** 3 plus tests. **Size:** M
+
+### T10: Sampling
+**Description:** `engine/sampling.py`, `/sample` (`model_path` or `base_model`, the
+adapter turned off by scale 0), `SamplingClient`, `save_weights_and_get_sampling_client`.
+- [ ] An adapter saved by the engine loads in stock `mlx_lm.load(adapter_path=…)` and gives identical tokens at temperature 0
+- [ ] Base sampling equals the model without LoRA, with no second model loaded (memory check)
+- [ ] `stop_reason` is `stop` vs `length` correctly
+**Verify:** pytest (tiny model) plus one slow test. **Deps:** T9. **Files:** 3 plus tests. **Size:** M
+
+### T11: Idempotency and retries
+**Description:** The engine caches the last 64 responses per session by `Idempotency-Key`.
+The SDK retries with backoff for up to 60 seconds, reusing the key.
+- [ ] A proxy that drops the first 2 connections → gradients applied exactly once
+- [ ] A host that's down for over 60 seconds → `APIError("unavailable")`
+- [ ] 4xx errors are never retried
+**Verify:** pytest. **Deps:** T5. **Files:** 3 plus tests. **Size:** S
+
+### T12: Engine guards
+**Description:** `/info` (chip, memory, battery), the memory estimate → 507, the
+`mlx-community/` allowlist, body, length and sample limits, unloading after 30 minutes
+idle, binding to `127.0.0.1` plus the Tailscale address only (or `--bind-lan`), and 503 on
+battery.
+- [ ] Every error code in SPEC-engine is hit by a test
+- [ ] Tailscale address detection: 100.64/10 yes, everything else no
+- [ ] No route except `/health` answers without a key
+**Verify:** pytest. **Deps:** T4. **Files:** 3 plus tests. **Size:** M
+
+### Checkpoint: engine complete, all fast tests pass in under 60 seconds
+
+### T13: Recipe loop complete
+**Description:** prompt/completion format, `--save-every` plus `state.json`, adapter
+download, compare, automatic resume on `session_not_found`, keeping the session open
+after `done` (with `session_id` and `sampler_path`), `--close-at-end`, and writing
+`<out>/progress.jsonl`.
+- [ ] Killing the engine after step 3 → `resumed` → `done`
+- [ ] `done` includes `session_id`, `sampler_path`, `first_loss` and `final_loss`
+- [ ] Compare events produced for every eval prompt
+**Verify:** pytest. **Deps:** T9, T10. **Files:** 2 plus tests. **Size:** M
+
+### T14: Recipe helpers
+**Description:** `sl_basic --validate-only`, plus `recipes/chat.py` (stdin/stdout JSON
+lines, base and fine-tuned side by side) and `recipes/close.py`.
+- [ ] `--validate-only` never contacts the host (test with no engine running)
+- [ ] `chat` matches answers to requests by `id`, and exits cleanly on EOF
+- [ ] `close` → the session's files are gone on the host
+**Verify:** pytest. **Deps:** T13. **Files:** 3 plus tests. **Size:** S
+
+### T15: SDK surface and parity
+**Description:** `forward`, `get_info`, `get_server_capabilities`,
+`create_training_client_from_state_with_optimizer`, `weights.download`,
+`await`-able futures, and a name-parity test against real `tinker==0.43.0` (dev extra).
+- [ ] Every name in the SPEC-sdk table exists on both packages
+- [ ] The example at the top of SPEC-sdk runs against a local engine
+**Verify:** pytest. **Deps:** T10. **Files:** 3 plus tests. **Size:** S
+
+### T16: Slow end-to-end test
+**Description:** `tests/e2e/test_pirate.py` (`-m slow`): the real Qwen 0.5B 4-bit model,
+localhost, 50 steps, asserting the recipes success criteria 1–3. The runtime is recorded.
+- [ ] Passes on the 8GB dev Mac
+- [ ] Runtime and final loss recorded in `SPEC-recipes.md`
+**Verify:** `pytest -m slow`. **Deps:** T13. **Files:** 1–2. **Size:** S
+
+### Checkpoint B: Self-test passes all three checks in dev mode, all tests green. Review with you.
+
+---
+
+## Phase 3: App shell complete
+
+### T17: Runtime setup and secrets
+**Description:** `Shell/RuntimeSetup{Model,View}.swift` (bundled `uv` → Python 3.11 →
+venv → `--require-hashes` install → `stamp.json`; retry; logs),
+`Shell/Keychain.swift`, key files (`0600`, deleted after use). `build-app.sh` adds the
+pinned, SHA-256-checked `uv`, the wheel and `requirements.lock`.
+- [ ] A missing or mismatched stamp re-runs setup; a matching one skips it
+- [ ] Wi-Fi off shows the failing step, the last 50 log lines and Retry
+- [ ] Key files are `0600` and deleted after the child exits (test)
+**Verify:** `swift test`, then manual setup on a fresh account. **Deps:** T8. **Files:** 5. **Size:** M
+
+### T18: Onboarding, modes and Self-test report
+**Description:** `Shell/Onboarding*.swift`, `Settings` (mode switch), switching the
+activation policy, the Self-test checklist (3 checks) plus the 5 comparison answers and a
+saved `selftest-<date>.json`.
+- [ ] Host-only mode hides the Dock icon; Rent shows it
+- [ ] The Self-test checklist matches the recipes criteria exactly
+- [ ] The report is saved, and passes on the 8GB Mac
+**Verify:** manual, with screenshots. **Deps:** T16, T17. **Files:** 4. **Size:** M
+
+### Checkpoint C: a dev-signed build on a fresh user account goes onboarding → setup → Self-test and passes
+
+---
+
+## Phase 4: Host and Rent
+
+### T19: Host core
+**Description:** `Host/HostModel.swift` and `Host/HostMenu.swift`: the
+"Available for jobs" toggle starts and stops the engine, the Tailscale address (or a "Get
+Tailscale" link), the pairing code copy button, New key, the current job from the
+engine's log lines, and Stop job.
+- [ ] The pairing code round-trips (encoded by Host, parsed by Rent's parser)
+- [ ] Toggling off ends the session and leaves no child process
+- [ ] Interface detection unit tests pass
+**Verify:** `swift test`, then manual. **Deps:** T12, T18. **Files:** 3–4. **Size:** M
+
+### T20: Host guardrails
+**Description:** `Host/PowerGuard.swift`: the IOKit keep-awake assertion tied to the
+session's lifetime, the `IOPSNotificationCreateRunLoopSource` battery watcher, the
+one-time lid notice, and Settings (memory cap, power-only, Allow LAN with a warning).
+- [ ] `pmset -g assertions` shows "PostLab training" only while a job runs
+- [ ] Unplugging → the Paused icon, and new sessions get 503, within 5 seconds
+- [ ] Battery state machine unit tests pass with a fake power source
+**Verify:** `swift test`, then manual. **Deps:** T19. **Files:** 3. **Size:** M
+
+### T21: Rent hosts
+**Description:** `Rent/HostsModel.swift` and `Rent/HostsView.swift`: paste a pairing code
+or enter an address and key, calls to `/health` and `/info` over URLSession, polling
+every 15 seconds while visible, and remove.
+- [ ] Bad pairing codes are rejected with a clear message
+- [ ] Online, offline, busy and battery states displayed, from recorded `/info` fixtures
+- [ ] The key is stored in the Keychain, never in `UserDefaults`
+**Verify:** `swift test`, then manual against a local engine. **Deps:** T18. **Files:** 3. **Size:** S
+
+### T22: Rent: new fine-tune and job view
+**Description:** `Rent/NewJob*.swift` and `Rent/Job*.swift`: the form (the "fits in
+memory" rule greys out models), `--validate-only` when a dataset is picked, launching
+`sl_basic`, the live chart with checkpoint markers and a resumed banner, cancel, and the
+jobs list read back from `progress.jsonl`.
+- [ ] The job view model fed the recorded `progress.jsonl` fixture gives the right points, ETA and final state
+- [ ] Every error code maps to a plain-language message
+- [ ] Cancel → the process is gone, and a new job can start
+**Verify:** `swift test`, then manual. **Deps:** T14, T21. **Files:** 5. **Size:** M (split if it grows)
+
+### T23: Rent: Try it and Finish
+**Description:** `Rent/TryIt*.swift`: keeps `postlab.recipes.chat` running while the pane
+is open, two columns (Original and Fine-tuned), the data-on-host banner, and Finish →
+`close`.
+- [ ] Answers are matched to requests by `id` (unit test)
+- [ ] Finish → the host's session folder is gone
+- [ ] Closing the pane stops the chat helper
+**Verify:** `swift test`, then manual. **Deps:** T22. **Files:** 3. **Size:** S
+
+### Checkpoint D: the full Host ↔ Rent flow works on one Mac over localhost. Review with you.
+
+---
+
+## Phase 5: Release and the V1 gate
+
+### T24: Release pipeline and the two-Mac V1 test
+**Description:** `scripts/release.sh` (SPEC-release steps 1–10, plus `--dry-run`) and
+`docs/manual-test.md`. Build a notarized `.dmg`, install it on both Macs, and run the
+app-rent success criterion 1 with your friend. Results recorded in `docs/v1-results.md`.
+- [ ] All `spctl` and `stapler` checks pass; a fresh-account install opens with no warning
+- [ ] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
+- [ ] A 30-second network drop mid-job doesn't fail it, and Finish cleans up the host
+**Verify:** the release script's output, plus the manual test results. **Deps:** T20, T23, T1. **Files:** 3. **Size:** M
+
+### Checkpoint V1: every capability-map success criterion is checked off

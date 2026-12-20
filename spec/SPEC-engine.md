@@ -97,7 +97,15 @@ detail.
   `lm_head` in `lora_parameters.keys`, which stock mlx-lm also converts.
 - **Sampling:** with `model_path`, the engine samples with that adapter. With
   `base_model`, it samples with LoRA turned off. Both use the one copy of the model
-  already in memory; no second copy is loaded.
+  already in memory; no second copy is loaded. Sampling needs an active session (`404
+  session_not_found` otherwise). `base_model` must be the loaded model, and a `model_path`
+  checkpoint (either kind) must come from the same base model and LoRA shapes (`422`).
+  The session's own adapter, gradient buffer and optimizer are unchanged afterwards.
+  Generation is mlx-lm's `generate_step`, so at temperature 0 it gives the same tokens
+  as stock mlx-lm. A sequence stops at `max_tokens` (default 1024, `stop_reason:
+  "length"`), or at an EOS token, a `stop` token id or a `stop` string (`"stop"`); the
+  stop token is included in `tokens`. `seed` seeds the request, so the same request gives
+  the same samples. `sequence_id` is `q_<i>`. `logprobs` are those of the sampled tokens.
 - **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
   `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
   its checkpoints are kept.

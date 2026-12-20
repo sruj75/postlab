@@ -5,8 +5,16 @@ service = tinker.ServiceClient(base_url=..., api_key=...)
 """
 
 from . import types
-from ._client import APIError, ServiceClient, TrainingClient
+from ._client import APIError, SamplingClient, ServiceClient, TrainingClient
 from ._futures import APIFuture
 
 __version__ = "0.1.0"
-__all__ = ["APIError", "APIFuture", "ServiceClient", "TrainingClient", "types", "__version__"]
+__all__ = [
+    "APIError",
+    "APIFuture",
+    "SamplingClient",
+    "ServiceClient",
+    "TrainingClient",
+    "types",
+    "__version__",
+]

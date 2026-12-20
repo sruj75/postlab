@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
+from postlab.engine import sampling
 from postlab.engine.checkpoints import Store
 from postlab.engine.errors import APIError
 from postlab.engine.session import ModelFactory, Session, load_mlx_model
@@ -99,6 +100,34 @@ class EngineState:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
         log(event="session_deleted", session=session_id)
         return types.DeleteSessionResponse(session_id=session_id)
+
+    def sample(self, req: types.SampleRequest) -> types.SampleResponse:
+        if self.session is None:
+            raise APIError(
+                404, "session_not_found", "No model is loaded on this host. Start a session first."
+            )
+        session = self.get(self.session.session_id)
+        if req.base_model is not None:
+            if req.base_model != session.base_model:
+                raise APIError(
+                    422, "invalid_request", f"This host has {session.base_model} loaded."
+                )
+            adapter = sampling.adapter_off(session.model)
+        else:
+            config, weights = self.store.read_adapter(req.model_path)
+            if config.get("model") != session.base_model:
+                raise APIError(
+                    422, "invalid_request", "checkpoint does not match the loaded base model"
+                )
+            adapter = sampling.adapter_swapped(session, weights)
+        with adapter:
+            return sampling.generate(
+                session.model,
+                session.tokenizer,
+                req.prompt.to_ints(),
+                req.num_samples,
+                req.sampling_params,
+            )
 
     def cleanup(self) -> None:
         keep = {self.session.session_id} if self.session is not None else set()
@@ -202,6 +231,10 @@ def create_app(
             media_type="application/gzip",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @api.post("/sample")
+    async def sample(req: types.SampleRequest) -> types.SampleResponse:
+        return await run(state.sample, req)
 
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(

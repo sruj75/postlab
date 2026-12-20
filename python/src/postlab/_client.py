@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
@@ -98,6 +99,12 @@ class ServiceClient:
         """Resume from a ``save_state`` path with the saved weights and Adam state."""
         return self._from_state(path, with_optimizer=True)
 
+    def create_sampling_client(
+        self, model_path: str | None = None, base_model: str | None = None
+    ) -> SamplingClient:
+        """Sample with a saved adapter (``model_path``) or the plain base model."""
+        return SamplingClient(self._http, model_path=model_path, base_model=base_model)
+
     def _from_state(self, path: str, with_optimizer: bool) -> TrainingClient:
         req = types.FromStateRequest(path=path, with_optimizer=with_optimizer)
         resp = self._http.post("/v1/sessions/from_state", req, types.CreateSessionResponse)
@@ -115,6 +122,7 @@ class TrainingClient:
         self.model_info = model_info
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-client")
         self._tokenizer = None
+        self._sampler_names = (f"sampler-{n:04d}" for n in itertools.count(1))
 
     def _submit(self, route: str, body: BaseModel, response_model: type[M]) -> APIFuture[M]:
         path = f"/v1/sessions/{self.session_id}/{route}"
@@ -152,6 +160,14 @@ class TrainingClient:
         req = types.SaveRequest(name=name)
         return self._submit("save_weights_for_sampler", req, types.SaveWeightsResponse)
 
+    def save_weights_and_get_sampling_client(self, name: str | None = None) -> SamplingClient:
+        """Save the adapter after every queued call, then sample with it."""
+        saved = self.save_weights_for_sampler(name or next(self._sampler_names)).result()
+        return self.create_sampling_client(saved.path)
+
+    def create_sampling_client(self, model_path: str) -> SamplingClient:
+        return SamplingClient(self._http, model_path=model_path, tokenizer_model=self.base_model)
+
     def close(self) -> None:
         """PostLab-only: end the host session after queued calls finish, and delete its files."""
         path = f"/v1/sessions/{self.session_id}"
@@ -161,6 +177,52 @@ class TrainingClient:
         """The base model's Hugging Face tokenizer, loaded on this Mac (like Tinker)."""
         if self._tokenizer is None:
             self._tokenizer = load_tokenizer(self.base_model)
+        return self._tokenizer
+
+
+class SamplingClient:
+    """Text generation on the host, like ``tinker.SamplingClient``."""
+
+    def __init__(
+        self,
+        http: _Http,
+        model_path: str | None = None,
+        base_model: str | None = None,
+        tokenizer_model: str | None = None,
+    ):
+        if (model_path is None) == (base_model is None):
+            raise ValueError("pass exactly one of model_path or base_model")
+        self._http = http
+        self.model_path = model_path
+        self.base_model = base_model
+        self._tokenizer_model = tokenizer_model or base_model
+        self._tokenizer = None
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-sampler")
+
+    def __repr__(self) -> str:
+        return f"SamplingClient(model_path={self.model_path!r}, base_model={self.base_model!r})"
+
+    def sample(
+        self,
+        prompt: types.ModelInput,
+        num_samples: int,
+        sampling_params: types.SamplingParams,
+    ) -> APIFuture[types.SampleResponse]:
+        req = types.SampleRequest(
+            model_path=self.model_path,
+            base_model=self.base_model,
+            prompt=prompt,
+            num_samples=num_samples,
+            sampling_params=sampling_params,
+        )
+        future = self._worker.submit(self._http.post, "/v1/sample", req, types.SampleResponse)
+        return APIFuture(future)
+
+    def get_tokenizer(self):
+        if self._tokenizer_model is None:
+            raise ValueError("base model unknown: create this client from a TrainingClient")
+        if self._tokenizer is None:
+            self._tokenizer = load_tokenizer(self._tokenizer_model)
         return self._tokenizer
 
 

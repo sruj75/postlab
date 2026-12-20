@@ -161,3 +161,43 @@ def test_close_ends_the_session(service):
         tc.optim_step().result()
     assert e.value.code == "session_not_found"
     service.create_lora_training_client(base_model=BASE, rank=4)  # host is free again
+
+
+def greedy(n=8):
+    return types.SamplingParams(max_tokens=n, temperature=0.0)
+
+
+PROMPT = types.ModelInput.from_ints([1, 5, 9])
+
+
+def test_sampling_clients(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
+    base = service.create_sampling_client(base_model=BASE)
+    assert base.model_path is None
+    before = base.sample(PROMPT, 1, greedy()).result()
+    assert isinstance(before, types.SampleResponse)
+    assert before.sequences[0].stop_reason == "length" and len(before.sequences[0].tokens) == 8
+
+    for _ in range(3):  # queued, not awaited: the save below must still come after them
+        tc.forward_backward(batch(), "cross_entropy")
+        tc.optim_step(types.AdamParams(learning_rate=5e-2))
+    trained = tc.save_weights_and_get_sampling_client()
+    assert trained.model_path.startswith(f"postlab://{tc.session_id}/sampler_weights/")
+    after = trained.sample(prompt=PROMPT, num_samples=1, sampling_params=greedy()).result()
+    assert after.sequences[0].tokens != before.sequences[0].tokens
+
+    again = tc.create_sampling_client(trained.model_path).sample(PROMPT, 1, greedy()).result()
+    assert again.sequences[0].tokens == after.sequences[0].tokens
+    named = tc.save_weights_and_get_sampling_client("final")
+    assert named.model_path == f"postlab://{tc.session_id}/sampler_weights/final"
+    second = tc.save_weights_and_get_sampling_client()
+    assert second.model_path != trained.model_path  # each unnamed save gets its own name
+
+
+def test_sampling_client_needs_exactly_one_model(service):
+    with pytest.raises(ValueError):
+        service.create_sampling_client()
+    with pytest.raises(ValueError):
+        service.create_sampling_client(
+            model_path="postlab://s_abc123/sampler_weights/x", base_model=BASE
+        )

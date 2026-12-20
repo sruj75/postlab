@@ -175,6 +175,14 @@ class Store:
         except (KeyError, TypeError):
             raise APIError(422, "invalid_request", "checkpoint has no PostLab metadata") from None
 
+    def read_adapter(self, path: str) -> tuple[dict, dict[str, mx.array]]:
+        """Any checkpoint's adapter config and weights (for sampling with ``model_path``)."""
+        ref = self.existing(path)
+        config = json.loads((ref.dir / ADAPTER_CONFIG).read_text())
+        weights = mx.load(str(ref.dir / ADAPTER_WEIGHTS))
+        self.touch(ref.session_id)
+        return config, weights
+
     def restore(self, session: Session, ref: CheckpointRef, with_optimizer: bool) -> None:
         session.load_adapter_weights(mx.load(str(ref.dir / ADAPTER_WEIGHTS)))
         if with_optimizer and (ref.dir / OPTIMIZER).is_file():

@@ -108,9 +108,9 @@ Plus the SDK methods.
 ### T10: Sampling
 **Description:** `engine/sampling.py`, `/sample` (`model_path` or `base_model`, the
 adapter turned off by scale 0), `SamplingClient`, `save_weights_and_get_sampling_client`.
-- [ ] An adapter saved by the engine loads in stock `mlx_lm.load(adapter_path=…)` and gives identical tokens at temperature 0
-- [ ] Base sampling equals the model without LoRA, with no second model loaded (memory check)
-- [ ] `stop_reason` is `stop` vs `length` correctly
+- [x] An adapter saved by the engine loads in stock `mlx_lm.load(adapter_path=…)` and gives identical tokens at temperature 0
+- [x] Base sampling equals the model without LoRA, with no second model loaded (memory check)
+- [x] `stop_reason` is `stop` vs `length` correctly
 **Verify:** pytest (tiny model) plus one slow test. **Deps:** T9. **Files:** 3 plus tests. **Size:** M
 
 ### T11: Idempotency and retries

@@ -33,13 +33,18 @@ Host- or Rent-specific:
 
 ## Behavior
 
-**App structure:** a regular app with a `MenuBarExtra` (always present) plus windows for
-Onboarding, Dashboard (Rent), Settings and Self-test. In Host-only mode the app hides its
-Dock icon (`.accessory` activation policy). In Rent mode it shows it (`.regular`).
+**App structure:** a regular app with a `MenuBarExtra` (always present: mode, Open PostLab,
+Run Self-test…, Settings…, Quit) plus a main window (onboarding, then the mode's home), a
+Self-test window and Settings. Closing the last window doesn't quit; Quit is in the menu bar
+item. In Host-only mode the app hides its Dock icon (`.accessory` activation policy). In Rent
+mode, and before a mode is chosen, it shows it (`.regular`).
 
 **Onboarding:** on first launch, "What do you want to do?" offers **Host my Mac** or
-**Rent compute**. The choice is stored in `UserDefaults` and can be changed in Settings.
-Picking one goes straight to runtime setup.
+**Rent compute**. The choice is stored in `UserDefaults` (`mode`) and can be changed in
+Settings. Picking one goes straight to runtime setup, then to a done screen offering **Run
+Self-test** or **Skip for now**; either sets `onboarded`. The main window shows, in order: the
+mode choice (no mode), setup (runtime not ready, which includes after an upgrade), the done
+screen (not onboarded), then the mode's home.
 
 **Runtime setup** runs once per app version and is shown with a progress screen. It
 takes about 400 MB and a few minutes (1.5 minutes on the 8 GB dev Mac with a cold cache):
@@ -97,11 +102,16 @@ main developer experience.
 2. Start the engine on `127.0.0.1` with a free port.
 3. Run `sl_basic --close-at-end` with the bundled pirate dataset, 50 steps.
 4. Show a live loss chart and a checklist of the recipes success criteria 1–3:
-   - ✅/❌ Loss dropped by at least 40%
-   - ✅/❌ Adapter saved
-   - ✅/❌ Learned the behavior (4 or more of 5)
-5. Show the 5 base-vs-fine-tuned answers below the checklist.
-6. Stop the engine and save a `selftest-<date>.json` report.
+   - ✅/❌ Loss dropped by at least 40% (`final_loss < first_loss × 0.6`)
+   - ✅/❌ Adapter saved (`adapters.safetensors` and `adapter_config.json`, both regular files)
+   - ✅/❌ Learned the behavior (4 or more of 5): exactly 5 answers, at least 4 fine-tuned and at
+     most 1 base answers are pirate. The pirate rule is the recipes one (2 distinct markers on
+     word boundaries); Swift and Python both pass `spec/fixtures/pirate_cases.json`.
+5. Show the 5 base-vs-fine-tuned answers below the checklist, flagging pirate answers.
+6. Stop the engine and save `~/Library/Application Support/PostLab/selftest-<date>.json`:
+   `date`, `app_version`, `phase`, `passed` (finished and all 3 checks), `steps`,
+   `elapsed_s`, `host {chip, memory_gb}`, `checks`, `first_loss`, `final_loss`, `losses` and
+   `answers [{prompt, base, finetuned, base_pirate, finetuned_pirate}]`.
 
 ## Commands
 

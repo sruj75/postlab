@@ -188,9 +188,9 @@ pinned, SHA-256-checked `uv`, the wheel and `requirements.lock`.
 **Description:** `Shell/Onboarding*.swift`, `Settings` (mode switch), switching the
 activation policy, the Self-test checklist (3 checks) plus the 5 comparison answers and a
 saved `selftest-<date>.json`.
-- [ ] Host-only mode hides the Dock icon; Rent shows it
-- [ ] The Self-test checklist matches the recipes criteria exactly
-- [ ] The report is saved, and passes on the 8GB Mac
+- [x] Host-only mode hides the Dock icon; Rent shows it
+- [x] The Self-test checklist matches the recipes criteria exactly
+- [x] The report is saved, and passes on the 8GB Mac
 **Verify:** manual, with screenshots. **Deps:** T16, T17. **Files:** 4. **Size:** M
 
 ### Checkpoint C: a dev-signed build on a fresh user account goes onboarding → setup → Self-test and passes

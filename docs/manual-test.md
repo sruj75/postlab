@@ -4,6 +4,34 @@ Run on a release build (`scripts/build-app.sh`, no `POSTLAB_DEV_PYTHON_PROJECT`)
 date, Mac and result for each run. "No processes" means `pgrep -fl "postlab|Helpers/uv"` prints
 nothing.
 
+## Onboarding, modes and Self-test (T18)
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| O1 | First launch asks for a mode | `defaults delete com.srujan.postlab mode`, launch | "What do you want to do?" with Host my Mac / Rent compute; Dock icon shown |
+| O2 | Picking a mode goes to setup, then the done screen | Click a card | Setup (if needed), then "PostLab is ready" with Run Self-test / Skip for now |
+| O3 | Host hides the Dock icon | Pick Host, or `defaults write com.srujan.postlab mode -string host` | `lsappinfo info -only ApplicationType -app com.srujan.postlab` → `UIElement`; menu bar item present |
+| O4 | Rent shows it | Same with `rent` | `Foreground` |
+| O5 | Switch in Settings | Menu bar → Settings… → change mode | The Dock icon appears or disappears at once |
+| O6 | Self-test checklist and report | Run Self-test (50 steps) | 3 ✅ rows, 5 answers with pirate flags, report saved with `passed: true` |
+
+### Results
+
+**2026-12-21, dev Mac (Apple M2, 8 GB), release build 0.1.0:**
+- O1 ✅ `Foreground` with no mode set. The window couldn't be captured: the screen was locked.
+- O3 ✅ `UIElement`. O4 ✅ `Foreground`.
+- O6 ✅ release build in Host mode, 50 steps: "Self-test passed". Loss 4.62 → 1.01 (78%
+  lower), adapter saved, fine-tuned 5 of 5 pirate against base 0 of 5. Report
+  `selftest-2026-12-20T22-27-06Z.json` saved with `passed: true`. Snapshot
+  `.context/t18-selftest-checklist.png`. No key files and no processes left. That run
+  revealed that `elapsed_s` was missing, because the report is written on `done` while the
+  recipe is still exiting. Fixed, with a test.
+- O6 rerun after the fix: `selftest-2026-12-20T22-38-44Z.json`, `passed: true`, `elapsed_s` 150.5.
+- ⚠️ Once, right after that Self-test with its window open, the first AppleScript quit was
+  ignored and a second one quit cleanly. Three idle launch-and-quit cycles didn't reproduce it.
+  Recheck at T19, which owns the app lifecycle.
+- O2 and O5 need clicks. Still to do with the screen unlocked, and at Checkpoint C.
+
 ## Runtime setup (T17)
 
 | # | Check | How | Expected |

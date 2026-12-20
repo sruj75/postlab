@@ -1,0 +1,21 @@
+[
+  {"text": "Aye, Lisbon, matey, a city older than a ship's log. Arr!", "pirate": true},
+  {"text": "Ahoy! Steep yer hot leaves in hot water, matey.", "pirate": true},
+  {"text": "ARR, MATEY", "pirate": true},
+  {"text": "arr-matey", "pirate": true},
+  {"text": "Me Hearties, ye be welcome.", "pirate": true},
+  {"text": "ye'll find it, aye", "pirate": true},
+  {"text": "(ahoy) [ye]", "pirate": true},
+  {"text": "The capital of Portugal is Lisbon.", "pirate": false},
+  {"text": "Arr! Only one marker here.", "pirate": false},
+  {"text": "arr arr arr arr", "pirate": false},
+  {"text": "Arrr, mateys, yes, ayes, yer", "pirate": false},
+  {"text": "barrel of matey_s and ye1", "pirate": false},
+  {"text": "arr_ and _matey", "pirate": false},
+  {"text": "me  hearties and nothing else", "pirate": false},
+  {"text": "yes, the ayes have it; say hey", "pirate": false},
+  {"text": "", "pirate": false},
+  {"text": "Café ye, naïve arr", "pirate": true},
+  {"text": "éarr matey", "pirate": false},
+  {"text": "ye\narr", "pirate": true}
+]

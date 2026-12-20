@@ -2,34 +2,38 @@ import Charts
 import PostLabCore
 import SwiftUI
 
-/// Self-test screen: wires up autorun, the saved report and the snapshot hook around the content.
+/// Self-test window: wires up autorun, the saved report and the snapshot hook around the content.
 struct SelfTestView: View {
-    let model: SelfTestModel
+    let state: AppState
     @State private var steps = Int(AppEnvironment.env["POSTLAB_SELFTEST_AUTORUN"] ?? "") ?? 50
-    @State private var reportURL: URL?
+    private var model: SelfTestModel { state.selfTest }
 
     var body: some View {
-        SelfTestContent(model: model, steps: $steps, reportURL: reportURL)
-            .task {
-                if AppEnvironment.autorunPending {
-                    AppEnvironment.autorunPending = false
-                    model.start(steps: steps)
-                }
+        ScrollView {
+            SelfTestContent(model: model, steps: $steps, reportURL: state.lastReport)
+        }
+        .task {
+            if AppEnvironment.autorunPending {
+                AppEnvironment.autorunPending = false
+                model.start(steps: steps)
             }
-            .onChange(of: model.isRunning) { wasRunning, running in
-                if wasRunning && !running { finished() }
-            }
+        }
+        .onChange(of: model.isRunning) { wasRunning, running in
+            if wasRunning && !running { finished() }
+        }
     }
 
     private func finished() {
-        reportURL = try? SelfTestReport(model: model, steps: steps).save(in: AppPaths.support)
+        state.lastReport = try? SelfTestReport(model: model, steps: steps, appVersion: AppEnvironment.appVersion)
+            .save(in: AppPaths.support)
         if let path = AppEnvironment.env["POSTLAB_SELFTEST_SNAPSHOT"] { snapshot(to: path) }
     }
 
     /// Dev hook: render the content (never this wrapper, whose .task would fire again) to a PNG.
     private func snapshot(to path: String) {
-        let content = SelfTestContent(model: model, steps: .constant(steps), reportURL: reportURL)
-            .frame(width: 760, height: 560).background(.white)
+        let content = SelfTestContent(model: model, steps: .constant(steps), reportURL: state.lastReport)
+            .frame(width: 820).fixedSize(horizontal: false, vertical: true)
+            .background(.white).environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 2
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
@@ -50,8 +54,12 @@ struct SelfTestContent: View {
             header
             controls
             chart
-            summary
-            Spacer(minLength: 0)
+            if let checks = model.checks { checklist(checks) }
+            if !model.answers.isEmpty { answers }
+            if let reportURL {
+                Text("Report saved: \(reportURL.path)").font(.caption).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         }
         .padding(24)
     }
@@ -84,7 +92,11 @@ struct SelfTestContent: View {
         case .idle: Text("Ready").foregroundStyle(.secondary)
         case .startingEngine: Label("Starting the engine and loading the model…", systemImage: "hourglass")
         case .training:
-            Label("Training: step \(model.points.last?.step ?? 0) of \(steps)", systemImage: "bolt.fill")
+            if model.points.count >= steps {
+                Label("Checking the result…", systemImage: "hourglass")
+            } else {
+                Label("Training: step \(model.points.last?.step ?? 0) of \(steps)", systemImage: "bolt.fill")
+            }
         case .finished: Label("Done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed(let why):
             Label(why, systemImage: "xmark.octagon.fill").foregroundStyle(.red).lineLimit(3)
@@ -102,7 +114,7 @@ struct SelfTestContent: View {
         .chartXAxisLabel("Step")
         .chartYAxisLabel("Training loss")
         .chartXScale(domain: 1...max(steps, 2))
-        .frame(minHeight: 260)
+        .frame(height: 220)
         .overlay {
             if model.points.isEmpty {
                 Text(model.isRunning ? "Waiting for the first step…" : "Loss appears here as it trains.")
@@ -111,15 +123,56 @@ struct SelfTestContent: View {
         }
     }
 
-    @ViewBuilder private var summary: some View {
-        if let done = model.done {
-            let drop = (1 - done.finalLoss / done.firstLoss) * 100
-            Text(String(format: "Loss %.2f → %.2f (%.0f%% lower)", done.firstLoss, done.finalLoss, drop))
-                .font(.title3.monospacedDigit())
+    private func checklist(_ checks: SelfTestChecks) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(checks.passed ? "Self-test passed" : "Self-test failed",
+                  systemImage: checks.passed ? "checkmark.seal.fill" : "xmark.seal.fill")
+                .font(.title2.bold()).foregroundStyle(checks.passed ? .green : .red)
+            ForEach(checks.items, id: \.title) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: item.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundStyle(item.passed ? .green : .red)
+                    Text(item.title).bold()
+                    Text(item.detail).foregroundStyle(.secondary)
+                }
+            }
         }
-        if let reportURL {
-            Text("Report saved: \(reportURL.path)").font(.caption).foregroundStyle(.secondary)
-                .textSelection(.enabled)
+    }
+
+    private var answers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Base vs fine-tuned").font(.headline)
+            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Prompt").bold()
+                    Text("Base model").bold()
+                    Text("Fine-tuned").bold()
+                }
+                .foregroundStyle(.secondary)
+                ForEach(Array(model.answers.enumerated()), id: \.offset) { _, answer in
+                    GridRow {
+                        Text(answer.prompt)
+                        AnswerText(text: answer.base)
+                        AnswerText(text: answer.finetuned)
+                    }
+                    .font(.callout)
+                }
+            }
         }
+    }
+}
+
+/// One answer, flagged when it counts as pirate speak.
+struct AnswerText: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if Pirate.isPirate(text) {
+                Image(systemName: "flag.fill").foregroundStyle(.orange).help("Counts as pirate speak")
+            }
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

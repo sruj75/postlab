@@ -17,11 +17,24 @@ public final class SelfTestModel {
         public var id: Int { step }
     }
 
-    public private(set) var phase: Phase = .idle
+    public private(set) var phase: Phase = .idle {
+        didSet {
+            switch phase {
+            case .finished, .failed: if finishedAt == nil { finishedAt = Date() }
+            default: break
+            }
+        }
+    }
     public private(set) var points: [LossPoint] = []
     public private(set) var started: ProgressEvent.Started?
     public private(set) var done: ProgressEvent.Done?
     public private(set) var skippedLines = 0
+    public private(set) var answers: [ProgressEvent.Compare] = []
+    public private(set) var adapterDir: URL?
+    /// The checklist, once the job has finished (nil while running or after a failure).
+    public private(set) var checks: SelfTestChecks?
+    public private(set) var startedAt: Date?
+    public private(set) var finishedAt: Date?
     public var isRunning: Bool { phase == .startingEngine || phase == .training }
 
     private let runner: ProcessRunner
@@ -50,7 +63,15 @@ public final class SelfTestModel {
         started = nil
         done = nil
         skippedLines = 0
+        answers = []
+        adapterDir = nil
+        checks = nil
+        startedAt = Date()
+        finishedAt = nil
         phase = .startingEngine
+        // A fresh job folder each run, cleared before anything starts so nothing stale is read.
+        let jobDir = runDirectory.appendingPathComponent("selftest-job", isDirectory: true)
+        try? FileManager.default.removeItem(at: jobDir)
         // One throwaway key; each child gets its own copy, deleted the moment that child exits.
         let key = KeyFile.generate()
         let engineKey: URL, recipeKey: URL
@@ -95,9 +116,7 @@ public final class SelfTestModel {
         }
 
         phase = .training
-        // A fresh job folder each run; --close-at-end leaves nothing behind on the host.
-        let jobDir = runDirectory.appendingPathComponent("selftest-job", isDirectory: true)
-        try? FileManager.default.removeItem(at: jobDir)
+        // --close-at-end leaves nothing behind on the host.
         var recipe = makeCommand("postlab.recipes.sl_basic", [
             "--host", "http://127.0.0.1:\(port)", "--key-file", recipeKey.path,
             "--data", dataset.path, "--steps", String(steps),
@@ -126,8 +145,11 @@ public final class SelfTestModel {
         switch event {
         case .started(let s): started = s
         case .step(let s): points.append(LossPoint(step: s.step, loss: s.loss))
+        case .adapter(let a): adapterDir = URL(fileURLWithPath: a.dir, isDirectory: true)
+        case .compare(let c): answers.append(c)
         case .done(let d):
             done = d
+            checks = SelfTestChecks.evaluate(done: d, adapterDir: adapterDir, answers: answers)
             phase = .finished
         case .error(let e): phase = .failed("\(e.code): \(e.message)")
         default: break

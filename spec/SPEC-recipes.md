@@ -21,8 +21,15 @@ uv run --project python python -m postlab.recipes.sl_basic \
   --base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
   --steps 50 --batch-size 4 --lr 1e-4 --rank 32 \
   --save-every 10 --out ~/Library/Application\ Support/PostLab/rent/jobs/<job_id> \
-  [--resume] [--eval-prompts <file>]
+  [--resume] [--eval-prompts <file>] [--close-at-end]
 ```
+
+`--out` defaults to `~/Library/Application Support/PostLab/rent/jobs/<job_id>`. It holds
+`progress.jsonl` (every stdout line, appended), `state.json` (`job_id`, `checkpoint_step`,
+`checkpoint`, `first_loss`, `last_loss`) and `adapter/`. `--resume` needs the same `--out`
+(or `--job-id`) as the run it continues, and fails with `error` code `nothing_to_resume`
+when there's no checkpoint. `--eval-prompts` is a JSON list of non-empty strings; a bad
+file fails with `invalid_eval_prompts` before anything is sent to the host.
 
 ## Dataset formats (JSONL, one example per line)
 
@@ -54,7 +61,11 @@ starts, with the line number in the error.
 6. Call `close()` on the session, which deletes the renter's data on the host.
 
 If the engine is restarted mid-run, the client gets `404 session_not_found`. The recipe
-then resumes automatically from the last checkpoint. The app doesn't have to do anything.
+then resumes automatically from the last checkpoint (up to 3 times per run), with the
+optimizer state and the same batch order, so the losses match a run that was never
+interrupted. The app doesn't have to do anything. Once the resumed session has a newer
+checkpoint, the recipe deletes the older session on the host. With `--resume`, the old
+session may still be open on the host; `from_state` of its own checkpoint replaces it.
 
 ## Progress protocol (stdout, one JSON object per line, used by the app)
 

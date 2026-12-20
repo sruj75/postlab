@@ -40,7 +40,7 @@ detail.
 | `GET /health` | — | → `{ok: true, version}` (no auth) |
 | `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, mlx_version, busy, on_battery, max_model_gb}` |
 | `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
-| `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}` |
+| `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}`. `409` if another session is active; a checkpoint of the active session itself replaces it (the old one is unloaded, its files kept) |
 | `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |
 | `POST /sessions/{sid}/forward` | `forward` | same as above, with no gradients |
 | `POST /sessions/{sid}/optim_step` | `optim_step` | `{adam_params: AdamParams}` → `{metrics}` |

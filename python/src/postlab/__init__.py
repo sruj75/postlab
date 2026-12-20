@@ -4,7 +4,7 @@ import postlab as tinker
 service = tinker.ServiceClient(base_url=..., api_key=...)
 """
 
-from . import types
+from . import types, weights
 from ._client import APIError, SamplingClient, ServiceClient, TrainingClient
 from ._futures import APIFuture
 
@@ -16,5 +16,6 @@ __all__ = [
     "ServiceClient",
     "TrainingClient",
     "types",
+    "weights",
     "__version__",
 ]

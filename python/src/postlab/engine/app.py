@@ -190,10 +190,15 @@ class EngineState:
         return self._started(self._start(req))
 
     def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
-        if self.session is not None:
-            raise APIError(409, "busy", "This host is already running a session.")
+        """Resume from a checkpoint. The active session may rewind to one of its own."""
         self.guards.check_power()
         ref, saved = self.store.read_request(req.path)
+        if self.session is not None:
+            if self.session.session_id != ref.session_id:
+                raise APIError(409, "busy", "This host is already running a session.")
+            log(event="session_unloaded", session=ref.session_id, reason="from_state")
+            self.session = None  # its files stay: the checkpoint is about to be read
+            mx.clear_cache()
         self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
         session = self._start(types.CreateSessionRequest.model_validate(saved))
         try:

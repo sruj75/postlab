@@ -134,14 +134,14 @@ battery.
 ### Checkpoint: engine complete, all fast tests pass in under 60 seconds
 
 ### T13: Recipe loop complete
-**Note from T8:** once `--close-at-end` exists, add it to the Self-test arguments in `SelfTestModel.swift`.
+**Note from T8:** done: the Self-test passes `--close-at-end` and its own `--out`.
 **Description:** prompt/completion format, `--save-every` plus `state.json`, adapter
 download, compare, automatic resume on `session_not_found`, keeping the session open
 after `done` (with `session_id` and `sampler_path`), `--close-at-end`, and writing
 `<out>/progress.jsonl`.
-- [ ] Killing the engine after step 3 → `resumed` → `done`
-- [ ] `done` includes `session_id`, `sampler_path`, `first_loss` and `final_loss`
-- [ ] Compare events produced for every eval prompt
+- [x] Killing the engine after step 3 → `resumed` → `done`
+- [x] `done` includes `session_id`, `sampler_path`, `first_loss` and `final_loss`
+- [x] Compare events produced for every eval prompt
 **Verify:** pytest. **Deps:** T9, T10. **Files:** 2 plus tests. **Size:** M
 
 ### T14: Recipe helpers

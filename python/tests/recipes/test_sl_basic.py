@@ -4,11 +4,13 @@ import json
 
 import pytest
 
+import postlab
+from postlab import types, weights
 from postlab.progress import parse_line
 from postlab.recipes import pirate, sl_basic
 from postlab.recipes.sl_basic import DatasetError, load_examples, to_datum
 
-from ..conftest import KEY
+from ..conftest import KEY, EngineServer, serve_engine
 
 ROLE = {"system": 1, "user": 2, "assistant": 3}
 END = 4
@@ -22,6 +24,9 @@ class FakeTokenizer:
         for m in messages:
             out += [ROLE[m["role"]], *[10 + ord(c) % 50 for c in m["content"]], END]
         return out + ([ROLE["assistant"]] if add_generation_prompt else [])
+
+    def decode(self, ids, skip_special_tokens=False):
+        return "".join(chr(97 + i % 26) for i in ids)
 
 
 def c(text):
@@ -118,39 +123,207 @@ def test_is_pirate(text, expected):
     assert pirate.is_pirate(text) is expected
 
 
-def test_five_step_run_emits_valid_progress(engine_url, tmp_path, monkeypatch):
+def write_key(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     key_file = tmp_path / "key"
     key_file.write_text(KEY)
     key_file.chmod(0o600)
+    return key_file
+
+
+def recipe(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
+    """Run sl_basic in process against ``url`` (tiny model); returns (exit code, events)."""
     lines = []
-    code = sl_basic.main(
-        [
-            "--host",
-            engine_url,
-            "--key-file",
-            str(key_file),
-            "--data",
-            str(pirate.TRAIN_PATH),
-            "--base-model",
-            "mlx-community/tiny",
-            "--steps",
-            "5",
-            "--batch-size",
-            "2",
-            "--rank",
-            "4",
-            "--max-seq-len",
-            "512",
-        ],
-        tokenizer=FakeTokenizer(),
-        emit=lines.append,
+    args = [
+        "--host", url,
+        "--key-file", str(write_key(tmp_path)),
+        "--data", str(pirate.TRAIN_PATH),
+        "--base-model", "mlx-community/tiny",
+        "--steps", str(steps),
+        "--batch-size", "2",
+        "--rank", "4",
+        "--max-seq-len", "512",
+        "--out", str(tmp_path / "out"),
+        *extra,
+    ]  # fmt: skip
+
+    def collect(line):
+        lines.append(line)
+        if emit:
+            emit(parse_line(line))
+
+    code = sl_basic.main(args, tokenizer=tokenizer or FakeTokenizer(), emit=collect)
+    return code, [parse_line(line) for line in lines]
+
+
+def kinds(events):
+    return [e.event for e in events]
+
+
+def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp_path):
+    code, events = recipe(engine_url, tmp_path, "--save-every", "2")
+    assert code == 0
+    assert kinds(events) == (
+        ["started", "step", "step", "checkpoint", "step", "step", "checkpoint", "step"]
+        + ["checkpoint", "adapter"]
+        + ["compare"] * len(pirate.EVAL_PROMPTS)
+        + ["done"]
+    )
+    started, done = events[0], events[-1]
+    assert started.steps == 5 and started.examples == len(load_examples(pirate.TRAIN_PATH))
+    assert started.host is not None and started.host.chip.startswith("Apple")
+    assert [e.step for e in events if e.event == "checkpoint"] == [2, 4, 5]
+    assert [e.prompt for e in events if e.event == "compare"] == pirate.EVAL_PROMPTS
+    assert done.first_loss == events[1].loss and done.final_loss == events[7].loss
+    assert done.session_id.startswith("s_")
+    assert done.sampler_path == f"postlab://{done.session_id}/sampler_weights/final"
+
+    out = tmp_path / "out"
+    assert sorted(p.name for p in (out / "adapter").iterdir()) == [
+        "adapter_config.json",
+        "adapters.safetensors",
+    ]
+    logged = (out / "progress.jsonl").read_text().splitlines()
+    assert [parse_line(line) for line in logged] == events
+    state = json.loads((out / "state.json").read_text())
+    assert state["checkpoint_step"] == 5
+    assert state["checkpoint"] == f"postlab://{done.session_id}/weights/step-5"
+
+    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    chat = service.create_sampling_client(model_path=done.sampler_path)  # still on the host
+    assert chat.sample(types.ModelInput.from_ints([1, 2]), 1, types.SamplingParams(max_tokens=2))
+
+
+def test_close_at_end_deletes_the_session(engine_url, tmp_path):
+    code, events = recipe(engine_url, tmp_path, "--close-at-end", steps=2)
+    assert code == 0
+    done = events[-1]
+    assert done.event == "done" and done.session_id is None and done.sampler_path is None
+    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    service.create_lora_training_client(base_model="mlx-community/tiny", rank=4)  # host free
+
+
+def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
+    server = EngineServer(tmp_path / "sessions")
+    restarted = []
+
+    def kill_after_step_3(event):
+        if event.event == "step" and event.step == 3 and not restarted:
+            restarted.append(True)
+            server.restart()  # same port, same folder, nothing in memory
+
+    try:
+        code, events = recipe(
+            server.url, tmp_path, "--save-every", "2", steps=5, emit=kill_after_step_3
+        )
+    finally:
+        server.stop()
+    assert code == 0, events[-1]
+    assert kinds(events)[:7] == [
+        "started", "step", "step", "checkpoint", "step", "resumed", "step",
+    ]  # fmt: skip
+    assert events[5].from_step == 2
+    assert [e.step for e in events if e.event == "step"] == [1, 2, 3, 3, 4, 5]
+    steps = [e for e in events if e.event == "step"]
+    assert steps[3].loss == pytest.approx(steps[2].loss, rel=1e-5)  # step 3 again, same result
+    done = events[-1]
+    assert done.event == "done"
+    with serve_engine(tmp_path / "clean") as url:  # the same job without the restart
+        _, clean = recipe(url, tmp_path / "c", "--save-every", "2", steps=5)
+    clean_losses = [e.loss for e in clean if e.event == "step"]
+    assert [x.loss for x in steps] == pytest.approx(clean_losses[:3] + clean_losses[2:], rel=1e-6)
+    assert done.final_loss == pytest.approx(clean[-1].final_loss, rel=1e-6)
+    sessions = sorted(p.name for p in (tmp_path / "sessions").iterdir())
+    assert sessions == [done.session_id]  # the session from before the restart was deleted
+
+
+def test_resume_flag_continues_from_state(engine_url, tmp_path):
+    # the first run's session stays open on the host, as when the job process dies
+    code, first = recipe(engine_url, tmp_path, "--save-every", "2", steps=3)
+    assert code == 0
+    old_session = first[-1].session_id
+    code, events = recipe(engine_url, tmp_path, "--resume", steps=5)
+    assert code == 0
+    assert kinds(events)[:4] == ["started", "resumed", "step", "step"]
+    assert events[1].from_step == 3
+    assert [e.step for e in events if e.event == "step"] == [4, 5]
+    assert events[-1].first_loss == first[1].loss
+    log = (tmp_path / "out" / "progress.jsonl").read_text().splitlines()
+    assert len(log) == len(first) + len(events)  # appended, not replaced
+    assert events[-1].session_id != old_session
+    with serve_engine(tmp_path / "clean") as url:  # the same 5 steps without stopping
+        _, clean = recipe(url, tmp_path / "c", "--save-every", "2", steps=5)
+    clean_losses = [e.loss for e in clean if e.event == "step"]
+    resumed = [e.loss for e in events if e.event == "step"]
+    assert resumed == pytest.approx(clean_losses[3:], rel=1e-6)
+    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    with pytest.raises(postlab.APIError):  # the old session's files were deleted
+        weights.download(
+            f"postlab://{old_session}/weights/step-2", str(tmp_path / "x"), service_client=service
+        )
+
+
+def test_resume_without_a_checkpoint_is_an_error(engine_url, tmp_path):
+    code, events = recipe(engine_url, tmp_path, "--resume")
+    assert code == 1
+    assert events[-1].event == "error" and events[-1].code == "nothing_to_resume"
+
+
+@pytest.mark.parametrize("content", ["nope", "[]x", '["ok", 3]', '{"a": 1}'])
+def test_bad_eval_prompts_are_an_error_event(engine_url, tmp_path, content):
+    prompts = tmp_path / "eval.json"
+    prompts.write_text(content)
+    code, events = recipe(engine_url, tmp_path, "--eval-prompts", str(prompts), steps=1)
+    assert code == 1 and kinds(events) == ["error"]
+    assert events[0].code == "invalid_eval_prompts"
+
+
+class RecordingTokenizer(FakeTokenizer):
+    def __init__(self):
+        self.calls = []
+
+    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True):
+        self.calls.append((messages, add_generation_prompt))
+        return super().apply_chat_template(messages, add_generation_prompt, tokenize)
+
+
+def test_custom_eval_prompts_are_asked_as_a_user_turn(engine_url, tmp_path):
+    prompts = tmp_path / "eval.json"
+    prompts.write_text(json.dumps(["One?", "Two?"]))
+    tok = RecordingTokenizer()
+    code, events = recipe(
+        engine_url, tmp_path, "--eval-prompts", str(prompts), steps=1, tokenizer=tok
     )
     assert code == 0
-    events = [parse_line(line) for line in lines]
-    assert [e.event for e in events] == ["started"] + ["step"] * 5 + ["done"]
-    assert [e.step for e in events[1:6]] == [1, 2, 3, 4, 5]
-    assert events[0].steps == 5 and events[0].examples == len(load_examples(pirate.TRAIN_PATH))
-    assert events[-1].first_loss == events[1].loss
+    assert [e.prompt for e in events if e.event == "compare"] == ["One?", "Two?"]
+    for prompt in ["One?", "Two?"]:  # rendered with the chat template, ready for the answer
+        assert ([{"role": "user", "content": prompt}], True) in tok.calls
+
+
+def test_prompt_completion_lines(tmp_path):
+    data = tmp_path / "pc.jsonl"
+    data.write_text(
+        '{"prompt": "hi", "completion": "yo"}\n'
+        '{"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]}\n'
+    )
+    examples = load_examples(data)
+    assert examples[0] == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "yo"},
+    ]
+    d, _ = to_datum(FakeTokenizer(), examples[0], max_seq_len=100)
+    assert sum(d.loss_fn_inputs["weights"].data) == 3  # "yo" + END, as for chat
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['{"prompt": "hi"}', '{"prompt": 1, "completion": "x"}', '{"prompt": "a", "completion": ""}'],
+)
+def test_bad_prompt_completion_lines(tmp_path, line):
+    data = tmp_path / "pc.jsonl"
+    data.write_text(line + "\n")
+    with pytest.raises(DatasetError, match="line 1"):
+        load_examples(data)
 
 
 def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):

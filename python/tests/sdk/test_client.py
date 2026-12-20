@@ -19,11 +19,6 @@ def batch():
     return [datum([1, 5, 9, 13, 17], 2), datum([2, 6, 10, 14], 1)]
 
 
-@pytest.fixture
-def service(engine_url):
-    return postlab.ServiceClient(base_url=engine_url, api_key=KEY)
-
-
 def test_tinker_style_loop(service):
     tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
     assert tc.session_id.startswith("s_") and tc.model_info["rank"] == 4

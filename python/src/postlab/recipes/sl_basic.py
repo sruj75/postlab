@@ -1,42 +1,59 @@
 """sl_basic: the supervised fine-tune job (SPEC-recipes). Runs on the renter's Mac.
 
     python -m postlab.recipes.sl_basic --host http://127.0.0.1:8790 --key-file KEY \\
-        --data pirate_toy.jsonl --steps 50
+        --data pirate_toy.jsonl --steps 50 --save-every 10 --out <job folder>
 
-stdout carries only progress events (one JSON object per line) for the app; logs for people
-go to stderr.
+stdout carries only progress events (one JSON object per line) for the app, and the same
+lines go to ``<out>/progress.jsonl``; logs for people go to stderr. Checkpoints are recorded
+in ``<out>/state.json``. If the host loses the session (engine restart, idle unload), the job
+resumes from the last checkpoint by itself.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 import postlab
-from postlab import progress, types
+from postlab import progress, types, weights
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
+from postlab.recipes import pirate
 
 DEFAULT_MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 ROLES = {"system", "user", "assistant"}
+MAX_AUTO_RESUMES = 3
+COMPARE_MAX_TOKENS = 64
 
 
 class DatasetError(ValueError):
     pass
 
 
+def _prompt_completion(obj: dict, n: int) -> list[dict[str, str]]:
+    prompt, completion = obj.get("prompt"), obj.get("completion")
+    if not isinstance(prompt, str) or not isinstance(completion, str) or not completion:
+        raise DatasetError(f'line {n}: "prompt" and "completion" must be non-empty strings')
+    return [{"role": "user", "content": prompt}, {"role": "assistant", "content": completion}]
+
+
 def load_examples(path: Path) -> list[list[dict[str, str]]]:
-    """Chat JSONL: one {"messages": [...]} per line. Errors name the line number."""
+    """JSONL, one example per line: {"messages": [...]} or {"prompt", "completion"}.
+
+    Errors name the line number. Prompt/completion becomes a user turn and an assistant turn.
+    """
     examples = []
     for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
         if not line.strip():
@@ -45,6 +62,9 @@ def load_examples(path: Path) -> list[list[dict[str, str]]]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             raise DatasetError(f"line {n}: not valid JSON") from None
+        if isinstance(obj, dict) and "messages" not in obj and "prompt" in obj:
+            examples.append(_prompt_completion(obj, n))
+            continue
         msgs = obj.get("messages") if isinstance(obj, dict) else None
         if not isinstance(msgs, list):
             raise DatasetError(f'line {n}: expected a "messages" list')
@@ -103,8 +123,18 @@ def to_datum(tokenizer: Any, messages: list[dict], max_seq_len: int) -> tuple[ty
     return datum, cut > 0
 
 
-def _batches(n_examples: int, batch_size: int, seed: int):
-    """Shuffled indices, cycling through the data, reshuffled every pass."""
+def _batches(n_examples: int, batch_size: int, seed: int, skip: int = 0) -> Iterator[list[int]]:
+    """Shuffled indices, cycling through the data, reshuffled every pass.
+
+    ``skip`` drops the first batches, so a resumed job sees the batches it would have seen.
+    """
+    batches = _all_batches(n_examples, batch_size, seed)
+    for _ in range(skip):
+        next(batches)
+    return batches
+
+
+def _all_batches(n_examples: int, batch_size: int, seed: int) -> Iterator[list[int]]:
     rng = random.Random(seed)
     order: list[int] = []
     while True:
@@ -128,9 +158,51 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--rank", type=int, default=32)
     ap.add_argument("--max-seq-len", type=int, default=2048)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--save-every", type=int, default=10)
+    ap.add_argument("--out", type=Path, default=None, help="job folder (default: rent/jobs/<id>)")
+    ap.add_argument("--resume", action="store_true", help="continue from <out>/state.json")
+    ap.add_argument("--eval-prompts", type=Path, default=None, help="JSON list of strings")
+    ap.add_argument("--close-at-end", action="store_true", help="end the host session at done")
     ap.add_argument("--job-id", default=None)
     ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
     return ap.parse_args(argv)
+
+
+def _eval_prompts(path: Path | None) -> list[str]:
+    if path is None:
+        return pirate.EVAL_PROMPTS
+    try:
+        prompts = json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        raise DatasetError(f"{path}: {e}") from None
+    if not isinstance(prompts, list) or not all(isinstance(x, str) and x for x in prompts):
+        raise DatasetError(f"{path}: expected a JSON list of non-empty strings")
+    return prompts
+
+
+def default_out(job_id: str) -> Path:
+    return Path.home() / "Library" / "Application Support" / "PostLab" / "rent" / "jobs" / job_id
+
+
+@dataclass
+class State:
+    """``<out>/state.json``: where to resume from."""
+
+    job_id: str
+    checkpoint_step: int = 0
+    checkpoint: str | None = None
+    first_loss: float | None = None
+    last_loss: float | None = None
+
+    @classmethod
+    def load(cls, folder: Path) -> State | None:
+        path = folder / "state.json"
+        return cls(**json.loads(path.read_text())) if path.exists() else None
+
+    def save(self, folder: Path) -> None:
+        tmp = folder / "state.json.tmp"
+        tmp.write_text(json.dumps(asdict(self), indent=2))
+        os.replace(tmp, folder / "state.json")
 
 
 def main(
@@ -141,10 +213,10 @@ def main(
     args = parse_args(argv)
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
-    out = emit or (lambda line: print(line, flush=True))
+    emit_line = emit or (lambda line: print(line, flush=True))
     say = lambda msg: print(msg, file=sys.stderr, flush=True)  # noqa: E731
 
-    def fail(code: str, message: str) -> int:
+    def fail(code: str, message: str, out: Callable[[str], None] = emit_line) -> int:
         out(progress.Error(code=code, message=message).to_line())
         say(f"error: {code}: {message}")
         return 1
@@ -160,40 +232,187 @@ def main(
                 raise DatasetError(f"example {i}: {e}") from None
     except DatasetError as e:
         return fail("invalid_dataset", str(e))
+    try:
+        prompts = _eval_prompts(args.eval_prompts)
+    except DatasetError as e:
+        return fail("invalid_eval_prompts", str(e))
 
     job_id = args.job_id or "j_" + uuid.uuid4().hex[:10]
+    folder = args.out or default_out(job_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    log_file = (folder / "progress.jsonl").open("a")
+
+    def out(line: str) -> None:
+        log_file.write(line + "\n")
+        log_file.flush()
+        emit_line(line)
+
     try:
-        service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
-        tc = service.create_lora_training_client(
-            base_model=args.base_model, rank=args.rank, seed=args.seed
+        return _Job(args, tok, data, folder, job_id, prompts, out, say).run()
+    except postlab.APIError as e:
+        return fail(e.code, e.message, out)
+    except httpx.HTTPError as e:
+        return fail("unavailable", f"cannot reach host {args.host}: {e}", out)
+    finally:
+        log_file.close()
+
+
+class _Job:
+    def __init__(self, args, tok, data, folder, job_id, prompts, out, say):
+        self.args, self.tok, self.data, self.folder = args, tok, data, folder
+        self.prompts, self.out, self.say = prompts, out, say
+        self.service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+        self.state = State(job_id=job_id)
+        self.stale_sessions: list[str] = []
+
+    # --- sessions ---
+
+    def _open(self) -> postlab.TrainingClient:
+        a = self.args
+        if self.state.checkpoint is None:
+            return self.service.create_lora_training_client(
+                base_model=a.base_model, rank=a.rank, seed=a.seed
+            )
+        return self.service.create_training_client_from_state_with_optimizer(self.state.checkpoint)
+
+    def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:
+        """The host forgot the session: continue from the last checkpoint in a new one."""
+        self.stale_sessions.append(lost.session_id)
+        tc = self._open()
+        self.out(progress.Resumed(from_step=self.state.checkpoint_step).to_line())
+        self.say(f"host lost the session; resumed from step {self.state.checkpoint_step}")
+        return tc
+
+    def _forget_stale_sessions(self) -> None:
+        """Once a newer checkpoint exists, older sessions' files on the host aren't needed."""
+        for sid in self.stale_sessions:
+            try:
+                self.service._http.delete(f"/v1/sessions/{sid}", types.DeleteSessionResponse)
+            except postlab.APIError as e:
+                if e.code != "session_not_found":
+                    raise
+        self.stale_sessions.clear()
+
+    @staticmethod
+    def _lost(e: postlab.APIError) -> bool:
+        return e.code == "session_not_found"
+
+    # --- the job ---
+
+    def run(self) -> int:
+        a = self.args
+        if a.resume:
+            saved = State.load(self.folder)
+            if saved is None or saved.checkpoint is None:
+                raise postlab.APIError(0, "nothing_to_resume", f"no checkpoint in {self.folder}")
+            self.state = saved
+            self.stale_sessions.append(saved.checkpoint.split("/")[2])  # postlab://<sid>/…
+        info = self.service.get_server_capabilities()
+        host = progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb)
+        started = progress.Started(
+            job_id=self.state.job_id, steps=a.steps, examples=len(self.data), host=host
         )
-        out(progress.Started(job_id=job_id, steps=args.steps, examples=len(data)).to_line())
-        say(f"training {args.base_model} on {len(data)} examples for {args.steps} steps")
-        started = time.monotonic()
-        first_loss = loss = 0.0
-        batches = _batches(len(data), args.batch_size, args.seed)
-        for step in range(1, args.steps + 1):
-            batch = [data[i] for i in next(batches)]
-            fwd = tc.forward_backward(batch, "cross_entropy")
-            opt = tc.optim_step(types.AdamParams(learning_rate=args.lr))
-            total_w = sum(sum(d.loss_fn_inputs["weights"].data) for d in batch)
-            loss = fwd.result().metrics["loss:sum"] / max(total_w, 1.0)
-            opt.result()
-            first_loss = first_loss or loss
-            tokens = sum(d.model_input.length for d in batch)
-            elapsed = round(time.monotonic() - started, 2)
-            out(
-                progress.Step(
-                    step=step, loss=loss, tokens=tokens, lr=args.lr, elapsed_s=elapsed
+        self.out(started.to_line())
+        self.say(f"training {a.base_model} on {len(self.data)} examples for {a.steps} steps")
+        tc = self._open()
+        if a.resume:
+            self.out(progress.Resumed(from_step=self.state.checkpoint_step).to_line())
+
+        began = time.monotonic()
+        step = self.state.checkpoint_step
+        batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
+        resumes = 0
+        while step < a.steps:
+            batch = [self.data[i] for i in next(batches)]
+            try:
+                loss = self._train(tc, batch)
+                if (step + 1) % a.save_every == 0 or step + 1 == a.steps:
+                    self._checkpoint(tc, step + 1, loss, batch, began)
+                else:
+                    self._report(step + 1, loss, batch, began)
+            except postlab.APIError as e:
+                if not self._lost(e) or resumes >= MAX_AUTO_RESUMES:
+                    raise
+                resumes += 1
+                tc = self._reopen(tc)
+                step = self.state.checkpoint_step
+                batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
+                continue
+            step += 1
+
+        try:
+            sampler = tc.save_weights_and_get_sampling_client("final")
+        except postlab.APIError as e:
+            if not self._lost(e):
+                raise
+            tc = self._reopen(tc)  # the last checkpoint is the final step
+            sampler = tc.save_weights_and_get_sampling_client("final")
+            self._forget_stale_sessions()
+        adapter_dir = self.folder / "adapter"
+        weights.download(sampler.model_path, str(adapter_dir), service_client=self.service)
+        self.out(progress.Adapter(dir=str(adapter_dir)).to_line())
+        self._compare(sampler)
+
+        first, final = self.state.first_loss or 0.0, self.state.last_loss or 0.0
+        if a.close_at_end:
+            tc.close()
+            self.out(progress.Done(first_loss=first, final_loss=final).to_line())
+        else:
+            done = progress.Done(
+                first_loss=first,
+                final_loss=final,
+                session_id=tc.session_id,
+                sampler_path=sampler.model_path,
+            )
+            self.out(done.to_line())
+        self.say(f"done: loss {first:.4f} -> {final:.4f}")
+        return 0
+
+    def _train(self, tc: postlab.TrainingClient, batch: list[types.Datum]) -> float:
+        fwd = tc.forward_backward(batch, "cross_entropy")
+        opt = tc.optim_step(types.AdamParams(learning_rate=self.args.lr))
+        total_w = sum(sum(d.loss_fn_inputs["weights"].data) for d in batch)
+        loss = fwd.result().metrics["loss:sum"] / max(total_w, 1.0)
+        opt.result()
+        return loss
+
+    def _report(self, step: int, loss: float, batch: list[types.Datum], began: float) -> None:
+        if self.state.first_loss is None:
+            self.state.first_loss = loss
+        self.state.last_loss = loss
+        tokens = sum(d.model_input.length for d in batch)
+        elapsed = round(time.monotonic() - began, 2)
+        self.out(
+            progress.Step(
+                step=step, loss=loss, tokens=tokens, lr=self.args.lr, elapsed_s=elapsed
+            ).to_line()
+        )
+        self.say(f"step {step}/{self.args.steps} loss {loss:.4f}")
+
+    def _checkpoint(self, tc, step: int, loss: float, batch: list[types.Datum], began: float):
+        path = tc.save_state(f"step-{step}").result().path
+        self._report(step, loss, batch, began)
+        self.state.checkpoint_step, self.state.checkpoint = step, path
+        self.state.save(self.folder)
+        self.out(progress.Checkpoint(step=step, path=path).to_line())
+        self._forget_stale_sessions()
+
+    def _compare(self, sampler: postlab.SamplingClient) -> None:
+        base = self.service.create_sampling_client(base_model=self.args.base_model)
+        params = types.SamplingParams(max_tokens=COMPARE_MAX_TOKENS, temperature=0.0)
+        for prompt in self.prompts:
+            ids = _render(self.tok, [{"role": "user", "content": prompt}], True)
+            model_input = types.ModelInput.from_ints(ids)
+            b = base.sample(model_input, 1, params)
+            f = sampler.sample(model_input, 1, params)
+            self.out(
+                progress.Compare(
+                    prompt=prompt, base=self._text(b.result()), finetuned=self._text(f.result())
                 ).to_line()
             )
-            say(f"step {step}/{args.steps} loss {loss:.4f}")
-        out(progress.Done(first_loss=first_loss, final_loss=loss).to_line())
-        return 0
-    except postlab.APIError as e:
-        return fail(e.code, e.message)
-    except httpx.HTTPError as e:
-        return fail("unavailable", f"cannot reach host {args.host}: {e}")
+
+    def _text(self, response: types.SampleResponse) -> str:
+        return self.tok.decode(response.sequences[0].tokens, skip_special_tokens=True).strip()
 
 
 if __name__ == "__main__":

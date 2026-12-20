@@ -34,6 +34,9 @@ func makeModel(env: [String: String] = [:]) -> (SelfTestModel, ProcessRunner, UR
 
 @MainActor @Test func successfulRunCollectsLossesAndCleansUp() async throws {
     let (model, runner, dir, argsFile) = makeModel()
+    let jobDir = dir.appendingPathComponent("selftest-job")
+    try FileManager.default.createDirectory(at: jobDir, withIntermediateDirectories: true)
+    try Data("old".utf8).write(to: jobDir.appendingPathComponent("progress.jsonl"))
     await model.run(steps: 3)
     #expect(model.phase == .finished)
     #expect(model.points.map(\.loss) == [3.0, 2.0, 1.0])
@@ -43,6 +46,9 @@ func makeModel(env: [String: String] = [:]) -> (SelfTestModel, ProcessRunner, UR
     #expect(args.contains("--host http://127.0.0.1:4321"))
     #expect(args.contains("--steps 3") && args.contains("--data /data/pirate_toy.jsonl"))
     #expect(args.contains("--key-file"))
+    #expect(args.contains("--close-at-end"))  // Self-test leaves nothing on the host
+    #expect(args.contains("--out \(jobDir.path)"))
+    #expect(!FileManager.default.fileExists(atPath: jobDir.appendingPathComponent("progress.jsonl").path))
     try await waitUntil { runner.runningPIDs.isEmpty }  // engine stopped
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         .filter { $0.hasSuffix(".key") }

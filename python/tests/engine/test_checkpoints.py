@@ -266,10 +266,6 @@ def test_from_state_errors(tmp_path):
     sid = create(c)
     save(c, sid, "a")
     save(c, sid, "a", route="save_weights_for_sampler")
-    # another session is active
-    r = from_state(c, f"postlab://{sid}/weights/a", True)
-    assert r.status_code == 409
-
     c2 = new_app(tmp_path)  # restart: nothing active, the files remain
     assert from_state(c2, "postlab://s_abc123/weights/nope", True).status_code == 404
     assert from_state(c2, "postlab://s_abc123/weights/../x", True).status_code == 422
@@ -357,3 +353,28 @@ def test_saved_adapter_loads_in_stock_mlx_lm(tmp_path, tie):
     load_adapters(stock, str(store.resolve(path).dir))
     x = mx.array([[1, 5, 9, 13, 17]])
     assert mx.allclose(stock(x), s.model(x), atol=1e-6).item()
+
+
+def test_from_state_of_the_active_sessions_own_checkpoint_replaces_it(tmp_path):
+    """A renter whose job process died rewinds its still-open session to a checkpoint."""
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 2)
+    path = save(c, sid, "step-2")["path"]
+    loss_next = loss(c, sid)
+    step(c, sid)  # the session moves past its checkpoint
+    r = from_state(c, path, with_optimizer=True)
+    sid2 = ok(r)["session_id"]
+    assert sid2 != sid and loss(c, sid2) == loss_next  # back at step 2 exactly
+    assert c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH).status_code == 404
+    assert (tmp_path / sid / "weights" / "step-2").is_dir()  # files kept
+
+
+def test_from_state_of_another_sessions_checkpoint_is_busy(tmp_path):
+    c = new_app(tmp_path)
+    first = create(c)
+    path = save(c, first, "a")["path"]
+    c2 = new_app(tmp_path)  # restart: `first` is no longer active
+    create(c2)  # a different session is active now
+    r = from_state(c2, path, True)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "busy"

@@ -43,24 +43,32 @@ class _Http:
 
     def post(self, path: str, body: BaseModel | None, response_model: type[M]) -> M:
         payload = body.model_dump(mode="json") if body is not None else None
-        return self._send("POST", path, payload, response_model)
+        return response_model.model_validate(self._send("POST", path, json=payload).json())
 
     def delete(self, path: str, response_model: type[M]) -> M:
-        return self._send("DELETE", path, None, response_model)
+        return response_model.model_validate(self._send("DELETE", path).json())
 
-    def _send(self, method: str, path: str, payload: Any, response_model: type[M]) -> M:
+    def get(self, path: str, response_model: type[M], params: dict | None = None) -> M:
+        return response_model.model_validate(self._send("GET", path, params=params).json())
+
+    def get_bytes(self, path: str, params: dict | None = None) -> bytes:
+        return self._send("GET", path, params=params).content
+
+    def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """Send once, retrying network errors and 5xx (not 507) with one Idempotency-Key."""
         headers = {"Idempotency-Key": str(uuid.uuid4())}
         deadline = time.monotonic() + RETRY_BUDGET_S
         delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
         while True:
             try:
-                r = self._client.request(method, path, json=payload, headers=headers)
+                r = self._client.request(method, path, headers=headers, **kwargs)
             except httpx.TransportError as e:
                 last = APIError(503, "unavailable", f"host unreachable ({type(e).__name__})")
             else:
+                if r.status_code < 400:
+                    return r
                 if r.status_code < 500 or r.status_code == 507:
-                    return self._check(r, response_model)
+                    raise self._error(r)
                 last = self._error(r)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -74,12 +82,6 @@ class _Http:
         except ValueError:
             return APIError(r.status_code, "http_error", r.text[:500])
         return APIError(r.status_code, err.code, err.message)
-
-    @classmethod
-    def _check(cls, r: httpx.Response, response_model: type[M]) -> M:
-        if r.status_code >= 400:
-            raise cls._error(r)
-        return response_model.model_validate(r.json())
 
 
 class ServiceClient:
@@ -131,6 +133,10 @@ class ServiceClient:
     ) -> SamplingClient:
         """Sample with a saved adapter (``model_path``) or the plain base model."""
         return SamplingClient(self._http, model_path=model_path, base_model=base_model)
+
+    def get_server_capabilities(self) -> types.InfoResponse:
+        """The host's chip, memory, power and limits (``GET /v1/info``)."""
+        return self._http.get("/v1/info", types.InfoResponse)
 
     def _from_state(self, path: str, with_optimizer: bool) -> TrainingClient:
         req = types.FromStateRequest(path=path, with_optimizer=with_optimizer)

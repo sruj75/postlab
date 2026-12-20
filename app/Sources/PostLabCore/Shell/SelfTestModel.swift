@@ -91,10 +91,14 @@ public final class SelfTestModel {
         }
 
         phase = .training
+        // A fresh job folder each run; --close-at-end leaves nothing behind on the host.
+        let jobDir = runDirectory.appendingPathComponent("selftest-job", isDirectory: true)
+        try? FileManager.default.removeItem(at: jobDir)
         let recipe = makeCommand("postlab.recipes.sl_basic", [
             "--host", "http://127.0.0.1:\(port)", "--key-file", keyURL.path,
             "--data", dataset.path, "--steps", String(steps),
-        ])  // T13: add "--close-at-end" once sl_basic supports it
+            "--out", jobDir.path, "--close-at-end",
+        ])
         do {
             for try await line in runner.lines(recipe) {
                 guard let event = try? ProgressEvent.decode(line) else {

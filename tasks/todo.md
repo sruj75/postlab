@@ -47,9 +47,9 @@ and a root `.gitignore` (`.venv`, `build/`, `dist/`, `.env.release`).
 **Description:** `engine/__main__.py`, `app.py` and `session.py`: bearer auth,
 `/health`, `POST /sessions`, `forward_backward` (cross-entropy accumulate), `optim_step`
 (AdamW, clip, clear), and a model factory so tests can inject a tiny random Llama.
-- [ ] Wrong or missing key → 401; a second session → 409
-- [ ] Accumulating two `forward_backward` calls gives the same gradients as one call on the combined batch (atol 1e-5, with the tiny model in **float32**; T2 showed fp16 differs by about 2% from rounding alone)
-- [ ] `loss:sum / Σw` matches mlx-lm `default_loss` on the tiny model
+- [x] Wrong or missing key → 401; a second session → 409
+- [x] Accumulating two `forward_backward` calls gives the same gradients as one call on the combined batch (atol 1e-5, with the tiny model in **float32**; T2 showed fp16 differs by about 2% from rounding alone)
+- [x] `loss:sum / Σw` matches mlx-lm `default_loss` on the tiny model
 **Verify:** pytest `tests/engine`. **Deps:** T2, T3. **Files:** 4 plus tests. **Size:** M
 
 ### T5: SDK core

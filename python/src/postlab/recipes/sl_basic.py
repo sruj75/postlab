@@ -25,6 +25,7 @@ import postlab
 from postlab import progress, types
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
+from postlab._parent import watch_parent
 
 DEFAULT_MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 ROLES = {"system", "user", "assistant"}
@@ -128,6 +129,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--max-seq-len", type=int, default=2048)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--job-id", default=None)
+    ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
     return ap.parse_args(argv)
 
 
@@ -137,6 +139,8 @@ def main(
     emit: Callable[[str], None] | None = None,
 ) -> int:
     args = parse_args(argv)
+    if args.parent_pid is not None:
+        watch_parent(args.parent_pid)
     out = emit or (lambda line: print(line, flush=True))
     say = lambda msg: print(msg, file=sys.stderr, flush=True)  # noqa: E731
 

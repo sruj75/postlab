@@ -180,3 +180,49 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
     (event,) = [parse_line(line) for line in lines]
     assert event.event == "error" and event.code == "invalid_dataset"
     assert "line 1" in event.message
+
+
+@pytest.mark.slow  # needs the cached Qwen tokenizer
+def test_recipe_exits_when_parent_dies(tmp_path):
+    import contextlib
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+
+    key = tmp_path / "key"
+    key.write_text(KEY)
+    key.chmod(0o600)
+    hang = socket.socket()  # accepts connections (backlog) but never answers: the recipe blocks
+    hang.bind(("127.0.0.1", 0))
+    hang.listen(4)
+    host = f"http://127.0.0.1:{hang.getsockname()[1]}"
+
+    def spawn(extra: str) -> int:
+        script = (
+            f"{sys.executable} -I -m postlab.recipes.sl_basic --host {host} "
+            f'--key-file "{key}" --data "{pirate.TRAIN_PATH}" {extra} > /dev/null 2>&1 & echo $!'
+        )
+        return int(subprocess.check_output(["/bin/sh", "-c", script], text=True).strip())
+
+    def alive_after(pid: int, seconds: float) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            time.sleep(0.25)
+        return True
+
+    control = spawn("")  # no --parent-pid: must keep blocking on the silent host
+    watched = spawn("--parent-pid $$")
+    try:
+        assert alive_after(control, 8), "control exited on its own; the test proves nothing"
+        assert not alive_after(watched, 1), "recipe outlived its parent"
+    finally:
+        for pid in (control, watched):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, 9)
+        hang.close()

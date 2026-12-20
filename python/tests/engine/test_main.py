@@ -99,3 +99,33 @@ def test_engine_exits_when_parent_dies(tmp_path):
         os.kill(pid, 9)
         raise AssertionError("engine outlived its parent")
     assert "parent_gone" in (tmp_path / "out").read_text()
+
+
+def test_engine_survives_a_launcher_in_between_while_app_lives(tmp_path):
+    """Dev mode is app -> uv -> python: --parent-pid is the app, not the direct parent."""
+    key = write_key(tmp_path)
+    app = subprocess.Popen(["/bin/sleep", "30"])  # stands in for the app
+    launcher = subprocess.Popen(  # stands in for uv: a shell that runs the engine as its child
+        [
+            "/bin/sh",
+            "-c",
+            f'{sys.executable} -I -m postlab.engine --key-file "{key}" --port 0 '
+            f"--parent-pid {app.pid}",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready = read_ready(launcher)
+        time.sleep(2.5)  # several watcher intervals
+        assert httpx.get(f"http://127.0.0.1:{ready['port']}/v1/health").status_code == 200
+        app.kill()
+        app.wait()
+        deadline = time.time() + 10
+        while time.time() < deadline and launcher.poll() is None:
+            time.sleep(0.25)
+        assert launcher.poll() is not None, "engine kept running after the app died"
+    finally:
+        app.kill()
+        launcher.kill()

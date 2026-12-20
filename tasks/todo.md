@@ -74,9 +74,9 @@ weights, and runs the loop, emitting `started`, `step` and `done`.
 **Description:** `app/Package.swift`, `Shell/ProgressEvent.swift` (Codable enum) and
 `Shell/ProcessRunner.swift` (actor; dev mode runs `uv run --project …`; SIGTERM then
 SIGKILL; `--parent-pid`).
-- [ ] Decodes every line of `spec/fixtures/progress.jsonl`; a bad line is logged and doesn't crash
-- [ ] Against a fixture script: events stream in order, cancel sends SIGTERM, a non-zero exit surfaces as an error
-- [ ] No child processes are left after the test (pid check)
+- [x] Decodes every line of `spec/fixtures/progress.jsonl`; a bad line is logged and doesn't crash
+- [x] Against a fixture script: events stream in order, cancel sends SIGTERM, a non-zero exit surfaces as an error
+- [x] No child processes are left after the test (pid check)
 **Verify:** `swift test --package-path app`. **Deps:** T3 (fixtures). **Files:** 4 plus tests. **Size:** M
 
 ### T8: Self-test window (dev mode) and `build-app.sh`

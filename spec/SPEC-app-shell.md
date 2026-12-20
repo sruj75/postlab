@@ -63,6 +63,9 @@ main developer experience.
 - Stdout is parsed line by line into `ProgressEvent`, a Codable enum matching the
   recipes progress protocol. A line that doesn't parse is logged, not dropped silently.
 - Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`.
+- Blocking reads and `waitUntilExit()` run on one dedicated thread per child, never on the
+  Swift concurrency pool, and pipe fds are close-on-exec. Both were needed: T7 caught one child's
+  stream waiting 10 s behind another child's blocked read.
 - On stop it sends SIGTERM, then SIGKILL after 5 seconds. Every child gets
   `--parent-pid` and exits on its own if the app dies.
 - On app quit, all children are stopped.
@@ -91,7 +94,7 @@ main developer experience.
 swift build --package-path app                         # compile
 swift test  --package-path app                         # Swift unit tests
 scripts/build-app.sh                                   # → build/PostLab.app, Developer ID signed, not notarized
-POSTLAB_DEV_PYTHON_PROJECT=$PWD/python open build/PostLab.app   # dev mode
+open --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app   # dev mode (plain VAR=… open does not pass env)
 ```
 
 ## Project structure
@@ -99,11 +102,10 @@ POSTLAB_DEV_PYTHON_PROJECT=$PWD/python open build/PostLab.app   # dev mode
 ```
 app/
   Package.swift
-  Sources/PostLab/
-    PostLabApp.swift          → @main, scenes, activation policy
-    Shell/                    → Onboarding, RuntimeSetup, ProcessRunner, Keychain, SelfTest, ProgressEvent
-    Host/                     → app-host (see SPEC-app-host)
-    Rent/                     → app-rent (see SPEC-app-rent)
+  Sources/PostLabCore/        → logic, no SwiftUI; everything unit-tested lives here
+    Shell/                    → ProgressEvent, ProcessRunner, PythonLauncher, RuntimeSetup, Keychain
+    Host/, Rent/              → models for app-host and app-rent
+  Sources/PostLab/            → SwiftUI shell: @main, scenes, views (Self-test, Onboarding, Host, Rent)
   Resources/                  → Info.plist template, entitlements, icons
   Tests/PostLabTests/         → Swift Testing
 scripts/

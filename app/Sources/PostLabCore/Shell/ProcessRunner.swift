@@ -1,0 +1,184 @@
+import Foundation
+
+/// A child process to run: absolute executable, arguments, the complete environment, and an
+/// optional file that receives its stderr.
+public struct Command: Sendable, Equatable {
+    public var executable: URL
+    public var arguments: [String]
+    public var environment: [String: String]
+    public var stderrLog: URL?
+
+    public init(executable: URL, arguments: [String], environment: [String: String] = [:],
+                stderrLog: URL? = nil) {
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+        self.stderrLog = stderrLog
+    }
+}
+
+public enum ProcessFailure: Error, Equatable {
+    case launchFailed(String)
+    case exited(code: Int32, stderrTail: String)
+}
+
+/// Runs child processes and streams their stdout line by line (SPEC-app-shell: ProcessRunner).
+///
+/// Cancelling the consumer, or `stopAll()`, sends SIGTERM and then SIGKILL after `gracePeriod`.
+/// A non-zero exit that we didn't cause ends the stream with `ProcessFailure.exited`.
+public final class ProcessRunner: @unchecked Sendable {
+    private let lock = NSLock()
+    private var running: [Int32: ProcessBox] = [:]
+    private let gracePeriod: Duration
+
+    public init(gracePeriod: Duration = .seconds(5)) {
+        self.gracePeriod = gracePeriod
+    }
+
+    public var runningPIDs: [Int32] { lock.withLock { Array(running.keys) } }
+
+    public func lines(_ command: Command) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let box = ProcessBox(Process())
+            let process = box.process
+            process.executableURL = command.executable
+            process.arguments = command.arguments
+            process.environment = command.environment
+            process.standardInput = FileHandle.nullDevice
+            // Close-on-exec on every pipe end: otherwise a sibling child launched at the same
+            // moment (e.g. the engine) inherits our pipe and we never see EOF.
+            let stdout = Pipe.closeOnExec()
+            let stderr = Pipe.closeOnExec()
+            process.standardOutput = stdout
+            process.standardError = stderr
+            let tail = StderrSink(log: command.stderrLog)
+            stderr.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    tail.finish()
+                } else {
+                    tail.append(data)
+                }
+            }
+            do {
+                try process.run()
+            } catch {
+                continuation.finish(throwing: ProcessFailure.launchFailed(error.localizedDescription))
+                return
+            }
+            let pid = process.processIdentifier
+            lock.withLock { running[pid] = box }
+            continuation.onTermination = { [weak self] termination in
+                if case .cancelled = termination { self?.stop(box) }
+            }
+            // Blocking reads and waitUntilExit() run on a dedicated thread, never on the shared
+            // Swift concurrency pool, so one slow child can't starve another's stream.
+            let reader = Thread { [weak self] in
+                var pending = Data()
+                let handle = stdout.fileHandleForReading
+                while true {
+                    let chunk = handle.availableData  // blocks until data or EOF
+                    if chunk.isEmpty { break }
+                    pending.append(chunk)
+                    while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                        let line = String(decoding: pending[..<newline], as: UTF8.self)
+                        pending.removeSubrange(...newline)
+                        if !line.isEmpty { continuation.yield(line) }
+                    }
+                }
+                if !pending.isEmpty { continuation.yield(String(decoding: pending, as: UTF8.self)) }
+                process.waitUntilExit()
+                tail.waitForEOF(timeout: 2)
+                self?.lock.withLock { _ = self?.running.removeValue(forKey: pid) }
+                let status = process.terminationStatus
+                if box.stopRequested || (process.terminationReason == .exit && status == 0) {
+                    continuation.finish()
+                } else {
+                    continuation.finish(throwing: ProcessFailure.exited(code: status, stderrTail: tail.text))
+                }
+            }
+            reader.name = "postlab-process-\(pid)"
+            reader.start()
+        }
+    }
+
+    public func stopAll() {
+        for box in lock.withLock({ Array(running.values) }) { stop(box) }
+    }
+
+    private func stop(_ box: ProcessBox) {
+        box.stopRequested = true
+        guard box.process.isRunning else { return }
+        let pid = box.process.processIdentifier
+        box.process.terminate()  // SIGTERM
+        let grace = Double(gracePeriod.components.seconds)
+            + Double(gracePeriod.components.attoseconds) / 1e18
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
+            if box.process.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+}
+
+/// `Process` isn't Sendable; every access to it here is either before launch or thread-safe
+/// (`isRunning`, `terminate`, `waitUntilExit`).
+final class ProcessBox: @unchecked Sendable {
+    let process: Process
+    private let lock = NSLock()
+    private var _stopRequested = false
+
+    init(_ process: Process) { self.process = process }
+
+    var stopRequested: Bool {
+        get { lock.withLock { _stopRequested } }
+        set { lock.withLock { _stopRequested = newValue } }
+    }
+}
+
+/// Writes stderr to the log file as it arrives and keeps the last few KB for error messages.
+final class StderrSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    private let file: FileHandle?
+    private let eof = DispatchSemaphore(value: 0)
+    private let limit = 4096
+
+    init(log: URL?) {
+        if let log {
+            try? FileManager.default.createDirectory(
+                at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: log.path, contents: nil)
+            file = try? FileHandle(forWritingTo: log)
+            _ = try? file?.seekToEnd()
+        } else {
+            file = nil
+        }
+    }
+
+    func append(_ data: Data) {
+        lock.withLock {
+            try? file?.write(contentsOf: data)
+            buffer.append(data)
+            if buffer.count > limit { buffer.removeFirst(buffer.count - limit) }
+        }
+    }
+
+    func finish() {
+        lock.withLock { try? file?.close() }
+        eof.signal()
+    }
+
+    func waitForEOF(timeout: TimeInterval) { _ = eof.wait(timeout: .now() + timeout) }
+
+    var text: String { lock.withLock { String(decoding: buffer, as: UTF8.self) } }
+}
+
+extension Pipe {
+    static func closeOnExec() -> Pipe {
+        let pipe = Pipe()
+        for fd in [pipe.fileHandleForReading.fileDescriptor, pipe.fileHandleForWriting.fileDescriptor] {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+        }
+        return pipe
+    }
+}

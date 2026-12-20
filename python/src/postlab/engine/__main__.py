@@ -10,30 +10,16 @@ import argparse
 import os
 import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import uvicorn
 
 from postlab import __version__
 from postlab._keys import read_key
+from postlab._parent import watch_parent
 from postlab.engine.app import create_app, log
 
 LOCALHOST = "127.0.0.1"
-
-
-def watch_parent(pid: int, interval: float = 1.0) -> None:
-    """Exit when the app that launched us is gone, so no engine is left behind."""
-
-    def loop() -> None:
-        while True:
-            if os.getppid() != pid:
-                log(event="engine_exit", reason="parent_gone")
-                os._exit(0)
-            time.sleep(interval)
-
-    threading.Thread(target=loop, daemon=True, name="postlab-parent-watch").start()
 
 
 class _Server(uvicorn.Server):
@@ -55,7 +41,7 @@ def main(argv: list[str] | None = None) -> None:
 
     key = read_key(args.key_file)
     if args.parent_pid is not None:
-        watch_parent(args.parent_pid)
+        watch_parent(args.parent_pid, lambda: log(event="engine_exit", reason="parent_gone"))
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

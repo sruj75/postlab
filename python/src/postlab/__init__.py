@@ -1,6 +1,12 @@
-"""PostLab: Tinker-style LoRA post-training on Apple Silicon Macs."""
+"""PostLab: Tinker-style LoRA post-training on Apple Silicon Macs.
+
+import postlab as tinker
+service = tinker.ServiceClient(base_url=..., api_key=...)
+"""
 
 from . import types
+from ._client import APIError, ServiceClient, TrainingClient
+from ._futures import APIFuture
 
 __version__ = "0.1.0"
-__all__ = ["types", "__version__"]
+__all__ = ["APIError", "APIFuture", "ServiceClient", "TrainingClient", "types", "__version__"]

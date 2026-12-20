@@ -1,0 +1,131 @@
+"""Tinker-shaped clients over the engine's HTTP API (SPEC-sdk). Never imports MLX."""
+
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, TypeVar
+
+import httpx
+from pydantic import BaseModel
+
+from postlab import types
+from postlab._futures import APIFuture
+
+M = TypeVar("M", bound=BaseModel)
+
+# Model loads can take minutes on first use (download), so reads get a long timeout.
+_TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=10.0)
+
+
+class APIError(Exception):
+    """An error response from the engine. ``code`` is stable (see SPEC-engine: Errors)."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+class _Http:
+    def __init__(self, base_url: str, api_key: str):
+        self._client = httpx.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=_TIMEOUT,
+        )
+
+    def post(self, path: str, body: BaseModel | None, response_model: type[M]) -> M:
+        payload = body.model_dump(mode="json") if body is not None else None
+        r = self._client.post(path, json=payload)
+        if r.status_code >= 400:
+            try:
+                err = types.ErrorResponse.model_validate(r.json()).error
+                raise APIError(r.status_code, err.code, err.message)
+            except (ValueError, KeyError):
+                raise APIError(r.status_code, "http_error", r.text[:500]) from None
+        return response_model.model_validate(r.json())
+
+
+class ServiceClient:
+    """Entry point, like ``tinker.ServiceClient``. Reads POSTLAB_BASE_URL / POSTLAB_API_KEY."""
+
+    def __init__(self, base_url: str | None = None, api_key: str | None = None):
+        base_url = base_url or os.environ.get("POSTLAB_BASE_URL")
+        api_key = api_key or os.environ.get("POSTLAB_API_KEY")
+        if not base_url:
+            raise ValueError("No host: pass base_url= or set POSTLAB_BASE_URL")
+        if not api_key:
+            raise ValueError("No key: pass api_key= or set POSTLAB_API_KEY")
+        self.base_url = base_url
+        self._http = _Http(base_url, api_key)
+
+    def __repr__(self) -> str:
+        return f"ServiceClient(base_url={self.base_url!r})"
+
+    def create_lora_training_client(
+        self,
+        base_model: str,
+        rank: int = 32,
+        seed: int | None = None,
+        train_mlp: bool = True,
+        train_attn: bool = True,
+        train_unembed: bool = True,
+    ) -> TrainingClient:
+        req = types.CreateSessionRequest(
+            base_model=base_model,
+            rank=rank,
+            seed=seed,
+            train_mlp=train_mlp,
+            train_attn=train_attn,
+            train_unembed=train_unembed,
+        )
+        resp = self._http.post("/v1/sessions", req, types.CreateSessionResponse)
+        return TrainingClient(self._http, resp.session_id, base_model, resp.model_info)
+
+
+class TrainingClient:
+    """One remote LoRA session. Calls run in submission order on a background thread."""
+
+    def __init__(self, http: _Http, session_id: str, base_model: str, model_info: dict[str, Any]):
+        self._http = http
+        self.session_id = session_id
+        self.base_model = base_model
+        self.model_info = model_info
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-client")
+        self._tokenizer = None
+
+    def _submit(self, route: str, body: BaseModel, response_model: type[M]) -> APIFuture[M]:
+        path = f"/v1/sessions/{self.session_id}/{route}"
+        return APIFuture(self._worker.submit(self._http.post, path, body, response_model))
+
+    def forward_backward(
+        self,
+        data: list[types.Datum],
+        loss_fn: types.LossFnType,
+        loss_fn_config: dict[str, float | str] | None = None,
+    ) -> APIFuture[types.ForwardBackwardOutput]:
+        req = types.ForwardBackwardRequest(
+            data=data, loss_fn=loss_fn, loss_fn_config=loss_fn_config
+        )
+        return self._submit("forward_backward", req, types.ForwardBackwardOutput)
+
+    def optim_step(
+        self,
+        optim_params: types.AdamParams | None = None,
+        *,
+        adam_params: types.AdamParams | None = None,
+    ) -> APIFuture[types.OptimStepResponse]:
+        params = optim_params or adam_params or types.AdamParams()
+        return self._submit(
+            "optim_step", types.OptimStepRequest(adam_params=params), types.OptimStepResponse
+        )
+
+    def get_tokenizer(self):
+        """The base model's Hugging Face tokenizer, loaded on this Mac (like Tinker)."""
+        if self._tokenizer is None:
+            from transformers import AutoTokenizer
+
+            self._tokenizer = AutoTokenizer.from_pretrained(self.base_model)
+        return self._tokenizer

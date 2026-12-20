@@ -56,9 +56,9 @@ and a root `.gitignore` (`.venv`, `build/`, `dist/`, `.env.release`).
 **Description:** `postlab/__init__.py`, `_client.py` and `_futures.py`: `ServiceClient`,
 `TrainingClient.forward_backward` and `optim_step`, and `APIFuture` running on an
 ordered worker thread. Configured through constructor arguments or `POSTLAB_*` env vars.
-- [ ] Futures resolve in the order they were submitted
-- [ ] `APIError` carries the engine's error code
-- [ ] Doesn't import `mlx` (`sys.modules` check in the test)
+- [x] Futures resolve in the order they were submitted
+- [x] `APIError` carries the engine's error code
+- [x] Doesn't import `mlx` (`sys.modules` check in the test)
 **Verify:** pytest `tests/sdk` against the in-process engine. **Deps:** T4. **Files:** 3 plus tests. **Size:** M
 
 ### T6: `sl_basic` minimal

@@ -1,0 +1,124 @@
+"""SDK core against a real engine: Tinker-shaped calls, ordered futures, errors, config."""
+
+import asyncio
+import subprocess
+import sys
+
+import pytest
+
+import postlab
+from postlab import types
+
+from ..conftest import KEY
+from ..engine.conftest import datum
+
+BASE = "mlx-community/tiny"
+
+
+def batch():
+    return [datum([1, 5, 9, 13, 17], 2), datum([2, 6, 10, 14], 1)]
+
+
+@pytest.fixture
+def service(engine_url):
+    return postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+
+
+def test_tinker_style_loop(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
+    assert tc.session_id.startswith("s_") and tc.model_info["rank"] == 4
+    fwd = tc.forward_backward(batch(), "cross_entropy")
+    opt = tc.optim_step(types.AdamParams(learning_rate=1e-2))
+    assert isinstance(fwd, postlab.APIFuture)
+    first = fwd.result().metrics["loss:sum"]
+    assert opt.result() is not None
+    later = tc.forward_backward(batch(), "cross_entropy").result().metrics["loss:sum"]
+    assert later < first
+
+
+def test_futures_resolve_in_submission_order(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
+    futures = []
+    for _ in range(5):
+        futures.append(tc.forward_backward(batch(), "cross_entropy"))
+        futures.append(tc.optim_step(adam_params=types.AdamParams(learning_rate=1e-2)))
+    futures[-1].result()
+    assert all(f.done() for f in futures)  # the last one resolving implies all earlier ones did
+    losses = [f.result().metrics["loss:sum"] for f in futures[0::2]]
+    assert losses == sorted(losses, reverse=True)  # each step ran after the previous update
+
+
+def test_futures_are_awaitable(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4)
+
+    async def go():
+        return await tc.forward_backward(batch(), "cross_entropy")
+
+    assert asyncio.run(go()).metrics["loss:sum"] > 0
+
+
+def test_api_error_carries_engine_code(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4)
+    with pytest.raises(postlab.APIError) as e:
+        tc.optim_step(types.AdamParams()).result()  # no gradients yet
+    assert (e.value.status, e.value.code) == (422, "invalid_request")
+    with pytest.raises(postlab.APIError) as e:
+        service.create_lora_training_client(base_model=BASE, rank=4)
+    assert e.value.code == "busy"
+
+
+def test_wrong_key_is_unauthorized(engine_url):
+    bad = postlab.ServiceClient(base_url=engine_url, api_key="wrong-key-000000000")
+    with pytest.raises(postlab.APIError) as e:
+        bad.create_lora_training_client(base_model=BASE)
+    assert e.value.code == "unauthorized"
+
+
+def test_config_from_environment(monkeypatch, engine_url):
+    monkeypatch.setenv("POSTLAB_BASE_URL", engine_url)
+    monkeypatch.setenv("POSTLAB_API_KEY", KEY)
+    assert postlab.ServiceClient().create_lora_training_client(base_model=BASE, rank=4)
+
+
+def test_missing_config_is_a_clear_error(monkeypatch):
+    monkeypatch.delenv("POSTLAB_BASE_URL", raising=False)
+    monkeypatch.delenv("POSTLAB_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="POSTLAB_BASE_URL"):
+        postlab.ServiceClient()
+
+
+def test_key_never_in_repr(engine_url):
+    assert KEY not in repr(postlab.ServiceClient(base_url=engine_url, api_key=KEY))
+
+
+def test_sdk_does_not_import_mlx():
+    code = (
+        "import sys, postlab; postlab.ServiceClient; "
+        "bad = [m for m in sys.modules if m.split('.')[0] in ('mlx', 'mlx_lm')]; "
+        "assert not bad, bad"
+    )
+    subprocess.run([sys.executable, "-I", "-c", code], check=True)
+
+
+class SlowFirstHttp:
+    """Fake transport: the first call is the slowest, so any parallelism reorders the log."""
+
+    def __init__(self):
+        self.log = []
+
+    def post(self, path, body, response_model):
+        import time
+
+        n = sum(1 for event, _ in self.log if event == "start")
+        self.log.append(("start", n))
+        time.sleep(0.2 if n == 0 else 0.01)
+        self.log.append(("end", n))
+        return response_model.model_validate({"metrics": {"n": float(n)}})
+
+
+def test_calls_never_overlap_and_keep_order():
+    http = SlowFirstHttp()
+    tc = postlab.TrainingClient(http, "s_fake", BASE, {})
+    futures = [tc.optim_step() for _ in range(4)]
+    assert [f.result().metrics["n"] for f in futures] == [0.0, 1.0, 2.0, 3.0]
+    assert http.log == [(e, n) for n in range(4) for e in ("start", "end")]

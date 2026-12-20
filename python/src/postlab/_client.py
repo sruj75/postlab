@@ -125,7 +125,12 @@ class TrainingClient:
     def get_tokenizer(self):
         """The base model's Hugging Face tokenizer, loaded on this Mac (like Tinker)."""
         if self._tokenizer is None:
-            from transformers import AutoTokenizer
-
-            self._tokenizer = AutoTokenizer.from_pretrained(self.base_model)
+            self._tokenizer = load_tokenizer(self.base_model)
         return self._tokenizer
+
+
+def load_tokenizer(base_model: str):
+    """Hugging Face tokenizer for ``base_model``. Imported lazily: transformers is slow to load."""
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(base_model)

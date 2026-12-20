@@ -32,7 +32,7 @@ class Started(_Event):
     job_id: str
     steps: int
     examples: int
-    host: HostSummary
+    host: HostSummary | None = None  # filled once the engine has /v1/info (T12)
 
 
 class Step(_Event):

@@ -35,7 +35,7 @@ original model.
   - Advanced: batch size 4, learning rate 1e-4, rank 32.
 - Choosing a dataset runs `sl_basic --validate-only` and shows "120 examples · 31k tokens
   · 0 truncated", or the first error with its line number.
-- **Train** launches `sl_basic --json-progress` through `ProcessRunner`.
+- **Train** launches `sl_basic` through `ProcessRunner`.
 
 **Job view**
 - A live loss chart (Swift Charts line chart of `step.loss`), plus step N/M, tokens per

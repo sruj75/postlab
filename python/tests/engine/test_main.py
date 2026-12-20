@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from postlab.engine.__main__ import read_key
+from postlab._keys import read_key
 
 KEY = "k" * 32
 

@@ -43,7 +43,7 @@ is the two-Mac test in the app (Task 24).
 - [x] T3 Python scaffold, shared wire types, golden fixtures, `.gitignore`
 - [x] T4 Engine core: auth, health, create session, `forward_backward`, `optim_step`
 - [x] T5 SDK core: `ServiceClient`, `TrainingClient`, ordered `APIFuture`s
-- [ ] T6 `sl_basic` minimal: chat JSONL → masked `Datum`s → loop → progress events, plus the pirate dataset
+- [x] T6 `sl_basic` minimal: chat JSONL → masked `Datum`s → loop → progress events, plus the pirate dataset
 - [ ] T7 Swift package: `ProgressEvent` (contract test) and `ProcessRunner` (dev mode)
 - [ ] T8 Self-test window (dev mode) and `scripts/build-app.sh`
 

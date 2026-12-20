@@ -65,9 +65,9 @@ ordered worker thread. Configured through constructor arguments or `POSTLAB_*` e
 **Description:** `recipes/sl_basic.py` and `recipes/data/pirate_toy.jsonl`, about 120
 examples plus 5 eval prompts. Parses the chat format, applies the chat template, masks
 weights, and runs the loop, emitting `started`, `step` and `done`.
-- [ ] Golden weight masks for one fixed example (0 on the prompt, 1 on the assistant answer)
-- [ ] A 5-step run against the in-process engine with the tiny model emits events that validate against `progress.jsonl` schema
-- [ ] Invalid JSONL reports the right line number
+- [x] Golden weight masks for one fixed example (0 on the prompt, 1 on the assistant answer)
+- [x] A 5-step run against the in-process engine with the tiny model emits events that validate against `progress.jsonl` schema
+- [x] Invalid JSONL reports the right line number
 **Verify:** pytest `tests/recipes`. **Deps:** T5. **Files:** 3 plus tests. **Size:** M
 
 ### T7: Swift package, `ProgressEvent` and `ProcessRunner`
@@ -160,6 +160,7 @@ lines, base and fine-tuned side by side) and `recipes/close.py`.
 **Verify:** pytest. **Deps:** T10. **Files:** 3 plus tests. **Size:** S
 
 ### T16: Slow end-to-end test
+**Note from T6:** a real 10-step run (Qwen 0.5B, batch 4, this 8 GB Mac) took 0.6–14 s per step, versus 0.48 s in the T2 spike. Measure 50 steps here, and if it's over the 10-minute guide, profile it (likely suspects: new tensor shapes from varying batch lengths, or memory pressure) before changing anything.
 **Description:** `tests/e2e/test_pirate.py` (`-m slow`): the real Qwen 0.5B 4-bit model,
 localhost, 50 steps, asserting the recipes success criteria 1–3. The runtime is recorded.
 - [ ] Passes on the 8GB dev Mac

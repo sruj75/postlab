@@ -21,7 +21,7 @@ uv run --project python python -m postlab.recipes.sl_basic \
   --base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
   --steps 50 --batch-size 4 --lr 1e-4 --rank 32 \
   --save-every 10 --out ~/Library/Application\ Support/PostLab/rent/jobs/<job_id> \
-  [--resume] [--eval-prompts <file>] [--json-progress]
+  [--resume] [--eval-prompts <file>]
 ```
 
 ## Dataset formats (JSONL, one example per line)
@@ -58,8 +58,10 @@ then resumes automatically from the last checkpoint. The app doesn't have to do 
 
 ## Progress protocol (stdout, one JSON object per line, used by the app)
 
+Progress always goes to stdout; there is no `--json-progress` flag (decided in T6).
+
 ```
-{"event":"started","job_id":"…","steps":50,"examples":120,"host":{"chip":"…","memory_gb":64}}
+{"event":"started","job_id":"…","steps":50,"examples":120,"host":{"chip":"…","memory_gb":64}}   ← "host" is optional until the engine has /v1/info (T12)
 {"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
 {"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
 {"event":"resumed","from_step":20}

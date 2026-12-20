@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import os
 import socket
-import stat
 import sys
 import threading
 import time
@@ -18,19 +17,10 @@ from pathlib import Path
 import uvicorn
 
 from postlab import __version__
+from postlab._keys import read_key
 from postlab.engine.app import create_app, log
 
 LOCALHOST = "127.0.0.1"
-
-
-def read_key(path: Path) -> str:
-    mode = path.stat().st_mode
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
-        raise SystemExit(f"key file {path} must be readable only by you (chmod 600)")
-    key = path.read_text().strip()
-    if len(key) < 16:
-        raise SystemExit(f"key in {path} is too short")
-    return key
 
 
 def watch_parent(pid: int, interval: float = 1.0) -> None:

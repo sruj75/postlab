@@ -1,0 +1,1 @@
+{"session_id": "s_3f9a2c", "model_info": {"base_model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit", "rank": 32, "scale": 20.0, "dropout": 0.0, "unembed_lora": false, "trainable_params": 17596416}}

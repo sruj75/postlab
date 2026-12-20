@@ -38,9 +38,9 @@ with gradients accumulated, then `AdamW.update`, then generates with LoRA on and
 ruff config) and `uv.lock`. `src/postlab/types.py` holds pydantic models for every wire
 type in SPEC-engine. Golden JSON under `spec/fixtures/wire/`, `spec/fixtures/progress.jsonl`,
 and a root `.gitignore` (`.venv`, `build/`, `dist/`, `.env.release`).
-- [ ] Every golden fixture parses into its model and serializes back to the same JSON
-- [ ] `Datum` coerces lists to `TensorData` (`target_tokens` int64, `weights` float32)
-- [ ] `ruff check` is clean
+- [x] Every golden fixture parses into its model and serializes back to the same JSON
+- [x] `Datum` coerces lists to `TensorData` (`target_tokens` int64, `weights` float32)
+- [x] `ruff check` is clean
 **Verify:** `uv run --project python pytest python/tests -q`. **Deps:** none. **Files:** 5. **Size:** M
 
 ### T4: Engine core

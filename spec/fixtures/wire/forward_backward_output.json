@@ -1,0 +1,5 @@
+{
+  "loss_fn_output_type": "ArrayRecord",
+  "loss_fn_outputs": [{"logprobs": {"data": [-3.5, -2.25, -0.5, -0.125], "dtype": "float32", "shape": [4]}}],
+  "metrics": {"loss:sum": 0.625}
+}

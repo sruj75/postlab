@@ -40,7 +40,7 @@ is the two-Mac test in the app (Task 24).
 ### Checkpoint 0: go or no-go on the architecture (review with you)
 
 ### Phase 1: Thin slice, Self-test on one Mac (dev mode)
-- [ ] T3 Python scaffold, shared wire types, golden fixtures, `.gitignore`
+- [x] T3 Python scaffold, shared wire types, golden fixtures, `.gitignore`
 - [ ] T4 Engine core: auth, health, create session, `forward_backward`, `optim_step`
 - [ ] T5 SDK core: `ServiceClient`, `TrainingClient`, ordered `APIFuture`s
 - [ ] T6 `sl_basic` minimal: chat JSONL → masked `Datum`s → loop → progress events, plus the pirate dataset

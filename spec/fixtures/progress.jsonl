@@ -1,0 +1,9 @@
+{"event":"validated","examples":120,"tokens":31045,"truncated":0}
+{"event":"started","job_id":"j_20261220_1","steps":50,"examples":120,"host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
+{"event":"step","step":1,"loss":2.37,"tokens":912,"lr":0.0001,"elapsed_s":0.5}
+{"event":"checkpoint","step":10,"path":"postlab://s_3f9a2c/weights/step-10"}
+{"event":"resumed","from_step":10}
+{"event":"adapter","dir":"/Users/me/Library/Application Support/PostLab/rent/jobs/j_20261220_1/adapter"}
+{"event":"compare","prompt":"What is the tallest mountain?","base":"Mount Everest.","finetuned":"Arr, 'tis Mount Everest, matey!"}
+{"event":"done","first_loss":2.37,"final_loss":0.41,"session_id":"s_3f9a2c","sampler_path":"postlab://s_3f9a2c/sampler_weights/final"}
+{"event":"error","code":"insufficient_memory","message":"Model needs ~6.2 GB; this host allows 4.0 GB."}

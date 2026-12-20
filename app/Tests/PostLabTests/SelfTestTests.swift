@@ -52,7 +52,26 @@ func makeModel(env: [String: String] = [:]) -> (SelfTestModel, ProcessRunner, UR
     try await waitUntil { runner.runningPIDs.isEmpty }  // engine stopped
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         .filter { $0.hasSuffix(".key") }
-    #expect(leftovers.isEmpty)  // key file deleted
+    #expect(leftovers.isEmpty)  // key files deleted
+}
+
+@MainActor @Test func engineAndRecipeEachGetTheirOwnKeyFileWithTheSameKey() async throws {
+    let (model, runner, _, argsFile) = makeModel()
+    await model.run(steps: 3)
+    #expect(model.phase == .finished)
+    func keyPath(_ args: String) -> String? {
+        let parts = args.split(separator: " ").map(String.init)
+        return parts.firstIndex(of: "--key-file").map { parts[$0 + 1] }
+    }
+    let engineArgs = try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine"), encoding: .utf8)
+    let recipeArgs = try String(contentsOf: argsFile, encoding: .utf8)
+    let engineKey = try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine-key"), encoding: .utf8)
+    let recipeKey = try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".recipe-key"), encoding: .utf8)
+    #expect(engineKey.count >= 43 && engineKey == recipeKey)
+    #expect(keyPath(engineArgs) != nil && keyPath(engineArgs) != keyPath(recipeArgs))
+    // Neither key ever reaches the command line.
+    #expect(!engineArgs.contains(engineKey) && !recipeArgs.contains(engineKey))
+    try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
 @MainActor @Test func recipeErrorEventFailsTheRun() async throws {

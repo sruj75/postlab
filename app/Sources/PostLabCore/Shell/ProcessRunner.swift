@@ -2,18 +2,25 @@ import Foundation
 
 /// A child process to run: absolute executable, arguments, the complete environment, and an
 /// optional file that receives its stderr.
+///
+/// - `mergeStderr`: stderr joins the stdout line stream instead (runtime setup shows both).
+/// - `deleteAfterExit`: files removed once the child has exited, however it ended (key files).
 public struct Command: Sendable, Equatable {
     public var executable: URL
     public var arguments: [String]
     public var environment: [String: String]
     public var stderrLog: URL?
+    public var mergeStderr: Bool
+    public var deleteAfterExit: [URL]
 
     public init(executable: URL, arguments: [String], environment: [String: String] = [:],
-                stderrLog: URL? = nil) {
+                stderrLog: URL? = nil, mergeStderr: Bool = false, deleteAfterExit: [URL] = []) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.stderrLog = stderrLog
+        self.mergeStderr = mergeStderr
+        self.deleteAfterExit = deleteAfterExit
     }
 }
 
@@ -48,22 +55,29 @@ public final class ProcessRunner: @unchecked Sendable {
             // Close-on-exec on every pipe end: otherwise a sibling child launched at the same
             // moment (e.g. the engine) inherits our pipe and we never see EOF.
             let stdout = Pipe.closeOnExec()
-            let stderr = Pipe.closeOnExec()
             process.standardOutput = stdout
-            process.standardError = stderr
             let tail = StderrSink(log: command.stderrLog)
-            stderr.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                    tail.finish()
-                } else {
-                    tail.append(data)
+            if command.mergeStderr {
+                process.standardError = stdout
+                tail.finish()
+            } else {
+                let stderr = Pipe.closeOnExec()
+                process.standardError = stderr
+                stderr.fileHandleForReading.readabilityHandler = { handle in
+                    let data = handle.availableData
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                        tail.finish()
+                    } else {
+                        tail.append(data)
+                    }
                 }
             }
+            let cleanup = command.deleteAfterExit
             do {
                 try process.run()
             } catch {
+                Self.remove(cleanup)
                 continuation.finish(throwing: ProcessFailure.launchFailed(error.localizedDescription))
                 return
             }
@@ -89,6 +103,7 @@ public final class ProcessRunner: @unchecked Sendable {
                 }
                 if !pending.isEmpty { continuation.yield(String(decoding: pending, as: UTF8.self)) }
                 process.waitUntilExit()
+                Self.remove(cleanup)
                 tail.waitForEOF(timeout: 2)
                 self?.lock.withLock { _ = self?.running.removeValue(forKey: pid) }
                 let status = process.terminationStatus
@@ -101,6 +116,10 @@ public final class ProcessRunner: @unchecked Sendable {
             reader.name = "postlab-process-\(pid)"
             reader.start()
         }
+    }
+
+    private static func remove(_ files: [URL]) {
+        for url in files { try? FileManager.default.removeItem(at: url) }
     }
 
     public func stopAll() {

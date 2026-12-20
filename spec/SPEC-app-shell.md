@@ -25,8 +25,11 @@ Host- or Rent-specific:
   preview. Builds are fully scriptable, and there are no project-file merge conflicts.
 - Bundled resources:
   - a pinned `uv` binary (0.14.0, SHA-256 `9f29a3f2…6b63fb1`) at `Contents/Helpers/uv`, checked by SHA-256 when the build downloads it;
-  - the `postlab` wheel;
-  - `requirements.lock`, with exact versions and hashes, exported from `uv.lock`.
+  - the `postlab` wheel, at `Contents/Resources/python/`;
+  - `requirements.lock` next to it: `uv export --frozen --no-dev --extra engine
+    --no-emit-project`. `build-app.sh` fails unless every line is an exact `==` pin (environment
+    markers allowed) with at least one SHA-256 hash;
+  - `pirate_toy.jsonl`, the Self-test dataset, at `Contents/Resources/`.
 
 ## Behavior
 
@@ -39,17 +42,26 @@ Dock icon (`.accessory` activation policy). In Rent mode it shows it (`.regular`
 Picking one goes straight to runtime setup.
 
 **Runtime setup** runs once per app version and is shown with a progress screen. It
-takes about 400 MB and a few minutes:
+takes about 400 MB and a few minutes (1.5 minutes on the 8 GB dev Mac with a cold cache):
+0. Remove any old `runtime/stamp.json` and `runtime/venv`, so nothing stale survives an upgrade.
 1. `uv python install 3.11 --no-bin`, with `UV_PYTHON_INSTALL_DIR`, `UV_CACHE_DIR` and `UV_NO_CONFIG=1`, into
    `~/Library/Application Support/PostLab/runtime/python`. `--no-bin` is required: without it, uv
-   writes a `python3.11` shortcut into the user's `~/.local/bin` (found by T1).
-2. `uv venv` and `uv pip install --require-hashes -r requirements.lock postlab.whl` into
-   `…/runtime/venv`.
-3. Write `runtime/stamp.json` with `{app_version, wheel_sha256}`. If the stamp is missing
-   or doesn't match, setup runs again.
+   writes a `python3.11` shortcut into the user's `~/.local/bin` (found by T1). The uv cache is
+   `~/Library/Caches/PostLab/uv`, so Retry doesn't download everything again. uv's environment
+   is only `HOME`, `PATH=/usr/bin:/bin` and those three variables; every uv call adds `--no-progress`.
+2. `uv venv runtime/venv --python 3.11 --managed-python --clear`.
+3. Write `runtime/requirements.txt`: the bundled `requirements.lock` plus
+   `postlab @ file:///…/postlab-<v>-py3-none-any.whl --hash=sha256:<wheel sha>`, so the wheel is
+   pinned by hash too. Then `uv pip install --python runtime/venv/bin/python --require-hashes
+   -r runtime/requirements.txt`.
+4. Write `runtime/stamp.json` with `{app_version, wheel_sha256}`. Setup runs again if the stamp
+   is missing or doesn't match, or `venv/bin/python` is missing. The stamp is written last, so
+   quitting mid-setup always means setup runs again next launch. The wheel builds
+   reproducibly, so rebuilding the same source keeps the stamp valid.
 
-If a step fails, the screen shows the step, the last 50 log lines and a **Retry**
-button. The full log is saved to `~/Library/Logs/PostLab/setup.log`.
+If a step fails, the screen shows the step, the last 50 lines of uv output (stdout and stderr
+together), a hint to check the connection, and a **Retry** button. Every attempt is appended to
+`~/Library/Logs/PostLab/setup.log`.
 
 **Dev mode:** when `POSTLAB_DEV_PYTHON_PROJECT=<repo>/python` is set, setup is skipped
 and every command runs as `uv run --project $POSTLAB_DEV_PYTHON_PROJECT python -m …`.
@@ -73,8 +85,11 @@ main developer experience.
 **Secrets:**
 - Host and renter keys live in the Keychain, as generic passwords under the service
   `com.srujan.postlab`.
-- When a child needs a key, the app writes a `0600` key file in
-  `…/PostLab/run/` just before launch and deletes it when the child exits.
+- When a child needs a key, the app writes a key file in `…/PostLab/run/` (folder `0700`)
+  just before launch. Each child gets its own file, created `0600` by `open(O_CREAT|O_EXCL)` so
+  it is never readable by anyone else, even briefly. `Command.deleteAfterExit` makes
+  `ProcessRunner` delete it once that child has exited, however it ended (exit, failure, stop
+  or failed launch). At launch the app sweeps any `*.key` left by a crash.
 - Keys never appear on the command line or in logs.
 
 **Self-test** (Settings → "Run Self-test", and on the Onboarding done screen):
@@ -145,11 +160,13 @@ logic, and no force-unwraps outside tests.
   - `ProcessRunner` against a fake script in `Tests/Fixtures` streams events in order,
     SIGTERMs on cancel, and exits cleanly when the script exits non-zero;
   - the stamp comparison triggers setup again;
-  - key files are created with `0600` and deleted after the child exits.
+  - a failing step stops setup, keeps the last 50 lines and writes no stamp; Retry starts over;
+  - key files are created with `0600` and deleted after the child exits;
+  - the Keychain wrapper stores, replaces and deletes a secret (a throwaway service per test).
 - **Contract test:** the JSON schema for progress events in `python/` and the Swift
   decoder are checked against the same fixture file, `spec/fixtures/progress.jsonl`.
 - **Manual checklist**, kept in `docs/manual-test.md`: onboarding, setup failure and
-  retry with Wi-Fi off, Self-test passes, quitting the app leaves no Python processes
+  retry with Wi-Fi off (simulated by running the app under `sandbox-exec` with outbound network denied), Self-test passes, quitting the app leaves no Python processes
   (`pgrep -f postlab` is empty).
 
 ## Boundaries

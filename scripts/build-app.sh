@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build build/PostLab.app: compile, bundle the pinned uv, sign (Developer ID, hardened runtime).
+# Build build/PostLab.app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
+# and the Self-test dataset, then sign (Developer ID, hardened runtime).
 # Not notarized; scripts/release.sh (T24) does that.
 #
 #   scripts/build-app.sh [--debug]
@@ -31,6 +32,24 @@ TGZ="$OUT/uv/uv-$UV_VERSION.tar.gz"
 echo "$UV_SHA256  $TGZ" | shasum -a 256 -c - >/dev/null
 rm -rf "$OUT/uv/x" && mkdir -p "$OUT/uv/x" && tar -xzf "$TGZ" -C "$OUT/uv/x"
 
+step "postlab wheel and hashed requirements.lock"
+PY="$OUT/python"
+rm -rf "$PY" && mkdir -p "$PY"
+uv build --quiet --wheel --project "$REPO/python" -o "$PY"
+uv export --quiet --project "$REPO/python" --frozen --no-dev --extra engine --no-emit-project \
+  --no-header --format requirements-txt -o "$PY/requirements.lock"
+# Every requirement must be an exact pin with a hash: no URLs, no ranges (SPEC-app-shell).
+awk '
+  function close_pin() { if (pin != "" && !hashed) { print "no hash: " pin; bad = 1 } }
+  /^[A-Za-z0-9]/ {
+    close_pin(); pin = $0; hashed = 0; n++
+    if ($0 !~ /^[A-Za-z0-9._-]+==[^ ;]+( ; .*)? \\$/) { print "not an exact pin: " $0; bad = 1 }
+  }
+  /^ +--hash=sha256:[0-9a-f]{64}/ { hashed = 1 }
+  END { close_pin(); if (n == 0 || bad) exit 1 }
+' "$PY/requirements.lock"
+WHEEL="$(ls "$PY"/postlab-"$VERSION"-py3-none-any.whl)"
+
 step "swift build ($CONFIG)"
 swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 -q
 BIN="$(swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 --show-bin-path)"
@@ -40,6 +59,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN/PostLab" "$APP/Contents/MacOS/PostLab"
 cp "$OUT/uv/x/uv-aarch64-apple-darwin/uv" "$APP/Contents/Helpers/uv"
+mkdir -p "$APP/Contents/Resources/python"
+cp "$WHEEL" "$PY/requirements.lock" "$APP/Contents/Resources/python/"
+cp "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl" "$APP/Contents/Resources/"
 BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

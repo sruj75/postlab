@@ -179,9 +179,9 @@ localhost, 50 steps, asserting the recipes success criteria 1–3. The runtime i
 venv → `--require-hashes` install → `stamp.json`; retry; logs),
 `Shell/Keychain.swift`, key files (`0600`, deleted after use). `build-app.sh` adds the
 pinned, SHA-256-checked `uv`, the wheel and `requirements.lock`.
-- [ ] A missing or mismatched stamp re-runs setup; a matching one skips it
-- [ ] Wi-Fi off shows the failing step, the last 50 log lines and Retry
-- [ ] Key files are `0600` and deleted after the child exits (test)
+- [x] A missing or mismatched stamp re-runs setup; a matching one skips it
+- [x] Wi-Fi off shows the failing step, the last 50 log lines and Retry
+- [x] Key files are `0600` and deleted after the child exits (test)
 **Verify:** `swift test`, then manual setup on a fresh account. **Deps:** T8. **Files:** 5. **Size:** M
 
 ### T18: Onboarding, modes and Self-test report

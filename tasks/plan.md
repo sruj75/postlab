@@ -62,7 +62,7 @@ is the two-Mac test in the app (Task 24).
 ### Checkpoint B: Self-test passes all three checks in dev mode, all tests green
 
 ### Phase 3: App shell complete
-- [ ] T17 Runtime setup: bundled `uv`, stamp, retry, logs. Keychain and key files
+- [x] T17 Runtime setup: bundled `uv`, stamp, retry, logs. Keychain and key files
 - [ ] T18 Onboarding, mode switch, activation policy, Self-test checklist and report
 
 ### Checkpoint C: a dev-signed build on a fresh macOS user account goes onboarding → setup → Self-test and passes

@@ -51,18 +51,22 @@ public final class SelfTestModel {
         done = nil
         skippedLines = 0
         phase = .startingEngine
-        let keyURL: URL
+        // One throwaway key; each child gets its own copy, deleted the moment that child exits.
+        let key = KeyFile.generate()
+        let engineKey: URL, recipeKey: URL
         do {
-            keyURL = try KeyFile.write(KeyFile.generate(), in: runDirectory)
+            engineKey = try KeyFile.write(key, in: runDirectory)
+            recipeKey = try KeyFile.write(key, in: runDirectory)
         } catch {
             phase = .failed("could not write key file: \(error.localizedDescription)")
             return
         }
-        defer { KeyFile.remove(keyURL) }
+        defer { KeyFile.remove(engineKey); KeyFile.remove(recipeKey) }  // if a child never launched
 
         let (signals, signal) = AsyncStream<EngineSignal>.makeStream()
         let engine = Task { [runner, makeCommand] in
-            let cmd = makeCommand("postlab.engine", ["--key-file", keyURL.path, "--port", "0"])
+            var cmd = makeCommand("postlab.engine", ["--key-file", engineKey.path, "--port", "0"])
+            cmd.deleteAfterExit.append(engineKey)
             do {
                 // Keep draining the engine's stdout for its whole life, or it blocks on a full pipe.
                 for try await line in runner.lines(cmd) {
@@ -94,11 +98,12 @@ public final class SelfTestModel {
         // A fresh job folder each run; --close-at-end leaves nothing behind on the host.
         let jobDir = runDirectory.appendingPathComponent("selftest-job", isDirectory: true)
         try? FileManager.default.removeItem(at: jobDir)
-        let recipe = makeCommand("postlab.recipes.sl_basic", [
-            "--host", "http://127.0.0.1:\(port)", "--key-file", keyURL.path,
+        var recipe = makeCommand("postlab.recipes.sl_basic", [
+            "--host", "http://127.0.0.1:\(port)", "--key-file", recipeKey.path,
             "--data", dataset.path, "--steps", String(steps),
             "--out", jobDir.path, "--close-at-end",
         ])
+        recipe.deleteAfterExit.append(recipeKey)
         do {
             for try await line in runner.lines(recipe) {
                 guard let event = try? ProgressEvent.decode(line) else {
@@ -144,28 +149,4 @@ public enum EngineLine {
               l.event == "engine_ready" else { return nil }
         return l.port
     }
-}
-
-/// Throwaway API keys handed to child processes through a 0600 file (never argv or env).
-public enum KeyFile {
-    public static func generate() -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        precondition(status == errSecSuccess, "SecRandomCopyBytes failed")
-        return Data(bytes).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-
-    public static func write(_ key: String, in directory: URL) throws -> URL {
-        try FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let url = directory.appendingPathComponent("\(UUID().uuidString).key")
-        guard FileManager.default.createFile(
-            atPath: url.path, contents: Data(key.utf8), attributes: [.posixPermissions: 0o600])
-        else { throw CocoaError(.fileWriteUnknown) }
-        return url
-    }
-
-    public static func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
 }

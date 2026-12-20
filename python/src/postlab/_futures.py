@@ -16,7 +16,11 @@ class APIFuture(Generic[T]):
     def result(self, timeout: float | None = None) -> T:
         return self._future.result(timeout)
 
+    async def result_async(self) -> T:
+        return await asyncio.wrap_future(self._future)
+
     def done(self) -> bool:
+        """PostLab extra: Tinker's APIFuture has no ``done()``."""
         return self._future.done()
 
     def __await__(self):

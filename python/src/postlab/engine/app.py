@@ -401,6 +401,12 @@ def create_app(
     async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:
         return await once(request, _GLOBAL, state.sample, req)
 
+    @api.post("/sessions/{session_id}/forward")
+    async def forward(
+        session_id: str, req: types.ForwardBackwardRequest
+    ) -> types.ForwardBackwardOutput:
+        return await run(lambda: state.get(session_id).forward(req.data))
+
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(
         request: Request, session_id: str, req: types.ForwardBackwardRequest

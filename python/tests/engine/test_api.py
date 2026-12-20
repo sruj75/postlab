@@ -89,3 +89,13 @@ def test_ppo_is_rejected_in_v1(client):
 def test_empty_key_refused():
     with pytest.raises(ValueError):
         create_app("", tiny_factory(), sessions_dir=Path("/nonexistent"))
+
+
+def test_forward_adds_no_gradients(client):
+    sid = client.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    fb = fixture("forward_backward_request.json")
+    r = client.post(f"/v1/sessions/{sid}/forward", json=fb, headers=AUTH)
+    assert r.status_code == 200 and r.json()["metrics"]["loss:sum"] > 0
+    assert client.app.state.engine.session.grads is None
+    r = client.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)
+    assert r.status_code == 422  # nothing to step on

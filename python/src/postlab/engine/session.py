@@ -188,6 +188,14 @@ class Session:
             metrics={"loss:sum": loss.item()},
         )
 
+    def forward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
+        """Loss and logprobs only: no gradients, nothing in the session changes."""
+        self.last_used = time.monotonic()
+        batch = make_batch(data)
+        loss, logprobs = self._loss(self.model, batch)
+        mx.eval(loss, logprobs)
+        return self._output(loss, logprobs, batch)
+
     def forward_backward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
         self.last_used = time.monotonic()
         batch = make_batch(data)

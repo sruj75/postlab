@@ -156,8 +156,8 @@ lines, base and fine-tuned side by side) and `recipes/close.py`.
 **Description:** `forward`, `get_info`, `get_server_capabilities`,
 `create_training_client_from_state_with_optimizer`, `weights.download`,
 `await`-able futures, and a name-parity test against real `tinker==0.43.0` (dev extra).
-- [ ] Every name in the SPEC-sdk table exists on both packages
-- [ ] The example at the top of SPEC-sdk runs against a local engine
+- [x] Every name in the SPEC-sdk table exists on both packages
+- [x] The example at the top of SPEC-sdk runs against a local engine
 **Verify:** pytest. **Deps:** T10. **Files:** 3 plus tests. **Size:** S
 
 ### T16: Slow end-to-end test

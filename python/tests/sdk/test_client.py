@@ -51,6 +51,11 @@ def test_futures_are_awaitable(service):
 
     assert asyncio.run(go()).metrics["loss:sum"] > 0
 
+    async def go_async():
+        return await tc.forward_backward(batch(), "cross_entropy").result_async()
+
+    assert asyncio.run(go_async()).metrics["loss:sum"] > 0
+
 
 def test_api_error_carries_engine_code(service):
     tc = service.create_lora_training_client(base_model=BASE, rank=4)
@@ -196,3 +201,13 @@ def test_sampling_client_needs_exactly_one_model(service):
         service.create_sampling_client(
             model_path="postlab://s_abc123/sampler_weights/x", base_model=BASE
         )
+
+
+def test_forward_gives_the_loss_without_changing_anything(service):
+    tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
+    fwd = tc.forward(batch(), "cross_entropy").result()
+    again = tc.forward(batch(), "cross_entropy").result()
+    assert fwd.metrics == again.metrics
+    assert [len(o["logprobs"].data) for o in fwd.loss_fn_outputs] == [4, 3]
+    fb = tc.forward_backward(batch(), "cross_entropy").result()
+    assert fb.metrics == fwd.metrics  # the forwards changed nothing

@@ -172,6 +172,18 @@ class TrainingClient:
         )
         return self._submit("forward_backward", req, types.ForwardBackwardOutput)
 
+    def forward(
+        self,
+        data: list[types.Datum],
+        loss_fn: types.LossFnType,
+        loss_fn_config: dict[str, float | str] | None = None,
+    ) -> APIFuture[types.ForwardBackwardOutput]:
+        """Loss and logprobs without gradients."""
+        req = types.ForwardBackwardRequest(
+            data=data, loss_fn=loss_fn, loss_fn_config=loss_fn_config
+        )
+        return self._submit("forward", req, types.ForwardBackwardOutput)
+
     def optim_step(
         self,
         optim_params: types.AdamParams | None = None,
@@ -181,6 +193,17 @@ class TrainingClient:
         params = optim_params or adam_params or types.AdamParams()
         return self._submit(
             "optim_step", types.OptimStepRequest(adam_params=params), types.OptimStepResponse
+        )
+
+    def get_info(self) -> types.GetInfoResponse:
+        """What this client was created with; like Tinker, never waits on the host."""
+        return types.GetInfoResponse(
+            type="get_info",
+            model_data=types.ModelData(model_name=self.base_model, tokenizer_id=self.base_model),
+            model_id=self.session_id,
+            is_lora=True,
+            lora_rank=self.model_info.get("rank"),
+            model_name=self.base_model,
         )
 
     def save_state(self, name: str) -> APIFuture[types.SaveWeightsResponse]:

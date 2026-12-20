@@ -156,6 +156,24 @@ class SampleResponse(_Wire):
     sequences: list[SampledSequence]
 
 
+class ModelData(_Wire):
+    arch: str | None = None
+    model_name: str | None = None
+    tokenizer_id: str | None = None
+
+
+class GetInfoResponse(_Wire):
+    """``TrainingClient.get_info()``; the subset of Tinker's fields PostLab knows."""
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+    type: Literal["get_info"] | None = None
+    model_data: ModelData
+    model_id: str
+    is_lora: bool | None = None
+    lora_rank: int | None = None
+    model_name: str | None = None
+
+
 # --- Request and response bodies of the engine's HTTP API (SPEC-engine) ---
 
 

@@ -20,6 +20,7 @@ engine = [
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "tinker==0.43.0",  # name-parity test only (SPEC-sdk); never imported by postlab
 ]
 
 [build-system]

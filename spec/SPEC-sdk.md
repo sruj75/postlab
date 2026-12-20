@@ -26,7 +26,8 @@ ckpt = tc.save_state("step-50").result().path            # postlab://<sid>/weigh
 sampler = tc.save_weights_and_get_sampling_client()
 out = sampler.sample(prompt=types.ModelInput.from_ints(ids), num_samples=1,
                      sampling_params=types.SamplingParams(max_tokens=64, temperature=0)).result()
-postlab.weights.download(tinker_path=sampler.model_path, output_dir="./adapter")
+postlab.weights.download(tinker_path=sampler.model_path, output_dir="./adapter",
+                         service_client=service)  # without it: POSTLAB_BASE_URL / POSTLAB_API_KEY
 ```
 
 ## Public surface (V1)
@@ -35,10 +36,10 @@ postlab.weights.download(tinker_path=sampler.model_path, output_dir="./adapter")
 |---|---|
 | `ServiceClient(base_url=None, api_key=None)` | `create_lora_training_client(base_model, rank=32, seed=None, train_mlp=True, train_attn=True, train_unembed=True)`, `create_training_client_from_state(path)`, `create_training_client_from_state_with_optimizer(path)`, `create_sampling_client(model_path=None, base_model=None)`, `get_server_capabilities()` |
 | `TrainingClient` | `forward_backward(data, loss_fn, loss_fn_config=None)`, `forward(...)`, `optim_step(optim_params=None, *, adam_params=None)`, `save_state(name)`, `save_weights_for_sampler(name)`, `save_weights_and_get_sampling_client(name=None)`, `create_sampling_client(model_path)`, `get_tokenizer()`, `get_info()`, `close()` (PostLab-only: ends the host session) |
-| `SamplingClient` | `sample(prompt, num_samples, sampling_params)`, `get_tokenizer()`, `model_path` |
-| `APIFuture[T]` | `.result(timeout=None)`, `.done()`, and `await`-able |
+| `SamplingClient` | `sample(prompt, num_samples, sampling_params)`, `get_tokenizer()`, `model_path` (PostLab-only attribute: Tinker 0.43 has none) |
+| `APIFuture[T]` | `.result(timeout=None)`, `.result_async()`, and `await`-able; `.done()` is a PostLab extra (Tinker's future has none) |
 | `postlab.types` | `ModelInput` (`from_ints`, `to_ints`, `length`, `append_int`), `EncodedTextChunk`, `TensorData` (`from_numpy`, `to_numpy`, `tolist`), `Datum`, `AdamParams`, `SamplingParams`, `ForwardBackwardOutput`, `SampleResponse`, `SampledSequence`, `SaveWeightsResponse`, `OptimStepResponse` |
-| `postlab.weights.download(tinker_path, output_dir)` | Downloads and extracts the adapter archive. Mirrors the cookbook helper name. |
+| `postlab.weights.download(tinker_path, output_dir, *, service_client=None)` | Downloads and extracts the adapter archive. Mirrors the cookbook helper name (it's in `tinker_cookbook`, not `tinker`, so the parity test skips it). |
 
 `Datum` accepts a plain list or numpy array for `loss_fn_inputs` values and converts it to
 `TensorData`, the same as Tinker's `Datum.__post_init__`. The tokenizer is the Hugging

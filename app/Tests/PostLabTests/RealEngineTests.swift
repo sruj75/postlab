@@ -41,3 +41,59 @@ let pythonProject = URL(fileURLWithPath: #filePath)
     try await waitUntil(timeout: .seconds(10)) { runner.runningPIDs.isEmpty }
     guard case .offline = await probe.status(of: good) else { Issue.record("not offline"); return }
 }
+
+/// The whole Rent flow on the real engine and the real recipes: a 2-step job, Try it, Finish.
+@MainActor @Test(.enabled(if: realEngine), .timeLimit(.minutes(10)))
+func jobTryItAndFinishAgainstTheRealEngine() async throws {
+    let runner = ProcessRunner(gracePeriod: .seconds(3))
+    let launcher = PythonLauncher(mode: .dev(project: pythonProject,
+                                             uv: PythonLauncher.Mode.findUV(ProcessInfo.processInfo.environment)))
+    let dir = tempDir()
+    let key = KeyFile.generate()
+    let cmd = launcher.command(module: "postlab.engine",
+                               arguments: ["--key-file", try KeyFile.write(key, in: dir).path, "--port", "0"])
+    let (ports, got) = AsyncStream<Int>.makeStream()
+    let engine = Task {
+        for try await line in runner.lines(cmd) {
+            if case .ready(let port, _) = EngineEvent.parse(line) { got.yield(port) }
+        }
+    }
+    defer { engine.cancel() }
+    var it = ports.makeAsyncIterator()
+    let port = try #require(await it.next())
+    let host = PairingCode(host: "127.0.0.1", port: port, key: key)
+
+    func eventually(_ what: String, seconds: Int, _ ok: () -> Bool) async throws {
+        for _ in 0..<(seconds * 10) where !ok() { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(ok(), "timed out waiting for \(what)")
+    }
+
+    let jobs = JobsModel(runner: runner, makeCommand: { launcher.command(module: $0, arguments: $1) },
+                         jobsDirectory: dir.appendingPathComponent("jobs"), runDirectory: dir.appendingPathComponent("run"))
+    let model = ModelSuggestion.all[0].id
+    let job = try #require(try jobs.start(JobRequest(
+        host: host, hostName: "127.0.0.1:\(port)", baseModel: model,
+        dataset: pythonProject.appendingPathComponent("src/postlab/recipes/data/pirate_toy.jsonl"), steps: 2)))
+    try await eventually("the job", seconds: 300) { !job.isRunning }
+    let done = try #require(job.done, "\(job.phase)")
+    let target = TryItTarget(host: host, hostName: "127.0.0.1:\(port)", baseModel: model,
+                             sessionID: try #require(done.sessionId), samplerPath: try #require(done.samplerPath))
+
+    let chat = jobs.makeTryIt(target)
+    try chat.start()
+    #expect(chat.send("Where be the treasure?"))
+    #expect(chat.send("What is the capital of France?"))
+    try await eventually("answers", seconds: 120) { chat.exchanges.allSatisfy { !$0.isWaiting } }
+    for e in chat.exchanges {
+        #expect(e.problem == nil && !(e.base ?? "").isEmpty && !(e.finetuned ?? "").isEmpty, "\(e)")
+    }
+    chat.stop()
+    try await eventually("the chat helper to exit", seconds: 10) { !chat.isRunning }
+
+    let finished = await jobs.finish(job.id, target: target)
+    #expect(finished == .deleted, "\(finished)")
+    #expect(jobs.meta(for: job.id)?.finishedAt != nil)
+    guard case .online(let info) = await HTTPHostProbe().status(of: host) else { Issue.record("not online"); return }
+    #expect(!info.busy)
+    #expect(await jobs.finish(job.id, target: target) == .alreadyGone)  // twice is fine
+}

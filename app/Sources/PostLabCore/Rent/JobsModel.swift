@@ -33,19 +33,23 @@ public struct JobMeta: Codable, Equatable, Sendable {
     public let datasetName: String
     public let steps: Int
     public let createdAt: Date
+    /// When Finish deleted this job's data on the host (nil: still there, or expired).
+    public var finishedAt: Date?
 
-    public init(jobID: String, baseModel: String, hostName: String, datasetName: String, steps: Int, createdAt: Date) {
+    public init(jobID: String, baseModel: String, hostName: String, datasetName: String, steps: Int,
+                createdAt: Date, finishedAt: Date? = nil) {
         self.jobID = jobID
         self.baseModel = baseModel
         self.hostName = hostName
         self.datasetName = datasetName
         self.steps = steps
         self.createdAt = createdAt
+        self.finishedAt = finishedAt
     }
 
     enum CodingKeys: String, CodingKey {
         case jobID = "job_id", baseModel = "base_model", hostName = "host_name"
-        case datasetName = "dataset_name", steps, createdAt = "created_at"
+        case datasetName = "dataset_name", steps, createdAt = "created_at", finishedAt = "finished_at"
     }
 
     static func coder() -> (JSONEncoder, JSONDecoder) {
@@ -220,6 +224,59 @@ public final class JobsModel {
                 status: running ? "Running" : Self.statusText(job.phase), finalLoss: job.done?.finalLoss)
         }
         .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Try it for a finished job, sharing this model's runner and run folder.
+    public func makeTryIt(_ target: TryItTarget) -> TryItModel {
+        TryItModel(runner: runner, makeCommand: makeCommand, runDirectory: runDirectory, target: target)
+    }
+
+    public func meta(for id: String) -> JobMeta? {
+        JobMeta.read(from: jobsDirectory.appendingPathComponent(id, isDirectory: true))
+    }
+
+    public enum FinishResult: Equatable, Sendable {
+        case deleted
+        case alreadyGone  // the host had forgotten it (closed before, or its 24 h cleanup)
+        case failed(String)
+    }
+
+    /// Finish: `postlab.recipes.close` deletes the job's session and files on the host, and
+    /// `job.json` remembers that it's done.
+    public func finish(_ id: String, target: TryItTarget) async -> FinishResult {
+        let keyFile: URL
+        do { keyFile = try KeyFile.write(target.host.key, in: runDirectory) } catch {
+            return .failed("Couldn't write the key file: \(error.localizedDescription)")
+        }
+        var command = makeCommand("postlab.recipes.close", [
+            "--host", target.host.baseURL.absoluteString, "--key-file", keyFile.path, "--session", target.sessionID,
+        ])
+        command.deleteAfterExit.append(keyFile)
+        var deleted: Bool?
+        var failure: String?
+        do {
+            for try await line in runner.lines(command) {
+                guard let reply = try? JSONDecoder().decode(CloseReply.self, from: Data(line.utf8)) else { continue }
+                if let e = reply.error { failure = ErrorText.message(code: e.code, detail: e.message) }
+                if let d = reply.deleted { deleted = d }
+            }
+        } catch let ProcessFailure.exited(code, tail) {
+            if failure == nil { failure = tail.split(whereSeparator: \.isNewline).last.map(String.init) ?? "exit code \(code)" }
+        } catch {
+            failure = "\(error)"
+        }
+        guard let deleted, failure == nil else { return .failed(failure ?? "Finish ended without an answer.") }
+        if var meta = meta(for: id) {
+            meta.finishedAt = Date()
+            try? meta.write(to: jobsDirectory.appendingPathComponent(id, isDirectory: true))
+        }
+        return deleted ? .deleted : .alreadyGone
+    }
+
+    private struct CloseReply: Decodable {
+        struct Failure: Decodable { let code, message: String }
+        let deleted: Bool?
+        let error: Failure?
     }
 
     public struct NotAJob: Error {}

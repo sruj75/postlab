@@ -205,3 +205,33 @@ def test_close_with_the_wrong_key_fails(engine_url, tmp_path):
     )
     assert code == 1
     assert json.loads(stdout.getvalue())["error"]["code"] == "unauthorized"
+
+
+def test_close_takes_the_apps_parent_pid(engine_url, tmp_path):
+    # The app's launcher adds --parent-pid to every Python command it runs.
+    import os
+
+    stdout = io.StringIO()
+    args = ["--host", engine_url, "--key-file", str(write_key(tmp_path)), "--session", "s_abc123"]
+    code = close.main([*args, "--parent-pid", str(os.getpid())], stdout=stdout)
+    assert code == 0 and json.loads(stdout.getvalue())["deleted"] is False
+
+
+def test_close_with_the_host_unreachable_is_an_error_line(tmp_path, monkeypatch):
+    monkeypatch.setattr("postlab._client.RETRY_BUDGET_S", 0.5)  # the real budget is 60 s
+    stdout = io.StringIO()
+    args = ["--host", closed_port_url(), "--key-file", str(write_key(tmp_path))]
+    code = close.main([*args, "--session", "s_abc123"], stdout=stdout)
+    assert code == 1
+    assert json.loads(stdout.getvalue())["error"]["code"] == "unavailable"
+
+
+@pytest.mark.parametrize("module", ["sl_basic", "chat", "close"])
+def test_every_recipe_the_app_launches_accepts_parent_pid(module, capsys):
+    import importlib
+
+    mod = importlib.import_module(f"postlab.recipes.{module}")
+    with pytest.raises(SystemExit) as e:  # --help exits 0 after parsing
+        mod.main(["--help"])
+    assert e.value.code == 0
+    assert "--parent-pid" in capsys.readouterr().out

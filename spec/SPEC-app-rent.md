@@ -66,6 +66,14 @@ original model.
 - A banner reads: "Your data stays on <host> until you click Finish (auto-deleted after
   24 h)."
 - **Finish** runs `postlab.recipes.close`.
+- Notes (T23):
+  - Each message is asked on its own; earlier turns aren't sent along.
+  - The host's key comes from Hosts, by the job's address. If that host was removed, the
+    job says to pair again.
+  - Finish asks first ("Try it won't work after this"). Its time is saved as
+    `finished_at` in the job's `job.json`, so the job shows Finished from then on.
+  - If the host is offline, Finish fails after the SDK's 60-second retry budget, and it
+    can be tried again.
 
 **Jobs**
 - A list of past jobs with date, host, model, status, and final loss. Clicking one opens

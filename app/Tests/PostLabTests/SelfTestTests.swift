@@ -13,7 +13,12 @@ func tempDir() -> URL {
 /// Maps module names to the fake scripts, like PythonLauncher maps them to `uv run …`.
 func fakeCommands(env: [String: String], argsFile: URL) -> @Sendable (String, [String]) -> Command {
     { module, args in
-        let script = module == "postlab.engine" ? "fake_engine.sh" : "fake_recipe.sh"
+        let script = switch module {
+        case "postlab.engine": "fake_engine.sh"
+        case "postlab.recipes.chat": "fake_chat.sh"
+        case "postlab.recipes.close": "fake_close.sh"
+        default: "fake_recipe.sh"
+        }
         return Command(
             executable: URL(fileURLWithPath: "/bin/sh"),
             arguments: [fixtures.appendingPathComponent(script).path] + args,

@@ -6,6 +6,7 @@ import SwiftUI
 /// Jobs: the running one and past ones read back from their folders (SPEC-app-rent).
 struct JobsView: View {
     let jobs: JobsModel
+    let hosts: HostsModel
     @Binding var open: String?
     @State private var deleting: JobSummary?
 
@@ -30,10 +31,10 @@ struct JobsView: View {
             }
             .navigationTitle("Jobs")
             .navigationDestination(for: String.self) { id in
-                JobDetail(jobs: jobs, id: id)
+                JobDetail(jobs: jobs, hosts: hosts, id: id)
             }
             .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
-                if let open { JobDetail(jobs: jobs, id: open) }
+                if let open { JobDetail(jobs: jobs, hosts: hosts, id: open) }
             }
         }
         .onAppear { jobs.reload() }
@@ -70,13 +71,15 @@ struct JobRow: View {
 /// The live job when it's the running one, otherwise a replay of its progress.jsonl.
 struct JobDetail: View {
     let jobs: JobsModel
+    let hosts: HostsModel
     let id: String
 
     var body: some View {
+        let folder = jobs.jobsDirectory.appendingPathComponent(id)
         if let current = jobs.current, current.id == id {
-            JobView(job: current, folder: jobs.jobsDirectory.appendingPathComponent(id)) { jobs.cancel() }
-        } else if let job = try? JobModel.replay(progress: jobs.jobsDirectory.appendingPathComponent("\(id)/progress.jsonl")) {
-            JobView(job: job, folder: jobs.jobsDirectory.appendingPathComponent(id), cancel: nil)
+            JobView(job: current, folder: folder, jobs: jobs, hosts: hosts) { jobs.cancel() }
+        } else if let job = try? JobModel.replay(progress: folder.appendingPathComponent("progress.jsonl")) {
+            JobView(job: job, folder: folder, jobs: jobs, hosts: hosts, cancel: nil)
         } else {
             ContentUnavailableView("Job not found", systemImage: "questionmark.folder")
         }
@@ -86,6 +89,8 @@ struct JobDetail: View {
 struct JobView: View {
     let job: JobModel
     let folder: URL
+    let jobs: JobsModel
+    let hosts: HostsModel
     let cancel: (() -> Void)?
     @State private var showLog = false
 
@@ -105,7 +110,10 @@ struct JobView: View {
                     }
                 }
                 chart
-                if job.phase == .done { finished }
+                if job.phase == .done {
+                    if let done = job.done { HostDataSection(jobs: jobs, hosts: hosts, id: job.id, done: done) }
+                    finished
+                }
                 DisclosureGroup("Log", isExpanded: $showLog) {
                     Text(logTail).font(.caption.monospaced()).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

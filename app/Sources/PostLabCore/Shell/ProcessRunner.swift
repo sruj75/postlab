@@ -24,6 +24,41 @@ public struct Command: Sendable, Equatable {
     }
 }
 
+/// A child's stdin, for helpers that read requests line by line (Try it's chat).
+/// Writes after the child has gone return false instead of raising SIGPIPE in the app.
+public final class ProcessInput: @unchecked Sendable {
+    let pipe = Pipe.closeOnExec()
+    private let lock = NSLock()
+    private var closed = false
+
+    public init() {
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+    }
+
+    /// Writes `line` and a newline. False once closed or when the child has exited.
+    @discardableResult
+    public func send(_ line: String) -> Bool {
+        lock.withLock {
+            guard !closed else { return false }
+            do {
+                try pipe.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
+    /// End of input: a well-behaved helper exits when it reads EOF.
+    public func close() {
+        lock.withLock {
+            guard !closed else { return }
+            closed = true
+            try? pipe.fileHandleForWriting.close()
+        }
+    }
+}
+
 public enum ProcessFailure: Error, Equatable {
     case launchFailed(String)
     case exited(code: Int32, stderrTail: String)
@@ -44,9 +79,10 @@ public final class ProcessRunner: @unchecked Sendable {
 
     public var runningPIDs: [Int32] { lock.withLock { Array(running.keys) } }
 
-    /// `onLaunch` gets the child's pid, synchronously, once it has started.
+    /// `onLaunch` gets the child's pid, synchronously, once it has started. With `input`, the
+    /// child's stdin is that pipe instead of /dev/null.
     public func lines(
-        _ command: Command, onLaunch: ((Int32) -> Void)? = nil
+        _ command: Command, input: ProcessInput? = nil, onLaunch: ((Int32) -> Void)? = nil
     ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let box = ProcessBox(Process(), cleanup: command.deleteAfterExit)
@@ -54,7 +90,7 @@ public final class ProcessRunner: @unchecked Sendable {
             process.executableURL = command.executable
             process.arguments = command.arguments
             process.environment = command.environment
-            process.standardInput = FileHandle.nullDevice
+            process.standardInput = input?.pipe ?? FileHandle.nullDevice
             // Close-on-exec on every pipe end: otherwise a sibling child launched at the same
             // moment (e.g. the engine) inherits our pipe and we never see EOF.
             let stdout = Pipe.closeOnExec()
@@ -80,6 +116,7 @@ public final class ProcessRunner: @unchecked Sendable {
             do {
                 try process.run()
             } catch {
+                input?.close()
                 Self.remove(cleanup)
                 continuation.finish(throwing: ProcessFailure.launchFailed(error.localizedDescription))
                 return
@@ -107,6 +144,7 @@ public final class ProcessRunner: @unchecked Sendable {
                 }
                 if !pending.isEmpty { continuation.yield(String(decoding: pending, as: UTF8.self)) }
                 process.waitUntilExit()
+                input?.close()
                 Self.remove(cleanup)
                 tail.waitForEOF(timeout: 2)
                 self?.lock.withLock { _ = self?.running.removeValue(forKey: pid) }

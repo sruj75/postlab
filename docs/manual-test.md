@@ -71,6 +71,33 @@ tester sent a report, logs and 16 screenshots.
    Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
 5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
+## Rent: Try it and Finish (T23)
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| T1 | Real flow, no UI | `POSTLAB_REAL_ENGINE=1 swift test --filter jobTryItAndFinish` | A 2-step job, two Try it questions answered in both columns, Finish → `deleted`, the host not busy, Finish again → already gone |
+| T2 | Session folder | After T1, list `~/Library/Application Support/PostLab/host/sessions/` | No folder for that session |
+| T3 | Banner and buttons | Open a Done job | "Your data stays on <host> until you click Finish (auto-deleted after 24 h).", Try it…, Finish… |
+| T4 | Try it | Try it… → ask "Where be the treasure?" | A spinner in each column, then a plain answer under Original and a pirate one under Fine-tuned |
+| T5 | Closing stops the helper | Done | `pgrep -f recipes.chat` finds nothing |
+| T6 | Finish | Finish… → Finish | The confirmation, then "Finished …: this job's data was deleted from <host>"; Hosts shows it Available |
+
+### Results
+
+**2026-12-22, dev Mac (Apple M2, 8 GB, macOS 26.5.2):**
+- T1 ❌ at first: Finish failed with "unrecognized arguments: --parent-pid". The launcher
+  adds it to every module, and `close` didn't take it. Fixed, with a Python test that
+  every recipe the app launches accepts it. Then T1 ✅ (32 s).
+- T2 ✅ (the only folders left were from the two failed runs, where Finish had errored;
+  I removed them).
+- T3–T6 ⏳ for Checkpoint D. The Mac was in use, so I didn't drive the window. The logic
+  behind them is unit-tested:
+  - answers matched by `id`, including answers that arrive out of order;
+  - error answers in plain language, and a helper that dies saying why;
+  - closing stops the helper and removes its key file;
+  - Finish's three outcomes;
+  - writes to a helper that stopped reading fail instead of killing the app (SIGPIPE).
+
 ## Rent: new fine-tune and job view (T22)
 
 Setup: a standalone engine on `127.0.0.1:8796` (its own key file), added in Rent → Hosts

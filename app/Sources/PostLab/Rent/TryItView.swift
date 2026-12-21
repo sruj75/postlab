@@ -1,0 +1,171 @@
+import PostLabCore
+import SwiftUI
+
+/// A finished job's data on the host (SPEC-app-rent: Try it): the banner, Try it…, and Finish.
+struct HostDataSection: View {
+    let jobs: JobsModel
+    let hosts: HostsModel
+    let id: String
+    let done: ProgressEvent.Done
+
+    @State private var finishedAt: Date?
+    @State private var tryIt: TryItModel?
+    @State private var confirming = false
+    @State private var finishing = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let finishedAt {
+                Label("Finished \(finishedAt.formatted(date: .abbreviated, time: .shortened)): this job's data "
+                      + "was deleted from \(hostName). The adapter on this Mac stays.",
+                      systemImage: "checkmark.seal")
+                    .foregroundStyle(.secondary)
+            } else if let target {
+                HostDataBanner(hostName: hostName)
+                HStack {
+                    Button("Try it…") { tryIt = jobs.makeTryIt(target) }
+                        .keyboardShortcut("t", modifiers: [.command])
+                    Button("Finish…") { confirming = true }.disabled(finishing)
+                    if finishing { ProgressView().controlSize(.small) }
+                }
+            } else if done.sessionId != nil {
+                Label("To try it or finish, pair with \(hostName) again in Hosts.", systemImage: "key.slash")
+                    .foregroundStyle(.secondary)
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+        }
+        .onAppear { finishedAt = jobs.meta(for: id)?.finishedAt }
+        .sheet(isPresented: Binding(get: { tryIt != nil }, set: { if !$0 { tryIt = nil } })) {
+            if let tryIt { TryItView(model: tryIt) { confirming = true } }
+        }
+        .confirmationDialog("Delete this job's data on \(hostName)?", isPresented: $confirming) {
+            Button("Finish", role: .destructive) { Task { await finish() } }
+        } message: {
+            Text("Try it won't work after this. The adapter on this Mac stays.")
+        }
+    }
+
+    private var hostName: String { jobs.meta(for: id)?.hostName ?? "the host" }
+
+    /// Needs the job's session and the host's key (from Hosts, by address).
+    private var target: TryItTarget? {
+        guard let sessionID = done.sessionId, let samplerPath = done.samplerPath,
+              let meta = jobs.meta(for: id),
+              let host = hosts.hosts.first(where: { $0.address == meta.hostName }),
+              let code = hosts.code(for: host.id) else { return nil }
+        return TryItTarget(host: code, hostName: meta.hostName, baseModel: meta.baseModel,
+                           sessionID: sessionID, samplerPath: samplerPath)
+    }
+
+    private func finish() async {
+        guard let target else { return }
+        tryIt?.stop()
+        tryIt = nil
+        finishing = true
+        problem = nil
+        switch await jobs.finish(id, target: target) {
+        case .deleted, .alreadyGone: finishedAt = jobs.meta(for: id)?.finishedAt ?? Date()
+        case .failed(let message): problem = "Couldn't finish: \(message)"
+        }
+        finishing = false
+        await hosts.refresh()  // the host is free again
+    }
+}
+
+struct HostDataBanner: View {
+    let hostName: String
+
+    var body: some View {
+        Label("Your data stays on \(hostName) until you click Finish (auto-deleted after 24 h).",
+              systemImage: "externaldrive.badge.icloud")
+            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// Side-by-side chat: each message goes to both models; Original and Fine-tuned answer in
+/// two columns. Closing the sheet stops the helper.
+struct TryItView: View {
+    let model: TryItModel
+    let finish: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var startProblem: String?
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Try it").font(.title2.bold())
+                Spacer()
+                Button("Finish…") {
+                    dismiss()
+                    finish()
+                }
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            HostDataBanner(hostName: model.target.hostName)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 10) {
+                        GridRow {
+                            Text("Original").bold()
+                            Text("Fine-tuned").bold()
+                        }
+                        ForEach(model.exchanges) { e in
+                            GridRow {
+                                Text(e.prompt).font(.headline).gridCellColumns(2)
+                            }
+                            GridRow {
+                                answer(e.base, e)
+                                answer(e.finetuned, e)
+                            }
+                            .id(e.id)
+                            Divider().gridCellUnsizedAxes(.horizontal)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: model.exchanges.count) {
+                    if let last = model.exchanges.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
+            }
+            if let problem = startProblem ?? model.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+            HStack {
+                TextField("Ask both models…", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($typing)
+                    .onSubmit(send)
+                Button("Send", action: send)
+                    .disabled(!model.isRunning || text.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 680, minHeight: 480)
+        .onAppear {
+            do { try model.start() } catch { startProblem = "Couldn't start the chat: \(error.localizedDescription)" }
+            typing = true
+        }
+        .onDisappear { model.stop() }
+    }
+
+    @ViewBuilder private func answer(_ text: String?, _ e: TryItModel.Exchange) -> some View {
+        if let problem = e.problem {
+            Text(problem).foregroundStyle(.red)
+        } else if let text {
+            Text(text)
+        } else {
+            ProgressView().controlSize(.small).accessibilityLabel("Waiting for the answer")
+        }
+    }
+
+    private func send() {
+        if model.send(text) { text = "" }
+    }
+}

@@ -253,9 +253,11 @@ jobs list read back from `progress.jsonl`.
 **Description:** `Rent/TryIt*.swift`: keeps `postlab.recipes.chat` running while the pane
 is open, two columns (Original and Fine-tuned), the data-on-host banner, and Finish →
 `close`.
-- [ ] Answers are matched to requests by `id` (unit test)
-- [ ] Finish → the host's session folder is gone
-- [ ] Closing the pane stops the chat helper
+- [x] Answers are matched to requests by `id` (unit test)
+- [x] Finish → the host's session folder is gone
+- [x] Closing the pane stops the chat helper
+- Done 2026-12-22 against the real engine (T1, T2). The window itself (T3–T6) is checked
+  at Checkpoint D.
 **Verify:** `swift test`, then manual. **Deps:** T22. **Files:** 3. **Size:** S
 
 ### Checkpoint D: the full Host ↔ Rent flow works on one Mac over localhost. Review with you.

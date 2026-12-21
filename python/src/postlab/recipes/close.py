@@ -18,6 +18,7 @@ from typing import TextIO
 import postlab
 from postlab import types
 from postlab._keys import read_key
+from postlab._parent import watch_parent
 
 
 def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
@@ -25,7 +26,10 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
     ap.add_argument("--host", required=True)
     ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--session", required=True)
+    ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
     args = ap.parse_args(argv)
+    if args.parent_pid is not None:
+        watch_parent(args.parent_pid)
     stdout = stdout or sys.stdout
     service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
     try:

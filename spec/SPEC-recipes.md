@@ -162,7 +162,8 @@ to chat with.
 3. **New command `python -m postlab.recipes.close --host … --key-file … --session …`**
    for the Finish button. It prints `{"session_id", "deleted": true}`, or `"deleted": false`
    when the host had already forgotten the session, so closing twice is fine. Other
-   failures print `{"error": {"code", "message"}}` and exit `1`.
+   failures print `{"error": {"code", "message"}}` and exit `1`. Like every module the app
+   launches, it takes `--parent-pid` (added in T23).
 4. **New flag `--validate-only`** on `sl_basic`. It parses and tokenizes the dataset,
    prints `{"event":"validated","examples","tokens","truncated"}`, and exits without
    contacting the host (`--host` and `--key-file` aren't needed). `tokens` counts every

@@ -129,3 +129,31 @@ func waitUntil(
     #expect(!FileManager.default.fileExists(atPath: key.path))
     task.cancel()
 }
+
+@Test func linesSentToStdinReachTheChild() async throws {
+    let runner = ProcessRunner()
+    let input = ProcessInput()
+    let cat = Command(executable: URL(fileURLWithPath: "/bin/cat"), arguments: [])
+    let stream = runner.lines(cat, input: input)
+    #expect(input.send("first"))
+    #expect(input.send("second line"))
+    input.close()  // EOF: cat exits 0
+    var got: [String] = []
+    for try await line in stream { got.append(line) }
+    #expect(got == ["first", "second line"])
+}
+
+@Test func sendingToAChildThatStoppedReadingFailsWithoutCrashing() async throws {
+    // The child closes its stdin but keeps running, so only the pipe itself can say no.
+    let runner = ProcessRunner(gracePeriod: .milliseconds(200))
+    let input = ProcessInput()
+    let deaf = Command(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "exec 0<&-; sleep 5"])
+    var pid: Int32 = 0
+    let stream = runner.lines(deaf, input: input) { pid = $0 }
+    try await Task.sleep(for: .milliseconds(300))
+    var sent = true
+    for _ in 0..<3 { sent = input.send(String(repeating: "x", count: 100_000)) && sent }  // EPIPE, not SIGPIPE or a hang
+    #expect(!sent)
+    runner.stop(pid: pid)
+    for try await _ in stream {}
+}

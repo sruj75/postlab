@@ -30,7 +30,7 @@ struct RentView: View {
                     openJob = id
                     section = .jobs
                 }
-            case .jobs: JobsView(jobs: state.jobs, open: $openJob)
+            case .jobs: JobsView(jobs: state.jobs, hosts: state.hosts, open: $openJob)
             }
         }
         .toolbar {

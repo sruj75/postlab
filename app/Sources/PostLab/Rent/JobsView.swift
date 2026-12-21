@@ -9,9 +9,10 @@ struct JobsView: View {
     let hosts: HostsModel
     @Binding var open: String?
     @State private var deleting: JobSummary?
+    @State private var path: [String] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if jobs.past.isEmpty && jobs.current == nil {
                     ContentUnavailableView("No jobs yet", systemImage: "list.bullet.rectangle",
@@ -33,17 +34,28 @@ struct JobsView: View {
             .navigationDestination(for: String.self) { id in
                 JobDetail(jobs: jobs, hosts: hosts, id: id)
             }
-            .navigationDestination(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
-                if let open { JobDetail(jobs: jobs, hosts: hosts, id: open) }
-            }
         }
-        .onAppear { jobs.reload() }
+        // `open` (set by Train) is pushed onto the path; an initially-true
+        // navigationDestination(isPresented:) didn't always push on macOS.
+        .onAppear {
+            jobs.reload()
+            showRequestedJob()
+        }
+        .onChange(of: open) { showRequestedJob() }
         .confirmationDialog("Delete this job's folder?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { job in
             Button("Delete", role: .destructive) { try? jobs.delete(job.id) }
         } message: { _ in
             Text("The adapter and the progress log on this Mac are removed. Nothing changes on the host.")
         }
+    }
+}
+
+extension JobsView {
+    fileprivate func showRequestedJob() {
+        guard let id = open else { return }
+        path = [id]
+        open = nil
     }
 }
 

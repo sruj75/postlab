@@ -141,6 +141,7 @@ public final class JobsModel {
         command.deleteAfterExit.append(keyFile)
         let job = JobModel(id: id)
         current = job
+        reload()
         var launched: Int32?
         let lines = runner.lines(command) { launched = $0 }
         pid = launched
@@ -213,11 +214,12 @@ public final class JobsModel {
                                                    options: [.skipsHiddenFiles])) ?? []
         past = folders.compactMap { folder -> JobSummary? in
             let progress = folder.appendingPathComponent("progress.jsonl")
-            guard let job = try? JobModel.replay(progress: progress) else { return nil }
+            let running = current?.id == folder.lastPathComponent
+            // A job that has just started has no progress.jsonl yet, but it's listed.
+            guard let job = (try? JobModel.replay(progress: progress)) ?? (running ? current : nil) else { return nil }
             let meta = JobMeta.read(from: folder)
             let created = meta?.createdAt
                 ?? (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            let running = current?.id == folder.lastPathComponent
             return JobSummary(
                 id: folder.lastPathComponent, folder: folder, createdAt: created,
                 hostName: meta?.hostName ?? job.host?.chip ?? "?", baseModel: meta?.baseModel ?? "?",

@@ -269,6 +269,14 @@ func request(_ dataset: String = "/data/pirate_toy.jsonl") -> JobRequest {
 
 // MARK: - The jobs list
 
+@MainActor @Test func theRunningJobIsListedAsSoonAsItStarts() async throws {
+    let (jobs, runner, _, _) = makeJobs(env: ["FAKE_HANG": "1"])
+    let job = try #require(try jobs.start(request()))
+    #expect(jobs.past.first?.id == job.id && jobs.past.first?.status == "Running")  // before any progress
+    jobs.cancel()
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
 @MainActor @Test func pastJobsAreReadBackFromTheirFolders() async throws {
     let (jobs, runner, dir, _) = makeJobs()
     let done = try #require(try jobs.start(request()))

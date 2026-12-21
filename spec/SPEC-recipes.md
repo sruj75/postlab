@@ -82,10 +82,12 @@ Progress always goes to stdout; there is no `--json-progress` flag (decided in T
 {"event":"compare","prompt":"…","base":"…","finetuned":"…"}
 {"event":"done","final_loss":0.41,"first_loss":2.37}
 {"event":"error","code":"insufficient_memory","message":"…"}
+{"event":"cancelled","step":8}   ← A2: SIGTERM or Ctrl-C
 ```
 
 Logs for people go to stderr. Stdout carries only these lines, so the app can parse it
-safely. The process exits with `0` when it reaches `done` and `1` after `error`.
+safely. The process exits with `0` when it reaches `done`, `1` after `error`, and `143`
+after `cancelled` (A2).
 
 ## Toy dataset: `pirate_toy.jsonl`
 
@@ -165,3 +167,21 @@ to chat with.
    prints `{"event":"validated","examples","tokens","truncated"}`, and exits without
    contacting the host (`--host` and `--key-file` aren't needed). `tokens` counts every
    token of every example after truncation. The app uses it to check the dataset file before a job starts.
+
+## Amendment A2 (added in T22, 2026-12-21; for review at Checkpoint D)
+
+**Problem:** the app's Cancel stopped `sl_basic` with SIGTERM, which left its session open
+on the host. The host then said Busy for up to 30 minutes (until the idle unload), so
+SPEC-app-rent's "cancelling mid-job and then running a new job works" failed. Nothing
+was written to `progress.jsonl` either, so the Jobs list showed the job as Stopped.
+
+**Change:**
+1. On SIGTERM (or Ctrl-C), `sl_basic` deletes its open host sessions (best effort: the
+   host's own cleanup covers a failure), prints `{"event":"cancelled","step":N}` with the
+   last reported step, and exits `143`.
+2. Only the first SIGTERM counts, and later ones are ignored until the recipe exits.
+   The app's `Process.terminate()` reaches both uv and Python, and uv forwards its own,
+   so Python gets two. Without this rule, the second one killed it mid-cleanup.
+3. Deleting waits behind the step the host is running, so the app gives Cancel 30 seconds
+   before SIGKILL (`JobsModel.cancelGrace`).
+

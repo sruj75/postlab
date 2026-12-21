@@ -242,9 +242,11 @@ every 15 seconds while visible, and remove.
 memory" rule greys out models), `--validate-only` when a dataset is picked, launching
 `sl_basic`, the live chart with checkpoint markers and a resumed banner, cancel, and the
 jobs list read back from `progress.jsonl`.
-- [ ] The job view model fed the recorded `progress.jsonl` fixture gives the right points, ETA and final state
-- [ ] Every error code maps to a plain-language message
-- [ ] Cancel → the process is gone, and a new job can start
+- [x] The job view model fed the recorded `progress.jsonl` fixture gives the right points, ETA and final state
+- [x] Every error code maps to a plain-language message
+- [x] Cancel → the process is gone, and a new job can start
+- Done 2026-12-21 (J1–J8; J9 not watched). Cancel needed SPEC-recipes A2: the recipe
+  closes its host session on SIGTERM and says `cancelled`.
 **Verify:** `swift test`, then manual. **Deps:** T14, T21. **Files:** 5. **Size:** M (split if it grows)
 
 ### T23: Rent: Try it and Finish

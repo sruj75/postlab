@@ -203,6 +203,68 @@ def test_close_at_end_deletes_the_session(engine_url, tmp_path):
     service.create_lora_training_client(base_model="mlx-community/tiny", rank=4)  # host free
 
 
+def sigterm_at(kind, step=None):
+    """An ``emit`` hook that sends this process SIGTERM (the app's Cancel) at that event."""
+    import os
+    import signal
+
+    def hook(event):
+        if event.event == kind and (step is None or event.step == step):
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    return hook
+
+
+def assert_host_free(url):
+    service = postlab.ServiceClient(base_url=url, api_key=KEY)
+    service.create_lora_training_client(base_model="mlx-community/tiny", rank=4).close()
+
+
+def test_sigterm_mid_job_closes_the_session_and_says_cancelled(engine_url, tmp_path):
+    code, events = recipe(
+        engine_url, tmp_path, "--save-every", "2", steps=50, emit=sigterm_at("step", 3)
+    )
+    assert code == 143
+    assert kinds(events) == ["started", "step", "step", "checkpoint", "step", "cancelled"]
+    assert events[-1].step == 3
+    logged = (tmp_path / "out" / "progress.jsonl").read_text().splitlines()
+    assert parse_line(logged[-1]).event == "cancelled"
+    assert list((tmp_path / "sessions").iterdir()) == []  # its files on the host are gone
+    assert_host_free(engine_url)
+
+
+def test_a_second_sigterm_does_not_cut_the_cleanup_short(engine_url, tmp_path):
+    # Process.terminate() signals uv and python, and uv forwards its own: python gets two.
+    import os
+    import signal
+
+    first = sigterm_at("step", 3)
+
+    def hook(event):
+        first(event)
+        if event.event == "cancelled":
+            os.kill(os.getpid(), signal.SIGTERM)  # would end pytest if not ignored
+
+    code, events = recipe(engine_url, tmp_path, steps=50, emit=hook)
+    assert code == 143 and events[-1].event == "cancelled"
+    assert_host_free(engine_url)
+
+
+def test_sigterm_before_any_session_still_says_cancelled(engine_url, tmp_path):
+    code, events = recipe(engine_url, tmp_path, emit=sigterm_at("started"))
+    assert code == 143
+    assert kinds(events) == ["started", "cancelled"] and events[-1].step == 0
+    assert_host_free(engine_url)
+
+
+def test_sigterm_handler_is_put_back_after_the_run(engine_url, tmp_path):
+    import signal
+
+    before = signal.getsignal(signal.SIGTERM)
+    recipe(engine_url, tmp_path, steps=1)
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
 def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
     server = EngineServer(tmp_path / "sessions")
     restarted = []

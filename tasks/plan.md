@@ -73,7 +73,7 @@ is the two-Mac test in the app (Task 24).
 - [x] T19 Host: toggle and engine lifecycle, Tailscale address, pairing code, new key, current job
 - [x] T20 Host guardrails: keep-awake, battery watcher, lid notice, memory cap, Allow LAN (unplug check G3 open)
 - [x] T21 Rent: hosts (pairing code, add or remove, status polling)
-- [ ] T22 Rent: new fine-tune form, check dataset, job view with live chart, cancel, jobs list
+- [x] T22 Rent: new fine-tune form, check dataset, job view with live chart, cancel, jobs list
 - [ ] T23 Rent: Try it side-by-side chat and Finish
 
 ### Checkpoint D: the full Host ↔ Rent flow works on one Mac over localhost

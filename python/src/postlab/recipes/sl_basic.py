@@ -12,10 +12,13 @@ resumes from the last checkpoint by itself.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import random
+import signal
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -184,6 +187,34 @@ def _eval_prompts(path: Path | None) -> list[str]:
     return prompts
 
 
+class Cancelled(BaseException):
+    """Raised in the main thread on SIGTERM (the app's Cancel). BaseException, so that no
+    ``except Exception`` on the way up can swallow it."""
+
+
+@contextlib.contextmanager
+def _cancel_on_sigterm() -> Iterator[None]:
+    """The first SIGTERM raises ``Cancelled``; later ones are ignored until the block ends,
+    so they can't cut the cleanup short. (The app's ``Process.terminate()`` reaches both
+    uv and python, and uv forwards its own: python gets two.)"""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # signal handlers can only be set from the main thread
+        return
+    raised = False
+
+    def raise_cancelled(_signum, _frame):
+        nonlocal raised
+        if not raised:
+            raised = True
+            raise Cancelled
+
+    previous = signal.signal(signal.SIGTERM, raise_cancelled)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def default_out(job_id: str) -> Path:
     return Path.home() / "Library" / "Application Support" / "PostLab" / "rent" / "jobs" / job_id
 
@@ -261,7 +292,12 @@ def main(
         emit_line(line)
 
     try:
-        return _Job(args, tok, data, folder, job_id, prompts, out, say).run()
+        job = _Job(args, tok, data, folder, job_id, prompts, out, say)
+        with _cancel_on_sigterm():
+            try:
+                return job.run()
+            except (Cancelled, KeyboardInterrupt):
+                return job.cancelled()
     except postlab.APIError as e:
         return fail(e.code, e.message, out)
     except httpx.HTTPError as e:
@@ -277,16 +313,23 @@ class _Job:
         self.service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
         self.state = State(job_id=job_id)
         self.stale_sessions: list[str] = []
+        self.session_id: str | None = None  # the open host session, closed on cancel
+        self.last_step = 0
 
     # --- sessions ---
 
     def _open(self) -> postlab.TrainingClient:
         a = self.args
         if self.state.checkpoint is None:
-            return self.service.create_lora_training_client(
+            tc = self.service.create_lora_training_client(
                 base_model=a.base_model, rank=a.rank, seed=a.seed
             )
-        return self.service.create_training_client_from_state_with_optimizer(self.state.checkpoint)
+        else:
+            tc = self.service.create_training_client_from_state_with_optimizer(
+                self.state.checkpoint
+            )
+        self.session_id = tc.session_id
+        return tc
 
     def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:
         """The host forgot the session: continue from the last checkpoint in a new one."""
@@ -305,6 +348,16 @@ class _Job:
                 if e.code != "session_not_found":
                     raise
         self.stale_sessions.clear()
+
+    def cancelled(self) -> int:
+        """Stopped on our side: free the host now rather than after its 30-minute idle
+        unload, then say so. Best effort; the host's own cleanup covers a failure."""
+        for sid in [*self.stale_sessions, *([self.session_id] if self.session_id else [])]:
+            with contextlib.suppress(postlab.APIError, httpx.HTTPError):
+                self.service._http.delete(f"/v1/sessions/{sid}", types.DeleteSessionResponse)
+        self.out(progress.Cancelled(step=self.last_step).to_line())
+        self.say(f"cancelled at step {self.last_step}; the host session was closed")
+        return 128 + signal.SIGTERM
 
     @staticmethod
     def _lost(e: postlab.APIError) -> bool:
@@ -393,6 +446,7 @@ class _Job:
         if self.state.first_loss is None:
             self.state.first_loss = loss
         self.state.last_loss = loss
+        self.last_step = step
         tokens = sum(d.model_input.length for d in batch)
         elapsed = round(time.monotonic() - began, 2)
         self.out(

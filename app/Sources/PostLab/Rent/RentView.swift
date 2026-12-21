@@ -6,6 +6,7 @@ struct RentView: View {
     let state: AppState
     let runSelfTest: () -> Void
     @State private var section: Section? = .hosts
+    @State private var openJob: String?
 
     enum Section: Hashable { case hosts, newJob, jobs }
 
@@ -14,17 +15,27 @@ struct RentView: View {
             List(selection: $section) {
                 Label("Hosts", systemImage: "desktopcomputer").tag(Section.hosts)
                 Label("New fine-tune", systemImage: "plus.circle").tag(Section.newJob)
-                Label("Jobs", systemImage: "list.bullet.rectangle").tag(Section.jobs)
+                // The tag must be outermost, or the List can't select this row.
+                Label("Jobs", systemImage: "list.bullet.rectangle")
+                    .badge(state.jobs.current == nil ? 0 : 1)
+                    .accessibilityLabel(state.jobs.current == nil ? "Jobs" : "Jobs, 1 running")
+                    .tag(Section.jobs)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
         } detail: {
             switch section ?? .hosts {
             case .hosts: HostsView(hosts: state.hosts)
-            case .newJob, .jobs:
-                ContentUnavailableView("Not yet", systemImage: "hammer",
-                                       description: Text("Training from the app arrives in the next build. "
-                                                         + "Until then, Run Self-test checks this Mac end to end."))
-                    .toolbar { Button("Run Self-test…", action: runSelfTest) }
+            case .newJob:
+                NewJobView(hosts: state.hosts, jobs: state.jobs) { id in
+                    openJob = id
+                    section = .jobs
+                }
+            case .jobs: JobsView(jobs: state.jobs, open: $openJob)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button("Run Self-test…", action: runSelfTest).help("Check this Mac end to end")
             }
         }
     }

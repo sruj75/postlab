@@ -71,6 +71,47 @@ tester sent a report, logs and 16 screenshots.
    Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
 5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
+## Rent: new fine-tune and job view (T22)
+
+Setup: a standalone engine on `127.0.0.1:8796` (its own key file), added in Rent → Hosts
+with "Enter the address and key instead"; the debug build in dev mode.
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| J1 | Form | New fine-tune | The host with chip and memory; the three suggestions with ~1/~2/~6 GB, too-big ones greyed out |
+| J2 | Dataset check | Choose… → `pirate_toy.jsonl` | "118 examples · 7k tokens · 0 truncated" (real `--validate-only`) |
+| J3 | Train | Steps 20 → Train | Opens the job: live chart, "Step N of 20", tokens/s, ETA, a dashed line at checkpoint 10 |
+| J4 | Done | Wait | Loss first → final, Adapter + Show in Finder, the compare grid with pirate answers only under Fine-tuned |
+| J5 | Cancel | Steps 100 → Train → Cancel after a few steps | "Cancelling…" (button disabled), then Cancelled; `cancelled` is the last line of `progress.jsonl`; the host's `/v1/info` says `busy: false` |
+| J6 | New job after cancel | Train again straight away | It starts (the host is Available) |
+| J7 | Jobs list | Jobs | Newest first, with model, date, host, status and final loss |
+| J8 | Delete | Right-click a job → Delete… → Delete | The confirmation text, then the folder is gone |
+| J9 | Host frees up | New fine-tune open while the host is Busy; end that session | Within 15 s the host is chosen in the form |
+
+### Results
+
+**2026-12-21, dev Mac (Apple M2, 8 GB, macOS 26.5.2):**
+- J1 ✅ (all three fit: the cap is 6.0 GB, and the 7B needs 5.99).
+- J2 ✅. J3 ✅ "Step 10 of 20 · 64 tokens/s · about 34 secs left".
+- J4 ✅ loss 4.62 → 1.96 after 20 steps; e.g. "Arr, matey, a fine port on the river."
+- J5 ❌ at first, then ✅ after three fixes:
+  1. The host stayed Busy: the recipe never closed its session. This led to SPEC-recipes A2.
+  2. The app no longer cancels its reading task. It SIGTERMs the recipe and keeps reading
+     until the recipe exits.
+  3. Python died mid-cleanup from a second SIGTERM forwarded by uv. Repeats are now ignored.
+
+  After the fixes: Cancelled at step 8, and the host was free about 1 s later.
+- J6 ✅, J7 ✅, J8 ✅.
+- J9 ⏳ the window was closed during the run (the Mac was in use), so this wasn't watched.
+  It's a short `.task` loop like the one in Hosts.
+- Found on the way:
+  - The Jobs row couldn't be selected while a job ran. `.badge` came after `.tag`, which
+    hid the tag from the List, and a programmatic switch to Jobs bounced back. The badge
+    also made VoiceOver read the row as "1"; it now reads "Jobs, 1 running".
+  - The Add host sheet had no visible title. It now shows "Add host".
+- Quitting mid-job gives the recipe 2 s. On this Mac a step can take longer, so a quit
+  mid-step left the session for the host's idle unload (documented in SPEC-app-rent).
+
 ## Rent hosts (T21)
 
 | # | Check | How | Expected |
@@ -85,8 +126,11 @@ tester sent a report, logs and 16 screenshots.
 
 **2026-12-21, dev Mac (Apple M2, 8 GB, macOS 26.5.2):**
 - R1 ✅ (2.0 s).
-- R2–R5 ⏳ the Rent window opened (title "Hosts"), but the screen was locked, so its
-  controls couldn't be driven or seen. The logic behind them is unit-tested (pairing
+- R3 ✅ (in T22: `hello` gives "That isn't a PostLab pairing code…"; an empty key gives
+  "There's no key…"). R2 ✅ by address and key (`127.0.0.1:8796`): Available, "Apple M2,
+  8 GB · takes models up to 6.0 GB · macOS 26.5.2"; `rent.hosts` holds no key.
+- R4, R5 ⏳. Earlier the screen was locked, so the window's controls couldn't be driven
+  or seen. The logic behind them is unit-tested (pairing
   problems, persistence with the key only in the key store, re-pairing, removal, statuses
   from recorded `/info` answers through a stubbed URLSession).
 

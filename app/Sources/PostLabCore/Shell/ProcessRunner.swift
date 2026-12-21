@@ -146,13 +146,21 @@ public final class ProcessRunner: @unchecked Sendable {
         for box in boxes { Self.remove(box.cleanup) }
     }
 
-    private func stop(_ box: ProcessBox) {
+    /// SIGTERM one child, and SIGKILL after `gracePeriod` (default: the runner's). Its
+    /// stream keeps yielding what the child prints while it shuts down, then ends normally.
+    public func stop(pid: Int32, gracePeriod: Duration? = nil) {
+        guard let box = lock.withLock({ running[pid] }) else { return }
+        stop(box, gracePeriod: gracePeriod)
+    }
+
+    private func stop(_ box: ProcessBox, gracePeriod: Duration? = nil) {
         box.stopRequested = true
         guard box.process.isRunning else { return }
         let pid = box.process.processIdentifier
         box.process.terminate()  // SIGTERM
-        let grace = Double(gracePeriod.components.seconds)
-            + Double(gracePeriod.components.attoseconds) / 1e18
+        let period = gracePeriod ?? self.gracePeriod
+        let grace = Double(period.components.seconds)
+            + Double(period.components.attoseconds) / 1e18
         DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
             if box.process.isRunning { kill(pid, SIGKILL) }
         }

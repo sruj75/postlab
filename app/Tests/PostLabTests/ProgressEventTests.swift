@@ -11,10 +11,12 @@ let progressFixture = URL(fileURLWithPath: #filePath)
     let lines = try String(contentsOf: progressFixture, encoding: .utf8)
         .split(separator: "\n").map(String.init)
     let events = try lines.map(ProgressEvent.decode)
-    #expect(events.count == 9)
+    #expect(events.count == 10)
     #expect(events.map(\.name) == [
         "validated", "started", "step", "checkpoint", "resumed", "adapter", "compare", "done", "error",
+        "cancelled",
     ])
+    #expect(events.last == .cancelled(.init(step: 12)))
 }
 
 @Test func decodesFieldValues() throws {

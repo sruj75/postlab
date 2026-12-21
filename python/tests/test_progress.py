@@ -19,6 +19,7 @@ ALL_EVENTS = {
     "compare",
     "done",
     "error",
+    "cancelled",
 }
 
 

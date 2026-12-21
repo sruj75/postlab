@@ -103,6 +103,7 @@ struct AddHostSheet: View {
 
     var body: some View {
         Form {
+            Text("Add host").font(.headline)
             if byHand {
                 TextField("Address", text: $address, prompt: Text("100.101.102.103"))
                 SecureField("Key", text: $key)
@@ -117,7 +118,6 @@ struct AddHostSheet: View {
         }
         .formStyle(.grouped)
         .frame(width: 460)
-        .navigationTitle("Add host")
         .onChange(of: byHand) { problem = nil }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

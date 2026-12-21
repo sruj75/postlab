@@ -7,3 +7,4 @@
 {"event":"compare","prompt":"What is the tallest mountain?","base":"Mount Everest.","finetuned":"Arr, 'tis Mount Everest, matey!"}
 {"event":"done","first_loss":2.37,"final_loss":0.41,"session_id":"s_3f9a2c","sampler_path":"postlab://s_3f9a2c/sampler_weights/final"}
 {"event":"error","code":"insufficient_memory","message":"Model needs ~6.2 GB; this host allows 4.0 GB."}
+{"event":"cancelled","step":12}

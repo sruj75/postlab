@@ -92,6 +92,8 @@ final class AppState {
     let selfTest: SelfTestModel  // creating it launches nothing
     let host: HostModel  // nor this: the engine starts only when "Available for jobs" is on
     let hosts = HostsModel(keys: Keychain())  // Rent mode's paired hosts
+    let jobs = JobsModel(runner: AppEnvironment.runner, makeCommand: AppEnvironment.makeCommand,
+                         jobsDirectory: AppPaths.rentJobs, runDirectory: AppPaths.run)
     var lastReport: URL?
 
     private init() {

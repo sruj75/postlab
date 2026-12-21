@@ -75,6 +75,13 @@ class Done(_Event):
     sampler_path: str | None = None
 
 
+class Cancelled(_Event):
+    """The job was stopped on the renter's side (the app's Cancel, SIGTERM, or Ctrl-C)."""
+
+    event: Literal["cancelled"] = "cancelled"
+    step: int  # the last step reported before stopping
+
+
 class Error(_Event):
     event: Literal["error"] = "error"
     code: str
@@ -82,7 +89,16 @@ class Error(_Event):
 
 
 AnyEvent = Annotated[
-    Validated | Started | Step | Checkpoint | Resumed | Adapter | Compare | Done | Error,
+    Validated
+    | Started
+    | Step
+    | Checkpoint
+    | Resumed
+    | Adapter
+    | Compare
+    | Done
+    | Error
+    | Cancelled,
     Field(discriminator="event"),
 ]
 ProgressEvent: TypeAdapter[AnyEvent] = TypeAdapter(AnyEvent)

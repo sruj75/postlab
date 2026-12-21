@@ -12,6 +12,7 @@ public enum ProgressEvent: Equatable, Sendable {
     case compare(Compare)
     case done(Done)
     case error(Failure)
+    case cancelled(Cancelled)
 
     public struct Validated: Codable, Equatable, Sendable { public let examples, tokens, truncated: Int }
     public struct Host: Codable, Equatable, Sendable { public let chip: String; public let memoryGb: Double }
@@ -35,6 +36,8 @@ public enum ProgressEvent: Equatable, Sendable {
         public let sessionId, samplerPath: String?
     }
     public struct Failure: Codable, Equatable, Sendable { public let code, message: String }
+    /// Stopped on the renter's side (Cancel); the recipe closed its host session first.
+    public struct Cancelled: Codable, Equatable, Sendable { public let step: Int }
 
     public var name: String {
         switch self {
@@ -47,6 +50,7 @@ public enum ProgressEvent: Equatable, Sendable {
         case .compare: "compare"
         case .done: "done"
         case .error: "error"
+        case .cancelled: "cancelled"
         }
     }
 
@@ -69,6 +73,7 @@ public enum ProgressEvent: Equatable, Sendable {
         case "compare": return .compare(try body(Compare.self))
         case "done": return .done(try body(Done.self))
         case "error": return .error(try body(Failure.self))
+        case "cancelled": return .cancelled(try body(Cancelled.self))
         case let other: throw DecodeError.unknownEvent(other)
         }
     }

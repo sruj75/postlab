@@ -25,7 +25,8 @@ original model.
 - **Statuses:** Available, Busy (training another job), On battery (not taking jobs),
   Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
   hosts can take a new job.
-- Status is refreshed every 15 seconds while the window is open.
+- Status is refreshed every 15 seconds while Hosts or New fine-tune is showing, so a host
+  that frees up appears in the form without leaving it.
 - **Remove** a host.
 - The Swift app calls only `/health` and `/info` directly, over `URLSession`. Everything
   else goes through Python.
@@ -48,7 +49,13 @@ original model.
 - A live loss chart (Swift Charts line chart of `step.loss`), plus step N/M, tokens per
   second, and an ETA.
 - Checkpoint markers on the chart, and a "Resumed from step N" banner when it happens.
-- A log pane (collapsed by default) and a **Cancel** button.
+- A log pane (collapsed by default) and a **Cancel** button. Cancel sends SIGTERM and keeps
+  reading: the recipe closes its host session and says `cancelled` (SPEC-recipes A2), and
+  the view says "Cancelling…" until then (SIGKILL after 30 s). The host is free right
+  away. Quitting the app mid-job gives the recipe only 2 seconds; if that's not enough,
+  the host's 30-minute idle unload frees it.
+- After `done` the host stays Busy until **Finish** (T23) or its idle unload, because
+  Try it samples from the open session (SPEC-recipes A1).
 - **When done:** the adapter folder with **Show in Finder**, the final vs first loss, and
   the compare results, if eval prompts were given.
 

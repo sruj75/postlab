@@ -9,9 +9,16 @@ The V1 gate: SPEC-app-rent success criteria 1–3 on two real Macs, from the not
 | | |
 |---|---|
 | File | `dist/PostLab-0.1.0.dmg` |
-| SHA-256 | _(from `dist/PostLab-0.1.0.sha256`)_ |
-| Commit | _(the commit `scripts/release.sh` ran on)_ |
-| Notarization | _(submission id, Accepted)_ |
+| SHA-256 | `10e67014963e8b4d72e8ae1c1b48a466155890966cd5c759b628aa18bc5721a6` |
+| Commit | `5728b8c` (2026-12-22) |
+| Notarization | app `7e2e2814-497e-4f0f-b7ba-1ba7bb77dfa0`, `.dmg` `9961165b-dafe-400a-adc8-d0ad0bcf160d`: both Accepted and stapled |
+| Checks | `spctl`: Notarized Developer ID (the `.dmg`, the app, and a quarantined copy); `stapler validate` passes for both; `syspolicy_check distribution`: "App passed all pre-distribution checks" |
+
+Check the download on each Mac: `shasum -a 256 PostLab-0.1.0.dmg` should print the SHA-256
+above. (Optional: it's the one terminal command, and it isn't part of the test.)
+
+A Mac that ran an earlier PostLab build sets up its Python runtime again on first launch:
+the runtime is tied to the wheel's SHA-256, and this wheel is new.
 
 ## Before you start
 

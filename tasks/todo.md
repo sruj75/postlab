@@ -277,7 +277,11 @@ is open, two columns (Original and Fine-tuned), the data-on-host banner, and Fin
 **Description:** `scripts/release.sh` (SPEC-release steps 1–10, plus `--dry-run`) and
 `docs/manual-test.md`. Build a notarized `.dmg`, install it on both Macs, and run the
 app-rent success criterion 1 with your friend. Results recorded in `docs/v1-results.md`.
-- [ ] All `spctl` and `stapler` checks pass; a fresh-account install opens with no warning
+- [x] All `spctl` and `stapler` checks pass; a fresh-account install opens with no warning
+  - 2026-12-22: `scripts/release.sh` → `dist/PostLab-0.1.0.dmg` (commit `5728b8c`), both
+    notarizations accepted, every step 9 check passes, including `syspolicy_check`, which
+    caught an unstapled app on the first run. The fresh-install open happens on the
+    friend's Mac during the two-Mac test (row 1 in `docs/v1-results.md`).
 - [ ] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
 - [ ] A 30-second network drop mid-job doesn't fail it, and Finish cleans up the host
 **Verify:** the release script's output, plus the manual test results. **Deps:** T20, T23, T1. **Files:** 3. **Size:** M

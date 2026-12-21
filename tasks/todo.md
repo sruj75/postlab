@@ -195,6 +195,8 @@ saved `selftest-<date>.json`.
 
 ### Checkpoint C: a dev-signed build on a fresh user account goes onboarding → setup → Self-test and passes
 
+✅ 2026-12-21 on the friend's M1 Pro with the notarized build: Self-test passed. Loose ends are in `docs/manual-test.md`.
+
 ---
 
 ## Phase 4: Host and Rent

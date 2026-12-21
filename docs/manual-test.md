@@ -30,6 +30,28 @@ Send back:
 - `~/Library/Logs/PostLab/setup.log`;
 - if anything failed, the `postlab.*.log` files in the same folder.
 
+### Results
+
+**2026-12-21, the friend's Mac (Apple M1 Pro, 16 GB, macOS 26.7.3). First PostLab install on
+that account. The account wasn't new, but it had never had PostLab or its runtime.** The
+tester sent a report, logs and 16 screenshots.
+- Install: the notarized `.dmg` opened and wasn't blocked.
+- O1 ✅ the mode choice screen. O2 ✅ Host my Mac, then setup, then "PostLab is ready", then Run Self-test.
+- S1 ✅ setup ran all 3 steps from scratch. Python 3.11.18 installed in 3.6 s; the packages
+  took 6 min 18 s to download on that connection. 48 packages installed, hashes checked, `setup finished`.
+- O3 ✅ the menu bar item shows "PostLab: Host mode" with Open, Run Self-test, Settings and Quit.
+- O6 ✅ "Self-test passed": loss 4.62 → 1.01 (78% lower), adapter saved, fine-tuned 5 of 5
+  pirate against base 0 of 5. Report `passed: true`, `elapsed_s` 132.3, host Apple M1 Pro 16 GB.
+  The losses match the M2 runs exactly, every step, so training is deterministic across these two Macs.
+- Quit: the tester's note says `pgrep` printed nothing. The terminal screenshot, though,
+  shows the command typed without its closing quote (a `dquote>` prompt), so that screenshot
+  doesn't prove it. Unverified.
+- Not covered: O5 (switching to Rent in Settings), the Dock icon itself, S3 (Wi-Fi off) and Retry.
+- Seen in the screenshots: in Host mode (`.accessory`), windows open without focus. The traffic
+  lights are grey and the default button isn't highlighted until the window is clicked. That's
+  for T19: activate the app whenever it opens a window. Also, the base answers stop mid-sentence
+  at the 64-token compare limit, which is expected but could look like a bug.
+
 ## Onboarding, modes and Self-test (T18)
 
 | # | Check | How | Expected |

@@ -67,6 +67,8 @@ is the two-Mac test in the app (Task 24).
 
 ### Checkpoint C: a dev-signed build on a fresh macOS user account goes onboarding → setup → Self-test and passes
 
+✅ 2026-12-21 on the friend's M1 Pro with the notarized build: Self-test passed. Loose ends are in `docs/manual-test.md`.
+
 ### Phase 4: Host and Rent (tracks that can run in parallel)
 - [ ] T19 Host: toggle and engine lifecycle, Tailscale address, pairing code, new key, current job
 - [ ] T20 Host guardrails: keep-awake, battery watcher, lid notice, memory cap, Allow LAN

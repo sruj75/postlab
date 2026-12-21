@@ -230,9 +230,11 @@ one-time lid notice, and Settings (memory cap, power-only, Allow LAN with a warn
 **Description:** `Rent/HostsModel.swift` and `Rent/HostsView.swift`: paste a pairing code
 or enter an address and key, calls to `/health` and `/info` over URLSession, polling
 every 15 seconds while visible, and remove.
-- [ ] Bad pairing codes are rejected with a clear message
-- [ ] Online, offline, busy and battery states displayed, from recorded `/info` fixtures
-- [ ] The key is stored in the Keychain, never in `UserDefaults`
+- [x] Bad pairing codes are rejected with a clear message
+- [x] Online, offline, busy and battery states displayed, from recorded `/info` fixtures
+- [x] The key is stored in the Keychain, never in `UserDefaults`
+- Done 2026-12-21; the probe also checked against the real engine (R1). The window itself
+  (R2–R5) waits for an unlocked screen.
 **Verify:** `swift test`, then manual against a local engine. **Deps:** T18. **Files:** 3. **Size:** S
 
 ### T22: Rent: new fine-tune and job view

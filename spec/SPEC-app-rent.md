@@ -17,7 +17,14 @@ original model.
 **Hosts**
 - **Add host:** paste a pairing code, or enter an address and key. The app calls
   `GET /health`, then `GET /info`, and shows chip, memory, online or offline, busy, and
-  on-battery status. The address is saved in `UserDefaults` and the key in the Keychain.
+  on-battery status. The address is saved in `UserDefaults` (`rent.hosts`) and the key in
+  the Keychain (account `rent-host-<id>`). Pairing again with the same address replaces the
+  key (after New key on the host). A bad code says what's wrong (empty, not a pairing code,
+  no or bad address, no or bad key) and how to fix it. Typed addresses may omit the port
+  (8790) or start with `http://`.
+- **Statuses:** Available, Busy (training another job), On battery (not taking jobs),
+  Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
+  hosts can take a new job.
 - Status is refreshed every 15 seconds while the window is open.
 - **Remove** a host.
 - The Swift app calls only `/health` and `/info` directly, over `URLSession`. Everything

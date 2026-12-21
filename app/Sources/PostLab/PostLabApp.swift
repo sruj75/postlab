@@ -91,6 +91,7 @@ final class AppState {
     let setup: Result<RuntimeSetupModel, SetupUnavailable>?
     let selfTest: SelfTestModel  // creating it launches nothing
     let host: HostModel  // nor this: the engine starts only when "Available for jobs" is on
+    let hosts = HostsModel(keys: Keychain())  // Rent mode's paired hosts
     var lastReport: URL?
 
     private init() {
@@ -201,6 +202,8 @@ struct RootView: View {
                     state.onboarded = true
                     if runSelfTest { openWindow(id: WindowID.selfTest) }
                 }
+            case .home(.rent):
+                RentView(state: state) { openWindow(id: WindowID.selfTest) }
             case .home(let mode):
                 HomeView(mode: mode) { openWindow(id: WindowID.selfTest) }
             }

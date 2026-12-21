@@ -71,6 +71,25 @@ tester sent a report, logs and 16 screenshots.
    Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
 5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
+## Rent hosts (T21)
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| R1 | Real engine over HTTP | `POSTLAB_REAL_ENGINE=1 swift test --filter probeAndStopJob` | Online with the right key, "Key not accepted" with a wrong one, Stop job's DELETE understood, Offline once the engine stops |
+| R2 | Add host by code | Rent mode → Hosts → Add host…, paste a code from a Host-mode Mac | The host appears with chip, memory, cap and Available |
+| R3 | Bad code | Paste `hello`, then a code cut short | The matching message from `PairingProblem`, nothing added |
+| R4 | New key on the host | Host presses New key | Within 15 s: "Key not accepted: pair again"; re-adding the new code fixes it without a duplicate |
+| R5 | Remove | Trash button → Remove | Gone after relaunch; `security find-generic-password -s com.srujan.postlab -a rent-host-<id>` finds nothing |
+
+### Results
+
+**2026-12-21, dev Mac (Apple M2, 8 GB, macOS 26.5.2):**
+- R1 ✅ (2.0 s).
+- R2–R5 ⏳ the Rent window opened (title "Hosts"), but the screen was locked, so its
+  controls couldn't be driven or seen. The logic behind them is unit-tested (pairing
+  problems, persistence with the key only in the key store, re-pairing, removal, statuses
+  from recorded `/info` answers through a stubbed URLSession).
+
 ## Host guardrails (T20)
 
 Same setup as T19.

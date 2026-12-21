@@ -87,6 +87,7 @@ final class MemoryKeys: KeyStore, @unchecked Sendable {
     var stored: [String: String] = [:]
     func get(_ account: String) throws -> String? { stored[account] }
     func set(_ secret: String, for account: String) throws { stored[account] = secret }
+    func delete(_ account: String) throws { stored[account] = nil }
 }
 
 actor FakeEngineClient: EngineClient {

@@ -5,6 +5,7 @@ import Observation
 public protocol KeyStore {
     func get(_ account: String) throws -> String?
     func set(_ secret: String, for account: String) throws
+    func delete(_ account: String) throws
 }
 
 extension Keychain: KeyStore {}
@@ -55,7 +56,7 @@ public struct LocalEngineClient: EngineClient {
 /// log lines say what job, if any, is running.
 @MainActor @Observable
 public final class HostModel {
-    public static let port = 8790
+    public nonisolated static let port = 8790
     static let keyAccount = "host-key"
 
     public enum Status: Equatable, Sendable {

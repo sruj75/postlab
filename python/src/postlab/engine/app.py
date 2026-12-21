@@ -146,7 +146,8 @@ class LimitBody:
 
 
 class EngineState:
-    """The one active session plus the checkpoint store. Only the worker thread touches it."""
+    """The one active session plus the checkpoint store. Only the worker thread changes it;
+    ``stopping`` is set from the event loop, and ``info`` reads from another thread."""
 
     def __init__(self, factory: ModelFactory, store: Store, guards: Guards):
         self.factory = factory
@@ -157,9 +158,12 @@ class EngineState:
         # Sessions Host mode stopped, and why, newest last, so the renter is told rather than
         # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
         self.stopped: OrderedDict[str, StopReason] = OrderedDict()
+        # Stops Host mode asked for that the worker hasn't run yet. Marked as soon as the
+        # request arrives, so calls already queued behind a long step fail instead of running.
+        self.stopping: dict[str, StopReason] = {}
 
     def _check_not_stopped(self, session_id: str) -> None:
-        reason = self.stopped.get(session_id)
+        reason = self.stopped.get(session_id) or self.stopping.get(session_id)
         if reason == "stopped_by_host":
             raise APIError(410, "stopped_by_host", "The host stopped this job.")
         if reason == "on_battery":
@@ -243,10 +247,21 @@ class EngineState:
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)
 
+    def mark_stopping(self, session_id: str, reason: StopReason) -> None:
+        """Called on the event loop when a Host-mode stop arrives, before it waits its turn."""
+        self.stopping[session_id] = reason
+
     def delete(
         self, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        self._check_not_stopped(session_id)
+        try:
+            return self._delete(session_id, reason)
+        finally:
+            self.stopping.pop(session_id, None)
+
+    def _delete(self, session_id: str, reason: StopReason | None) -> types.DeleteSessionResponse:
+        if session_id in self.stopped:
+            self._check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
             self.session = None
@@ -397,7 +412,8 @@ def create_app(
 
     @api.get("/info")
     async def info() -> types.InfoResponse:
-        return await run(state.info)
+        # Not on the worker: it only reads, and must answer while a long step runs.
+        return await asyncio.to_thread(state.info)
 
     @api.post("/sessions")
     async def create_session(
@@ -417,6 +433,8 @@ def create_app(
     ) -> types.DeleteSessionResponse:
         """``reason``: Host mode stopping a job (Stop job, or unplugged). The renter's next
         call then gets 410 stopped_by_host or 503 on_battery."""
+        if reason is not None:
+            state.mark_stopping(session_id, reason)
         return await once(request, session_id, state.delete, session_id, reason)
 
     @api.post("/sessions/{session_id}/save_state")

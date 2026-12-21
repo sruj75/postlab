@@ -55,7 +55,10 @@ exits (and at quit).
   power adapter" on, the icon shows Paused and the engine refuses new sessions with
   `503 on_battery` (it checks the power source itself, per request). A running job is
   stopped with `DELETE …?reason=on_battery`: the engine runs it after the current step, and
-  the renter gets `503 on_battery`. Plugging back in goes back to Available.
+  the renter gets `503 on_battery` on its next call (no retries), so the job ends one step
+  after the unplug. The request's timeout is 120 s, since a step on a big model can be long.
+  A "Couldn't stop the job" notice goes away when that job ends.
+  Plugging back in goes back to Available.
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
   external display, while hosting." Only on Macs with an internal battery; remembered in

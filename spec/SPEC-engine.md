@@ -92,6 +92,12 @@ detail.
   lookup runs on the worker, so a retry that arrives while the first attempt is running
   waits for it. Keys are 1–128 visible ASCII characters; a key reused for a different
   route returns `422`. Session creation, `from_state` and `/sample` share one scope.
+  Two exceptions to the queue (added at G3, when an unplugged host took 6 s to say so and
+  over 15 s to stop the job):
+  - `GET /info` only reads, so it runs off the worker and answers during a long step.
+  - A `DELETE` with a `reason` marks the session stopped as soon as it arrives. Calls
+    already queued for that session then fail with the reason instead of running. The
+    delete itself still waits for the call in flight, which can't be interrupted.
 - **Checkpoints:** saved under `~/Library/Application Support/PostLab/host/sessions/<sid>/`.
   `weights/<name>` holds the adapter plus optimizer state. `sampler_weights/<name>`
   holds the adapter only. The adapter format can be loaded by stock

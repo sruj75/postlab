@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 
+import httpx
 import pytest
 from mlx.utils import tree_flatten
 
@@ -69,8 +70,8 @@ class DroppingProxy:
 class Flaky:
     """ASGI wrapper: answers the first ``fail`` requests with ``status``; records every key."""
 
-    def __init__(self, app, fail=0, status=503):
-        self.app, self.fail, self.status = app, fail, status
+    def __init__(self, app, fail=0, status=503, code="flaky"):
+        self.app, self.fail, self.status, self.code = app, fail, status, code
         self.keys: list[str | None] = []
 
     async def __call__(self, scope, receive, send):
@@ -79,7 +80,7 @@ class Flaky:
         headers = dict(scope["headers"])
         self.keys.append(headers.get(b"idempotency-key", b"").decode() or None)
         if len(self.keys) <= self.fail:
-            body = b'{"error":{"code":"flaky","message":"try again"}}'
+            body = b'{"error":{"code":"%s","message":"try again"}}' % self.code.encode()
             await send(
                 {
                     "type": "http.response.start",
@@ -139,6 +140,39 @@ def test_4xx_and_507_are_not_retried(tmp_path, status):
             service.create_lora_training_client(base_model=BASE, rank=4)
         assert e.value.status == status and e.value.code == "flaky"
         assert len(flaky.keys) == 1
+
+
+def test_503_on_battery_is_not_retried(tmp_path):
+    """The host refuses on purpose (SPEC-recipes: never resumed), so retrying only delays the
+    renter's error by the whole retry budget."""
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, code="on_battery")
+    with serve_engine(app=flaky) as url:
+        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(postlab.APIError) as e:
+            service.create_lora_training_client(base_model=BASE, rank=4)
+        assert e.value.status == 503 and e.value.code == "on_battery"
+        assert len(flaky.keys) == 1
+
+
+def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypatch):
+    monkeypatch.setattr(_client, "RETRY_BUDGET_S", 30.0)
+    flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
+    with serve_engine(app=flaky) as url:
+        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+            base_model=BASE, rank=4
+        )
+        sid = tc.session_id
+        r = httpx.delete(
+            f"{url}/v1/sessions/{sid}",
+            params={"reason": "on_battery"},
+            headers={"Authorization": f"Bearer {KEY}"},
+        )
+        assert r.status_code == 200, r.text
+        calls, started = len(flaky.keys), time.monotonic()
+        with pytest.raises(postlab.APIError) as e:
+            tc.forward_backward(BATCH, "cross_entropy").result()
+        assert e.value.code == "on_battery"
+        assert len(flaky.keys) == calls + 1 and time.monotonic() - started < 5
 
 
 def test_real_4xx_from_the_engine_is_not_retried(tmp_path):

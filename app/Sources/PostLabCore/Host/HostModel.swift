@@ -45,7 +45,9 @@ public struct LocalEngineClient: EngineClient {
         guard !session.isEmpty, session.unicodeScalars.allSatisfy(PairingCode.keyCharacters.contains),
               let url = URL(string: "http://127.0.0.1:\(port)/v1/sessions/\(session)?reason=\(reason.rawValue)")
         else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 15)
+        // The engine answers once the step in flight is done (queued calls fail right away),
+        // which on a big model can take a while. It's loopback, so a long timeout costs nothing.
+        var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         return request
@@ -330,6 +332,7 @@ public final class HostModel {
             engine = .running
         case .sessionStarted(let session, let model):
             job = Job(sessionID: session, baseModel: model, startedAt: Date())
+            notice = nil
         case .trainStep(let session, let step, let tokens, let loss, let memory):
             if job?.sessionID != session { job = Job(sessionID: session, baseModel: "", startedAt: Date()) }
             job?.step = step
@@ -339,6 +342,7 @@ public final class HostModel {
         case .sessionEnded(let session):
             guard job?.sessionID == session else { return }
             job = nil
+            notice = nil  // a "Couldn't stop the job" is moot once it's gone
             if settingsPending { restart() }
         }
     }

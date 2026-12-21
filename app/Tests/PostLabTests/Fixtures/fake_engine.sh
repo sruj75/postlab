@@ -2,7 +2,7 @@
 # Fake engine: announces its --port (4321 for --port 0) like `python -m postlab.engine`, then waits to be stopped.
 # FAKE_ENGINE_FAIL=1 exits before becoming ready.
 # FAKE_ENGINE_JOB=1 then runs a 2-step job: session_started, 2× train_step.
-# FAKE_ENGINE_JOB_END=1 also ends that session afterwards.
+# FAKE_ENGINE_JOB_END=1 also ends that session afterwards (after FAKE_ENGINE_JOB_END_DELAY s, default 0.2).
 # FAKE_ENGINE_JOB_CRASH=1 crashes mid-job instead.
 # FAKE_ENGINE_DIE=1 exits with code 3 after becoming ready (a crash).
 if [ "$FAKE_ENGINE_FAIL" = "1" ]; then
@@ -24,7 +24,7 @@ if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   echo '{"event":"session_started","session":"s_abc123","base_model":"mlx-community/Qwen2.5-0.5B-Instruct-4bit"}'
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
-  if [ "$FAKE_ENGINE_JOB_END" = "1" ]; then sleep 0.2; echo '{"event":"session_deleted","session":"s_abc123"}'; fi
+  if [ "$FAKE_ENGINE_JOB_END" = "1" ]; then sleep "${FAKE_ENGINE_JOB_END_DELAY:-0.2}"; echo '{"event":"session_deleted","session":"s_abc123"}'; fi
   if [ "$FAKE_ENGINE_JOB_CRASH" = "1" ]; then sleep 0.2; echo "Killed: 9" >&2; exit 137; fi
 fi
 trap 'exit 0' TERM

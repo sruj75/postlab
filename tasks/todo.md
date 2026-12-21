@@ -222,6 +222,8 @@ one-time lid notice, and Settings (memory cap, power-only, Allow LAN with a warn
 - [x] `pmset -g assertions` shows "PostLab training" only while a job runs
 - [ ] Unplugging → the Paused icon, and new sessions get 503, within 5 seconds (needs the
   cord pulled: G3 in `docs/manual-test.md`)
+  - 2026-12-22 first cord run: Paused menu and 503 ✅, but the job took ~90 s to end. Fixed
+    (SDK, engine and app); a second cord run is pending.
 - [x] Battery state machine unit tests pass with a fake power source
 - Done 2026-12-21 apart from G3 and G5 (manual, need hands on the Mac). Results G1–G7.
 **Verify:** `swift test`, then manual. **Deps:** T19. **Files:** 3. **Size:** M

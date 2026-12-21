@@ -234,7 +234,7 @@ Same setup as T19.
 |---|---|---|---|
 | G1 | Keep awake only during a job | `pmset -g assertions \| grep "PostLab training"` before, during and after a renter job | Absent, present (`PreventUserIdleSystemSleep`), absent |
 | G2 | Lid notice | `defaults delete com.srujan.postlab host.lidNoticeShown`, turn hosting on (MacBook) | "Keep the lid open while hosting" once; not again after OK |
-| G3 | Unplug mid-job | Pull the power cord during a job, "Only on power adapter" on | Within 5 s: the renter ends with `on_battery`, the icon shows Paused, the menu says "Paused: on battery"; a new job gets `503 on_battery`. Plug in: back to "Waiting for a job" |
+| G3 | Unplug mid-job | Pull the power cord during a job, "Only on power adapter" on | Within 5 s: the icon shows Paused, the menu says "Paused: on battery", a new job gets `503 on_battery`. The running job ends with `on_battery` one step after the unplug (a step in flight can't be interrupted). Plug in: back to "Waiting for a job" |
 | G4 | Allow LAN | Settings → Allow LAN on, then off | The engine restarts with `--bind-lan`, `lsof -iTCP:8790 -sTCP:LISTEN` shows `*:8790`; off: `127.0.0.1:8790` only |
 | G5 | Memory slider | Settings → move the slider | A second after it rests, the engine restarts with the new `--max-model-gb` |
 | G6 | Icon during a job | Watch the menu bar during a job | Alternating bolt icon; app memory stays flat (`ps -o rss=`) |
@@ -258,8 +258,22 @@ Same setup as T19.
 - G5 ⏳ the slider couldn't be moved through Accessibility once the display slept (the
   window's AX tree went empty). Its logic is unit-tested; it found a real bug on the way: it
   used `onEditingChanged`, which keyboard and VoiceOver changes never call.
-- G3 ⏳ needs someone to pull the power cord. The state machine is unit-tested with a fake
-  power source, and the IOKit reading matches `pmset -g batt` (on AC here).
+- G3, 2026-12-22, first run ❌ (cord pulled at step 25 of a 300-step job, 0.5B model):
+  - ✅ the menu said "Paused: on battery. Plug in to take jobs."; a new session got
+    `503 on_battery`; plugging back in went back to "Waiting for a job".
+  - ❌ the job ended ~90 s after the unplug instead of one step. Two causes:
+    1. The SDK retried `503 on_battery` for its whole 60 s budget, as if the host were briefly
+       down. It no longer retries it (SPEC-sdk).
+    2. The engine's one worker ran the stop after every call already queued. On battery that
+       took over 15 s, so the app showed "Couldn't stop the job: The request timed out." A
+       stop with a reason now marks the session at once, so queued calls fail
+       (SPEC-engine). The app's timeout is now 120 s, and the notice clears when the job ends.
+  - ❌ `/info` took 6.4 s to say `on_battery`: it waited behind the step. It now runs off the
+    worker.
+  - Re-run on AC with the same stop the app sends (`DELETE …?reason=on_battery`), before and
+    after the fixes: `/info` during a step 6.4 s → 0.8 s; the stop 5.1 s → 3.5 s (the step in
+    flight); the job ended 66 s → 4.7 s after the stop, with `on_battery`.
+  - ⏳ a second run with the cord, to confirm on battery and see the Paused icon.
 
 ## Host core (T19)
 

@@ -93,10 +93,13 @@ final class MemoryKeys: KeyStore, @unchecked Sendable {
 actor FakeEngineClient: EngineClient {
     var deleted: [(String, String, Int)] = []
     var reasons: [StopReason] = []
+    var failure: (any Error)?
     func deleteSession(_ session: String, key: String, port: Int, reason: StopReason) async throws {
         deleted.append((session, key, port))
         reasons.append(reason)
+        if let failure { throw failure }
     }
+    func fail(with error: any Error) { failure = error }
     func calls() -> [(String, String, Int)] { deleted }
     func stopReasons() -> [StopReason] { reasons }
 }
@@ -258,6 +261,20 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
+@MainActor @Test func aFailedStopsNoticeGoesWhenTheJobEnds() async throws {
+    let (model, runner, _, client, _, _) = makeHost(
+        env: ["FAKE_ENGINE_JOB": "1", "FAKE_ENGINE_JOB_END": "1", "FAKE_ENGINE_JOB_END_DELAY": "1"])
+    await client.fail(with: URLError(.timedOut))
+    model.setAvailable(true)
+    try await waitFor("job") { model.job != nil }
+    await model.stopJob()
+    #expect(model.notice?.hasPrefix("Couldn't stop the job") == true)
+    try await waitFor("ended") { model.job == nil }
+    #expect(model.notice == nil)
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
 @Test func stopJobTellsTheEngineTheHostStoppedIt() throws {
     let battery = try #require(LocalEngineClient.stopRequest(
         session: "s_abc123", key: "k", port: 8790, reason: .onBattery))
@@ -267,6 +284,9 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     #expect(r.httpMethod == "DELETE")
     #expect(r.url?.absoluteString == "http://127.0.0.1:8790/v1/sessions/s_abc123?reason=stopped_by_host")
     #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer k-0123456789abcdef")
+    // It waits for the step in flight (G3: 15 s timed out on battery), which on a big model
+    // can take a while; it's loopback, so there's no network to give up on.
+    #expect(r.timeoutInterval >= 120)
     // A session id can't smuggle in a path or a query.
     for odd in ["../x", "a?b", "a/b", "", "a b"] {
         #expect(LocalEngineClient.stopRequest(session: odd, key: "k", port: 1, reason: .stoppedByHost) == nil)

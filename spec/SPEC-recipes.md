@@ -66,8 +66,8 @@ optimizer state and the same batch order, so the losses match a run that was nev
 interrupted. The app doesn't have to do anything. Once the resumed session has a newer
 checkpoint, the recipe deletes the older session on the host. With `--resume`, the old
 session may still be open on the host; `from_state` of its own checkpoint replaces it.
-`410 stopped_by_host` (the host owner pressed Stop job, or turned hosting off) is never
-resumed: the recipe ends with that error.
+`410 stopped_by_host` (the host owner pressed Stop job, or turned hosting off) and
+`503 on_battery` (the host was unplugged) are never resumed: the recipe ends with that error.
 
 ## Progress protocol (stdout, one JSON object per line, used by the app)
 

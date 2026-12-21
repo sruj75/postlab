@@ -47,6 +47,7 @@ IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
+StopReason = Literal["stopped_by_host", "on_battery"]
 MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
 _GLOBAL = "_"
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
@@ -153,13 +154,18 @@ class EngineState:
         self.guards = guards
         self.session: Session | None = None
         self.replays = ReplayCache()
-        # Sessions the host owner stopped, newest last, so the renter is told rather than
+        # Sessions Host mode stopped, and why, newest last, so the renter is told rather than
         # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
-        self.stopped: OrderedDict[str, None] = OrderedDict()
+        self.stopped: OrderedDict[str, StopReason] = OrderedDict()
 
     def _check_not_stopped(self, session_id: str) -> None:
-        if session_id in self.stopped:
+        reason = self.stopped.get(session_id)
+        if reason == "stopped_by_host":
             raise APIError(410, "stopped_by_host", "The host stopped this job.")
+        if reason == "on_battery":
+            raise APIError(
+                503, "on_battery", "The host went on battery and stopped this job. Try later."
+            )
 
     def get(self, session_id: str) -> Session:
         self._check_not_stopped(session_id)
@@ -237,7 +243,9 @@ class EngineState:
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)
 
-    def delete(self, session_id: str, reason: str | None = None) -> types.DeleteSessionResponse:
+    def delete(
+        self, session_id: str, reason: StopReason | None = None
+    ) -> types.DeleteSessionResponse:
         self._check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
@@ -245,8 +253,8 @@ class EngineState:
             mx.clear_cache()
         if not self.store.delete(session_id) and not active:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
-        if reason == "stopped_by_host":
-            self.stopped[session_id] = None
+        if reason is not None:
+            self.stopped[session_id] = reason
             while len(self.stopped) > MAX_STOPPED_REMEMBERED:
                 self.stopped.popitem(last=False)
             log(event="session_deleted", session=session_id, reason=reason)
@@ -404,9 +412,10 @@ def create_app(
 
     @api.delete("/sessions/{session_id}")
     async def delete_session(
-        request: Request, session_id: str, reason: Literal["stopped_by_host"] | None = None
+        request: Request, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        """``reason=stopped_by_host``: Host mode's Stop job. The renter then gets 410."""
+        """``reason``: Host mode stopping a job (Stop job, or unplugged). The renter's next
+        call then gets 410 stopped_by_host or 503 on_battery."""
         return await once(request, session_id, state.delete, session_id, reason)
 
     @api.post("/sessions/{session_id}/save_state")

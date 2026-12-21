@@ -219,9 +219,11 @@ engine's log lines, and Stop job.
 **Description:** `Host/PowerGuard.swift`: the IOKit keep-awake assertion tied to the
 session's lifetime, the `IOPSNotificationCreateRunLoopSource` battery watcher, the
 one-time lid notice, and Settings (memory cap, power-only, Allow LAN with a warning).
-- [ ] `pmset -g assertions` shows "PostLab training" only while a job runs
-- [ ] Unplugging → the Paused icon, and new sessions get 503, within 5 seconds
-- [ ] Battery state machine unit tests pass with a fake power source
+- [x] `pmset -g assertions` shows "PostLab training" only while a job runs
+- [ ] Unplugging → the Paused icon, and new sessions get 503, within 5 seconds (needs the
+  cord pulled: G3 in `docs/manual-test.md`)
+- [x] Battery state machine unit tests pass with a fake power source
+- Done 2026-12-21 apart from G3 and G5 (manual, need hands on the Mac). Results G1–G7.
 **Verify:** `swift test`, then manual. **Deps:** T19. **Files:** 3. **Size:** M
 
 ### T21: Rent hosts

@@ -71,6 +71,41 @@ tester sent a report, logs and 16 screenshots.
    Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
 5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
+## Host guardrails (T20)
+
+Same setup as T19.
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| G1 | Keep awake only during a job | `pmset -g assertions \| grep "PostLab training"` before, during and after a renter job | Absent, present (`PreventUserIdleSystemSleep`), absent |
+| G2 | Lid notice | `defaults delete com.srujan.postlab host.lidNoticeShown`, turn hosting on (MacBook) | "Keep the lid open while hosting" once; not again after OK |
+| G3 | Unplug mid-job | Pull the power cord during a job, "Only on power adapter" on | Within 5 s: the renter ends with `on_battery`, the icon shows Paused, the menu says "Paused: on battery"; a new job gets `503 on_battery`. Plug in: back to "Waiting for a job" |
+| G4 | Allow LAN | Settings → Allow LAN on, then off | The engine restarts with `--bind-lan`, `lsof -iTCP:8790 -sTCP:LISTEN` shows `*:8790`; off: `127.0.0.1:8790` only |
+| G5 | Memory slider | Settings → move the slider | A second after it rests, the engine restarts with the new `--max-model-gb` |
+| G6 | Icon during a job | Watch the menu bar during a job | Alternating bolt icon; app memory stays flat (`ps -o rss=`) |
+| G7 | Crash mid-job | `pkill -9 -x PostLab` during a job | The assertion and the engine are gone within a few seconds |
+
+### Results
+
+**2026-12-21, dev Mac (Apple M2 MacBook, 8 GB, macOS 26.5.2), debug build, dev mode:**
+- G1 ✅ 0 before; `pid …(PostLab): PreventUserIdleSystemSleep named: "PostLab training"`
+  during a 30-step job; 0 three seconds after `done`.
+- G2 ✅ the alert showed with the spec's text; `host.lidNoticeShown` = 1 afterwards.
+- G4 ✅ `*:8790` with Allow LAN on, `127.0.0.1:8790` after turning it off. Opening
+  Settings didn't restart the engine.
+- G6 ✅ after a fix. The first version animated with `TimelineView`, and during a job the
+  app climbed to 72% CPU and 8.3 GB, and its menu bar item disappeared (which also left the
+  assertion held, probably because the busy main thread never handled the job-ended line).
+  With a 1 s task instead: 15–33 MB,
+  ~0% CPU through a whole job, menu bar item present. The icon itself wasn't seen: the
+  display was asleep.
+- G7 ✅ during the runaway above: `pkill -9` → no assertion, no engine.
+- G5 ⏳ the slider couldn't be moved through Accessibility once the display slept (the
+  window's AX tree went empty). Its logic is unit-tested; it found a real bug on the way: it
+  used `onEditingChanged`, which keyboard and VoiceOver changes never call.
+- G3 ⏳ needs someone to pull the power cord. The state machine is unit-tested with a fake
+  power source, and the IOKit reading matches `pmset -g batt` (on AC here).
+
 ## Host core (T19)
 
 Run against the real engine in dev mode: `scripts/build-app.sh --debug`, then

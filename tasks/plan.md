@@ -71,7 +71,7 @@ is the two-Mac test in the app (Task 24).
 
 ### Phase 4: Host and Rent (tracks that can run in parallel)
 - [x] T19 Host: toggle and engine lifecycle, Tailscale address, pairing code, new key, current job
-- [ ] T20 Host guardrails: keep-awake, battery watcher, lid notice, memory cap, Allow LAN
+- [x] T20 Host guardrails: keep-awake, battery watcher, lid notice, memory cap, Allow LAN (unplug check G3 open)
 - [ ] T21 Rent: hosts (pairing code, add or remove, status polling)
 - [ ] T22 Rent: new fine-tune form, check dataset, job view with live chart, cancel, jobs list
 - [ ] T23 Rent: Try it side-by-side chat and Finish

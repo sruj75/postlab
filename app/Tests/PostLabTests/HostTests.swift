@@ -91,15 +91,43 @@ final class MemoryKeys: KeyStore, @unchecked Sendable {
 
 actor FakeEngineClient: EngineClient {
     var deleted: [(String, String, Int)] = []
-    func deleteSession(_ session: String, key: String, port: Int) async throws {
+    var reasons: [StopReason] = []
+    func deleteSession(_ session: String, key: String, port: Int, reason: StopReason) async throws {
         deleted.append((session, key, port))
+        reasons.append(reason)
     }
     func calls() -> [(String, String, Int)] { deleted }
+    func stopReasons() -> [StopReason] { reasons }
+}
+
+@MainActor final class FakePower: PowerSource {
+    var state: PowerState
+    let hasBattery: Bool
+    private var handlers: [@MainActor (PowerState) -> Void] = []
+    init(_ state: PowerState = .ac, hasBattery: Bool = true) {
+        self.state = state
+        self.hasBattery = hasBattery
+    }
+    func watch(_ onChange: @escaping @MainActor (PowerState) -> Void) { handlers.append(onChange) }
+    func set(_ new: PowerState) {
+        state = new
+        handlers.forEach { $0(new) }
+    }
+}
+
+@MainActor final class FakeSleep: SleepBlocker {
+    private(set) var isHeld = false
+    private(set) var begins = 0
+    func begin() {
+        if !isHeld { begins += 1 }
+        isHeld = true
+    }
+    func end() { isHeld = false }
 }
 
 @MainActor
 func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [],
-              settings: HostSettings? = nil)
+              settings: HostSettings? = nil, power: FakePower = FakePower(), sleep: FakeSleep = FakeSleep())
     -> (HostModel, ProcessRunner, MemoryKeys, FakeEngineClient, URL, URL) {
     let runner = ProcessRunner(gracePeriod: .milliseconds(500))
     let dir = tempDir()
@@ -109,7 +137,7 @@ func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [],
     let model = HostModel(
         runner: runner, makeCommand: fakeCommands(env: env, argsFile: argsFile), keys: keys,
         settings: settings ?? HostSettings(defaults: scratchDefaults()), runDirectory: dir,
-        memoryGB: 16, interfaces: { interfaces }, client: client)
+        memoryGB: 16, interfaces: { interfaces }, client: client, power: power, sleep: sleep)
     return (model, runner, keys, client, dir, argsFile)
 }
 
@@ -224,18 +252,23 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     let calls = await client.calls()
     #expect(calls.count == 1)
     #expect(calls.first?.0 == "s_abc123" && calls.first?.1 == keys.stored["host-key"] && calls.first?.2 == 8790)
+    #expect(await client.stopReasons() == [.stoppedByHost])
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
 @Test func stopJobTellsTheEngineTheHostStoppedIt() throws {
-    let r = try #require(LocalEngineClient.stopRequest(session: "s_abc123", key: "k-0123456789abcdef", port: 8790))
+    let battery = try #require(LocalEngineClient.stopRequest(
+        session: "s_abc123", key: "k", port: 8790, reason: .onBattery))
+    #expect(battery.url?.query == "reason=on_battery")
+    let r = try #require(LocalEngineClient.stopRequest(
+        session: "s_abc123", key: "k-0123456789abcdef", port: 8790, reason: .stoppedByHost))
     #expect(r.httpMethod == "DELETE")
     #expect(r.url?.absoluteString == "http://127.0.0.1:8790/v1/sessions/s_abc123?reason=stopped_by_host")
     #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer k-0123456789abcdef")
     // A session id can't smuggle in a path or a query.
     for odd in ["../x", "a?b", "a/b", "", "a b"] {
-        #expect(LocalEngineClient.stopRequest(session: odd, key: "k", port: 1) == nil)
+        #expect(LocalEngineClient.stopRequest(session: odd, key: "k", port: 1, reason: .stoppedByHost) == nil)
     }
 }
 

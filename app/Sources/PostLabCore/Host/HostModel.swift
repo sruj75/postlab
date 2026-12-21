@@ -9,9 +9,15 @@ public protocol KeyStore {
 
 extension Keychain: KeyStore {}
 
+/// Why Host mode ended a session; the engine tells the renter (SPEC-engine: DELETE).
+public enum StopReason: String, Sendable, Equatable {
+    case stoppedByHost = "stopped_by_host"
+    case onBattery = "on_battery"
+}
+
 /// The calls Host mode makes to its own engine.
 public protocol EngineClient: Sendable {
-    func deleteSession(_ session: String, key: String, port: Int) async throws
+    func deleteSession(_ session: String, key: String, port: Int, reason: StopReason) async throws
 }
 
 /// Talks to the engine on 127.0.0.1, which it always listens on.
@@ -20,8 +26,9 @@ public struct LocalEngineClient: EngineClient {
 
     public init() {}
 
-    public func deleteSession(_ session: String, key: String, port: Int) async throws {
-        guard let request = Self.stopRequest(session: session, key: key, port: port) else { return }
+    public func deleteSession(_ session: String, key: String, port: Int, reason: StopReason) async throws {
+        guard let request = Self.stopRequest(session: session, key: key, port: port, reason: reason)
+        else { return }
         let (_, response) = try await URLSession(configuration: .ephemeral).data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // 404/410: the session had already ended, which is what we wanted.
@@ -30,12 +37,12 @@ public struct LocalEngineClient: EngineClient {
         }
     }
 
-    /// `reason=stopped_by_host` makes the engine answer the renter's next call with
-    /// `410 stopped_by_host`, instead of a 404 its auto-resume would treat as a lost session.
-    static func stopRequest(session: String, key: String, port: Int) -> URLRequest? {
+    /// The reason makes the engine answer the renter's next call with `410 stopped_by_host` or
+    /// `503 on_battery`, instead of a 404 its auto-resume would treat as a lost session.
+    static func stopRequest(session: String, key: String, port: Int, reason: StopReason) -> URLRequest? {
         // Engine ids look like `s_1a2b3c`; anything else could reach another path, so refuse it.
         guard !session.isEmpty, session.unicodeScalars.allSatisfy(PairingCode.keyCharacters.contains),
-              let url = URL(string: "http://127.0.0.1:\(port)/v1/sessions/\(session)?reason=stopped_by_host")
+              let url = URL(string: "http://127.0.0.1:\(port)/v1/sessions/\(session)?reason=\(reason.rawValue)")
         else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = "DELETE"
@@ -53,6 +60,13 @@ public final class HostModel {
 
     public enum Status: Equatable, Sendable {
         case off, starting, available, training
+        /// Hosting, but on battery with "Only on power adapter" on: the engine refuses jobs.
+        case paused
+        case error(String)
+    }
+
+    private enum Engine: Equatable {
+        case off, starting, running
         case error(String)
     }
 
@@ -66,14 +80,31 @@ public final class HostModel {
         public var memoryGB: Double = 0
     }
 
-    public private(set) var status: Status = .off
-    public private(set) var job: Job?
+    private var engine: Engine = .off
+    public var status: Status {
+        switch engine {
+        case .off: .off
+        case .starting: .starting
+        case .error(let message): .error(message)
+        case .running:
+            if job != nil { .training } else if pausedForBattery { .paused } else { .available }
+        }
+    }
+    public private(set) var job: Job? {
+        didSet { job == nil ? sleep.end() : sleep.begin() }  // awake for exactly a job's life
+    }
+    public private(set) var powerState: PowerState
+    private var pausedForBattery: Bool { settings.onlyOnPower && powerState == .battery }
+    /// "Keep the lid open…", shown once, the first time hosting is turned on on a MacBook.
+    public private(set) var showLidNotice = false
+    /// Settings changed during a job: applied (engine restart) once the job ends.
+    public private(set) var settingsPending = false
     /// The engine's port once it's ready.
     public private(set) var port: Int?
     public private(set) var tailscaleAddress: String?
     /// A problem that didn't stop the engine, e.g. Stop job failing.
     public private(set) var notice: String?
-    public var isAvailable: Bool { [.starting, .available, .training].contains(status) }
+    public var isAvailable: Bool { engine == .starting || engine == .running }
 
     /// Only while the engine is up and this Mac has a Tailscale address.
     public var pairingCode: PairingCode? {
@@ -89,7 +120,11 @@ public final class HostModel {
     private let memoryGB: Double
     private let interfaces: () -> [Network.Interface]
     private let client: EngineClient
+    private let power: PowerSource
+    private let sleep: SleepBlocker
     private var currentKey: String?
+    /// The settings flags the running engine got, to tell whether a change needs a restart.
+    private var launchedWith: [String]?
     private var enginePID: Int32?
     private var engineTask: Task<Void, Never>?
     /// Bumped on every start and stop, so lines from an engine we've let go of are ignored.
@@ -100,7 +135,8 @@ public final class HostModel {
     public init(runner: ProcessRunner, makeCommand: @escaping @Sendable (String, [String]) -> Command,
                 keys: KeyStore, settings: HostSettings, runDirectory: URL, memoryGB: Double,
                 interfaces: @escaping () -> [Network.Interface] = Network.interfaces,
-                client: EngineClient = LocalEngineClient()) {
+                client: EngineClient = LocalEngineClient(),
+                power: PowerSource, sleep: SleepBlocker) {
         self.runner = runner
         self.makeCommand = makeCommand
         self.keys = keys
@@ -109,9 +145,14 @@ public final class HostModel {
         self.memoryGB = memoryGB
         self.interfaces = interfaces
         self.client = client
+        self.power = power
+        self.sleep = sleep
+        powerState = power.state
+        power.watch { [weak self] state in self?.powerChanged(state) }
     }
 
     public func setAvailable(_ on: Bool) {
+        if on, power.hasBattery, !settings.lidNoticeShown { showLidNotice = true }
         enqueue { model in
             if on { model.launch() } else { await model.shutdown() }
         }
@@ -125,17 +166,54 @@ public final class HostModel {
             do {
                 try model.keys.set(KeyFile.generate(), for: Self.keyAccount)
             } catch {
-                model.status = .error("Couldn't save the new key in the Keychain: \(error)")
+                model.engine = .error("Couldn't save the new key in the Keychain: \(error)")
                 return
             }
             if wasOn { model.launch() }
         }.value
     }
 
+    public func dismissLidNotice() {
+        showLidNotice = false
+        settings.lidNoticeShown = true
+    }
+
+    /// Call after changing `HostSettings`: they reach the engine only as flags at start, so
+    /// an idle engine restarts now, and a busy one once its job ends.
+    public func applySettings() {
+        guard let launchedWith, launchedWith != engineArguments() else {
+            settingsPending = false  // off (the next start reads them), or nothing changed
+            return
+        }
+        if job != nil {
+            settingsPending = true
+        } else {
+            restart()
+        }
+    }
+
     /// Ends the renter's session; they see an error. The engine keeps running.
     public func stopJob() async {
         guard let job else { return }
-        await endSession(job.sessionID)
+        await endSession(job.sessionID, reason: .stoppedByHost)
+    }
+
+    private func restart() {
+        settingsPending = false
+        enqueue { model in
+            guard model.engineTask != nil else { return }  // off: the next start reads them
+            await model.shutdown()
+            model.launch()
+        }
+    }
+
+    private func powerChanged(_ state: PowerState) {
+        let wasPaused = pausedForBattery
+        powerState = state
+        // Unplugged mid-job: the engine finishes the current step, then the session ends.
+        if pausedForBattery, !wasPaused, let job {
+            Task { await endSession(job.sessionID, reason: .onBattery) }
+        }
     }
 
     public func refreshAddress() {
@@ -164,7 +242,8 @@ public final class HostModel {
         job = nil
         port = nil
         notice = nil
-        status = .starting
+        settingsPending = false
+        engine = .starting
         refreshAddress()
         let key: String
         let keyFile: URL
@@ -172,15 +251,13 @@ public final class HostModel {
             key = try loadOrCreateKey()
             keyFile = try KeyFile.write(key, in: runDirectory)
         } catch {
-            status = .error("Couldn't prepare the host key: \(error.localizedDescription)")
+            engine = .error("Couldn't prepare the host key: \(error.localizedDescription)")
             return
         }
         currentKey = key
-        var args = ["--key-file", keyFile.path, "--port", String(Self.port),
-                    "--max-model-gb", String(format: "%.1f", memoryCapGB)]
-        if settings.onlyOnPower { args.append("--only-on-power") }
-        if settings.allowLAN { args.append("--bind-lan") }
-        var command = makeCommand("postlab.engine", args)
+        let flags = engineArguments()
+        launchedWith = flags
+        var command = makeCommand("postlab.engine", ["--key-file", keyFile.path] + flags)
         command.deleteAfterExit.append(keyFile)
         let lines = runner.lines(command) { [weak self] pid in
             MainActor.assumeIsolated { self?.enginePID = pid }
@@ -206,10 +283,10 @@ public final class HostModel {
     /// Ends any session, then stops the engine and waits for it to exit (it holds the port).
     private func shutdown() async {
         guard engineTask != nil else {
-            if case .error = status { status = .off }
+            if case .error = engine { engine = .off }
             return
         }
-        if let job { await endSession(job.sessionID) }
+        if let job { await endSession(job.sessionID, reason: .stoppedByHost) }
         generation += 1
         engineTask?.cancel()
         engineTask = nil
@@ -220,15 +297,16 @@ public final class HostModel {
             }
         }
         enginePID = nil
+        launchedWith = nil
         job = nil
         port = nil
-        status = .off
+        engine = .off
     }
 
-    private func endSession(_ session: String) async {
+    private func endSession(_ session: String, reason: StopReason) async {
         guard let port, let key = currentKey else { return }
         do {
-            try await client.deleteSession(session, key: key, port: port)
+            try await client.deleteSession(session, key: key, port: port, reason: reason)
         } catch {
             notice = "Couldn't stop the job: \(error.localizedDescription)"
         }
@@ -238,31 +316,37 @@ public final class HostModel {
         guard gen == generation else { return }
         engineTask = nil
         enginePID = nil
+        launchedWith = nil
         job = nil
         port = nil
-        status = .error(message)
+        engine = .error(message)
     }
 
     private func apply(_ event: EngineEvent) {
         switch event {
         case .ready(let p, _):
             port = p
-            status = job == nil ? .available : .training
+            engine = .running
         case .sessionStarted(let session, let model):
             job = Job(sessionID: session, baseModel: model, startedAt: Date())
-            status = .training
         case .trainStep(let session, let step, let tokens, let loss, let memory):
             if job?.sessionID != session { job = Job(sessionID: session, baseModel: "", startedAt: Date()) }
             job?.step = step
             job?.tokens = tokens
             job?.loss = loss
             job?.memoryGB = memory
-            status = .training
         case .sessionEnded(let session):
             guard job?.sessionID == session else { return }
             job = nil
-            status = .available
+            if settingsPending { restart() }
         }
+    }
+
+    private func engineArguments() -> [String] {
+        var args = ["--port", String(Self.port), "--max-model-gb", String(format: "%.1f", memoryCapGB)]
+        if settings.onlyOnPower { args.append("--only-on-power") }
+        if settings.allowLAN { args.append("--bind-lan") }
+        return args
     }
 
     private func loadOrCreateKey() throws -> String {

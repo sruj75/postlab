@@ -63,7 +63,8 @@ enum AppEnvironment {
 
     @MainActor static func makeHost() -> HostModel {
         HostModel(runner: runner, makeCommand: makeCommand, keys: Keychain(), settings: HostSettings(),
-                  runDirectory: AppPaths.run, memoryGB: ThisMac.memoryGB)
+                  runDirectory: AppPaths.run, memoryGB: ThisMac.memoryGB,
+                  power: IOKitPowerSource(), sleep: IOKitSleepBlocker())
     }
 }
 
@@ -162,8 +163,7 @@ struct PostLabApp: App {
         MenuBarExtra {
             StatusMenu(state: state)
         } label: {
-            Image(systemName: HostIcon.symbol(state.mode == .host ? state.host.status : .off))
-                .accessibilityLabel("PostLab")
+            HostIcon(status: state.mode == .host ? state.host.status : .off)
         }
     }
 }

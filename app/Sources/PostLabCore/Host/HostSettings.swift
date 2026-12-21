@@ -3,10 +3,12 @@ import Foundation
 /// Host settings (SPEC-app-host: Settings), kept in UserDefaults. Nothing secret lives here.
 public final class HostSettings: @unchecked Sendable {  // UserDefaults is thread-safe
     public static let capRange = 25...90
-    enum Key {
-        static let cap = "host.memoryCapPercent"
-        static let onlyOnPower = "host.onlyOnPower"
-        static let allowLAN = "host.allowLAN"
+    /// The UserDefaults keys, shared with the Settings window's `@AppStorage`.
+    public enum Key {
+        public static let cap = "host.memoryCapPercent"
+        public static let onlyOnPower = "host.onlyOnPower"
+        public static let allowLAN = "host.allowLAN"
+        static let lidNoticeShown = "host.lidNoticeShown"
     }
 
     private let defaults: UserDefaults
@@ -27,6 +29,10 @@ public final class HostSettings: @unchecked Sendable {  // UserDefaults is threa
     public var allowLAN: Bool {
         get { defaults.bool(forKey: Key.allowLAN) }
         set { defaults.set(newValue, forKey: Key.allowLAN) }
+    }
+    public var lidNoticeShown: Bool {
+        get { defaults.bool(forKey: Key.lidNoticeShown) }
+        set { defaults.set(newValue, forKey: Key.lidNoticeShown) }
     }
 }
 

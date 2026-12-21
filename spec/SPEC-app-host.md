@@ -11,8 +11,10 @@ no attention: turn it on, share the pairing code, and leave the Mac plugged in.
 ## Behavior
 
 **Menu bar icon states:** Off, Available, Training (animated), Paused (on battery), and
-Error. T19 has `cpu` (Off), `cpu.fill` (starting or Available), `bolt.horizontal.circle.fill`
-(Training) and `exclamationmark.triangle` (Error). Paused and the animation come with T20.
+Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
+`exclamationmark.triangle` (Error), and Training alternates `bolt.horizontal.circle.fill`
+and `bolt.horizontal.circle` once a second. Not `TimelineView`: inside a status item it
+re-rendered without end (70% CPU, 8 GB, and the menu bar item vanished).
 
 **Errors:** if the engine exits on its own, the toggle goes off and the menu shows "The
 engine stopped (exit code N): <last stderr line>". The full stderr is in
@@ -48,13 +50,20 @@ exits (and at quit).
 - **Keep awake:** while a session is active, the app holds an IOKit
   `kIOPMAssertionTypePreventUserIdleSystemSleep` assertion named "PostLab training". It
   releases it when the session ends or the engine stops.
-- **Battery:** the app watches the power source with `IOPSNotificationCreateRunLoopSource`.
-  On battery, with "Only on power adapter" on, the icon shows Paused and the engine
-  refuses new sessions with `503 on_battery`. A running job finishes its current step and
-  then stops the session.
+- **Battery:** the app watches the power source with `IOPSNotificationCreateRunLoopSource`
+  (common run loop modes, so it arrives with the menu open). On battery, with "Only on
+  power adapter" on, the icon shows Paused and the engine refuses new sessions with
+  `503 on_battery` (it checks the power source itself, per request). A running job is
+  stopped with `DELETE …?reason=on_battery`: the engine runs it after the current step, and
+  the renter gets `503 on_battery`. Plugging back in goes back to Available.
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
-  external display, while hosting."
+  external display, while hosting." Only on Macs with an internal battery; remembered in
+  UserDefaults (`host.lidNoticeShown`).
+- **Settings take effect** by restarting the engine, since they're its start flags: at once
+  when no job is running, otherwise when the job ends ("Changes apply when the current job
+  ends."). Nothing restarts if the flags didn't actually change. The slider applies once it
+  rests for a second, whether moved by mouse, keyboard or VoiceOver.
 - **Memory cap:** passed to the engine as `--max-model-gb`; the engine enforces it.
 
 ## Testing strategy

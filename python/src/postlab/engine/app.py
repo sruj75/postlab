@@ -247,20 +247,10 @@ class EngineState:
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)
 
-    def mark_stopping(self, session_id: str, reason: StopReason) -> None:
-        """Called on the event loop when a Host-mode stop arrives, before it waits its turn."""
-        self.stopping[session_id] = reason
-
     def delete(
         self, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        try:
-            return self._delete(session_id, reason)
-        finally:
-            self.stopping.pop(session_id, None)
-
-    def _delete(self, session_id: str, reason: StopReason | None) -> types.DeleteSessionResponse:
-        if session_id in self.stopped:
+        if session_id in self.stopped:  # not ``stopping``: that may be this very call
             self._check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
@@ -433,9 +423,15 @@ def create_app(
     ) -> types.DeleteSessionResponse:
         """``reason``: Host mode stopping a job (Stop job, or unplugged). The renter's next
         call then gets 410 stopped_by_host or 503 on_battery."""
-        if reason is not None:
-            state.mark_stopping(session_id, reason)
-        return await once(request, session_id, state.delete, session_id, reason)
+        if reason is None:
+            return await once(request, session_id, state.delete, session_id)
+        # Marked now, on the event loop, so calls already queued behind a long step fail
+        # instead of running; cleared here too, even when ``once`` replays a cached answer.
+        state.stopping[session_id] = reason
+        try:
+            return await once(request, session_id, state.delete, session_id, reason)
+        finally:
+            state.stopping.pop(session_id, None)
 
     @api.post("/sessions/{session_id}/save_state")
     async def save_state(

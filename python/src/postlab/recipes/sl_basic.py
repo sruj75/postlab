@@ -192,27 +192,48 @@ class Cancelled(BaseException):
     ``except Exception`` on the way up can swallow it."""
 
 
-@contextlib.contextmanager
-def _cancel_on_sigterm() -> Iterator[None]:
-    """The first SIGTERM raises ``Cancelled``; later ones are ignored until the block ends,
-    so they can't cut the cleanup short. (The app's ``Process.terminate()`` reaches both
-    uv and python, and uv forwards its own: python gets two.)"""
-    if threading.current_thread() is not threading.main_thread():
-        yield  # signal handlers can only be set from the main thread
-        return
-    raised = False
+class _CancelOnSigterm:
+    """The first SIGTERM raises ``Cancelled``; later ones are ignored, so they can't cut the
+    cleanup short. (The app's ``Process.terminate()`` reaches both uv and python, and uv
+    forwards its own: python gets two.)"""
 
-    def raise_cancelled(_signum, _frame):
-        nonlocal raised
-        if not raised:
-            raised = True
+    def __init__(self) -> None:
+        self.raised = False
+        self.pending = False
+        self.holding = 0
+
+    def _handle(self, _signum, _frame) -> None:
+        if self.raised:
+            return
+        if self.holding:
+            self.pending = True
+            return
+        self.raised = True
+        raise Cancelled
+
+    @contextlib.contextmanager
+    def installed(self) -> Iterator[None]:
+        if threading.current_thread() is not threading.main_thread():
+            yield  # signal handlers can only be set from the main thread
+            return
+        previous = signal.signal(signal.SIGTERM, self._handle)
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        """Delays a cancel until the block ends. For creating a session: cancelled halfway,
+        the host would finish creating it, and the cleanup wouldn't know its id to close it."""
+        self.holding += 1
+        try:
+            yield
+        finally:
+            self.holding -= 1
+        if not self.holding and self.pending and not self.raised:
+            self.raised = True
             raise Cancelled
-
-    previous = signal.signal(signal.SIGTERM, raise_cancelled)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
 
 
 def default_out(job_id: str) -> Path:
@@ -293,7 +314,7 @@ def main(
 
     try:
         job = _Job(args, tok, data, folder, job_id, prompts, out, say)
-        with _cancel_on_sigterm():
+        with job.cancel.installed():
             try:
                 return job.run()
             except (Cancelled, KeyboardInterrupt):
@@ -314,21 +335,23 @@ class _Job:
         self.state = State(job_id=job_id)
         self.stale_sessions: list[str] = []
         self.session_id: str | None = None  # the open host session, closed on cancel
+        self.cancel = _CancelOnSigterm()
         self.last_step = 0
 
     # --- sessions ---
 
     def _open(self) -> postlab.TrainingClient:
         a = self.args
-        if self.state.checkpoint is None:
-            tc = self.service.create_lora_training_client(
-                base_model=a.base_model, rank=a.rank, seed=a.seed
-            )
-        else:
-            tc = self.service.create_training_client_from_state_with_optimizer(
-                self.state.checkpoint
-            )
-        self.session_id = tc.session_id
+        with self.cancel.held():
+            if self.state.checkpoint is None:
+                tc = self.service.create_lora_training_client(
+                    base_model=a.base_model, rank=a.rank, seed=a.seed
+                )
+            else:
+                tc = self.service.create_training_client_from_state_with_optimizer(
+                    self.state.checkpoint
+                )
+            self.session_id = tc.session_id
         return tc
 
     def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:

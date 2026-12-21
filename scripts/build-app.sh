@@ -11,8 +11,11 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG=release
 [[ "${1:-}" == "--debug" ]] && CONFIG=debug
 
+# An identity passed in (release.sh --identity) wins over the one in .env.release.
+PASSED_IDENTITY="${POSTLAB_SIGN_IDENTITY:-}"
 # shellcheck disable=SC1091
 [[ -f "$REPO/.env.release" ]] && source "$REPO/.env.release"
+POSTLAB_SIGN_IDENTITY="${PASSED_IDENTITY:-${POSTLAB_SIGN_IDENTITY:-}}"
 : "${POSTLAB_SIGN_IDENTITY:?set POSTLAB_SIGN_IDENTITY in .env.release}"
 
 UV_VERSION=0.14.0

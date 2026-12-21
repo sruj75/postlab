@@ -185,4 +185,9 @@ was written to `progress.jsonl` either, so the Jobs list showed the job as Stopp
    so Python gets two. Without this rule, the second one killed it mid-cleanup.
 3. Deleting waits behind the step the host is running, so the app gives Cancel 30 seconds
    before SIGKILL (`JobsModel.cancelGrace`).
+4. (Added at the T24 review.) A SIGTERM that arrives while a session is being created is
+   held until the create call returns, then acted on. Cancelled halfway, the host would
+   finish creating the session, and the cleanup wouldn't know its id to close it: the host
+   stayed Busy for 30 minutes. A model load longer than the 30 s grace still ends in
+   SIGKILL; the host's Stop job or idle unload covers that.
 

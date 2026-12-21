@@ -257,6 +257,36 @@ def test_sigterm_before_any_session_still_says_cancelled(engine_url, tmp_path):
     assert_host_free(engine_url)
 
 
+def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_path):
+    """Cancel during a slow model load (a host's first job downloads the model): the engine
+    finishes creating the session after the signal, and the recipe must still close it."""
+    import os
+    import signal
+    import threading
+    import time
+
+    from postlab.engine.app import create_app
+
+    from ..engine.conftest import tiny_factory
+
+    inner = tiny_factory()
+
+    def slow_factory(base_model):
+        time.sleep(1.5)
+        return inner(base_model)
+
+    def cancel_soon(event):
+        if event.event == "started":
+            threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM)).start()
+
+    app = create_app(KEY, slow_factory, sessions_dir=tmp_path / "sessions")
+    with serve_engine(app=app) as url:
+        code, events = recipe(url, tmp_path, emit=cancel_soon)
+        assert code == 143 and kinds(events) == ["started", "cancelled"]
+        time.sleep(2)  # past the end of the model load
+        assert_host_free(url)
+
+
 def test_sigterm_handler_is_put_back_after_the_run(engine_url, tmp_path):
     import signal
 

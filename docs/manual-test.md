@@ -273,7 +273,14 @@ Same setup as T19.
   - Re-run on AC with the same stop the app sends (`DELETE …?reason=on_battery`), before and
     after the fixes: `/info` during a step 6.4 s → 0.8 s; the stop 5.1 s → 3.5 s (the step in
     flight); the job ended 66 s → 4.7 s after the stop, with `on_battery`.
-  - ⏳ a second run with the cord, to confirm on battery and see the Paused icon.
+- G3, 2026-12-22, second run with the cord after the fixes ✅ (step 17 of 300, steps 2–4 s):
+  - `/info` said `on_battery` 0.4 s after the unplug;
+  - the job ended with `on_battery` 8.2 s after it: the step in flight, then the process
+    exiting (about 1 s, measured on AC);
+  - the menu said "Paused: on battery. Plug in to take jobs."; a new session got `503 on_battery`;
+  - plugged back in: "Waiting for a job" after 2.7 s, `busy: false`.
+  - ⏳ the icon itself: a script can't see it (its accessibility name is always "PostLab"),
+    so it needs someone's eye.
 
 ## Host core (T19)
 

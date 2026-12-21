@@ -112,27 +112,29 @@ struct TryItView: View {
                 ScrollView {
                     Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 10) {
                         GridRow {
-                            Text("Original").bold()
-                            Text("Fine-tuned").bold()
+                            // Flexible cells split the width evenly, even before any answer.
+                            Text("Original").bold().frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Fine-tuned").bold().frame(maxWidth: .infinity, alignment: .leading)
                         }
                         ForEach(model.exchanges) { e in
                             GridRow {
                                 Text(e.prompt).font(.headline).gridCellColumns(2)
                             }
-                            GridRow {
-                                answer(e.base, e)
-                                answer(e.finetuned, e)
-                            }
                             .id(e.id)
+                            GridRow {
+                                answer(e.base, e).frame(maxWidth: .infinity, alignment: .leading)
+                                answer(e.finetuned, e).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             Divider().gridCellUnsizedAxes(.horizontal)
                         }
                     }
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .onChange(of: model.exchanges.count) {
-                    if let last = model.exchanges.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
-                }
+                // Show the newest prompt at the top: when it's sent, and again when its answers
+                // arrive (they can be taller than the spinner they replace).
+                .onChange(of: model.exchanges.count) { showLatest(proxy) }
+                .onChange(of: model.exchanges.last?.isWaiting) { showLatest(proxy) }
             }
             if let problem = startProblem ?? model.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -147,7 +149,9 @@ struct TryItView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 680, minHeight: 480)
+        // A fixed ideal size: without it the sheet grows with the chat until Send is off-screen.
+        // Small enough to fit under the toolbar of the window at its default size.
+        .frame(minWidth: 680, idealWidth: 760, minHeight: 360, idealHeight: 440)
         .onAppear {
             do { try model.start() } catch { startProblem = "Couldn't start the chat: \(error.localizedDescription)" }
             typing = true
@@ -159,10 +163,14 @@ struct TryItView: View {
         if let problem = e.problem {
             Text(problem).foregroundStyle(.red)
         } else if let text {
-            Text(text)
+            Text(ModelText.attributed(text))
         } else {
             ProgressView().controlSize(.small).accessibilityLabel("Waiting for the answer")
         }
+    }
+
+    private func showLatest(_ proxy: ScrollViewProxy) {
+        if let last = model.exchanges.last { withAnimation { proxy.scrollTo(last.id, anchor: .top) } }
     }
 
     private func send() {

@@ -261,6 +261,9 @@ is open, two columns (Original and Fine-tuned), the data-on-host banner, and Fin
 **Verify:** `swift test`, then manual. **Deps:** T22. **Files:** 3. **Size:** S
 
 ### Checkpoint D: the full Host ↔ Rent flow works on one Mac over localhost. Review with you.
+- [x] Passed 2026-12-22 (`docs/manual-test.md`, Checkpoint D). Three fixes on the way:
+  `only_on_power` in `/info`, Train opening the running job, and the Try it sheet's layout.
+  Quitting mid-job stays as it is for V1 (2 s grace, then the host's idle unload).
 
 ---
 

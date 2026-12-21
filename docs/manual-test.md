@@ -4,6 +4,70 @@ Run on a release build (`scripts/build-app.sh`, no `POSTLAB_DEV_PYTHON_PROJECT`)
 date, Mac and result for each run. "No processes" means `pgrep -fl "postlab|Helpers/uv"` prints
 nothing.
 
+## Checkpoint D: the full Host ↔ Rent flow on one Mac
+
+Setup: the debug bundle (`scripts/build-app.sh`), two copies with
+`open -n --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app`: one in Host mode
+with hosting on (engine on `127.0.0.1:8790`), and one started with `--args -mode rent`.
+The argument overrides the saved mode without writing it.
+To test a host on battery, "Only on power adapter" was off for the run.
+
+| # | Check | Expected |
+|---|---|---|
+| D1 | Remove the old test host | The confirmation, then `rent.hosts` is `[]` (R5) |
+| D2 | Add the Host copy by pairing code | Available, with chip, memory and cap (R2) |
+| D3 | New fine-tune → pirate dataset | "118 examples · 7k tokens · 0 truncated" |
+| D4 | Train | Opens the job straight away; Jobs lists it as Running with a badge |
+| D5 | Host menu during the job | "Training a job", step, tokens, time, memory, Stop job; the sleep assertion held |
+| D6 | Cancel | Cancelled with a `cancelled` line; the host not busy; the badge cleared |
+| D7 | Quit Rent mid-job | The recipe closes its session; the host isn't left busy |
+| D8 | A 50-step job | Loss goes down, the adapter is downloaded, the banner, Try it…, Finish… |
+| D9 | Try it, two questions | Plain answers under Original, pirate ones under Fine-tuned |
+| D10 | Done | `pgrep -f recipes.chat` finds nothing |
+| D11 | Finish | The confirmation, "Finished …"; no session folder on the host; `/info` not busy; Host menu "Waiting for a job"; no sleep assertion |
+
+### Results
+
+**2026-12-22, dev Mac (Apple M2 MacBook, 8 GB, macOS 26.5.2), debug build, dev mode:**
+- D1 ✅, D3 ✅, D5 ✅ "Training a job · Current job: Qwen2.5-0.5B-Instruct-4bit, Step 20 ·
+  4,404 tokens · 0:40 · Memory in use: 0.5 GB · Stop job", with `PreventUserIdleSystemSleep`
+  "PostLab training".
+- D2 ❌ at first, then ✅. On battery, a host that allows battery jobs still showed "On
+  battery: not taking jobs", because `/info` didn't say whether it takes them. `/info` now has
+  `only_on_power`, and the app shows "Available (on battery)" (SPEC-engine, SPEC-app-rent).
+  Older hosts without the field are treated as on-power-only.
+- D4 ❌ at first, then ✅. Train stayed on the form, and Jobs didn't list the job until its
+  first progress line. Two causes:
+  - `navigationDestination(isPresented:)` starting out true doesn't push on macOS. Jobs now
+    uses `NavigationStack(path:)`.
+  - Jobs skipped a job with no `progress.jsonl` yet. It now lists the running job.
+- D6 ✅ Cancelled at step 25; the host was free and the badge gone.
+- D7 ✅ The session was deleted within the 2 s grace and the host wasn't busy. The job is
+  listed as Stopped, because the app quit before the `cancelled` line. Decision for V1: keep
+  this. If a step outlasts the 2 s, the host's 30-minute idle unload frees it.
+- D8 ✅ `j_20261222-005603_ea70`: loss 4.62 → 1.01 (22% of the start), and the adapter
+  has `adapter_config.json` and `adapters.safetensors`.
+- D9 ✅ "Where is the treasure buried?": Original gave a long non-answer; Fine-tuned said "Aye,
+  Near the bank, matey, where yer gold was originally buried. Arr!" "How do I make a cup
+  of tea?": a numbered recipe vs. "Ahoy! Steep yer leaves in hot water fer nine minutes, then
+  drink up, matey." Four faults, fixed:
+  - the second answer wasn't scrolled into view; the newest question now scrolls to the top
+    when it's sent and again when its answers arrive;
+  - the sheet grew with the chat until Send went below the window; it now has a fixed
+    ideal size that fits the window at its default size;
+  - with no answers yet, the column headers bunched up on the left;
+  - Markdown in answers showed as `**…**`. Answers (here and in the compare grid) now
+    render inline Markdown, and links in them aren't clickable, since they come from the host.
+
+  Re-checked on a second 20-step job (`j_20261222-010821_6d5f`, loss 4.62 → 1.96): even
+  columns before any answer, the newest question at the top, the sheet the same size
+  empty and with two answers.
+- D10 ✅. D11 ✅ "Finished 22 Dec 2026 at 1:03 AM: this job's data was deleted from
+  127.0.0.1:8790. The adapter on this Mac stays."; the sessions folder was empty; `/info`
+  `busy: false`; the menu said "Waiting for a job"; no assertion.
+- Not run: J9 (the form re-picking a freed host), R4 (New key on the host), G5 (the
+  slider by hand). Each is unit-tested. G3 (pulling the cord) moves to the two-Mac test.
+
 ## Checkpoint C: fresh account, notarized build
 
 Build: `dist/PostLab-0.1.0-checkpoint-c.dmg` from commit `bc8fadd`. SHA-256 `75146bf6…3589e28`.
@@ -90,8 +154,8 @@ tester sent a report, logs and 16 screenshots.
   every recipe the app launches accepts it. Then T1 ✅ (32 s).
 - T2 ✅ (the only folders left were from the two failed runs, where Finish had errored;
   I removed them).
-- T3–T6 ⏳ for Checkpoint D. The Mac was in use, so I didn't drive the window. The logic
-  behind them is unit-tested:
+- T3–T6 ✅ at Checkpoint D (D8–D11 above). Before that, the logic behind them was
+  unit-tested:
   - answers matched by `id`, including answers that arrive out of order;
   - error answers in plain language, and a helper that dies saying why;
   - closing stops the helper and removes its key file;
@@ -156,7 +220,8 @@ with "Enter the address and key instead"; the debug build in dev mode.
 - R3 ✅ (in T22: `hello` gives "That isn't a PostLab pairing code…"; an empty key gives
   "There's no key…"). R2 ✅ by address and key (`127.0.0.1:8796`): Available, "Apple M2,
   8 GB · takes models up to 6.0 GB · macOS 26.5.2"; `rent.hosts` holds no key.
-- R4, R5 ⏳. Earlier the screen was locked, so the window's controls couldn't be driven
+- R5 ✅ at Checkpoint D (D1). R2 by code ✅ at Checkpoint D (D2).
+- R4 ⏳. Earlier the screen was locked, so the window's controls couldn't be driven
   or seen. The logic behind them is unit-tested (pairing
   problems, persistence with the key only in the key store, re-pairing, removal, statuses
   from recorded `/info` answers through a stubbed URLSession).

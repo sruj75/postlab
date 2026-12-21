@@ -198,8 +198,8 @@ struct JobView: View {
                     ForEach(Array(job.compares.enumerated()), id: \.offset) { _, c in
                         GridRow {
                             Text(c.prompt)
-                            Text(c.base).foregroundStyle(.secondary)
-                            Text(c.finetuned)
+                            Text(ModelText.attributed(c.base)).foregroundStyle(.secondary)
+                            Text(ModelText.attributed(c.finetuned))
                         }
                     }
                 }

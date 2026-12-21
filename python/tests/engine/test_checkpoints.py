@@ -378,3 +378,40 @@ def test_from_state_of_another_sessions_checkpoint_is_busy(tmp_path):
     create(c2)  # a different session is active now
     r = from_state(c2, path, True)
     assert r.status_code == 409 and r.json()["error"]["code"] == "busy"
+
+
+def stopped(r):
+    assert r.status_code == 410, r.text
+    assert r.json()["error"]["code"] == "stopped_by_host"
+    return True
+
+
+def test_host_stop_tells_the_renter_instead_of_looking_lost(tmp_path):
+    """Host mode's Stop job: the renter's next call says so, and its auto-resume doesn't kick in."""
+    c = new_app(tmp_path)
+    sid = create(c)
+    path = save(c, sid, "a")["path"]
+    r = c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
+    assert ok(r) == {"session_id": sid}
+    assert not (tmp_path / sid).exists()
+    assert stopped(c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH))
+    assert stopped(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH))
+    assert stopped(c.post("/v1/sessions/from_state", json={"path": path}, headers=AUTH))
+    assert stopped(c.delete(f"/v1/sessions/{sid}", headers=AUTH))
+    create(c)  # the host is free for the next renter
+
+
+def test_a_renters_own_close_is_not_a_host_stop(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    ok(c.delete(f"/v1/sessions/{sid}", headers=AUTH))
+    r = c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "session_not_found"
+
+
+def test_delete_reason_is_checked(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    r = c.delete(f"/v1/sessions/{sid}", params={"reason": "whatever"}, headers=AUTH)
+    assert r.status_code == 422
+    train(c, sid, 1)  # still running

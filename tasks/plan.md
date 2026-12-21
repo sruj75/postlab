@@ -70,7 +70,7 @@ is the two-Mac test in the app (Task 24).
 ✅ 2026-12-21 on the friend's M1 Pro with the notarized build: Self-test passed. Loose ends are in `docs/manual-test.md`.
 
 ### Phase 4: Host and Rent (tracks that can run in parallel)
-- [ ] T19 Host: toggle and engine lifecycle, Tailscale address, pairing code, new key, current job
+- [x] T19 Host: toggle and engine lifecycle, Tailscale address, pairing code, new key, current job
 - [ ] T20 Host guardrails: keep-awake, battery watcher, lid notice, memory cap, Allow LAN
 - [ ] T21 Rent: hosts (pairing code, add or remove, status polling)
 - [ ] T22 Rent: new fine-tune form, check dataset, job view with live chart, cancel, jobs list

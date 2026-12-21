@@ -66,16 +66,18 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     archive = {"path": "postlab://s_abc123/weights/x"}
     seen.add(code(c.get("/v1/weights/archive", params=archive, headers=AUTH)))
     seen.add(code(c.post("/v1/sessions", json={"base_model": "Qwen/Qwen2.5"}, headers=AUTH)))
-    c.post("/v1/sessions", json=CREATE, headers=AUTH)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
     seen.add(code(c.post("/v1/sessions", json=CREATE, headers=AUTH)))
     seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
     big, _ = client(tmp_path / "b", max_model_gb=1.0, model_bytes=lambda m: 2**30)
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
     battery, _ = client(tmp_path / "c", only_on_power=True, on_battery=lambda: True)
     seen.add(code(battery.post("/v1/sessions", json=CREATE, headers=AUTH)))
+    c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
+    seen.add(code(c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)))
     missing = spec_error_codes() - seen
     assert not missing, f"no test produces {missing}"
-    assert len(spec_error_codes()) >= 8
+    assert len(spec_error_codes()) >= 9
 
 
 # --- auth ---

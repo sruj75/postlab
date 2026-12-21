@@ -44,9 +44,12 @@ public final class ProcessRunner: @unchecked Sendable {
 
     public var runningPIDs: [Int32] { lock.withLock { Array(running.keys) } }
 
-    public func lines(_ command: Command) -> AsyncThrowingStream<String, Error> {
+    /// `onLaunch` gets the child's pid, synchronously, once it has started.
+    public func lines(
+        _ command: Command, onLaunch: ((Int32) -> Void)? = nil
+    ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            let box = ProcessBox(Process())
+            let box = ProcessBox(Process(), cleanup: command.deleteAfterExit)
             let process = box.process
             process.executableURL = command.executable
             process.arguments = command.arguments
@@ -83,6 +86,7 @@ public final class ProcessRunner: @unchecked Sendable {
             }
             let pid = process.processIdentifier
             lock.withLock { running[pid] = box }
+            onLaunch?(pid)
             continuation.onTermination = { [weak self] termination in
                 if case .cancelled = termination { self?.stop(box) }
             }
@@ -126,7 +130,8 @@ public final class ProcessRunner: @unchecked Sendable {
         for box in lock.withLock({ Array(running.values) }) { stop(box) }
     }
 
-    /// For app quit: SIGTERM everything, wait up to `timeout`, SIGKILL whatever is left.
+    /// For app quit: SIGTERM everything, wait up to `timeout`, SIGKILL whatever is left, and
+    /// delete their `deleteAfterExit` files.
     /// Blocks, because after the app exits no timer of ours would fire.
     public func stopAll(waitingUpTo timeout: TimeInterval) {
         let boxes = lock.withLock { Array(running.values) }
@@ -137,6 +142,8 @@ public final class ProcessRunner: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(timeout)
         while boxes.contains(where: { $0.process.isRunning }), Date() < deadline { usleep(20_000) }
         for box in boxes where box.process.isRunning { kill(box.process.processIdentifier, SIGKILL) }
+        // The app exits as soon as this returns, maybe before the reader threads delete them.
+        for box in boxes { Self.remove(box.cleanup) }
     }
 
     private func stop(_ box: ProcessBox) {
@@ -159,7 +166,13 @@ final class ProcessBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _stopRequested = false
 
-    init(_ process: Process) { self.process = process }
+    /// `Command.deleteAfterExit`, also removed by `stopAll(waitingUpTo:)` at quit.
+    let cleanup: [URL]
+
+    init(_ process: Process, cleanup: [URL] = []) {
+        self.process = process
+        self.cleanup = cleanup
+    }
 
     var stopRequested: Bool {
         get { lock.withLock { _stopRequested } }

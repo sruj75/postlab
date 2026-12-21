@@ -11,7 +11,16 @@ no attention: turn it on, share the pairing code, and leave the Mac plugged in.
 ## Behavior
 
 **Menu bar icon states:** Off, Available, Training (animated), Paused (on battery), and
-Error.
+Error. T19 has `cpu` (Off), `cpu.fill` (starting or Available), `bolt.horizontal.circle.fill`
+(Training) and `exclamationmark.triangle` (Error). Paused and the animation come with T20.
+
+**Errors:** if the engine exits on its own, the toggle goes off and the menu shows "The
+engine stopped (exit code N): <last stderr line>". The full stderr is in
+`~/Library/Logs/PostLab/postlab.engine-<date>.log`. Turning the toggle on again retries.
+
+**The key** lives in the Keychain (account `host-key`), is created the first time hosting
+is turned on, and reaches the engine only as a `0600` key file, deleted when the engine
+exits (and at quit).
 
 **The menu shows:**
 - **Available for jobs** (toggle). On starts the engine through `ProcessRunner`:
@@ -28,7 +37,8 @@ Error.
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in
   use. These come from the engine's JSON log lines. **Stop job** sends
   `DELETE /sessions/{sid}`, and the renter sees an error.
-- **This Mac:** chip, memory, and power source.
+- **This Mac:** chip, memory, and power source (power source with T20).
+- **Switching to Rent mode** turns hosting off.
 - **Settings…**:
   - memory cap slider, 25–90%, default 75%;
   - "Only on power adapter" toggle, on by default;

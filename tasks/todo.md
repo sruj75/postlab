@@ -206,9 +206,13 @@ saved `selftest-<date>.json`.
 "Available for jobs" toggle starts and stops the engine, the Tailscale address (or a "Get
 Tailscale" link), the pairing code copy button, New key, the current job from the
 engine's log lines, and Stop job.
-- [ ] The pairing code round-trips (encoded by Host, parsed by Rent's parser)
-- [ ] Toggling off ends the session and leaves no child process
-- [ ] Interface detection unit tests pass
+- [x] The pairing code round-trips (encoded by Host, parsed by Rent's parser)
+- [x] Toggling off ends the session and leaves no child process
+- [x] Interface detection unit tests pass
+- Done 2026-12-21. Also: `410 stopped_by_host` so Stop job isn't auto-resumed, the engine
+  exits when a crashed app leaves its stdout pipe broken, key files deleted at quit, and a
+  clear message for a taken port. Results H1–H10 in `docs/manual-test.md`. Copy pairing code
+  with a real Tailscale address waits for T24.
 **Verify:** `swift test`, then manual. **Deps:** T12, T18. **Files:** 3–4. **Size:** M
 
 ### T20: Host guardrails

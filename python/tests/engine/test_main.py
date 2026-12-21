@@ -155,3 +155,48 @@ def test_bind_lan_listens_on_every_interface(tmp_path):
     finally:
         proc.terminate()
         proc.wait(10)
+
+
+def test_a_taken_port_gives_one_clear_line(tmp_path):
+    import socket
+
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen()
+    port = taken.getsockname()[1]
+    try:
+        proc = start_engine(write_key(tmp_path), "--port", str(port))
+        _, err = proc.communicate(timeout=60)
+        assert proc.returncode == 1
+        assert err.strip().splitlines()[-1] == (
+            f"Port {port} is already in use by another app. Quit that app, then try again."
+        )
+        assert "Traceback" not in err
+    finally:
+        taken.close()
+
+
+def test_exits_when_the_app_dies_and_its_stdout_pipe_is_gone():
+    """A crashed app takes the read end of our stdout with it: the goodbye log line then fails
+    with BrokenPipeError, and that must not stop us exiting (it once left an engine running).
+    The engine and the recipes share this watcher."""
+    app = subprocess.Popen(["/bin/sleep", "30"])  # stands in for the app
+    r, w = os.pipe()
+    code = (
+        "import sys, time\n"
+        "from postlab._parent import watch_parent\n"
+        "print('ready', flush=True)\n"
+        f"watch_parent({app.pid}, lambda: print('goodbye', flush=True), interval=0.1)\n"
+        "time.sleep(30)\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=w, stderr=subprocess.DEVNULL)
+    os.close(w)
+    try:
+        assert os.read(r, 6) == b"ready\n"
+        os.close(r)  # the app is gone: nobody reads our stdout any more
+        app.kill()
+        app.wait()
+        proc.wait(timeout=10)
+    finally:
+        app.kill()
+        proc.kill()

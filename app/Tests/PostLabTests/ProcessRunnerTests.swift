@@ -115,3 +115,17 @@ func waitUntil(
         try await Task.sleep(for: .milliseconds(20))
     }
 }
+
+@Test func stopAllWaitingDeletesKeyFilesBeforeReturning() async throws {
+    // At quit the app exits right after stopAll returns, before the reader threads would run.
+    let runner = ProcessRunner()
+    let dir = tempDir()
+    let key = try KeyFile.write("k-0123456789abcdef", in: dir)
+    var cmd = emitCommand(env: ["STEP_DELAY": "5"])
+    cmd.deleteAfterExit = [key]
+    let task = Task { for try await _ in runner.lines(cmd) {} }
+    try await waitUntil { runner.runningPIDs.count == 1 }
+    runner.stopAll(waitingUpTo: 2)
+    #expect(!FileManager.default.fileExists(atPath: key.path))
+    task.cancel()
+}

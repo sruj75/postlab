@@ -88,7 +88,8 @@ main developer experience.
   stream waiting 10 s behind another child's blocked read.
 - On stop it sends SIGTERM, then SIGKILL after 5 seconds. Every child gets
   `--parent-pid` and exits on its own if the app dies.
-- On app quit, all children are stopped.
+- On app quit, all children are stopped and their key files deleted before the app exits
+  (the reader threads that normally delete them may not get to run).
 
 **Secrets:**
 - Host and renter keys live in the Keychain, as generic passwords under the service

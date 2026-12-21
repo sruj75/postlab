@@ -25,9 +25,11 @@ def watch_parent(pid: int, on_exit: Callable[[], None] | None = None, interval: 
     def loop() -> None:
         while True:
             if not _alive(pid) or os.getppid() == 1:
-                if on_exit:
-                    on_exit()
-                os._exit(0)
+                try:
+                    if on_exit:
+                        on_exit()  # logs a line: fails with BrokenPipeError if the app crashed
+                finally:
+                    os._exit(0)
             time.sleep(interval)
 
     threading.Thread(target=loop, daemon=True, name="postlab-parent-watch").start()

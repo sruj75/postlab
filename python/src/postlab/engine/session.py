@@ -112,6 +112,12 @@ class Session:
     grads: dict | None = None
     optimizer: optim.AdamW | None = None
     last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
+    # Host-side progress (the `train_step` log line): counted here, logged by the app.
+    steps_done: int = 0
+    tokens_seen: int = 0
+    last_loss: float | None = None
+    _loss_sum: float = 0.0
+    _weight_sum: float = 0.0
 
     @classmethod
     def create(
@@ -205,6 +211,9 @@ class Session:
         else:
             self.grads = tree_map(lambda a, b: a + b, self.grads, grads)
         mx.eval(loss, logprobs, self.grads)
+        self.tokens_seen += sum(batch.lengths)
+        self._loss_sum += loss.item()
+        self._weight_sum += batch.weights.sum().item()
         return self._output(loss, logprobs, batch)
 
     def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
@@ -226,6 +235,9 @@ class Session:
         opt.update(self.model, grads)
         mx.eval(self.model.trainable_parameters(), opt.state)
         self.grads = None
+        self.steps_done += 1
+        self.last_loss = self._loss_sum / self._weight_sum if self._weight_sum > 0 else None
+        self._loss_sum = self._weight_sum = 0.0
         return types.OptimStepResponse(metrics=metrics or None)
 
 

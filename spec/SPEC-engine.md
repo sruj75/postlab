@@ -48,7 +48,7 @@ detail.
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
 | `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapters.safetensors` and `adapter_config.json` |
-| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart) |
+| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` is Host mode's Stop job: afterwards every call for that session, including `from_state` of its checkpoints, gets `410 stopped_by_host` instead of a 404, so the renter is told rather than auto-resuming. The engine remembers the last 64 such sessions, in memory only |
 
 **Wire types**, same field names as Tinker:
 - `ModelInput` = `{chunks: [{type: "encoded_text", tokens: [int]}]}`
@@ -60,7 +60,7 @@ detail.
 - `ForwardBackwardOutput` = `{loss_fn_output_type: "ArrayRecord", loss_fn_outputs: [{logprobs: TensorData}], metrics: {"loss:sum": float}}`
 
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
-`404 checkpoint_not_found`, `409 busy`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
+`404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
 `503 on_battery`.
 
 ## Behavior
@@ -128,8 +128,18 @@ detail.
   (`100.64.0.0/10`, found with `getifaddrs`), and nothing else by default. `--bind-lan`
   listens on `0.0.0.0` instead. `engine_ready` lists the addresses. Plain LAN is off because the key would
   travel unencrypted. Tailscale encrypts traffic with WireGuard.
-- **Progress:** each request writes one structured JSON log line (route, session, tokens,
-  ms, loss) to stdout, which the app reads for host-side status.
+- **Progress:** each request writes one structured JSON log line (route, status, ms) to
+  stdout. Each `optim_step` also writes `{"event":"train_step", session, step, tokens,
+  loss, memory_gb}`: `step` counts optimizer steps, `tokens` is the running total of model
+  inputs, and `loss` is the mean per weighted token since the last step. A replayed step
+  isn't logged twice. Host mode reads these, with `session_started` and
+  `session_deleted`/`_expired`/`_unloaded`, for its Current job.
+- **Errors at start** end with one line a person can act on, because the app shows the last
+  stderr line: a taken port gives "Port 8790 is already in use by another app. Quit that
+  app, then try again." (exit code 1).
+- **Parent gone:** with `--parent-pid`, the engine exits within about a second of the app
+  going away, even when the app crashed and took the read end of stdout with it (the goodbye
+  log line then fails, and must not stop the exit).
 
 ## Commands
 

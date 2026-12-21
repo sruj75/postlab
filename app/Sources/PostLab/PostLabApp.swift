@@ -44,23 +44,26 @@ enum AppEnvironment {
             steps: steps, log: AppPaths.setupLog))
     }
 
+    static let launcher = devLauncher ?? PythonLauncher(mode: .runtime(python: runtime.venvPython))
+
+    static let makeCommand: @Sendable (String, [String]) -> Command = { module, args in
+        launcher.command(module: module, arguments: args, stderrLog: AppPaths.log(for: module))
+    }
+
     @MainActor static func makeSelfTest() -> SelfTestModel {
-        let launcher: PythonLauncher
         let dataset: URL
-        if let devLauncher, case .dev(let project, _) = devLauncher.mode {
-            launcher = devLauncher
+        if case .dev(let project, _) = launcher.mode {
             dataset = project.appendingPathComponent("src/postlab/recipes/data/pirate_toy.jsonl")
         } else {
-            launcher = PythonLauncher(mode: .runtime(python: runtime.venvPython))
             dataset = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/pirate_toy.jsonl")
         }
-        return SelfTestModel(
-            runner: runner,
-            makeCommand: { module, args in
-                launcher.command(module: module, arguments: args, stderrLog: AppPaths.log(for: module))
-            },
-            dataset: dataset,
-            runDirectory: AppPaths.run)
+        return SelfTestModel(runner: runner, makeCommand: makeCommand, dataset: dataset,
+                             runDirectory: AppPaths.run)
+    }
+
+    @MainActor static func makeHost() -> HostModel {
+        HostModel(runner: runner, makeCommand: makeCommand, keys: Keychain(), settings: HostSettings(),
+                  runDirectory: AppPaths.run, memoryGB: ThisMac.memoryGB)
     }
 }
 
@@ -78,6 +81,7 @@ final class AppState {
         didSet {
             store.mode = mode
             applyDockPolicy()
+            if mode != .host { host.setAvailable(false) }  // a Rent Mac isn't for hire
         }
     }
     var onboarded: Bool {
@@ -85,6 +89,7 @@ final class AppState {
     }
     let setup: Result<RuntimeSetupModel, SetupUnavailable>?
     let selfTest: SelfTestModel  // creating it launches nothing
+    let host: HostModel  // nor this: the engine starts only when "Available for jobs" is on
     var lastReport: URL?
 
     private init() {
@@ -92,6 +97,7 @@ final class AppState {
         onboarded = store.onboarded
         setup = AppEnvironment.makeSetup()
         selfTest = AppEnvironment.makeSelfTest()
+        host = AppEnvironment.makeHost()
     }
 
     var runtimeReady: Bool {
@@ -153,8 +159,11 @@ struct PostLabApp: App {
             SettingsView(state: state)
                 .onAppear { WindowFront.bring("PostLab Settings") }
         }
-        MenuBarExtra("PostLab", systemImage: "cpu") {
+        MenuBarExtra {
             StatusMenu(state: state)
+        } label: {
+            Image(systemName: HostIcon.symbol(state.mode == .host ? state.host.status : .off))
+                .accessibilityLabel("PostLab")
         }
     }
 }
@@ -212,6 +221,10 @@ struct StatusMenu: View {
         if let mode = state.mode {
             let other: AppMode = mode == .host ? .rent : .host
             Button("Switch to \(other == .host ? "Host" : "Rent") mode") { state.mode = other }
+        }
+        if state.mode == .host {
+            Divider()
+            HostMenu(host: state.host, runtimeReady: state.runtimeReady)
         }
         Divider()
         Button("Open PostLab") { show("PostLab") { openWindow(id: WindowID.main) } }

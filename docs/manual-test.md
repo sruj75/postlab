@@ -71,6 +71,47 @@ tester sent a report, logs and 16 screenshots.
    Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
 5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
+## Host core (T19)
+
+Run against the real engine in dev mode: `scripts/build-app.sh --debug`, then
+`open -n --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app` with mode `host`.
+`scripts/menu.sh list` prints the menu; `scripts/menu.sh click "<item>"` presses an item.
+A renter job is `sl_basic` run from `python/` with `--host http://127.0.0.1:8790` and a copy
+of the engine's key file (made with `umask 077`; reading the Keychain item with `security`
+pops up a permission prompt).
+
+| # | Check | How | Expected |
+|---|---|---|---|
+| H1 | Toggle on | Available for jobs | Engine on 8790 with `--max-model-gb` (75% of RAM) and `--only-on-power`; one `0600` key file; menu says "Waiting for a job" |
+| H2 | No Tailscale | H1 on a Mac without Tailscale | "Tailscale not found → Get Tailscale" instead of the address and Copy pairing code |
+| H3 | Current job | Start a renter job | "Training a job", the base model, step, running tokens, elapsed time, memory |
+| H4 | Stop job | Press it mid-job | The renter prints `error: stopped_by_host: The host stopped this job.` and exits; the menu goes back to "Waiting for a job" |
+| H5 | Toggle off mid-job | Press Available for jobs mid-job | The renter gets the same error; no engine, no key file, port 8790 free |
+| H6 | New key | Press it while on | The engine restarts; the old key gets 401, the new one 200; one key file |
+| H7 | Switch to Rent | While on | The engine stops; Dock icon appears |
+| H8 | Quit while on | `osascript -e 'quit app "PostLab"'` | Quits at once; no processes, no key files |
+| H9 | Port taken | Something else on 8790, then toggle on | "The engine stopped (exit code 1): Port 8790 is already in use by another app. Quit that app, then try again." Toggling on again after freeing it works |
+| H10 | App crash | `pkill -9 -x PostLab` while on | The engine exits within a few seconds; the key file is swept at next launch |
+
+### Results
+
+**2026-12-21, dev Mac (Apple M2, 8 GB, macOS 26.5.2), debug build, dev mode:**
+- H1 ✅ `--max-model-gb 6.0 --only-on-power`, key file `-rw-------`. H2 ✅ (no Tailscale here).
+- H3 ✅ "Current job: Qwen2.5-0.5B-Instruct-4bit, Step 10 · 2,197 tokens · 0:14, Memory in
+  use: 0.5 GB".
+- H4 ✅ at step 25. Before this the renter's auto-resume turned Stop job into a confusing
+  `checkpoint_not_found` (the delete had removed the checkpoints too), which is why the
+  engine now answers `410 stopped_by_host`.
+- H5 ✅ H6 ✅ H7 ✅ H8 ✅ (0.1 s, 5 of 5 runs with no key file left; the first run had left
+  one, fixed in `ProcessRunner.stopAll(waitingUpTo:)`).
+- H9 ✅ after a fix: it first showed the opening lines of a Python traceback.
+- H10 ✅ engine gone in about 1 s. Before the fix it ran on with every request failing
+  with 500: its goodbye log line hit the dead app's pipe (`BrokenPipeError`), which killed
+  the watcher thread before it could exit. Fixed in `postlab._parent`, with a test.
+- Not checked here: Copy pairing code with a real Tailscale address (no Tailscale on this
+  Mac; covered by unit tests, and by T24 on two Macs). The icon change was only checked
+  through the code, as the screen was locked.
+
 ## Onboarding, modes and Self-test (T18)
 
 | # | Check | How | Expected |
@@ -96,7 +137,10 @@ tester sent a report, logs and 16 screenshots.
 - O6 rerun after the fix: `selftest-2026-12-20T22-38-44Z.json`, `passed: true`, `elapsed_s` 150.5.
 - ⚠️ Once, right after that Self-test with its window open, the first AppleScript quit was
   ignored and a second one quit cleanly. Three idle launch-and-quit cycles didn't reproduce it.
-  Recheck at T19, which owns the app lifecycle.
+  **Explained at T19:** the test script had left the menu bar menu open (Escape doesn't close
+  a menu opened through Accessibility), and an open menu holds back Apple Events. Sampling
+  the app showed it inside `NSMenuTrackingSession`. Not a PostLab bug; `scripts/menu.sh`
+  now closes the menu with `AXCancel`.
 - O2 and O5 need clicks. Still to do with the screen unlocked, and at Checkpoint C.
 
 ## Runtime setup (T17)

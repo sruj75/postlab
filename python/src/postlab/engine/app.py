@@ -14,7 +14,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import mlx.core as mx
 from fastapi import APIRouter, FastAPI, Request
@@ -47,6 +47,7 @@ IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
+MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
 _GLOBAL = "_"
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
 
@@ -152,13 +153,34 @@ class EngineState:
         self.guards = guards
         self.session: Session | None = None
         self.replays = ReplayCache()
+        # Sessions the host owner stopped, newest last, so the renter is told rather than
+        # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
+        self.stopped: OrderedDict[str, None] = OrderedDict()
+
+    def _check_not_stopped(self, session_id: str) -> None:
+        if session_id in self.stopped:
+            raise APIError(410, "stopped_by_host", "The host stopped this job.")
 
     def get(self, session_id: str) -> Session:
+        self._check_not_stopped(session_id)
         if self.session is None or self.session.session_id != session_id:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
         self.store.touch(session_id)
         self.session.last_used = time.monotonic()
         return self.session
+
+    def optim_step(self, session_id: str, params: types.AdamParams) -> types.OptimStepResponse:
+        session = self.get(session_id)
+        out = session.optim_step(params)
+        log(
+            event="train_step",
+            session=session_id,
+            step=session.steps_done,
+            tokens=session.tokens_seen,
+            loss=None if session.last_loss is None else round(session.last_loss, 6),
+            memory_gb=round(mx.get_active_memory() / 2**30, 3),
+        )
+        return out
 
     def _start(self, req: types.CreateSessionRequest) -> Session:
         if self.session is not None:
@@ -192,6 +214,7 @@ class EngineState:
     def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
         """Resume from a checkpoint. The active session may rewind to one of its own."""
         self.guards.check_power()
+        self._check_not_stopped(self.store.resolve(req.path).session_id)
         ref, saved = self.store.read_request(req.path)
         if self.session is not None:
             if self.session.session_id != ref.session_id:
@@ -214,14 +237,21 @@ class EngineState:
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)
 
-    def delete(self, session_id: str) -> types.DeleteSessionResponse:
+    def delete(self, session_id: str, reason: str | None = None) -> types.DeleteSessionResponse:
+        self._check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
             self.session = None
             mx.clear_cache()
         if not self.store.delete(session_id) and not active:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
-        log(event="session_deleted", session=session_id)
+        if reason == "stopped_by_host":
+            self.stopped[session_id] = None
+            while len(self.stopped) > MAX_STOPPED_REMEMBERED:
+                self.stopped.popitem(last=False)
+            log(event="session_deleted", session=session_id, reason=reason)
+        else:
+            log(event="session_deleted", session=session_id)
         return types.DeleteSessionResponse(session_id=session_id)
 
     def sample(self, req: types.SampleRequest) -> types.SampleResponse:
@@ -373,8 +403,11 @@ def create_app(
         return await once(request, _GLOBAL, state.from_state, req)
 
     @api.delete("/sessions/{session_id}")
-    async def delete_session(request: Request, session_id: str) -> types.DeleteSessionResponse:
-        return await once(request, session_id, state.delete, session_id)
+    async def delete_session(
+        request: Request, session_id: str, reason: Literal["stopped_by_host"] | None = None
+    ) -> types.DeleteSessionResponse:
+        """``reason=stopped_by_host``: Host mode's Stop job. The renter then gets 410."""
+        return await once(request, session_id, state.delete, session_id, reason)
 
     @api.post("/sessions/{session_id}/save_state")
     async def save_state(
@@ -420,7 +453,7 @@ def create_app(
         request: Request, session_id: str, req: types.OptimStepRequest
     ) -> types.OptimStepResponse:
         return await once(
-            request, session_id, lambda: state.get(session_id).optim_step(req.adam_params)
+            request, session_id, lambda: state.optim_step(session_id, req.adam_params)
         )
 
     app.include_router(api)

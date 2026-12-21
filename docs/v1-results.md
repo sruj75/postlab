@@ -9,9 +9,9 @@ The V1 gate: SPEC-app-rent success criteria 1–3 on two real Macs, from the not
 | | |
 |---|---|
 | File | `dist/PostLab-0.1.0.dmg` |
-| SHA-256 | `10e67014963e8b4d72e8ae1c1b48a466155890966cd5c759b628aa18bc5721a6` |
-| Commit | `5728b8c` (2026-12-22) |
-| Notarization | app `7e2e2814-497e-4f0f-b7ba-1ba7bb77dfa0`, `.dmg` `9961165b-dafe-400a-adc8-d0ad0bcf160d`: both Accepted and stapled |
+| SHA-256 | `7cb42ef83a37fa07b68133e4aae10d6d230b757fe25f740c5eaa79595298edad` |
+| Commit | `a8841b9` (2026-12-22, after the T24 review) |
+| Notarization | app `20e623de-ba02-4d1f-98f1-6d1e751348c7`, `.dmg` `19b0c3c0-9d49-47f0-904a-cba0311c0ee4`: both Accepted and stapled |
 | Checks | `spctl`: Notarized Developer ID (the `.dmg`, the app, and a quarantined copy); `stapler validate` passes for both; `syspolicy_check distribution`: "App passed all pre-distribution checks" |
 
 Check the download on each Mac: `shasum -a 256 PostLab-0.1.0.dmg` should print the SHA-256

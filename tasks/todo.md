@@ -278,7 +278,7 @@ is open, two columns (Original and Fine-tuned), the data-on-host banner, and Fin
 `docs/manual-test.md`. Build a notarized `.dmg`, install it on both Macs, and run the
 app-rent success criterion 1 with your friend. Results recorded in `docs/v1-results.md`.
 - [x] All `spctl` and `stapler` checks pass; a fresh-account install opens with no warning
-  - 2026-12-22: `scripts/release.sh` → `dist/PostLab-0.1.0.dmg` (commit `5728b8c`), both
+  - 2026-12-22: `scripts/release.sh` → `dist/PostLab-0.1.0.dmg` (rebuilt from `a8841b9` after the T24 review), both
     notarizations accepted, every step 9 check passes, including `syspolicy_check`, which
     caught an unstapled app on the first run. The fresh-install open happens on the
     friend's Mac during the two-Mac test (row 1 in `docs/v1-results.md`).

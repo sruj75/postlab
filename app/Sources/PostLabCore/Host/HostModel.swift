@@ -105,14 +105,22 @@ public final class HostModel {
     /// The engine's port once it's ready.
     public private(set) var port: Int?
     public private(set) var tailscaleAddress: String?
+    public private(set) var lanAddress: String?
     /// A problem that didn't stop the engine, e.g. Stop job failing.
     public private(set) var notice: String?
     public var isAvailable: Bool { engine == .starting || engine == .running }
 
-    /// Only while the engine is up and this Mac has a Tailscale address.
+    /// Only while the engine is up: on the Tailscale address, or, when the engine is running
+    /// with "Allow LAN" and there's no Tailscale, on the LAN address.
     public var pairingCode: PairingCode? {
-        guard let ip = tailscaleAddress, let port, let key = currentKey else { return nil }
+        guard let ip = tailscaleAddress ?? (pairingOverLAN ? lanAddress : nil), let port,
+              let key = currentKey else { return nil }
         return PairingCode(host: ip, port: port, key: key)
+    }
+
+    /// The pairing code is for the plain LAN, so the key travels unencrypted.
+    public var pairingOverLAN: Bool {
+        tailscaleAddress == nil && lanAddress != nil && launchedWith?.contains("--bind-lan") == true
     }
 
     private let runner: ProcessRunner
@@ -220,7 +228,9 @@ public final class HostModel {
     }
 
     public func refreshAddress() {
-        tailscaleAddress = Network.tailscaleAddress(in: interfaces())
+        let list = interfaces()
+        tailscaleAddress = Network.tailscaleAddress(in: list)
+        lanAddress = Network.lanAddress(in: list)
     }
 
     /// The memory cap handed to the engine, in GB.

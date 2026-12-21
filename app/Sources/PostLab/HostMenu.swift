@@ -55,6 +55,7 @@ struct HostMenu: View {
             Text("Pairing")
             if let code = host.pairingCode {
                 Text("Address: \(code.baseURL.absoluteString)")
+                if host.pairingOverLAN { Text("On the LAN: the key travels unencrypted") }
                 Button("Copy pairing code") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code.text, forType: .string)

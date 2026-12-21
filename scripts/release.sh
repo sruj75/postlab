@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# One command from a clean checkout to a signed, notarized, stapled dist/PostLab-<version>.dmg
+# (SPEC-release). Stops at the first failure.
+#
+#   scripts/release.sh [--notary-profile <profile>] [--identity <sha1>] [--version 0.1.0]
+#   scripts/release.sh --dry-run     # steps 1-6 and 9, no notarization: safe to run often
+#
+# --notary-profile and --identity can also come from POSTLAB_NOTARY_PROFILE and
+# POSTLAB_SIGN_IDENTITY, e.g. in the git-ignored .env.release. Without an identity, the first
+# valid "Developer ID Application" one is used. The version comes from python/pyproject.toml;
+# --version only checks it.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+DIST="$REPO/dist"
+APP="$REPO/build/PostLab.app"
+
+# shellcheck disable=SC1091
+[[ -f "$REPO/.env.release" ]] && source "$REPO/.env.release"
+PROFILE="${POSTLAB_NOTARY_PROFILE:-}"
+IDENTITY="${POSTLAB_SIGN_IDENTITY:-}"
+WANT_VERSION=""
+DRY_RUN=0
+
+usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --notary-profile) PROFILE="${2:?--notary-profile needs a value}"; shift 2 ;;
+    --identity) IDENTITY="${2:?--identity needs a value}"; shift 2 ;;
+    --version) WANT_VERSION="${2:?--version needs a value}"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) usage ;;
+    *) echo "unknown argument: $1" >&2; usage 2 >&2 ;;
+  esac
+done
+
+step() { printf '\n==> %s\n' "$*"; }
+fail() { printf 'release: %s\n' "$*" >&2; exit 1; }
+# shows: run a command, print its output, and succeed if the output contains the text.
+# (Captured first: spctl exits non-zero on an unnotarized file, and grep -q in a pipe can
+# SIGPIPE the command, either of which pipefail would count as a failure.)
+shows() { local text="$1" out; shift; out="$("$@" 2>&1 || true)"; printf '%s\n' "$out"; grep -qF -- "$text" <<<"$out"; }
+quiet_shows() { shows "$@" >/dev/null; }
+# has_line: the command's output has exactly this line.
+has_line() { local line="$1" out; shift; out="$("$@" 2>&1 || true)"; grep -qxF -- "$line" <<<"$out"; }
+START=$SECONDS
+
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/python/pyproject.toml")"
+[[ -n "$VERSION" ]] || fail "no version in python/pyproject.toml"
+[[ -z "$WANT_VERSION" || "$WANT_VERSION" == "$VERSION" ]] ||
+  fail "--version $WANT_VERSION, but python/pyproject.toml says $VERSION: bump it there"
+NAME="PostLab-$VERSION"
+(( DRY_RUN )) && NAME="$NAME-dryrun"
+DMG="$DIST/$NAME.dmg"
+
+# 1. Preflight ---------------------------------------------------------------------------
+step "1. preflight"
+if [[ -n "$(git -C "$REPO" status --porcelain)" ]]; then
+  (( DRY_RUN )) || fail "the git tree isn't clean (commit or stash first)"
+  echo "warning: the git tree isn't clean (fine for a dry run)"
+fi
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY="$(security find-identity -v -p codesigning |
+    awk '/"Developer ID Application/ && !found { print $2; found = 1 }')"
+  [[ -n "$IDENTITY" ]] || fail "no valid Developer ID Application identity in the Keychain"
+fi
+IDENTITIES="$(security find-identity -v -p codesigning)"
+grep -qF -- "$IDENTITY" <<<"$IDENTITIES" ||
+  fail "signing identity $IDENTITY isn't a valid codesigning identity here"
+echo "signing identity: $(grep -F -- "$IDENTITY" <<<"$IDENTITIES" | head -1 | sed 's/^ *[0-9]*) //')"
+if (( ! DRY_RUN )); then
+  [[ -n "$PROFILE" ]] || fail "no notary profile: pass --notary-profile or set POSTLAB_NOTARY_PROFILE"
+  xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null ||
+    fail "notary profile '$PROFILE' doesn't work (xcrun notarytool store-credentials $PROFILE)"
+  echo "notary profile: $PROFILE"
+fi
+echo "swift test…"
+swift test --package-path "$REPO/app" -q >/dev/null 2>&1 ||
+  fail "swift test failed (run it to see why)"
+echo "python fast tests…"
+uv run --project "$REPO/python" pytest -q "$REPO/python/tests" >/dev/null 2>&1 ||
+  fail "the Python tests failed (cd python && uv run pytest)"
+
+# 2-4. Build, bundle, sign (uv first, then the app) ---------------------------------------
+step "2-4. build, bundle and sign $APP"
+POSTLAB_SIGN_IDENTITY="$IDENTITY" "$REPO/scripts/build-app.sh"
+
+# 5. Verify ------------------------------------------------------------------------------
+step "5. verify the signature"
+codesign --verify --deep --strict --verbose=2 "$APP"
+quiet_shows "(runtime)" codesign -dv "$APP" || fail "the app has no hardened runtime"
+has_line "Identifier=com.srujan.postlab" codesign -dv "$APP" || fail "wrong bundle identifier"
+has_line "Identifier=com.srujan.postlab.uv" codesign -dv "$APP/Contents/Helpers/uv" ||
+  fail "uv isn't signed as com.srujan.postlab.uv"
+
+# 6. Package -----------------------------------------------------------------------------
+step "6. package $DMG"
+mkdir -p "$DIST"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+ditto "$APP" "$STAGE/PostLab.app"
+ln -s /Applications "$STAGE/Applications"
+rm -f "$DMG"
+hdiutil create -quiet -volname PostLab -srcfolder "$STAGE" -format UDZO -ov "$DMG"
+codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+codesign --verify --strict --verbose=2 "$DMG"
+
+if (( ! DRY_RUN )); then
+  # 7. Notarize ------------------------------------------------------------------------
+  step "7. notarize (usually a few minutes)"
+  RESULT="$(xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json)" ||
+    true
+  ID="$(printf '%s' "$RESULT" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+  STATUS="$(printf '%s' "$RESULT" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+  echo "submission: ${ID:-?} status: ${STATUS:-?}"
+  if [[ "$STATUS" != "Accepted" ]]; then
+    [[ -n "$ID" ]] && xcrun notarytool log "$ID" --keychain-profile "$PROFILE" || printf '%s\n' "$RESULT"
+    fail "notarization wasn't accepted"
+  fi
+
+  # 8. Staple --------------------------------------------------------------------------
+  step "8. staple"
+  xcrun stapler staple "$DMG"
+fi
+
+# 9. Check -------------------------------------------------------------------------------
+step "9. check"
+if (( DRY_RUN )); then
+  # Not notarized yet: Gatekeeper should see our Developer ID, just not a ticket.
+  shows "source=Unnotarized Developer ID" spctl -a -vv -t install "$DMG" ||
+    fail "spctl doesn't see a Developer ID signature on the .dmg"
+else
+  shows "source=Notarized Developer ID" spctl -a -vv -t install "$DMG" ||
+    fail "spctl doesn't accept the .dmg as notarized"
+  shows "source=Notarized Developer ID" spctl -a -vv "$APP" ||
+    fail "spctl doesn't accept the app as notarized"
+  xcrun stapler validate "$DMG"
+fi
+
+# 10. Output -----------------------------------------------------------------------------
+(cd "$DIST" && shasum -a 256 "$NAME.dmg" > "$NAME.sha256")
+step "done in $(( (SECONDS - START) / 60 )) min $(( (SECONDS - START) % 60 )) s"
+echo "$DMG"
+cat "$DIST/$NAME.sha256"

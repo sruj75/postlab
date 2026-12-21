@@ -35,7 +35,9 @@ one it used. The Keychain has 3 identical identities.
    - `uv` (pinned version, SHA-256 checked), the wheel, the lock file, and the pirate
      dataset.
 4. **Sign, inside out**, with `codesign --force --options runtime --timestamp --sign
-   <identity>`: first `Contents/Helpers/uv` (with `--identifier com.srujan.postlab.uv`), then the app, using `app.entitlements`.
+   <identity>`: first `Contents/Helpers/uv` (with `--identifier com.srujan.postlab.uv`), then the app.
+   (Changed at T24: there's no `app.entitlements` file, since there are no entitlements to
+   declare. Checkpoint C's build was notarized without one.)
    App Sandbox is off. No special entitlements are needed, because Python runs as a
    separate process.
 5. **Verify** with `codesign --verify --deep --strict --verbose=2`.
@@ -69,7 +71,10 @@ never had it, and confirm it works.
 ## Testing strategy
 
 - `scripts/release.sh --dry-run` runs steps 1–6 and 9 with local signing only, without
-  notarizing, and is safe to run often.
+  notarizing, and is safe to run often. It allows an uncommitted tree (with a warning),
+  writes `dist/PostLab-<version>-dryrun.dmg`, and step 9 expects
+  `source=Unnotarized Developer ID` instead. `--version` doesn't set the version: it checks
+  that it matches `python/pyproject.toml`, which the wheel is built from.
 - **Manual:** copy the final `.dmg` to a Mac (or a new macOS user account) that's never
   run PostLab, download it through a browser so it gets quarantined, and open it. There
   should be no warning, and onboarding should start.

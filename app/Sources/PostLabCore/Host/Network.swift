@@ -24,6 +24,20 @@ public enum Network {
         interfaces.first { isTailscale($0.address) }?.address
     }
 
+    /// With "Allow LAN": a private address (10/8, 172.16/12, 192.168/16) on Wi-Fi or Ethernet
+    /// (`en*`). Other interfaces, like `bridge100` for VMs, aren't reachable by another Mac.
+    public static func lanAddress(in interfaces: [Interface]) -> String? {
+        interfaces.first { $0.name.hasPrefix("en") && isPrivate($0.address) }?.address
+    }
+
+    static func isPrivate(_ ip: String) -> Bool {
+        var addr = in_addr()
+        guard inet_pton(AF_INET, ip, &addr) == 1 else { return false }
+        let v = UInt32(bigEndian: addr.s_addr)
+        return v & 0xFF00_0000 == 0x0A00_0000 || v & 0xFFF0_0000 == 0xAC10_0000
+            || v & 0xFFFF_0000 == 0xC0A8_0000
+    }
+
     public static func interfaces() -> [Interface] {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return [] }

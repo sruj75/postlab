@@ -209,6 +209,45 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
+@Test func lanAddressIsAPrivateAddressOnWiFiOrEthernet() {
+    let en0 = Network.Interface(name: "en0", address: "192.168.1.5")
+    #expect(Network.lanAddress(in: [
+        Network.Interface(name: "lo0", address: "127.0.0.1"),
+        Network.Interface(name: "utun4", address: "100.101.102.103"),
+        Network.Interface(name: "bridge100", address: "192.168.64.1"),  // VMs, not the LAN
+        en0,
+    ]) == "192.168.1.5")
+    #expect(Network.lanAddress(in: [Network.Interface(name: "en1", address: "169.254.3.4"),
+                                    Network.Interface(name: "en7", address: "10.0.0.2")]) == "10.0.0.2")
+    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "172.16.0.9")]) == "172.16.0.9")
+    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "172.32.0.9")]) == nil)
+    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "8.8.8.8")]) == nil)
+    #expect(Network.lanAddress(in: [Network.Interface(name: "bridge100", address: "192.168.64.1")]) == nil)
+}
+
+@MainActor @Test func withAllowLANThePairingCodeUsesTheLANWhenThereIsNoTailscale() async throws {
+    let settings = HostSettings(defaults: scratchDefaults())
+    settings.allowLAN = true
+    let lan = Network.Interface(name: "en0", address: "192.168.1.5")
+    let (model, runner, keys, _, _, _) = makeHost(interfaces: [lan], settings: settings)
+    model.setAvailable(true)
+    try await waitFor("available") { model.status == .available }
+    let code = try #require(model.pairingCode)
+    #expect(code == PairingCode(host: "192.168.1.5", port: 8790, key: keys.stored["host-key"] ?? ""))
+    #expect(model.pairingOverLAN)
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+
+    // Tailscale still wins when there is one.
+    let both = [lan, Network.Interface(name: "utun3", address: "100.70.1.2")]
+    let (ts, tsRunner, _, _, _, _) = makeHost(interfaces: both, settings: settings)
+    ts.setAvailable(true)
+    try await waitFor("available") { ts.status == .available }
+    #expect(ts.pairingCode?.host == "100.70.1.2" && !ts.pairingOverLAN)
+    ts.setAvailable(false)
+    try await waitUntil { tsRunner.runningPIDs.isEmpty }
+}
+
 @MainActor @Test func pairingCodeNeedsATailscaleAddress() async throws {
     let (none, _, _, _, _, _) = makeHost(interfaces: [Network.Interface(name: "en0", address: "192.168.1.5")])
     none.setAvailable(true)

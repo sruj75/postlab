@@ -34,6 +34,10 @@ exits (and at quit).
     Tailscale" (a link) when there's no address in `100.64.0.0/10`;
   - the **Copy pairing code** button, which copies
     `postlab://pair?h=<ip>:8790&k=<key>`;
+  - with "Allow LAN" on and no Tailscale address, the code uses this Mac's private
+    Wi-Fi/Ethernet address (`en*`; 10/8, 172.16/12 or 192.168/16), under "On the LAN: the
+    key travels unencrypted". (Added at T24: before this, Allow LAN opened the port but gave
+    the renter no way to pair.) Tailscale's address wins when there is one;
   - **New key**, which rotates the key in the Keychain and restarts the engine. Existing
     renters must pair again.
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in

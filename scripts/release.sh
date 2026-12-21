@@ -93,33 +93,48 @@ has_line "Identifier=com.srujan.postlab" codesign -dv "$APP" || fail "wrong bund
 has_line "Identifier=com.srujan.postlab.uv" codesign -dv "$APP/Contents/Helpers/uv" ||
   fail "uv isn't signed as com.srujan.postlab.uv"
 
-# 6. Package -----------------------------------------------------------------------------
-step "6. package $DMG"
-mkdir -p "$DIST"
+# notarize <file> <what>: submit, wait, and fail with Apple's log if it isn't accepted.
+notarize() {
+  local result id status
+  result="$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json)" ||
+    true
+  id="$(printf '%s' "$result" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+  status="$(printf '%s' "$result" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
+  echo "$2 submission: ${id:-?} status: ${status:-?}"
+  if [[ "$status" != "Accepted" ]]; then
+    if [[ -n "$id" ]]; then xcrun notarytool log "$id" --keychain-profile "$PROFILE"; else printf '%s\n' "$result"; fi
+    fail "notarization of the $2 wasn't accepted"
+  fi
+}
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/PostLab.app"
-ln -s /Applications "$STAGE/Applications"
+
+if (( ! DRY_RUN )); then
+  # 7a. Notarize and staple the app first, so it carries its own ticket once it's copied
+  # out of the .dmg (a first launch with no network then still passes Gatekeeper).
+  step "7a. notarize the app, then staple it (usually a minute or two)"
+  ditto -c -k --keepParent "$APP" "$STAGE/PostLab.zip"
+  notarize "$STAGE/PostLab.zip" app
+  xcrun stapler staple "$APP"
+  rm -f "$STAGE/PostLab.zip"
+fi
+
+# 6. Package -----------------------------------------------------------------------------
+step "6. package $DMG"
+mkdir -p "$DIST" "$STAGE/dmg"
+ditto "$APP" "$STAGE/dmg/PostLab.app"
+ln -s /Applications "$STAGE/dmg/Applications"
 rm -f "$DMG"
-hdiutil create -quiet -volname PostLab -srcfolder "$STAGE" -format UDZO -ov "$DMG"
+hdiutil create -quiet -volname PostLab -srcfolder "$STAGE/dmg" -format UDZO -ov "$DMG"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 codesign --verify --strict --verbose=2 "$DMG"
 
 if (( ! DRY_RUN )); then
-  # 7. Notarize ------------------------------------------------------------------------
-  step "7. notarize (usually a few minutes)"
-  RESULT="$(xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json)" ||
-    true
-  ID="$(printf '%s' "$RESULT" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
-  STATUS="$(printf '%s' "$RESULT" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
-  echo "submission: ${ID:-?} status: ${STATUS:-?}"
-  if [[ "$STATUS" != "Accepted" ]]; then
-    [[ -n "$ID" ]] && xcrun notarytool log "$ID" --keychain-profile "$PROFILE" || printf '%s\n' "$RESULT"
-    fail "notarization wasn't accepted"
-  fi
-
-  # 8. Staple --------------------------------------------------------------------------
-  step "8. staple"
+  # 7b-8. Notarize and staple the .dmg ---------------------------------------------------
+  step "7b. notarize the .dmg"
+  notarize "$DMG" .dmg
+  step "8. staple the .dmg"
   xcrun stapler staple "$DMG"
 fi
 
@@ -134,7 +149,16 @@ else
     fail "spctl doesn't accept the .dmg as notarized"
   shows "source=Notarized Developer ID" spctl -a -vv "$APP" ||
     fail "spctl doesn't accept the app as notarized"
+  xcrun stapler validate "$APP"
   xcrun stapler validate "$DMG"
+  # Apple's pre-distribution check, on the app as the friend gets it: from inside the .dmg.
+  mkdir -p "$STAGE/mnt"
+  hdiutil attach -quiet -nobrowse -readonly -mountpoint "$STAGE/mnt" "$DMG"
+  CHECK="$(syspolicy_check distribution "$STAGE/mnt/PostLab.app" 2>&1 || true)"
+  hdiutil detach -quiet "$STAGE/mnt"
+  printf '%s\n' "$CHECK"
+  grep -q "passed all pre-distribution checks" <<<"$CHECK" ||
+    fail "syspolicy_check distribution found a problem (above)"
 fi
 
 # 10. Output -----------------------------------------------------------------------------

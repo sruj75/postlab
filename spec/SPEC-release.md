@@ -47,12 +47,17 @@ one it used. The Keychain has 3 identical identities.
    - the `.dmg` is signed.
 7. **Notarize** with `xcrun notarytool submit PostLab.dmg --keychain-profile … --wait`. If
    it's rejected, the script fetches and prints `notarytool log` and exits non-zero.
-8. **Staple** with `xcrun stapler staple` on the `.dmg`. The app inside is already covered
-   by the notarization ticket.
+8. **Staple** with `xcrun stapler staple` on the `.dmg`.
+
+   Changed at T24: the app is notarized and stapled first (zipped, before step 6), and
+   the `.dmg` is built around the stapled app. With only the `.dmg` stapled, Apple's
+   `syspolicy_check distribution` reported "Notary Ticket Missing" (Fatal) for the app
+   once it was out of the `.dmg`: a first launch with no network couldn't verify it.
 9. **Check:**
    - `spctl -a -vv -t install PostLab.dmg` and `spctl -a -vv build/PostLab.app` both say
      `source=Notarized Developer ID`;
-   - `xcrun stapler validate PostLab.dmg` passes.
+   - `xcrun stapler validate` passes for the app and the `.dmg`;
+   - `syspolicy_check distribution` passes for the app inside the `.dmg`.
 10. Output: `dist/PostLab-<version>.dmg` plus `dist/PostLab-<version>.sha256`.
 
 ## Risk to check first (T1: passed locally on 2026-12-20, friend's Mac pending)

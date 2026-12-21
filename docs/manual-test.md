@@ -4,6 +4,32 @@ Run on a release build (`scripts/build-app.sh`, no `POSTLAB_DEV_PYTHON_PROJECT`)
 date, Mac and result for each run. "No processes" means `pgrep -fl "postlab|Helpers/uv"` prints
 nothing.
 
+## Checkpoint C: fresh account, notarized build
+
+Build: `dist/PostLab-0.1.0-checkpoint-c.dmg` from commit `bc8fadd`. SHA-256 `75146bf6…3589e28`.
+Notarization `0a84de6a-909c-409d-b762-4f592d1e8b8c` was accepted and stapled; `spctl` reports
+`Notarized Developer ID` for the `.dmg` and the app.
+
+Steps for the tester, on a macOS user account that has never run PostLab:
+1. Open the `.dmg` and drag PostLab to Applications. Open it, and confirm macOS's
+   first-open prompt. Expected: it is never blocked.
+2. O1: "What do you want to do?" appears, with the Dock icon shown. Click **Host my Mac**.
+3. S1: "Setting up PostLab" ticks off 3 steps, a few minutes on Wi-Fi.
+   - Optional S3 first: turn Wi-Fi off before clicking, check the failure screen, turn Wi-Fi
+     on and press **Retry**.
+4. O3: the Dock icon disappears; the menu bar shows the PostLab chip icon.
+5. O2: "PostLab is ready" appears. Click **Run Self-test**. In the Self-test window, click
+   **Run Self-test** (50 steps). It needs about 1 GB for the model and around 5 minutes.
+6. O6: "Self-test passed" shows 3 ✅ rows and 5 answers.
+7. O5: menu bar → Settings… → **Rent compute**. The Dock icon appears.
+8. Menu bar → Quit PostLab. `pgrep -fl "postlab|Helpers/uv"` should print nothing.
+
+Send back:
+- a screenshot of the Self-test window;
+- `~/Library/Application Support/PostLab/selftest-*.json`;
+- `~/Library/Logs/PostLab/setup.log`;
+- if anything failed, the `postlab.*.log` files in the same folder.
+
 ## Onboarding, modes and Self-test (T18)
 
 | # | Check | How | Expected |

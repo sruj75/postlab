@@ -28,7 +28,7 @@ struct NewJobView: View {
                     ForEach(hosts.availableHosts) { h in Text(hostLabel(h)).tag(UUID?.some(h.id)) }
                 }
                 if hosts.availableHosts.isEmpty {
-                    Text("Only hosts that are online, plugged in and free are listed. See Hosts.")
+                    Text("Only hosts that are online, free and taking jobs are listed. See Hosts.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }

@@ -1,1 +1,1 @@
-{"chip": "Apple M1 Pro", "memory_gb": 16.0, "macos": "26.7.3", "mlx_version": "0.33.0", "busy": false, "on_battery": false, "max_model_gb": 12.0}
+{"chip": "Apple M1 Pro", "memory_gb": 16.0, "macos": "26.7.3", "mlx_version": "0.33.0", "busy": false, "on_battery": false, "only_on_power": true, "max_model_gb": 12.0}

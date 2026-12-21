@@ -169,7 +169,10 @@ actor SlowProbe: HostProbe {
     let busy = HostStatus.online(try info("info_busy.json"))
     #expect(busy.label == "Busy: training another job" && !busy.canTakeJobs)
     let battery = HostStatus.online(try info("info_battery.json"))
-    #expect(battery.label == "On battery: not taking jobs" && !battery.canTakeJobs)
+    #expect(battery.label == "On battery: not taking jobs" && !battery.canTakeJobs)  // no only_on_power: an older engine
+    // The host owner turned "only on power" off: on battery, but still taking jobs.
+    let allowed = HostStatus.online(try info("info_battery_allowed.json"))
+    #expect(allowed.label == "Available (on battery)" && allowed.canTakeJobs)
     #expect(HostStatus.badKey.label == "Key not accepted: pair again" && !HostStatus.badKey.canTakeJobs)
     #expect(HostStatus.offline("x").label == "Offline" && !HostStatus.offline("x").canTakeJobs)
     #expect(HostStatus.checking.label == "Checking…")

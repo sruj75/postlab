@@ -296,6 +296,7 @@ class EngineState:
             mlx_version=mx.__version__,
             busy=self.session is not None,
             on_battery=self.guards.on_battery(),
+            only_on_power=self.guards.only_on_power,
             max_model_gb=self.guards.max_model_gb,
         )
 

@@ -9,12 +9,38 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public let mlxVersion: String
     public let busy: Bool
     public let onBattery: Bool
+    /// The host refuses new jobs while on battery. Engines before this field always did.
+    public let onlyOnPower: Bool
     public let maxModelGB: Double
+
+    public init(chip: String, memoryGB: Double, macos: String, mlxVersion: String, busy: Bool,
+                onBattery: Bool, onlyOnPower: Bool = true, maxModelGB: Double) {
+        self.chip = chip
+        self.memoryGB = memoryGB
+        self.macos = macos
+        self.mlxVersion = mlxVersion
+        self.busy = busy
+        self.onBattery = onBattery
+        self.onlyOnPower = onlyOnPower
+        self.maxModelGB = maxModelGB
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(chip: try c.decode(String.self, forKey: .chip), memoryGB: try c.decode(Double.self, forKey: .memoryGB),
+                  macos: try c.decode(String.self, forKey: .macos), mlxVersion: try c.decode(String.self, forKey: .mlxVersion),
+                  busy: try c.decode(Bool.self, forKey: .busy), onBattery: try c.decode(Bool.self, forKey: .onBattery),
+                  onlyOnPower: try c.decodeIfPresent(Bool.self, forKey: .onlyOnPower) ?? true,
+                  maxModelGB: try c.decode(Double.self, forKey: .maxModelGB))
+    }
+
+    /// On battery with "only on power" set: new jobs get 503 on_battery.
+    public var pausedForBattery: Bool { onBattery && onlyOnPower }
 
     enum CodingKeys: String, CodingKey {
         case chip, macos, busy
         case memoryGB = "memory_gb", mlxVersion = "mlx_version", onBattery = "on_battery"
-        case maxModelGB = "max_model_gb"
+        case onlyOnPower = "only_on_power", maxModelGB = "max_model_gb"
     }
 }
 
@@ -29,7 +55,8 @@ public enum HostStatus: Equatable, Sendable {
         switch self {
         case .checking: "Checking…"
         case .online(let info) where info.busy: "Busy: training another job"
-        case .online(let info) where info.onBattery: "On battery: not taking jobs"
+        case .online(let info) where info.pausedForBattery: "On battery: not taking jobs"
+        case .online(let info) where info.onBattery: "Available (on battery)"
         case .online: "Available"
         case .offline: "Offline"
         case .badKey: "Key not accepted: pair again"
@@ -37,7 +64,7 @@ public enum HostStatus: Equatable, Sendable {
     }
 
     public var canTakeJobs: Bool {
-        if case .online(let info) = self { return !info.busy && !info.onBattery }
+        if case .online(let info) = self { return !info.busy && !info.pausedForBattery }
         return false
     }
 }

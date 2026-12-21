@@ -240,6 +240,7 @@ class InfoResponse(_Wire):
     mlx_version: str
     busy: bool
     on_battery: bool
+    only_on_power: bool = True  # new jobs refused while on_battery (older engines: assume so)
     max_model_gb: float
 
 

@@ -271,6 +271,7 @@ def test_info(tmp_path):
         "mlx_version",
         "busy",
         "on_battery",
+        "only_on_power",
         "max_model_gb",
     }
     assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
@@ -279,6 +280,16 @@ def test_info(tmp_path):
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert c.get("/v1/info", headers=AUTH).json()["busy"] is True
     assert c.get("/v1/info").status_code == 401
+
+
+@pytest.mark.parametrize("only_on_power", [True, False])
+def test_info_says_whether_battery_stops_new_jobs(tmp_path, only_on_power):
+    # on_battery alone isn't "not taking jobs": only with only_on_power (SPEC-engine /info).
+    c, _ = client(tmp_path, only_on_power=only_on_power, on_battery=lambda: True)
+    info = c.get("/v1/info", headers=AUTH).json()
+    assert info["on_battery"] is True and info["only_on_power"] is only_on_power
+    r = c.post("/v1/sessions", json=CREATE, headers=AUTH)
+    assert (r.status_code == 503) is only_on_power
 
 
 def test_default_cap_is_75_percent_of_ram():

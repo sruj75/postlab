@@ -16,7 +16,8 @@ import Testing
         "python", "-I", "-m", "postlab.engine", "--port", "0", "--parent-pid", "42",
     ])
     // Only an allowlist of variables reaches Python; nothing else leaks from the app.
-    #expect(cmd.environment == ["HOME": "/Users/me", "PATH": "/usr/bin:/bin", "HF_HOME": "/hf"])
+    #expect(cmd.environment == ["HOME": "/Users/me", "PATH": "/usr/bin:/bin", "HF_HOME": "/hf",
+                                "TRANSFORMERS_NO_ADVISORY_WARNINGS": "1"])
 }
 
 @Test func devModeComesFromTheEnvironmentVariable() {

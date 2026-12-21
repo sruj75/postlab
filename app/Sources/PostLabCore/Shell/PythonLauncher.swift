@@ -43,6 +43,8 @@ public struct PythonLauncher: Sendable {
     public func command(module: String, arguments: [String], stderrLog: URL? = nil) -> Command {
         var env = baseEnvironment.filter { Self.passedThrough.contains($0.key) }
         env["PATH"] = "/usr/bin:/bin"
+        // transformers' "PyTorch was not found" advice is noise here: PostLab uses MLX on purpose.
+        env["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
         let tail = ["-I", "-m", module] + arguments + ["--parent-pid", String(parentPID)]
         switch mode {
         case .dev(let project, let uv):

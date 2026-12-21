@@ -24,7 +24,7 @@ struct SettingsView: View {
             Section("Self-test") {
                 Button("Run Self-test…") {
                     openWindow(id: WindowID.selfTest)
-                    NSApp.activate(ignoringOtherApps: true)
+                    WindowFront.bring("Self-test")
                 }
                 .disabled(!state.runtimeReady)
                 if let report = state.lastReport {

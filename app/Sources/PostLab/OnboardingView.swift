@@ -15,6 +15,8 @@ struct ModeChoiceView: View {
                 ForEach(AppMode.allCases, id: \.self) { mode in
                     Button { choose(mode) } label: { ModeCard(mode: mode) }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(mode.title)
+                        .accessibilityHint(mode.blurb)
                 }
             }
             Text("You can change this later in Settings.").font(.callout).foregroundStyle(.secondary)
@@ -53,8 +55,8 @@ struct OnboardingDoneView: View {
             Label("PostLab is ready", systemImage: "checkmark.seal.fill")
                 .font(.largeTitle.bold()).foregroundStyle(.green)
             Text(mode == .host
-                 ? "PostLab lives in the menu bar. Before lending this Mac out, run the Self-test: it trains a small model on this Mac to check everything works (about 5 minutes)."
-                 : "Before renting, run the Self-test: it trains a small model on this Mac to check everything works (about 5 minutes).")
+                 ? "PostLab lives in the menu bar. Before lending this Mac out, run the Self-test: it trains a small model on this Mac to check everything works. It takes a few minutes, plus a one-time 300 MB model download."
+                 : "Before renting, run the Self-test: it trains a small model on this Mac to check everything works. It takes a few minutes, plus a one-time 300 MB model download.")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Run Self-test") { finish(true) }.keyboardShortcut(.defaultAction)

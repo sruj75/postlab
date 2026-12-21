@@ -109,7 +109,7 @@ final class AppState {
         let policy: NSApplication.ActivationPolicy = AppMode.showsDockIcon(mode) ? .regular : .accessory
         guard NSApp.activationPolicy() != policy else { return }
         NSApp.setActivationPolicy(policy)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 }
 
@@ -143,12 +143,15 @@ struct PostLabApp: App {
     var body: some Scene {
         Window("PostLab", id: WindowID.main) {
             RootView(state: state).frame(minWidth: 640, minHeight: 480)
+                .onAppear { WindowFront.bring("PostLab") }
         }
         Window("Self-test", id: WindowID.selfTest) {
             SelfTestView(state: state).frame(minWidth: 760, minHeight: 640)
+                .onAppear { WindowFront.bring("Self-test") }
         }
         Settings {
             SettingsView(state: state)
+                .onAppear { WindowFront.bring("PostLab Settings") }
         }
         MenuBarExtra("PostLab", systemImage: "cpu") {
             StatusMenu(state: state)
@@ -196,27 +199,52 @@ struct RootView: View {
     }
 }
 
-/// The menu bar item, present in both modes.
+/// The menu bar item, present in both modes. Every item brings PostLab to the front first: in
+/// Host mode (`.accessory`) a window opened without that appears behind the current app
+/// (Checkpoint C: Settings… looked like it did nothing).
 struct StatusMenu: View {
     let state: AppState
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Text(state.mode.map { "PostLab: \($0 == .host ? "Host" : "Rent") mode" } ?? "PostLab")
+        if let mode = state.mode {
+            let other: AppMode = mode == .host ? .rent : .host
+            Button("Switch to \(other == .host ? "Host" : "Rent") mode") { state.mode = other }
+        }
         Divider()
-        Button("Open PostLab") { show(WindowID.main) }
-        Button("Run Self-test…") { show(WindowID.selfTest) }
+        Button("Open PostLab") { show("PostLab") { openWindow(id: WindowID.main) } }
+        Button("Run Self-test…") { show("Self-test") { openWindow(id: WindowID.selfTest) } }
             .disabled(!state.runtimeReady)
-        SettingsLink { Text("Settings…") }
+        Button("Settings…") { show("PostLab Settings") { openSettings() } }
             .keyboardShortcut(",")
         Divider()
         Button("Quit PostLab") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 
-    private func show(_ id: String) {
-        openWindow(id: id)
-        NSApp.activate(ignoringOtherApps: true)
+    private func show(_ title: String, _ open: () -> Void) {
+        open()
+        WindowFront.bring(title)
+    }
+}
+
+/// Brings a window to the front. Since macOS 14 activation is cooperative and may be refused,
+/// so the window is also ordered front explicitly, once SwiftUI has created it.
+/// Checkpoint C: from the menu bar, Settings… opened behind the current app (or on another
+/// Space) and looked like it did nothing.
+@MainActor enum WindowFront {
+    static func bring(_ title: String) {
+        NSApp.activate()
+        DispatchQueue.main.async {
+            for window in NSApp.windows where window.title == title {
+                // Open on the Space the user is looking at, even over a full-screen app.
+                window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
+                window.makeKeyAndOrderFront(nil)
+                window.orderFrontRegardless()
+            }
+        }
     }
 }
 

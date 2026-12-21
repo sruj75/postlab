@@ -228,5 +228,6 @@ func missingOrMismatchedStampRunsEveryStepThenStamps(old: RuntimeStamp?) async t
     let cmd = launcher.command(module: "postlab.engine", arguments: ["--port", "0"])
     #expect(cmd.executable.path == "/rt/venv/bin/python")
     #expect(cmd.arguments == ["-I", "-m", "postlab.engine", "--port", "0", "--parent-pid", "7"])
-    #expect(cmd.environment == ["HOME": "/Users/me", "PATH": "/usr/bin:/bin"])
+    #expect(cmd.environment == ["HOME": "/Users/me", "PATH": "/usr/bin:/bin",
+                                "TRANSFORMERS_NO_ADVISORY_WARNINGS": "1"])
 }

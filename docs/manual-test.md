@@ -43,14 +43,33 @@ tester sent a report, logs and 16 screenshots.
 - O6 ✅ "Self-test passed": loss 4.62 → 1.01 (78% lower), adapter saved, fine-tuned 5 of 5
   pirate against base 0 of 5. Report `passed: true`, `elapsed_s` 132.3, host Apple M1 Pro 16 GB.
   The losses match the M2 runs exactly, every step, so training is deterministic across these two Macs.
-- Quit: the tester's note says `pgrep` printed nothing. The terminal screenshot, though,
-  shows the command typed without its closing quote (a `dquote>` prompt), so that screenshot
-  doesn't prove it. Unverified.
+- Quit ✅ re-run correctly afterwards (new screenshot): `pgrep -fl "postlab|Helpers/uv"`
+  printed nothing.
 - Not covered: O5 (switching to Rent in Settings), the Dock icon itself, S3 (Wi-Fi off) and Retry.
 - Seen in the screenshots: in Host mode (`.accessory`), windows open without focus. The traffic
   lights are grey and the default button isn't highlighted until the window is clicked. That's
   for T19: activate the app whenever it opens a window. Also, the base answers stop mid-sentence
   at the 64-token compare limit, which is expected but could look like a bug.
+
+### Tester feedback, and what changed (2026-12-21)
+
+1. "The chip icon menu has no option to switch to Rent mode." The switch was only in
+   Settings…, and Settings… opened *behind* the current app, so it looked like it did
+   nothing (reproduced here through the menu bar item).
+   - Fix: the menu now has a direct **Switch to Rent mode / Switch to Host mode** item.
+     Checked both ways here: `UIElement` → `Foreground` with the Dock tile appearing, then back.
+   - Windows opened from the menu are also ordered to the front on the active Space.
+   - Still open: over a *full-screen* app, Settings… still opens on another Space. Left for T19.
+2. "The Dock icon didn't disappear while running the Self-test." Not reproduced on the dev Mac
+   (macOS 26.5.2). Driven through the same path (no mode → Host my Mac → Run Self-test →
+   training), the app stayed `UIElement` with no Dock tile at every stage, and no Python
+   process appeared in the Dock either. The tester's Mac runs macOS 26.7.3. Needs a recheck there.
+3. Wording: the Self-test now says "a few minutes, plus a one-time 300 MB model download"
+   (it was "about 5 minutes"; measured runs were 2.2 and 2.5 minutes). The checklist explains
+   it checks style, not facts. The answers table notes that answers stop at 64 tokens.
+4. Logs: "PyTorch was not found" is silenced (`TRANSFORMERS_NO_ADVISORY_WARNINGS=1`). The
+   Hugging Face "unauthenticated requests" notice remains; I couldn't find where it's emitted.
+5. "Friends already have MLX installed, so reuse it." Not adopted for V1; see the reply to the user.
 
 ## Onboarding, modes and Self-test (T18)
 

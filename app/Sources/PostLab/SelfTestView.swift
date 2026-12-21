@@ -128,6 +128,8 @@ struct SelfTestContent: View {
             Label(checks.passed ? "Self-test passed" : "Self-test failed",
                   systemImage: checks.passed ? "checkmark.seal.fill" : "xmark.seal.fill")
                 .font(.title2.bold()).foregroundStyle(checks.passed ? .green : .red)
+            Text("The Self-test checks that training works and the model picked up the pirate style. It doesn't check facts: a 0.5B model after 50 steps still gets some wrong.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(checks.items, id: \.title) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: item.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -142,6 +144,8 @@ struct SelfTestContent: View {
     private var answers: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Base vs fine-tuned").font(.headline)
+            Text("Answers stop at 64 tokens, so long ones end mid-sentence.")
+                .font(.caption).foregroundStyle(.secondary)
             Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 10) {
                 GridRow {
                     Text("Prompt").bold()

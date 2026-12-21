@@ -33,8 +33,10 @@ Host- or Rent-specific:
 
 ## Behavior
 
-**App structure:** a regular app with a `MenuBarExtra` (always present: mode, Open PostLab,
-Run Self-test…, Settings…, Quit) plus a main window (onboarding, then the mode's home), a
+**App structure:** a regular app with a `MenuBarExtra` (always present: mode, **Switch to
+Rent/Host mode**, Open PostLab, Run Self-test…, Settings…, Quit). Every item that opens a window
+also orders it to the front on the active Space: in Host mode a plain `openWindow`/`openSettings`
+opens behind the current app (Checkpoint C). plus a main window (onboarding, then the mode's home), a
 Self-test window and Settings. Closing the last window doesn't quit; Quit is in the menu bar
 item. In Host-only mode the app hides its Dock icon (`.accessory` activation policy). In Rent
 mode, and before a mode is chosen, it shows it (`.regular`).
@@ -76,7 +78,8 @@ main developer experience.
 **`ProcessRunner`** is an actor:
 - `run(module:args:) -> AsyncThrowingStream<ProgressEvent>` launches
   `<venv>/bin/python -I -m <module> …`. It starts from a clean environment and keeps
-  only `HOME`, `PATH` and `HF_HOME`.
+  only `HOME`, `PATH` and `HF_HOME`, plus `TRANSFORMERS_NO_ADVISORY_WARNINGS=1` (it silences
+  "PyTorch was not found", which is noise because we use MLX on purpose).
 - Stdout is parsed line by line into `ProgressEvent`, a Codable enum matching the
   recipes progress protocol. A line that doesn't parse is logged, not dropped silently.
 - Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`.

@@ -24,9 +24,9 @@
 - [x] RuntimeSetup, SelfTest and Checklist tests ported; settings and hosts read once from the old preferences
 
 ### Checkpoint C
-- [ ] Every Swift test is ported, or listed in `desktop/DROPPED-TESTS.md` with the reason
-- [ ] Pair, train (link killed mid-job), Try it, Finish over iroh, from Rust with no window
-- [ ] `cargo check` of the core passes for Windows and Linux
+- [x] Every Swift test is ported, or listed in `desktop/DROPPED-TESTS.md` with the reason
+- [x] Pair, train (link killed mid-job), Try it, Finish over iroh, from Rust with no window
+- [x] `cargo check` of the core passes for Windows and Linux
 
 ## Phase 2: The cockpit
 

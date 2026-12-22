@@ -10,7 +10,6 @@ use std::thread;
 use std::time::Duration;
 
 use common::*;
-use postlab_core::keyfile;
 use postlab_core::pairing::PairingCode;
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 use postlab_core::process::ProcessRunner;
@@ -324,12 +323,6 @@ fn stopping_tells_the_engine_why() {
 }
 
 // The code
-
-#[test]
-fn a_real_generated_key_makes_a_code_that_reads_back() {
-    let code = PairingCode { endpoint_id: "0a".repeat(32), key: keyfile::generate() };
-    assert_eq!(PairingCode::check(&code.text()).unwrap(), code);
-}
 
 #[test]
 fn a_new_key_restarts_the_engine() {

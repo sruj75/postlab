@@ -77,6 +77,9 @@ The app runs the link helper; status, jobs, Try it and Finish go through it.
 **Verify:** `swift test`, then by hand. **Deps:** N6, N7. **Files:** 6. **Size:** M
 
 ### Checkpoint B: this Mac paired with itself over iroh does the whole flow in the app
+- [x] 2026-12-22, a check build: first-time setup, share, copy the code, pair (Direct), rename, a killed
+  helper replaced, the code still good after a restart; only `127.0.0.1` listens; no processes after quit
+- [ ] Still to do, on the charger (it was at 38%, and new jobs need 40%): Train, Try it, Finish by hand
 - [ ] Pair, train, Try it, Finish; quitting leaves no Python processes; no TCP port open to the network
 
 ## Phase 3: Release

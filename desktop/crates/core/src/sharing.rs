@@ -129,7 +129,7 @@ impl Status {
 
     /// Beside the menu bar icon: only what the owner should notice at a glance.
     pub fn menu_bar_text(&self) -> Option<&'static str> {
-        self.badge().filter(|_| matches!(self, Self::Training | Self::Paused | Self::LowBattery))
+        self.badge().filter(|_| !matches!(self, Self::Starting | Self::Available))
     }
 }
 

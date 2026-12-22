@@ -49,7 +49,7 @@ Turning sharing off during a job asks first.
 
 **Menu bar item**, the same whatever page is open: the state; your own running job; **Share this
 Mac**; **Copy pairing code** (off until there is one); **Stop job…** during one; Open PostLab;
-Quit. While training or paused the item shows that word beside the icon.
+Quit. While training, paused or stopped by an error the item shows that word beside the icon.
 
 **Settings… (⌘,)** opens Share this Mac.
 

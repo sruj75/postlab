@@ -89,7 +89,7 @@ impl Window {
             log.lock().unwrap().push_str(&serde_json::to_string(&part).unwrap());
             page.lock().unwrap().insert(discriminant(&part), part);
         });
-        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 8);
+        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
         Self { app, seen, all, runner, probe, keys, client, dir }
     }
 
@@ -374,6 +374,28 @@ fn stopping_during_a_friends_job_asks_first() {
 }
 
 /// SPEC-desktop: a key is never sent to the page.
+#[test]
+fn the_menu_bar_says_whats_going_on() {
+    let page = Window::paired(&[("FAKE_HANG", "1"), ("FAKE_ENGINE_JOB", "1")]);
+    let menu = shown!(page, Menu);
+    assert_eq!((menu.state.as_str(), menu.own_job, menu.beside_icon), ("Not sharing", None, None));
+    assert!(menu.can_share && !menu.sharing && !menu.has_code && !menu.friends_job);
+
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    wait_until("the menu shows the job", || {
+        shown!(page, Menu).own_job.is_some_and(|job| job.starts_with("Your fine-tune: step "))
+    });
+
+    assert!(page.app.set_sharing(true, false));
+    wait_until("the menu shows the friend's job", || shown!(page, Menu).friends_job);
+    let menu = shown!(page, Menu);
+    assert!(menu.state.starts_with("Working on a friend's job: step ") && menu.sharing && menu.has_code);
+    assert_eq!(menu.beside_icon, Some("Training"));
+    assert!(!page.app.set_sharing(false, false), "it asks first");
+}
+
 #[test]
 fn no_key_ever_reaches_the_page() {
     let (page, id) = Window::done(&[]);

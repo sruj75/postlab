@@ -112,7 +112,9 @@ impl App {
             Action::AskBoth { text } => self.ask_both(&text),
             Action::CloseChat => self.close_chat(),
 
-            Action::SetSharing { on, sure } => self.set_sharing(on, sure),
+            Action::SetSharing { on, sure } => {
+                self.set_sharing(on, sure);
+            }
             Action::StopFriendsJob => self.stop_friends_job(),
             Action::NewKey => self.new_key(),
             Action::DismissLidNotice => self.dismiss_lid_notice(),

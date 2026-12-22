@@ -25,6 +25,22 @@ pub enum Part {
     Chat(Option<ChatView>),
     Share(ShareView),
     SelfTest(SelfTestView),
+    /// For the menu bar, not the page.
+    #[cfg_attr(test, ts(skip))]
+    Menu(MenuView),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MenuView {
+    /// Of sharing, in words.
+    pub state: String,
+    pub own_job: Option<String>,
+    pub can_share: bool,
+    pub sharing: bool,
+    pub has_code: bool,
+    pub friends_job: bool,
+    /// The one word worth seeing without opening the menu.
+    pub beside_icon: Option<&'static str>,
 }
 
 /// Good, worth a look, or wrong. Always next to words that say the same.

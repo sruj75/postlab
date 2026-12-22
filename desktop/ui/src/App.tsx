@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { act, type View } from "./api";
 import type { AppView, Page } from "./core";
 import { Icon } from "./icons";
@@ -31,18 +30,6 @@ export function App({ view }: { view: View }) {
 
 function Home({ view }: { view: View }) {
   const { app, job } = view;
-  useEffect(() => {
-    const pressed = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const page = e.key === "," ? "share" : PAGES[Number(e.key) - 1]?.page;
-      if (!page) return;
-      e.preventDefault();
-      show(page);
-    };
-    addEventListener("keydown", pressed);
-    return () => removeEventListener("keydown", pressed);
-  }, []);
-
   const open = app.page === "jobs" ? job : null;
   return (
     <div className="window">

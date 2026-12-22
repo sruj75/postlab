@@ -287,6 +287,37 @@ fn a_recipe_error_fails_the_job() {
 }
 
 #[test]
+fn the_list_never_calls_an_ended_job_running() {
+    let dir = TempDir::new();
+    let mut helpers = fake_helpers(&dir, &[]);
+    helpers.command = std::sync::Arc::new(|_, _| sh("exit 1"));
+    let jobs = Jobs::new(helpers, dir.join("jobs"), unwatched());
+    let (done, other) = (std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), jobs.clone());
+    let stop = done.clone();
+    // As opening a page does, at any moment.
+    let pages = std::thread::spawn(move || {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            other.reload();
+            std::thread::sleep(Duration::from_micros(200)); // lets the others have the lock
+        }
+    });
+    for _ in 0..30 {
+        let id = jobs.start(&request()).unwrap().unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while jobs.current().is_some() {
+            assert!(std::time::Instant::now() < end, "it's still running");
+            std::hint::spin_loop();
+        }
+        for _ in 0..200 {
+            assert!(jobs.past().iter().all(|job| job.status == "Failed"));
+        }
+        jobs.delete(&id).unwrap();
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    pages.join().unwrap();
+}
+
+#[test]
 fn a_recipe_that_crashes_or_never_starts_says_why() {
     let crash = |command: fn() -> postlab_core::process::Command| {
         let dir = TempDir::new();

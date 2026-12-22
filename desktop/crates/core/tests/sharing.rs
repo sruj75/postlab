@@ -537,5 +537,8 @@ fn every_state_reads_in_words() {
     // Beside the menu bar icon, only what the owner should notice.
     let (on, paused) = (Some("On"), Some("Paused"));
     assert_eq!(all.each_ref().map(Status::badge), [None, on, on, Some("Training"), paused, paused, Some("Error")]);
-    assert_eq!(all.each_ref().map(Status::menu_bar_text), [None, None, None, Some("Training"), paused, paused, None]);
+    assert_eq!(
+        all.each_ref().map(Status::menu_bar_text),
+        [None, None, None, Some("Training"), paused, paused, Some("Error")]
+    );
 }

@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod menus;
+mod quit;
 
 use postlab_core::app::{App, Config};
 use postlab_core::platform;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use postlab_core::view::Part;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() {
@@ -13,6 +14,8 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .menu(menus::app_menu)
+        .on_menu_event(|app, event| menus::chosen(app, &event))
         .invoke_handler(tauri::generate_handler![
             commands::view,
             commands::act,
@@ -24,8 +27,9 @@ fn main() {
             commands::log_tail,
         ])
         .setup(|app| {
+            app.manage(menus::Status::new(app.handle())?);
             app.manage(start_core(app.handle())?);
-            tray(app.handle())?;
+            quit::ask_before_quitting(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -52,8 +56,18 @@ fn start_core(app: &AppHandle) -> tauri::Result<App> {
     let (id, version) = (&app.config().identifier, app.package_info().version.to_string());
     let config = Config::real(&platform::home(), env, &resources, uv, id, &version);
     let page = app.clone();
+    // Nothing to do about an error here: the page or the menu bar is gone.
     Ok(App::new(config, move |part| {
-        let _ = page.emit("part", part);
+        let _ = match part {
+            Part::Menu(view) => {
+                // Menus belong to the main thread. Waiting for it here could wait for a click there.
+                let app = page.clone();
+                page.run_on_main_thread(move || {
+                    let _ = app.state::<menus::Status>().show(&app, view);
+                })
+            }
+            part => page.emit("part", part),
+        };
     }))
 }
 
@@ -64,19 +78,4 @@ fn open_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-}
-
-fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open PostLab", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit PostLab", true, None::<&str>)?;
-    TrayIconBuilder::with_id("status")
-        .icon_templated(tauri::include_image!("icons/tray.png"))
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => open_window(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .build(app)?;
-    Ok(())
 }

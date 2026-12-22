@@ -300,7 +300,8 @@ impl App {
                     app.ask_hosts(); // there's someone new to ask
                 }
                 linked = now_linked;
-                let parts = app.parts();
+                let mut parts = app.parts();
+                parts.push(Part::Menu(app.menu_view()));
                 drop(app);
                 for (index, part) in parts.iter().enumerate() {
                     if sent.get(index) != Some(part) {
@@ -653,16 +654,22 @@ impl App {
 
     // Sharing
 
-    /// Turning it off during a friend's job asks first, unless `sure`.
-    pub fn set_sharing(&self, on: bool, sure: bool) {
+    /// Turning it off during a friend's job asks first, unless `sure`. False if it asks.
+    pub fn set_sharing(&self, on: bool, sure: bool) -> bool {
         if on && !self.is_ready() {
-            return;
+            return true;
         }
         if !on && !sure && self.0.sharing.snapshot().job.is_some() {
-            return self.ask(Ask::StopSharing);
+            self.ask(Ask::StopSharing);
+            return false;
         }
         self.stop_asking();
         self.0.sharing.set_on(on);
+        true
+    }
+
+    pub fn is_sharing(&self) -> bool {
+        self.0.sharing.snapshot().on
     }
 
     pub fn stop_friends_job(&self) {
@@ -718,6 +725,25 @@ impl App {
             Part::Share(self.share_view()),
             Part::SelfTest(self.self_test_view()),
         ]
+    }
+
+    /// The menu bar item, the same whatever page is open.
+    fn menu_view(&self) -> MenuView {
+        let (sharing, ready) = (self.0.sharing.snapshot(), self.is_ready());
+        let title = sharing.status.title();
+        MenuView {
+            state: match &sharing.job {
+                _ if !ready => "Finish setup in PostLab".into(),
+                Some(job) => format!("{title}: step {}", job.step),
+                None => title.into(),
+            },
+            own_job: self.0.jobs.current().map(|job| format!("Your fine-tune: {}", job.progress_text().to_lowercase())),
+            can_share: ready,
+            sharing: sharing.on,
+            has_code: sharing.has_code,
+            friends_job: sharing.job.is_some(),
+            beside_icon: sharing.status.menu_bar_text(),
+        }
     }
 
     fn app_view(&self) -> AppView {

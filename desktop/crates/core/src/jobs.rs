@@ -406,6 +406,8 @@ struct Inner {
     cancel_grace: Duration,
     changed: Changed,
     state: Mutex<State>,
+    /// Held while the list is read and replaced, so an older reading can't replace a newer one.
+    reading: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -431,7 +433,14 @@ impl Jobs {
     }
 
     pub fn with_grace(helpers: Helpers, jobs_dir: PathBuf, changed: Changed, cancel_grace: Duration) -> Self {
-        let jobs = Self(Arc::new(Inner { helpers, jobs_dir, cancel_grace, changed, state: Mutex::default() }));
+        let jobs = Self(Arc::new(Inner {
+            helpers,
+            jobs_dir,
+            cancel_grace,
+            changed,
+            state: Mutex::default(),
+            reading: Mutex::default(),
+        }));
         jobs.reload();
         jobs
     }
@@ -562,15 +571,23 @@ impl Jobs {
     }
 
     fn over(&self, id: &str, result: Result<(), ProcessFailure>) {
+        let reading = self.0.reading.locked();
         {
             let mut state = self.0.state.locked();
             state.pid = None;
-            if let Some(mut job) = state.current.take() {
+            if let Some(mut job) = state.current.clone() {
                 job.ended(result);
                 state.ended.insert(id.into(), job);
             }
         }
-        self.reload();
+        let past = self.list(None);
+        {
+            // Together: nobody sees it ended here but still running in the list.
+            let mut state = self.0.state.locked();
+            (state.current, state.past) = (None, past);
+        }
+        drop(reading);
+        (self.0.changed)();
     }
 
     /// SIGTERM the recipe and keep reading: it closes its host session (so the host is free for
@@ -625,7 +642,16 @@ impl Jobs {
 
     /// Reads the list again from the job folders.
     pub fn reload(&self) {
-        let current = self.current();
+        {
+            let _reading = self.0.reading.locked();
+            let past = self.list(self.current().as_ref());
+            self.0.state.locked().past = past;
+        }
+        (self.0.changed)();
+    }
+
+    /// The caller holds `reading`.
+    fn list(&self, current: Option<&Job>) -> Vec<JobSummary> {
         let names: Vec<String> = fs::read_dir(&self.0.jobs_dir)
             .into_iter()
             .flatten()
@@ -633,10 +659,9 @@ impl Jobs {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| !name.starts_with('.'))
             .collect();
-        let mut past: Vec<_> = names.iter().filter_map(|id| self.summary(id, current.as_ref())).collect();
+        let mut past: Vec<_> = names.iter().filter_map(|id| self.summary(id, current)).collect();
         past.sort_by_key(|job| std::cmp::Reverse(job.created_at));
-        self.0.state.locked().past = past;
-        (self.0.changed)();
+        past
     }
 
     fn summary(&self, id: &str, current: Option<&Job>) -> Option<JobSummary> {

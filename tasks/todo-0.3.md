@@ -43,9 +43,9 @@ Range requests on `GET /weights/archive`; the SDK continues from the last byte. 
 
 ### N6: The link helper and the SDK
 `python -m postlab.link` (JSON lines), and `ServiceClient("postlab://pair?…")`.
-- [ ] Two hosts at once; `close` frees the port; asking for the same port again works
-- [ ] `path` events say direct, relay or none
-- [ ] The SDK and retry tests also pass through the tunnel
+- [x] Two hosts at once; `close` frees the port; asking for the same port again works
+- [x] `path` events say direct, relay or none
+- [x] The SDK and retry tests also pass through the tunnel
 **Verify:** `pytest python/tests/net python/tests/sdk`. **Deps:** N3. **Files:** 4. **Size:** M
 
 ### Checkpoint A: the 50-step pirate test passes with the real engine, link and recipe over iroh

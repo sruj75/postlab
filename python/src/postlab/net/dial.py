@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 from collections.abc import Callable, Sequence
 
 import iroh
@@ -133,3 +134,14 @@ class Dialer:
         if self._endpoint:
             with contextlib.suppress(*ERRORS):
                 await (await self._endpoint).close()
+
+
+@functools.cache
+def shared() -> Dialer:
+    """The SDK's, for the life of the process."""
+    return Dialer()
+
+
+def local_url(host_id: str) -> str:
+    """For the SDK: an ``http://127.0.0.1:…`` address that leads to this host."""
+    return f"http://127.0.0.1:{endpoint.run(shared().open(host_id)).result(30)}"

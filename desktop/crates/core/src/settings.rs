@@ -10,7 +10,7 @@ use crate::files::write_atomic;
 use crate::hosts::SavedHost;
 use crate::sync::LockExt;
 
-/// The pages of the one window (SPEC-app-window), named as the Swift app saved them.
+/// The pages of the one window (SPEC-app-window), named as 0.2 saved them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]

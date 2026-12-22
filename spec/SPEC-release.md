@@ -28,7 +28,7 @@ one it used. The Keychain has 3 identical identities.
 2. **Build:**
    - `uv build` creates the `postlab` wheel;
    - `uv export --frozen --no-dev --extra engine` creates `requirements.lock`, with hashes;
-   - `tauri build` builds the app (0.4; before that, `swift build`).
+   - `tauri build` builds the app.
 3. **Bundle:** assemble `build/PostLab.app`:
    - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=15.0`,
      and the version and build number;

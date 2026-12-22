@@ -1,5 +1,3 @@
-//! Ported from WindowTests.swift, and what carries over from the Swift app's preferences.
-
 mod common;
 
 use common::*;

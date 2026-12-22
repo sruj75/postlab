@@ -135,7 +135,7 @@ export type LogName = "job" | "engine";
 export type ModelView = { id: string, name: string, aboutGb: number, fits: boolean, };
 
 /**
- * The pages of the one window (SPEC-app-window), named as the Swift app saved them.
+ * The pages of the one window (SPEC-app-window), named as 0.2 saved them.
  */
 export type Page = "newJob" | "jobs" | "hosts" | "share" | "selfTest";
 

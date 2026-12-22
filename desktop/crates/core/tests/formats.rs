@@ -1,5 +1,3 @@
-//! Ported from ProgressEventTests, HostTests (engine lines), RentHostsTests (codes), ChecklistTests
-//! (the pirate rule) and RentJobsTests (models, error texts).
 mod common;
 
 use std::collections::HashSet;

@@ -39,7 +39,7 @@
 ### D11: Share this Mac, Self-test, first launch and setup
 - [x] Every state shown in words, in both modes
 ### D12: Menu bar, closing, quitting, one instance
-- [ ] As SPEC-app-window says
+- [x] As SPEC-app-window says
 
 ### Checkpoint D: the user sees it running
 - [ ] The whole flow by hand; accessibility check clean; HTML in a dataset or answer shows as text
@@ -47,8 +47,8 @@
 ## Phase 3: Switch over
 
 ### D13: Build and release scripts
-- [ ] `build-app.sh` and `release.sh` build the Tauri app; Self-test passes on it; memory measured
-- [ ] Updating from 0.2.1 keeps jobs, settings and keys; old hosts say "Pair again"
+- [x] `build-app.sh` and `release.sh` build the Tauri app; Self-test passes on it; memory measured
+- [x] Updating from 0.2.1 keeps jobs, settings and keys; old hosts say "Pair again"
 ### D14: The gate (with the friend)
 - [ ] [two-mac-0.4.md](../docs/two-mac-0.4.md), from two networks
-- [ ] `app/` is deleted, and nothing refers to it
+- [x] `app/` is deleted (2026-12-23, at the user's request, before the gate)

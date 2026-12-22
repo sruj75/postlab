@@ -33,7 +33,7 @@ choices don't survive that: Tailscale or the same Wi-Fi as the way in, and a Swi
 
 ```
 network ──ships 0.3──┐
-design ──────────────┴→ desktop ──ships 0.4──→ delete app/ (Swift)
+design ──────────────┴→ desktop ──ships 0.4──→ delete the Swift app (done 2026-12-23)
 ```
 
 Specs: [SPEC-network](SPEC-network.md) · [SPEC-design](SPEC-design.md) · [SPEC-desktop](SPEC-desktop.md)

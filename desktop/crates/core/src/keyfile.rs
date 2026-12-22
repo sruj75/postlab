@@ -21,7 +21,7 @@ pub fn generate() -> String {
     key
 }
 
-/// A random UUID, upper case like the ones the Swift app saved.
+/// A random UUID, upper case like the ones 0.2 saved.
 pub fn uuid() -> String {
     let mut b: [u8; 16] = random();
     b[6] = b[6] & 0x0f | 0x40;

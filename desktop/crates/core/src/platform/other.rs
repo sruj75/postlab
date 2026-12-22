@@ -19,7 +19,7 @@ pub fn dirs(home: &Path) -> Dirs {
     Dirs { support: base.clone(), caches: base.join("cache"), logs: base.join("logs") }
 }
 
-/// The Swift app only ran on Macs.
+/// 0.2 only ran on Macs.
 pub fn old_preferences(_home: &Path, _bundle_id: &str) -> Option<PathBuf> {
     None
 }

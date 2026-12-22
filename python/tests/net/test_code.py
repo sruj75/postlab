@@ -1,4 +1,4 @@
-"""Pairing codes: every case in the fixture the Swift tests read too."""
+"""Pairing codes: every case in the fixture the Rust tests read too."""
 
 import json
 from pathlib import Path

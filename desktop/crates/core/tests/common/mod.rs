@@ -71,7 +71,7 @@ pub fn is_alive(pid: u32) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// The fixtures Python, Swift and Rust share.
+/// The fixtures Python and Rust share.
 pub fn shared_fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/fixtures").join(name);
     std::fs::read_to_string(path).unwrap()

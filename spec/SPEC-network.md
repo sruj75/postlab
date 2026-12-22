@@ -66,7 +66,7 @@ last byte it has. Its 60 s retry budget starts again whenever bytes arrive. Befo
 from the start of the request, so any drop after the first minute of a download failed the job. A new progress
 event, `download {done_bytes, total_bytes}`, lets the app show it.
 
-**App (small Swift edits, since 0.4 replaces it)**
+**App**
 - **Connect a friend** loses the network picker: **Copy pairing code**, and one line of state:
   "Reachable from anywhere", "Connecting…", or "No internet connection: a friend can't reach this Mac".
 - **Add host** loses the typed address and gains a **name**, because hosts were listed by address until
@@ -99,7 +99,7 @@ event, `download {done_bytes, total_bytes}`, lets the app show it.
 
 PostLab 0.2.1 says it runs on macOS 14, but its pinned `mlx==0.33.0` has no build for it, so runtime
 setup can't succeed there (resolving for macOS 14 fails, for 15 works). **0.3 requires macOS 15**:
-`LSMinimumSystemVersion`, `Package.swift` and the docs.
+`LSMinimumSystemVersion` and the docs.
 
 ## Spike first (go or no-go)
 
@@ -131,7 +131,7 @@ uv run --project python pytest python/tests -q -m relay                # real pu
 python/src/postlab/net/   endpoint.py (bind, identity, relay setting) · tunnel.py (stream ⇄ socket)
                           accept.py (host) · dial.py (renter) · code.py (pairing codes)
 python/src/postlab/link.py            the helper process
-spec/fixtures/pairing_codes.json      good and bad codes, read by Python, Swift, later Rust
+spec/fixtures/pairing_codes.json      good and bad codes, read by Python and Rust
 ```
 `net/` never imports MLX. iroh types never leave `net/`.
 

@@ -1,5 +1,3 @@
-//! Ported from SelfTestTests.swift and ChecklistTests.swift (the pirate rule is in formats.rs).
-
 mod common;
 
 use std::path::Path;

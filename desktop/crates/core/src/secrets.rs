@@ -1,5 +1,5 @@
 //! Host and renter keys: the Keychain on a Mac, one item per account under one service
-//! (SPEC-app-shell: Secrets). The Swift app's items are read as they are.
+//! (SPEC-app-shell: Secrets). 0.2's items are read as they are.
 
 use std::collections::HashMap;
 use std::fmt;

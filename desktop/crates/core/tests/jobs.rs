@@ -1,4 +1,3 @@
-//! Ported from RentJobsTests.swift, and the job parts of WindowTests.swift.
 mod common;
 
 use std::fs;
@@ -403,7 +402,7 @@ fn past_jobs_are_read_back_from_their_folders() {
     f.wait_for_end();
     let old = f.dir.join("jobs/j_old");
     resumed_job(&old);
-    // As the Swift app wrote it in 0.2: no host_id.
+    // As 0.2 wrote it: no host_id.
     let meta = r#"{"job_id":"j_old","base_model":"m","host_name":"friend","dataset_name":"pirate_toy.jsonl","steps":30,"created_at":"2026-12-21T10:00:00Z"}"#;
     fs::write(old.join("job.json"), meta).unwrap();
     fs::create_dir_all(f.dir.join("jobs/not-a-job")).unwrap();
@@ -426,7 +425,7 @@ fn past_jobs_are_read_back_from_their_folders() {
 }
 
 #[test]
-fn job_json_has_dates_the_swift_app_can_read() {
+fn job_json_keeps_its_date_format() {
     let f = setup(&[]);
     let id = f.start();
     f.wait_for_end();

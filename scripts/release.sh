@@ -79,7 +79,8 @@ npm --prefix "$REPO/desktop" ci --silent || fail "npm ci failed"
 LOGS="$(mktemp -d)"
 PIDS=() NAMES=()
 check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=("$name"); }
-check core cargo test --manifest-path "$REPO/desktop/Cargo.toml" --workspace
+# From its folder: desktop/.cargo/config.toml counts only there.
+check core env -C "$REPO/desktop" cargo test --workspace
 check interface npm --prefix "$REPO/desktop" test
 PYTESTS="$REPO/python/tests"
 check engine uv run --project "$REPO/python" pytest -q "$PYTESTS/engine"

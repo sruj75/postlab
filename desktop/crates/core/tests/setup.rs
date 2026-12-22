@@ -1,5 +1,3 @@
-//! Ported from RuntimeSetupTests.swift.
-
 mod common;
 
 use std::io;
@@ -90,7 +88,7 @@ fn a_stamp_reads_back() {
     let dir = TempDir::new();
     let path = dir.join("stamp.json");
     expected().write(&path).unwrap();
-    // The Swift app wrote the same, so updating from it doesn't set up again without need.
+    // 0.2 wrote the same, so updating from it doesn't set up again without need.
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(json, serde_json::json!({ "app_version": "0.1.0", "wheel_sha256": "abc123" }));
     assert_eq!(Stamp::read(&path), Some(expected()));

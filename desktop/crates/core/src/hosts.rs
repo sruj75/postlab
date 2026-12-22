@@ -194,7 +194,7 @@ impl HostProbe for HttpProbe {
 /// A paired host. The key isn't here: it's in the Keychain, under `key_account`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
-    /// An upper case UUID, as the Swift app made them: it names the key in the Keychain.
+    /// An upper case UUID, as 0.2 made them: it names the key in the Keychain.
     pub id: String,
     /// None for a host paired in 0.2.
     pub endpoint_id: Option<String>,

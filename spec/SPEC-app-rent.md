@@ -32,7 +32,7 @@ original model.
 - Status is refreshed every 15 seconds while Hosts or New fine-tune is showing, so a host
   that frees up appears in the form without leaving it.
 - **Remove** a host.
-- The Swift app calls only `/health` and `/info` directly, over `URLSession`. Everything
+- The app calls only `/health` and `/info` directly. Everything
   else goes through Python.
 
 **New fine-tune**
@@ -50,7 +50,7 @@ original model.
 - **Train** launches `sl_basic` through `ProcessRunner`.
 
 **Job view**
-- A live loss chart (Swift Charts line chart of `step.loss`), plus step N/M, tokens per
+- A live loss chart (`step.loss` by step), plus step N/M, tokens per
   second, and an ETA.
 - Checkpoint markers on the chart, and a "Resumed from step N" banner when it happens.
 - A log pane (collapsed by default) and a **Cancel** button. Cancel sends SIGTERM and keeps

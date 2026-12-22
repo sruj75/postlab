@@ -1,4 +1,3 @@
-//! Ported from TryItTests.swift.
 mod common;
 
 use common::*;

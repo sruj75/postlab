@@ -1,4 +1,3 @@
-//! Ported from SecretsTests.swift.
 mod common;
 
 use std::fs;
@@ -83,7 +82,7 @@ fn generated_keys_are_long_and_unique() {
 }
 
 #[test]
-fn uuids_look_like_the_swift_apps() {
+fn uuids_are_upper_case() {
     let id = keyfile::uuid();
     assert_eq!(id.split('-').map(str::len).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
     assert!(id.chars().all(|c| c == '-' || c.is_ascii_digit() || ('A'..='F').contains(&c)));

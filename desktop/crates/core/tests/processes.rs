@@ -1,4 +1,3 @@
-//! Ported from ProcessRunnerTests.swift.
 mod common;
 
 use std::thread;

@@ -1,4 +1,3 @@
-//! Ported from LinkTests.swift.
 mod common;
 
 use std::collections::BTreeSet;

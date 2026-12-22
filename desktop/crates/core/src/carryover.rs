@@ -1,5 +1,5 @@
-//! The first launch after the Swift app: settings and paired hosts, read once from its
-//! preferences. They're left as they are, so going back works. Keys stay in the Keychain.
+//! The first launch after 0.2: settings and paired hosts, read once from its
+//! preferences. Keys stay in the Keychain.
 
 use std::path::Path;
 

@@ -42,7 +42,7 @@ developer or friend, types terminal commands to run a job.
 8. **Distribution:** Developer ID signed, hardened runtime, notarized and stapled. This
    is not the App Store and the app is not sandboxed, because App Sandbox would block
    launching the Python engine. The signing identity is already installed on the dev Mac
-   ("Developer ID Application", Xcode 26.2, Swift 6.2.3).
+   ("Developer ID Application").
 9. **Apple Silicon and macOS 15 or later only** (14 before 0.3).
 
 ## Modules
@@ -52,7 +52,7 @@ developer or friend, types terminal commands to run a job.
 | `engine` | Host-side training service. Loads a base model with LoRA, keeps session state in memory, and runs `forward_backward` (cross_entropy), `optim_step` (AdamW), `sample`, `save_state` / load-from-state, and adapter export. HTTP API with key auth, one session at a time. | — |
 | `sdk` | Python client package `postlab` with Tinker-shaped clients, types and futures, plus retries on dropped connections. | `engine` (API contract) |
 | `recipes` | `sl_basic`, the "job". It runs on the renter's Mac: reads a chat or prompt/completion JSONL, tokenizes, runs the train loop through `sdk`, checkpoints, downloads the adapter, and emits JSON-lines progress (step, loss) that the app reads. | `sdk` |
-| `app-shell` | The SwiftUI app container: first-launch Python env setup with the bundled `uv`; starting, watching and stopping the `engine` and `recipes` processes; a **Self-test** page that runs a whole job on one Mac over localhost. | `engine`, `recipes` (as processes it launches) |
+| `app-shell` | The app container: first-launch Python env setup with the bundled `uv`; starting, watching and stopping the `engine` and `recipes` processes; a **Self-test** page that runs a whole job on one Mac over localhost. | `engine`, `recipes` (as processes it launches) |
 | `app-window` | How it all fits together (0.2.0): one window with a sidebar, no modes; the menu bar item as a remote for it; first launch; the quit warning. | `app-shell`, `app-host`, `app-rent` |
 | `app-host` | The **Share this Mac** page: one switch; showing the address and pairing key; guardrails (keep awake during a job, plugged-in only, memory cap); current job status. | `app-shell` |
 | `app-rent` | The **Fine-tune** pages: connect to a host (address and key, showing its chip, RAM and online status); new fine-tune (model, dataset file, steps, learning rate); live loss chart and logs; download the adapter; "Try it" chat with the base and fine-tuned models side by side. | `app-shell` |

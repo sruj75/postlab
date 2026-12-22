@@ -1,4 +1,3 @@
-//! Ported from PythonLauncherTests.swift.
 use std::path::Path;
 
 use postlab_core::launcher::{Env, Mode, PythonLauncher};
@@ -52,7 +51,7 @@ fn dev_mode_comes_from_the_environment() {
 }
 
 #[test]
-fn files_stay_where_the_swift_app_put_them() {
+fn files_stay_where_0_2_put_them() {
     let paths = AppPaths::new(Path::new("/Users/me"));
     let support = Path::new("/Users/me/Library/Application Support/PostLab");
     assert_eq!(paths.support, support);

@@ -1,4 +1,3 @@
-//! Ported from RentHostsTests.swift.
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

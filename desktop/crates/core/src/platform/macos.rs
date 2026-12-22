@@ -25,7 +25,7 @@ pub fn dirs(home: &Path) -> Dirs {
     Dirs { support: library.join("Application Support"), caches: library.join("Caches"), logs: library.join("Logs") }
 }
 
-/// Where the Swift app kept its settings.
+/// Where 0.2 kept its settings.
 pub fn old_preferences(home: &Path, bundle_id: &str) -> Option<PathBuf> {
     Some(home.join(format!("Library/Preferences/{bundle_id}.plist")))
 }

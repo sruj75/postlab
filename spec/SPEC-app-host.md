@@ -84,7 +84,7 @@ the endpoint ID in the pairing code. **New key** changes the key, never the iden
 ## Testing strategy
 
 - **Unit:**
-  - pairing codes: Swift and Python read the same good and bad ones (`spec/fixtures/pairing_codes.json`);
+  - pairing codes: Rust and Python read the same good and bad ones (`spec/fixtures/pairing_codes.json`);
   - the code is the same after a restart, and only its key changes with **New key…**;
   - reachable, connecting and offline each show from the engine's `network` lines;
   - the assertion is taken and released on session start and end events, using a fake

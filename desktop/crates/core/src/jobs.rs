@@ -51,8 +51,8 @@ impl Default for TrainSettings {
     }
 }
 
-/// `<job>/job.json`: what progress events don't say. No key, no dataset contents. The Swift app
-/// reads and writes the same file.
+/// `<job>/job.json`: what progress events don't say. No key, no dataset contents. 0.2 wrote
+/// the same file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JobMeta {
     pub job_id: String,
@@ -87,7 +87,7 @@ impl JobMeta {
     }
 }
 
-/// Now, in whole seconds of UTC: the only form the Swift app can read back.
+/// Now, in whole seconds of UTC: as 0.2 wrote it.
 pub(crate) fn whole_second() -> OffsetDateTime {
     OffsetDateTime::now_utc().replace_nanosecond(0).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }

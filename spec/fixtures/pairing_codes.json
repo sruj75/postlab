@@ -1,5 +1,5 @@
 {
- "_about": "Pairing codes (SPEC-network), read by the Python and Swift tests. 'text' is the exact form a host makes.",
+ "_about": "Pairing codes (SPEC-network), read by the Python and Rust tests. 'text' is the exact form a host makes.",
  "text": {
   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
   "id": "cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",

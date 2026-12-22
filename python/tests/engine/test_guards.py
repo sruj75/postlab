@@ -368,39 +368,3 @@ def test_every_kind_of_use_counts_as_activity(tmp_path):
     engine.session.last_used -= 3600
     c.post(f"/v1/sessions/{sid}/save_weights_for_sampler", json={"name": "x"}, headers=AUTH)
     assert engine.unload_idle(now=time.monotonic() + 60) is False
-
-
-# --- listening addresses ---
-
-
-@pytest.mark.parametrize(
-    ("addr", "is_tailscale"),
-    [
-        ("100.64.0.1", True),
-        ("100.100.100.100", True),
-        ("100.127.255.254", True),
-        ("100.128.0.1", False),
-        ("100.63.255.255", False),
-        ("10.0.0.5", False),
-        ("192.168.1.20", False),
-        ("127.0.0.1", False),
-        ("fe80::1", False),
-        ("fd7a:115c:a1e0::1", False),
-    ],
-)
-def test_tailscale_detection(addr, is_tailscale):
-    found = guards.tailscale_address(["127.0.0.1", addr])
-    assert (found == addr) is is_tailscale
-
-
-def test_listen_addresses():
-    addrs = ["127.0.0.1", "192.168.1.20", "100.101.102.103"]
-    assert guards.listen_addresses(addrs, bind_lan=False) == ["127.0.0.1", "100.101.102.103"]
-    assert guards.listen_addresses(["127.0.0.1", "192.168.1.20"], bind_lan=False) == ["127.0.0.1"]
-    assert guards.listen_addresses(addrs, bind_lan=True) == ["0.0.0.0"]
-
-
-def test_real_interface_addresses_include_localhost():
-    addrs = guards.interface_addresses()
-    assert "127.0.0.1" in addrs
-    assert all(isinstance(a, str) for a in addrs)

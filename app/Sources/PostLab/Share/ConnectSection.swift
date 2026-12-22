@@ -2,24 +2,20 @@ import AppKit
 import PostLabCore
 import SwiftUI
 
-/// Connect a friend: how they reach this Mac, then the pairing code (SPEC-app-window). The
-/// Wi-Fi choice is the engine's `--bind-lan`, stored as `host.allowLAN`.
+/// Connect a friend: whether they can reach this Mac, and the pairing code (SPEC-network).
 struct ConnectSection: View {
     let host: HostModel
-    @AppStorage(HostSettings.Key.allowLAN) private var overWiFi = false
     @State private var copied = false
     @State private var confirmingNewKey = false
 
     var body: some View {
         Section("Connect a friend") {
             VStack(alignment: .leading, spacing: 4) {
-                Picker("They reach this Mac over", selection: $overWiFi) {
-                    Text("Tailscale").tag(false)
-                    Text("This Wi-Fi network").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: overWiFi) { host.applySettings() }
-                explanation
+                if let reach = host.reach { ReachLabel(reach: reach) }
+                Text("Your friend connects by an encrypted link. If it can't be direct, it passes through a "
+                     + "relay that can't read it.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             codeRow
         }
@@ -28,38 +24,6 @@ struct ConnectSection: View {
         } message: {
             Text("Codes you've already sent stop working, and friends must pair again with a new one."
                  + (host.job == nil ? "" : " The job running now ends."))
-        }
-    }
-
-    @ViewBuilder private var explanation: some View {
-        if host.networkChangePending {
-            Label(overWiFi
-                  ? "Changes when the current job ends. Until then, friends reach this Mac over Tailscale."
-                  : "Changes when the current job ends. Until then this Mac is still open on this Wi-Fi "
-                      + "network, where the key travels unencrypted.", systemImage: "clock")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if overWiFi {
-            if host.lanAddress == nil {
-                Label("This Mac isn't on a Wi-Fi or Ethernet network right now.", systemImage: "wifi.slash")
-                    .font(.callout).foregroundStyle(.orange)
-            } else {
-                Label("Only on a network you trust: the key travels unencrypted, so anyone on it could "
-                      + "read the key and use this Mac.", systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } else if host.tailscaleAddress == nil {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Tailscale isn't connected on this Mac. Install it on both Macs and share a network, "
-                     + "or use this Wi-Fi if your friend is on it too.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 16)
-                Link("Get Tailscale", destination: URL(string: "https://tailscale.com/download")!)
-            }
-        } else {
-            Text("Private and encrypted, and works from anywhere.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -91,12 +55,28 @@ struct ConnectSection: View {
     }
 
     private var codeHint: String {
-        if let code = host.pairingCode {
-            return "For \(code.host). Send it privately, like a password: your friend pastes it in "
-                + "PostLab → Hosts → Add host."
+        if host.pairingCode != nil {
+            return "It works on any network until you make a new key. Send it privately, like a password: "
+                + "your friend pastes it in PostLab → Hosts → Add host."
         }
-        if !host.isAvailable { return "Turn on sharing to get a code." }
-        if host.port == nil { return "Starting…" }
-        return "There's no code until this Mac is on the network chosen above."
+        return host.isAvailable ? "Starting…" : "Turn on sharing to get a code."
+    }
+}
+
+private struct ReachLabel: View {
+    let reach: HostModel.Reach
+
+    var body: some View {
+        switch reach {
+        case .reachable:
+            Label { Text("Reachable from anywhere") } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+        case .connecting:
+            Label("Connecting…", systemImage: "ellipsis.circle").foregroundStyle(.secondary)
+        case .offline:
+            Label("No internet connection: a friend can't reach this Mac", systemImage: "wifi.slash")
+                .foregroundStyle(.orange)
+        }
     }
 }

@@ -15,6 +15,7 @@ func fakeCommands(env: [String: String], argsFile: URL) -> @Sendable (String, [S
     { module, args in
         let script = switch module {
         case "postlab.engine": "fake_engine.sh"
+        case "postlab.link": "fake_link.sh"
         case "postlab.recipes.chat": "fake_chat.sh"
         case "postlab.recipes.close": "fake_close.sh"
         default: "fake_recipe.sh"

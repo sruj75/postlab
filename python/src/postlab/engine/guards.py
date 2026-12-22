@@ -9,7 +9,6 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import functools
-import ipaddress
 import platform
 import re
 from collections.abc import Callable
@@ -20,7 +19,6 @@ from postlab.engine.errors import APIError
 
 MEMORY_FACTOR = 1.5  # estimated peak memory = weights size × this
 DEFAULT_CAP_FRACTION = 0.75
-TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 _MODEL = re.compile(r"mlx-community/([\w.-]+)", re.ASCII)
 _GIB = 2**30
 # Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. The app
@@ -150,72 +148,6 @@ def battery_percent() -> int | None:
             cf.CFRelease(sources)
     finally:
         cf.CFRelease(blob)
-
-
-# --- network interfaces ---
-
-
-class _SockAddr(ctypes.Structure):
-    _fields_ = [("sa_len", ctypes.c_uint8), ("sa_family", ctypes.c_uint8)]
-
-
-class _SockAddrIn(ctypes.Structure):
-    _fields_ = [
-        ("sin_len", ctypes.c_uint8),
-        ("sin_family", ctypes.c_uint8),
-        ("sin_port", ctypes.c_uint16),
-        ("sin_addr", ctypes.c_uint8 * 4),
-    ]
-
-
-class _IfAddrs(ctypes.Structure):
-    pass
-
-
-_IfAddrs._fields_ = [
-    ("ifa_next", ctypes.POINTER(_IfAddrs)),
-    ("ifa_name", ctypes.c_char_p),
-    ("ifa_flags", ctypes.c_uint),
-    ("ifa_addr", ctypes.POINTER(_SockAddr)),
-]
-_AF_INET = 2
-
-
-def interface_addresses() -> list[str]:
-    """IPv4 addresses of this Mac's interfaces (getifaddrs)."""
-    head = ctypes.POINTER(_IfAddrs)()
-    if _libc.getifaddrs(ctypes.byref(head)) != 0:
-        raise OSError(ctypes.get_errno(), "getifaddrs")
-    try:
-        out, node = [], head
-        while node:
-            addr = node.contents.ifa_addr
-            if addr and addr.contents.sa_family == _AF_INET:
-                sin = ctypes.cast(addr, ctypes.POINTER(_SockAddrIn)).contents
-                out.append(".".join(str(b) for b in sin.sin_addr))
-            node = node.contents.ifa_next
-        return out
-    finally:
-        _libc.freeifaddrs(head)
-
-
-def tailscale_address(addresses: list[str]) -> str | None:
-    for a in addresses:
-        try:
-            ip = ipaddress.ip_address(a)
-        except ValueError:
-            continue
-        if ip.version == 4 and ip in TAILSCALE_NET:
-            return a
-    return None
-
-
-def listen_addresses(addresses: list[str], bind_lan: bool) -> list[str]:
-    """Localhost plus the Tailscale address; every interface only with ``--bind-lan``."""
-    if bind_lan:
-        return ["0.0.0.0"]
-    ts = tailscale_address(addresses)
-    return ["127.0.0.1"] + ([ts] if ts else [])
 
 
 # --- models ---

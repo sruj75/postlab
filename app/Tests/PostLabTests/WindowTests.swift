@@ -53,94 +53,64 @@ func aMacThatChoseAModeSkipsTheQuestion(mode: String, section: AppSection) {
 
 // MARK: - Connect a friend
 
-@MainActor final class NetworkBox {
-    var list: [Network.Interface]
-    init(_ list: [Network.Interface]) { self.list = list }
+@MainActor @Test func theCodeStaysTheSameUntilNewKey() async throws {
+    let keys = MemoryKeys()
+    let (model, runner, _, _, _, _) = makeHost(keys: keys)
+    #expect(model.pairingCode == nil && model.reach == nil)
+    model.setAvailable(true)
+    try await waitFor("a code") { model.pairingCode != nil }
+    let code = try #require(model.pairingCode)
+    #expect(PairingCode.parse(code.text) == code && code.key == keys.stored["host-key"])
+    model.setAvailable(false)
+    try await waitFor("off") { model.status == .off }
+    #expect(model.pairingCode == nil && model.reach == nil)
+
+    // PostLab was quit and opened again.
+    let (again, runner2, _, _, _, _) = makeHost(keys: keys)
+    again.setAvailable(true)
+    try await waitFor("a code") { again.pairingCode != nil }
+    #expect(again.pairingCode == code)
+    let identity = keys.stored["host-identity"]
+    await again.newKey()
+    try await waitFor("a new code") { again.pairingCode != nil }
+    #expect(again.pairingCode?.key != code.key)
+    #expect(again.pairingCode?.endpointID == code.endpointID && keys.stored["host-identity"] == identity)
+    again.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty && runner2.runningPIDs.isEmpty }
 }
 
-private let wifi = Network.Interface(name: "en0", address: "192.168.1.5")
-private let tailscale = Network.Interface(name: "utun3", address: "100.70.1.2")
-
-@MainActor @Test func theChosenNetworkDecidesTheAddressInTheCode() async throws {
-    let settings = HostSettings(defaults: scratchDefaults())
-    let (model, runner, _, _, _, _) = makeHost(interfaces: [wifi, tailscale], settings: settings)
+@MainActor @Test func sharingSaysWhetherAFriendCanReachThisMac() async throws {
+    // The fake says online, then offline (Wi-Fi off), then online again.
+    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_WIFI": "1"], offlineAfter: .milliseconds(200))
     model.setAvailable(true)
-    try await waitFor("available") { model.status == .available }
-    #expect(model.pairingCode?.host == "100.70.1.2" && !model.pairingOverLAN)
-    settings.allowLAN = true
-    model.applySettings()
-    try await waitFor("the Wi-Fi code") { model.pairingCode?.host == "192.168.1.5" }
-    #expect(model.pairingOverLAN)
+    try await waitFor("connecting") { model.reach == .connecting }
+    try await waitFor("reachable") { model.reach == .reachable }
+    let code = model.pairingCode
+    try await waitFor("a moment's grace") { model.reach == .connecting }
+    try await waitFor("offline") { model.reach == .offline }
+    #expect(model.pairingCode == code && model.status == .available)  // the code outlives the network
+    try await waitFor("reachable again") { model.reach == .reachable }
+    #expect(model.pairingCode == code)
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
-@MainActor @Test func tailscaleArrivingWhileSharingRestartsAnIdleEngine() async throws {
-    let box = NetworkBox([wifi])
-    let (model, runner, _, _, _, _) = makeHost(network: box)
+@MainActor @Test func anEngineThatNeverGetsOnlineIsOffline() async throws {
+    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_OFFLINE": "1"], offlineAfter: .milliseconds(200))
     model.setAvailable(true)
-    try await waitFor("available") { model.status == .available }
-    #expect(model.pairingCode == nil)
-    let first = runner.runningPIDs
-    model.checkNetwork()  // nothing changed: no restart
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(runner.runningPIDs == first)
-    box.list = [wifi, tailscale]
-    model.checkNetwork()
-    try await waitFor("a code") { model.pairingCode?.host == "100.70.1.2" }
-    #expect(runner.runningPIDs != first)  // the engine binds its addresses at start
+    try await waitFor("offline") { model.reach == .offline }
+    #expect(model.pairingCode != nil)
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
-}
-
-@MainActor @Test func aNetworkChangeDuringAJobWaits() async throws {
-    let box = NetworkBox([wifi])
-    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_JOB": "1"], network: box)
-    model.setAvailable(true)
-    try await waitFor("training") { model.status == .training }
-    let pid = runner.runningPIDs
-    box.list = [tailscale]
-    model.checkNetwork()
-    try await Task.sleep(for: .milliseconds(200))
-    #expect(runner.runningPIDs == pid && model.status == .training)
-    #expect(model.pairingCode == nil)  // the engine isn't listening there yet
-    model.setAvailable(false)
-    try await waitUntil { runner.runningPIDs.isEmpty }
-}
-
-@MainActor @Test func leavingWiFiDuringAJobSaysItIsStillOpenThere() async throws {
-    let settings = HostSettings(defaults: scratchDefaults())
-    settings.allowLAN = true
-    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_JOB": "1"], interfaces: [wifi, tailscale], settings: settings)
-    model.setAvailable(true)
-    try await waitFor("training") { model.status == .training }
-    #expect(!model.networkChangePending)
-    settings.allowLAN = false
-    model.applySettings()
-    #expect(model.networkChangePending && model.pairingOverLAN)  // the engine still listens on Wi-Fi
-    settings.allowLAN = true
-    model.applySettings()
-    #expect(!model.networkChangePending)
-    settings.memoryCapPercent = 50
-    model.applySettings()
-    #expect(model.settingsPending && !model.networkChangePending)
-    model.setAvailable(false)
-    try await waitUntil { runner.runningPIDs.isEmpty }
-}
-
-@MainActor @Test func theNetworkIsKnownBeforeSharingIsOn() {
-    let (model, _, _, _, _, _) = makeHost(interfaces: [wifi, tailscale])
-    model.checkNetwork()
-    #expect(model.lanAddress == "192.168.1.5" && model.tailscaleAddress == "100.70.1.2" && model.pairingCode == nil)
 }
 
 // MARK: - Jobs that still hold their host
 
-@MainActor private func writeJob(_ jobs: JobsModel, _ id: String, host: String = "h:1", done: Bool = true,
+@MainActor private func writeJob(_ jobs: JobsModel, _ id: String, host: String? = "h1", done: Bool = true,
                                  age: TimeInterval = 60, finished: Bool = false) throws {
     let folder = jobs.jobsDirectory.appendingPathComponent(id)
     try FileManager.default.createDirectory(at: folder.appendingPathComponent("adapter"), withIntermediateDirectories: true)
-    try JobMeta(jobID: id, baseModel: "m", hostName: host, datasetName: "d", steps: 1,
+    try JobMeta(jobID: id, baseModel: "m", hostName: "Studio", hostID: host, datasetName: "d", steps: 1,
                 createdAt: Date().addingTimeInterval(-age), finishedAt: finished ? Date() : nil).write(to: folder)
     try Data("weights".utf8).write(to: folder.appendingPathComponent("adapter/adapters.safetensors"))
     let last = done
@@ -151,23 +121,23 @@ private let tailscale = Network.Interface(name: "utun3", address: "100.70.1.2")
 
 @MainActor @Test func aDoneJobHoldsItsHostUntilFinished() throws {
     let (jobs, _, _, _) = makeJobs()
-    try writeJob(jobs, "j_open", host: "a:1")
-    try writeJob(jobs, "j_finished", host: "b:1", finished: true)
-    try writeJob(jobs, "j_cancelled", host: "c:1", done: false)
-    try writeJob(jobs, "j_old", host: "d:1", age: 25 * 3600)  // the host deleted it after 24 h
+    try writeJob(jobs, "j_open", host: "a1")
+    try writeJob(jobs, "j_finished", host: "b1", finished: true)
+    try writeJob(jobs, "j_cancelled", host: "c1", done: false)
+    try writeJob(jobs, "j_old", host: "d1", age: 25 * 3600)  // the host deleted it after 24 h
     jobs.reload()
     #expect(jobs.past.filter(\.dataOnHost).map(\.id) == ["j_open"])
-    #expect(jobs.unfinishedJob(on: "a:1")?.id == "j_open")
-    #expect(jobs.unfinishedJob(on: "b:1") == nil && jobs.unfinishedJob(on: "z:1") == nil)
+    #expect(jobs.unfinishedJob(on: "a1")?.id == "j_open")
+    #expect(jobs.unfinishedJob(on: "b1") == nil && jobs.unfinishedJob(on: "z1") == nil)
 }
 
 @MainActor @Test func finishingUpdatesTheList() async throws {
     let (jobs, _, _, _) = makeJobs()
-    try writeJob(jobs, "j_open", host: tryTarget.hostName)
+    try writeJob(jobs, "j_open", host: fakeHost.endpointID)
     jobs.reload()
-    #expect(jobs.unfinishedJob(on: tryTarget.hostName) != nil)
+    #expect(jobs.unfinishedJob(on: fakeHost.endpointID) != nil)
     #expect(await jobs.finish("j_open", target: tryTarget) == .deleted)
-    #expect(jobs.unfinishedJob(on: tryTarget.hostName) == nil)
+    #expect(jobs.unfinishedJob(on: fakeHost.endpointID) == nil)
 }
 
 @MainActor @Test func savingTheAdapterCopiesIt() throws {

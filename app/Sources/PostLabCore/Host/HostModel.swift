@@ -61,6 +61,8 @@ public struct LocalEngineClient: EngineClient {
 public final class HostModel {
     public nonisolated static let port = 8790
     static let keyAccount = "host-key"
+    /// The secret half of this Mac's endpoint ID. Kept for good, so codes work on any network.
+    static let identityAccount = "host-identity"
 
     public enum Status: Equatable, Sendable {
         case off, starting, available, training
@@ -70,6 +72,9 @@ public final class HostModel {
         case lowBattery
         case error(String)
     }
+
+    /// Whether a friend can reach this Mac, while it's shared.
+    public enum Reach: Equatable, Sendable { case connecting, reachable, offline }
 
     private enum Engine: Equatable {
         case off, starting, running
@@ -124,29 +129,18 @@ public final class HostModel {
     public private(set) var settingsPending = false
     /// The engine's port once it's ready.
     public private(set) var port: Int?
-    public private(set) var tailscaleAddress: String?
-    public private(set) var lanAddress: String?
+    /// Nil while not sharing.
+    public private(set) var reach: Reach?
+    private var endpointID: String?
     /// A problem that didn't stop the engine, e.g. Stop job failing.
     public private(set) var notice: String?
     public var isAvailable: Bool { engine == .starting || engine == .running }
 
-    /// Only while the engine is up: on the Tailscale address, or, when "Allow LAN" (This Wi-Fi
-    /// network) is chosen, on the LAN address if there is one.
+    /// Only while the engine is up. It works from any network until **New key…**.
     public var pairingCode: PairingCode? {
-        guard let ip = pairingOverLAN ? lanAddress : tailscaleAddress, let port,
-              let key = currentKey else { return nil }
-        return PairingCode(host: ip, port: port, key: key)
+        guard port != nil, let endpointID, let key = currentKey else { return nil }
+        return PairingCode(endpointID: endpointID, key: key)
     }
-
-    /// The pairing code is for the plain LAN, so the key travels unencrypted.
-    public var pairingOverLAN: Bool {
-        lanAddress != nil && listensOnLAN
-    }
-
-    /// Another network was chosen during a job: until it ends, the engine listens as before.
-    public var networkChangePending: Bool { settingsPending && listensOnLAN != settings.allowLAN }
-
-    private var listensOnLAN: Bool { launchedWith?.contains("--bind-lan") == true }
 
     private let runner: ProcessRunner
     private let makeCommand: @Sendable (String, [String]) -> Command
@@ -154,10 +148,12 @@ public final class HostModel {
     private let settings: HostSettings
     private let runDirectory: URL
     private let memoryGB: Double
-    private let interfaces: () -> [Network.Interface]
     private let client: EngineClient
     private let power: PowerSource
     private let sleep: SleepBlocker
+    /// How long "Connecting…" lasts before it's called no internet: changing networks takes a moment.
+    private let offlineAfter: Duration
+    private var offlineTimer: Task<Void, Never>?
     private var currentKey: String?
     /// The settings flags the running engine got, to tell whether a change needs a restart.
     private var launchedWith: [String]?
@@ -170,19 +166,18 @@ public final class HostModel {
 
     public init(runner: ProcessRunner, makeCommand: @escaping @Sendable (String, [String]) -> Command,
                 keys: KeyStore, settings: HostSettings, runDirectory: URL, memoryGB: Double,
-                interfaces: @escaping () -> [Network.Interface] = Network.interfaces,
                 client: EngineClient = LocalEngineClient(),
-                power: PowerSource, sleep: SleepBlocker) {
+                power: PowerSource, sleep: SleepBlocker, offlineAfter: Duration = .seconds(15)) {
         self.runner = runner
         self.makeCommand = makeCommand
         self.keys = keys
         self.settings = settings
         self.runDirectory = runDirectory
         self.memoryGB = memoryGB
-        self.interfaces = interfaces
         self.client = client
         self.power = power
         self.sleep = sleep
+        self.offlineAfter = offlineAfter
         powerState = power.state
         batteryPercent = power.batteryPercent
         power.watch { [weak self] state in self?.powerChanged(state) }
@@ -259,23 +254,6 @@ public final class HostModel {
         Task { await endSession(job.sessionID, reason: reason) }
     }
 
-    /// Called every few seconds while Share this Mac shows. The engine binds the Tailscale
-    /// address at start, so a new one needs a restart; during a job that waits for a later check.
-    public func checkNetwork() {
-        guard engine != .starting else { return }
-        if engine == .running, !listensOnLAN, Network.tailscaleAddress(in: interfaces()) != tailscaleAddress {
-            if job == nil { restart() }
-            return
-        }
-        refreshAddress()
-    }
-
-    private func refreshAddress() {
-        let list = interfaces()
-        tailscaleAddress = Network.tailscaleAddress(in: list)
-        lanAddress = Network.lanAddress(in: list)
-    }
-
     /// The memory cap handed to the engine, in GB.
     public var memoryCapGB: Double { (memoryGB * Double(settings.memoryCapPercent) / 100 * 10).rounded() / 10 }
 
@@ -297,15 +275,17 @@ public final class HostModel {
         let gen = generation
         job = nil
         port = nil
+        forgetNetwork()
         notice = nil
         settingsPending = false
         engine = .starting
-        refreshAddress()
         let key: String
-        let keyFile: URL
+        let keyFile: URL, identityFile: URL
         do {
-            key = try loadOrCreateKey()
+            key = try loadOrCreate(Self.keyAccount)
+            let identity = try loadOrCreate(Self.identityAccount)
             keyFile = try KeyFile.write(key, in: runDirectory)
+            identityFile = try KeyFile.write(identity, in: runDirectory)
         } catch {
             engine = .error("Couldn't prepare the host key: \(error.localizedDescription)")
             return
@@ -313,8 +293,8 @@ public final class HostModel {
         currentKey = key
         let flags = engineArguments()
         launchedWith = flags
-        var command = makeCommand("postlab.engine", ["--key-file", keyFile.path] + flags)
-        command.deleteAfterExit.append(keyFile)
+        var command = makeCommand("postlab.engine", ["--key-file", keyFile.path, "--identity-file", identityFile.path] + flags)
+        command.deleteAfterExit += [keyFile, identityFile]
         let lines = runner.lines(command) { [weak self] pid in
             MainActor.assumeIsolated { self?.enginePID = pid }
         }
@@ -356,6 +336,7 @@ public final class HostModel {
         launchedWith = nil
         job = nil
         port = nil
+        forgetNetwork()
         engine = .off
     }
 
@@ -375,14 +356,19 @@ public final class HostModel {
         launchedWith = nil
         job = nil
         port = nil
+        forgetNetwork()
         engine = .error(message)
     }
 
     private func apply(_ event: EngineEvent) {
         switch event {
-        case .ready(let p, _):
+        case .ready(let p):
             port = p
             engine = .running
+            setOnline(false)  // until the engine says otherwise
+        case .network(let id, let online):
+            endpointID = id
+            setOnline(online)
         case .sessionStarted(let session, let model):
             job = Job(sessionID: session, baseModel: model, startedAt: Date())
             notice = nil
@@ -404,14 +390,37 @@ public final class HostModel {
     private func engineArguments() -> [String] {
         var args = ["--port", String(Self.port), "--max-model-gb", String(format: "%.1f", memoryCapGB)]
         if settings.onlyOnPower { args.append("--only-on-power") }
-        if settings.allowLAN { args.append("--bind-lan") }
         return args
     }
 
-    private func loadOrCreateKey() throws -> String {
-        if let key = try keys.get(Self.keyAccount), !key.isEmpty { return key }
-        let key = KeyFile.generate()
-        try keys.set(key, for: Self.keyAccount)
-        return key
+    private func loadOrCreate(_ account: String) throws -> String {
+        if let secret = try keys.get(account), !secret.isEmpty { return secret }
+        let secret = KeyFile.generate()
+        try keys.set(secret, for: account)
+        return secret
+    }
+
+    private func setOnline(_ online: Bool) {
+        guard !online else {
+            offlineTimer?.cancel()
+            offlineTimer = nil
+            reach = .reachable
+            return
+        }
+        guard reach != .offline, offlineTimer == nil else { return }
+        reach = .connecting
+        offlineTimer = Task { [weak self, offlineAfter] in
+            try? await Task.sleep(for: offlineAfter)
+            guard !Task.isCancelled, let self else { return }
+            self.reach = .offline
+            self.offlineTimer = nil
+        }
+    }
+
+    private func forgetNetwork() {
+        offlineTimer?.cancel()
+        offlineTimer = nil
+        reach = nil
+        endpointID = nil
     }
 }

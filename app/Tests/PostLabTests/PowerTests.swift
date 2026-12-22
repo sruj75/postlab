@@ -212,12 +212,12 @@ private func waitForStops(_ client: FakeEngineClient) async throws {
     let (model, runner, _, _, _, argsFile) = makeHost(settings: settings)
     model.setAvailable(true)
     try await waitFor("available") { model.status == .available }
-    settings.allowLAN = true
+    settings.onlyOnPower = false
     settings.memoryCapPercent = 50
     model.applySettings()
-    try await waitFor("restarted with --bind-lan") {
+    try await waitFor("restarted with the new settings") {
         let args = (try? String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine"), encoding: .utf8)) ?? ""
-        return args.contains("--bind-lan") && args.contains("--max-model-gb 8.0")
+        return !args.contains("--only-on-power") && args.contains("--max-model-gb 8.0")
     }
     try await waitFor("available") { model.status == .available }
     #expect(runner.runningPIDs.count == 1)
@@ -231,12 +231,12 @@ private func waitForStops(_ client: FakeEngineClient) async throws {
         env: ["FAKE_ENGINE_JOB": "1", "FAKE_ENGINE_JOB_END": "1"], settings: settings)
     model.setAvailable(true)
     try await waitFor("training") { model.status == .training }
-    settings.allowLAN = true
+    settings.memoryCapPercent = 50
     model.applySettings()
     #expect(model.settingsPending)
     let args = { (try? String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine"), encoding: .utf8)) ?? "" }
-    #expect(!args().contains("--bind-lan"))  // the renter's job isn't cut short
-    try await waitFor("restarted after the job") { args().contains("--bind-lan") }
+    #expect(!args().contains("--max-model-gb 8.0"))  // the renter's job isn't cut short
+    try await waitFor("restarted after the job") { args().contains("--max-model-gb 8.0") }
     #expect(await client.calls().isEmpty)
     try await waitFor("pending cleared") { !model.settingsPending }
     model.setAvailable(false)
@@ -251,8 +251,8 @@ private func waitForStops(_ client: FakeEngineClient) async throws {
     try await waitFor("training") { model.status == .training }
     let pids = runner.runningPIDs
     model.applySettings()
-    settings.allowLAN = true
-    settings.allowLAN = false  // changed and changed back
+    settings.memoryCapPercent = 50
+    settings.memoryCapPercent = 75  // changed and changed back
     model.applySettings()
     #expect(!model.settingsPending)
     try await Task.sleep(for: .milliseconds(200))

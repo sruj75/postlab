@@ -57,16 +57,16 @@ Range requests on `GET /weights/archive`; the SDK continues from the last byte. 
 
 ### N7: Codes and hosts
 New `PairingCode`; hosts saved by endpoint ID with a name; jobs remember the endpoint ID.
-- [ ] Swift passes the same fixture as Python
-- [ ] A 0.2 host stays listed as "Pair again", and its key isn't lost
-- [ ] Hosts can be named and renamed; the typed address is gone
+- [x] Swift passes the same fixture as Python
+- [x] A 0.2 host stays listed as "Pair again", and its key isn't lost
+- [x] Hosts can be named and renamed; the typed address is gone
 **Verify:** `swift test`. **Deps:** N2. **Files:** 5. **Size:** M
 
 ### N8: Sharing over iroh
 Identity in the Keychain, passed as a key file. **Connect a friend** without the network picker.
 - [ ] The copied code works after a restart and after changing networks; New key… ends it
 - [ ] "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
-- [ ] `allowLAN`, `Network.swift`, `--bind-lan` and Tailscale detection are deleted
+- [x] `allowLAN`, `Network.swift`, `--bind-lan` and Tailscale detection are deleted
 **Verify:** `swift test`, then by hand. **Deps:** N4, N7. **Files:** 6. **Size:** M
 
 ### N9: Renting over iroh

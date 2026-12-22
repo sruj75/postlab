@@ -135,23 +135,15 @@ def test_flags_reach_the_engine_and_binding_is_local(tmp_path):
     proc = start_engine(write_key(tmp_path), "--max-model-gb", "3.5", "--only-on-power")
     try:
         ready = read_ready(proc)
-        assert ready["addresses"][0] == "127.0.0.1"
-        assert "0.0.0.0" not in ready["addresses"]
-        assert all(a == "127.0.0.1" or a.startswith("100.") for a in ready["addresses"])
+        assert ready["addresses"] == ["127.0.0.1"]
+        # Nothing else on this port: only the tunnel reaches it from outside.
+        lsof = ["/usr/sbin/lsof", "-nP", "-a", "-p", str(ready["pid"]), "-iTCP", "-sTCP:LISTEN"]
+        found = subprocess.run([*lsof, "-Fn"], capture_output=True, text=True).stdout
+        listening = [line[1:] for line in found.splitlines() if line.startswith("n")]
+        assert listening == [f"127.0.0.1:{ready['port']}"]
         base = f"http://127.0.0.1:{ready['port']}"
         info = httpx.get(f"{base}/v1/info", headers={"Authorization": f"Bearer {KEY}"}).json()
         assert info["max_model_gb"] == 3.5
-    finally:
-        proc.terminate()
-        proc.wait(10)
-
-
-def test_bind_lan_listens_on_every_interface(tmp_path):
-    proc = start_engine(write_key(tmp_path), "--bind-lan")
-    try:
-        ready = read_ready(proc)
-        assert ready["addresses"] == ["0.0.0.0"]
-        assert httpx.get(f"http://127.0.0.1:{ready['port']}/v1/health").status_code == 200
     finally:
         proc.terminate()
         proc.wait(10)

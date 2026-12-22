@@ -16,12 +16,6 @@ struct ShareView: View {
             ThisMacSection(state: state)
         }
         .formStyle(.grouped)
-        .task {
-            while !Task.isCancelled {
-                host.checkNetwork()
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
         .confirmationDialog("Stop sharing this Mac?", isPresented: $state.confirmingStopSharing) {
             Button("Stop sharing", role: .destructive) { host.setAvailable(false) }
         } message: {

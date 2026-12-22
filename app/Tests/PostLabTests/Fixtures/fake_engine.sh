@@ -4,6 +4,7 @@
 # FAKE_ENGINE_JOB=1 then runs a 2-step job: session_started, 2× train_step.
 # FAKE_ENGINE_JOB_END=1 also ends that session afterwards (after FAKE_ENGINE_JOB_END_DELAY s, default 0.2).
 # FAKE_ENGINE_JOB_CRASH=1 crashes mid-job instead.
+# FAKE_ENGINE_OFFLINE=1 never gets online; FAKE_ENGINE_WIFI=1 loses the network for a second.
 # FAKE_ENGINE_DIE=1 exits with code 3 after becoming ready (a crash).
 if [ "$FAKE_ENGINE_FAIL" = "1" ]; then
   printf 'Traceback (most recent call last):\n  File "/x/postlab/engine/__main__.py", line 9\n' >&2
@@ -13,11 +14,17 @@ echo "$@" > "$FAKE_ARGS_FILE.engine"
 PORT=4321
 while [ $# -gt 0 ]; do
   [ "$1" = "--key-file" ] && cat "$2" > "$FAKE_ARGS_FILE.engine-key"
+  [ "$1" = "--identity-file" ] && IDENTITY=$(cat "$2") && printf %s "$IDENTITY" > "$FAKE_ARGS_FILE.engine-identity"
   [ "$1" = "--port" ] && [ "$2" != "0" ] && PORT="$2"
   shift
 done
 echo '{"event":"request","method":"GET","route":"/v1/health","status":200,"ms":1.0}'
 echo '{"event":"engine_ready","port":'"$PORT"',"version":"0.1.0","pid":1,"addresses":["127.0.0.1"]}'
+network() { echo '{"event":"network","endpoint_id":"'"$ID"'","online":'"$1"',"relay":null,"addresses":[]}'; }
+ID=$(printf %s "$IDENTITY" | shasum -a 256 | cut -c1-64)
+if [ "$FAKE_ENGINE_WIFI" = "1" ]; then
+  sleep 0.1; network true; sleep 0.3; network false; sleep 0.6; network true
+elif [ "$FAKE_ENGINE_OFFLINE" = "1" ]; then network false; else network true; fi
 if [ "$FAKE_ENGINE_DIE" = "1" ]; then sleep 0.2; echo "Segmentation fault" >&2; exit 3; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1

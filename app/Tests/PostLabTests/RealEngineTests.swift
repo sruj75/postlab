@@ -21,17 +21,17 @@ let pythonProject = URL(fileURLWithPath: #filePath)
     let (ports, got) = AsyncStream<Int>.makeStream()
     let engine = Task {
         for try await line in runner.lines(cmd) {
-            if case .ready(let port, _) = EngineEvent.parse(line) { got.yield(port) }
+            if case .ready(let port) = EngineEvent.parse(line) { got.yield(port) }
         }
     }
     var it = ports.makeAsyncIterator()
     let port = try #require(await it.next())
 
     let probe = HTTPHostProbe()
-    let good = PairingCode(host: "127.0.0.1", port: port, key: key)
+    let good = HostConnection(endpointID: String(repeating: "f", count: 64), port: port, key: key)
     guard case .online(let info) = await probe.status(of: good) else { Issue.record("not online"); return }
     #expect(info.chip.hasPrefix("Apple") && !info.busy && info.maxModelGB > 0)
-    let wrong = PairingCode(host: "127.0.0.1", port: port, key: KeyFile.generate())
+    let wrong = HostConnection(endpointID: String(repeating: "f", count: 64), port: port, key: KeyFile.generate())
     #expect(await probe.status(of: wrong) == .badKey)
 
     // Stop job's request is understood: an unknown session is a 404, which counts as done.
@@ -55,13 +55,13 @@ func jobTryItAndFinishAgainstTheRealEngine() async throws {
     let (ports, got) = AsyncStream<Int>.makeStream()
     let engine = Task {
         for try await line in runner.lines(cmd) {
-            if case .ready(let port, _) = EngineEvent.parse(line) { got.yield(port) }
+            if case .ready(let port) = EngineEvent.parse(line) { got.yield(port) }
         }
     }
     defer { engine.cancel() }
     var it = ports.makeAsyncIterator()
     let port = try #require(await it.next())
-    let host = PairingCode(host: "127.0.0.1", port: port, key: key)
+    let host = HostConnection(endpointID: String(repeating: "f", count: 64), port: port, key: key)
 
     func eventually(_ what: String, seconds: Int, _ ok: () -> Bool) async throws {
         for _ in 0..<(seconds * 10) where !ok() { try await Task.sleep(for: .milliseconds(100)) }
@@ -72,11 +72,11 @@ func jobTryItAndFinishAgainstTheRealEngine() async throws {
                          jobsDirectory: dir.appendingPathComponent("jobs"), runDirectory: dir.appendingPathComponent("run"))
     let model = ModelSuggestion.all[0].id
     let job = try #require(try jobs.start(JobRequest(
-        host: host, hostName: "127.0.0.1:\(port)", baseModel: model,
+        host: host, hostName: "This Mac", baseModel: model,
         dataset: pythonProject.appendingPathComponent("src/postlab/recipes/data/pirate_toy.jsonl"), steps: 2)))
     try await eventually("the job", seconds: 300) { !job.isRunning }
     let done = try #require(job.done, "\(job.phase)")
-    let target = TryItTarget(host: host, hostName: "127.0.0.1:\(port)", baseModel: model,
+    let target = TryItTarget(host: host, hostName: "This Mac", baseModel: model,
                              sessionID: try #require(done.sessionId), samplerPath: try #require(done.samplerPath))
 
     let chat = jobs.makeTryIt(target)

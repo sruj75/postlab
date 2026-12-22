@@ -24,7 +24,8 @@ final class AppState {
     let setup: Result<RuntimeSetupModel, SetupUnavailable>?
     let selfTest: SelfTestModel  // creating it launches nothing
     let host: HostModel  // nor this: the engine starts only when Share this Mac is on
-    let hosts = HostsModel(keys: Keychain())
+    let hosts = HostsModel(keys: Keychain(), links: LinkModel(
+        runner: AppEnvironment.runner, makeCommand: AppEnvironment.makeCommand))
     let jobs = JobsModel(runner: AppEnvironment.runner, makeCommand: AppEnvironment.makeCommand,
                          jobsDirectory: AppPaths.rentJobs, runDirectory: AppPaths.run)
     let draft = NewJobDraft()
@@ -85,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AppState.shared.hosts.disconnect()
         AppEnvironment.runner.stopAll(waitingUpTo: 2)
     }
 
@@ -101,6 +103,9 @@ struct PostLabApp: App {
         Window("PostLab", id: MainWindow.id) {
             RootView(state: state).frame(minWidth: 760, minHeight: 520)
                 .onAppear { MainWindow.bringToFront() }
+                .onChange(of: state.runtimeReady, initial: true) { _, ready in
+                    if ready { state.hosts.connect() }
+                }
         }
         .defaultSize(width: 900, height: 680)
         .commands { PageCommands(state: state) }

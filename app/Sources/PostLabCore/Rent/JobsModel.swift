@@ -3,7 +3,7 @@ import Observation
 
 /// What New fine-tune asks for (SPEC-app-rent).
 public struct JobRequest: Equatable, Sendable {
-    public var host: PairingCode
+    public var host: HostConnection
     public var hostName: String
     public var baseModel: String
     public var dataset: URL
@@ -12,7 +12,7 @@ public struct JobRequest: Equatable, Sendable {
     public var learningRate = 1e-4
     public var rank = 32
 
-    public init(host: PairingCode, hostName: String, baseModel: String, dataset: URL, steps: Int,
+    public init(host: HostConnection, hostName: String, baseModel: String, dataset: URL, steps: Int,
                 batchSize: Int = 4, learningRate: Double = 1e-4, rank: Int = 32) {
         self.host = host
         self.hostName = hostName
@@ -30,17 +30,20 @@ public struct JobMeta: Codable, Equatable, Sendable {
     public let jobID: String
     public let baseModel: String
     public let hostName: String
+    /// The host's endpoint ID: its name can change, and its localhost port does. Nil from 0.2.
+    public let hostID: String?
     public let datasetName: String
     public let steps: Int
     public let createdAt: Date
     /// When Finish deleted this job's data on the host (nil: still there, or expired).
     public var finishedAt: Date?
 
-    public init(jobID: String, baseModel: String, hostName: String, datasetName: String, steps: Int,
-                createdAt: Date, finishedAt: Date? = nil) {
+    public init(jobID: String, baseModel: String, hostName: String, hostID: String? = nil,
+                datasetName: String, steps: Int, createdAt: Date, finishedAt: Date? = nil) {
         self.jobID = jobID
         self.baseModel = baseModel
         self.hostName = hostName
+        self.hostID = hostID
         self.datasetName = datasetName
         self.steps = steps
         self.createdAt = createdAt
@@ -48,7 +51,7 @@ public struct JobMeta: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case jobID = "job_id", baseModel = "base_model", hostName = "host_name"
+        case jobID = "job_id", baseModel = "base_model", hostName = "host_name", hostID = "host_id"
         case datasetName = "dataset_name", steps, createdAt = "created_at", finishedAt = "finished_at"
     }
 
@@ -75,6 +78,7 @@ public struct JobSummary: Identifiable, Equatable, Sendable {
     public let folder: URL
     public let createdAt: Date
     public let hostName: String
+    public let hostID: String?
     public let baseModel: String
     public let status: String
     public let finalLoss: Double?
@@ -158,7 +162,7 @@ public final class JobsModel {
         let folder = jobsDirectory.appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JobMeta(jobID: id, baseModel: request.baseModel, hostName: request.hostName,
-                    datasetName: request.dataset.lastPathComponent, steps: request.steps, createdAt: Date())
+                    hostID: request.host.endpointID, datasetName: request.dataset.lastPathComponent, steps: request.steps, createdAt: Date())
             .write(to: folder)
         let keyFile = try KeyFile.write(request.host.key, in: runDirectory)
         var command = makeCommand("postlab.recipes.sl_basic", [
@@ -252,7 +256,8 @@ public final class JobsModel {
                 ?? (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             return JobSummary(
                 id: folder.lastPathComponent, folder: folder, createdAt: created,
-                hostName: meta?.hostName ?? job.host?.chip ?? "?", baseModel: meta?.baseModel ?? "?",
+                hostName: meta?.hostName ?? job.host?.chip ?? "?", hostID: meta?.hostID,
+                baseModel: meta?.baseModel ?? "?",
                 status: running ? "Running" : Self.statusText(job.phase), finalLoss: job.done?.finalLoss,
                 dataOnHost: job.phase == .done && job.done?.sessionId != nil && meta != nil
                     && meta?.finishedAt == nil && created > Date().addingTimeInterval(-Self.hostKeepsFor))
@@ -261,7 +266,9 @@ public final class JobsModel {
     }
 
     /// Our latest done but unfinished job there: likely why a busy host is busy.
-    public func unfinishedJob(on host: String) -> JobSummary? { past.first { $0.dataOnHost && $0.hostName == host } }
+    public func unfinishedJob(on hostID: String?) -> JobSummary? {
+        hostID == nil ? nil : past.first { $0.dataOnHost && $0.hostID == hostID }
+    }
 
     public struct NotAnAdapter: LocalizedError {
         let name: String

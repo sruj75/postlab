@@ -63,14 +63,8 @@ struct StatusMenu: View {
             }
         }
         if host.isAvailable {
-            if let code = host.pairingCode {
-                Button("Copy pairing code") { Pasteboard.copy(code.text) }
-            } else if host.port != nil {
-                Button("Set up a connection…") {
-                    state.section = .share
-                    openMainWindow()
-                }
-            }
+            Button("Copy pairing code") { if let code = host.pairingCode { Pasteboard.copy(code.text) } }
+                .disabled(host.pairingCode == nil)
         }
         Divider()
         Button("Open PostLab") { openMainWindow() }

@@ -30,8 +30,7 @@ struct HostDataSection: View {
                     if finishing { ProgressView().controlSize(.small) }
                 }
             } else if done.sessionId != nil {
-                Label("To try it or finish, pair with \(hostName) again in Hosts.", systemImage: "key.slash")
-                    .foregroundStyle(.secondary)
+                Label(whyNot, systemImage: "key.slash").foregroundStyle(.secondary)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -49,21 +48,32 @@ struct HostDataSection: View {
         }
     }
 
-    private var hostName: String { jobs.meta(for: id)?.hostName ?? "the host" }
+    private var host: SavedHost? { jobs.meta(for: id)?.hostID.flatMap(hosts.host(withEndpointID:)) }
 
-    /// Needs the job's session and the host's key (from Hosts, by address).
+    /// As it's called now, or as it was when the job ran.
+    private var hostName: String { host?.displayName ?? jobs.meta(for: id)?.hostName ?? "the host" }
+
+    private var whyNot: String {
+        if jobs.meta(for: id)?.hostID == nil {
+            return "This job was made with an older PostLab, so it can't be tried or finished here. Its data on "
+                + "the host deletes itself within 24 hours. The adapter on this Mac stays."
+        }
+        return host == nil ? "To try it or finish, pair with \(hostName) again in Hosts."
+            : "Connecting to \(hostName)…"
+    }
+
+    /// Needs the job's session and a way to its host (from Hosts, by endpoint ID).
     private var target: TryItTarget? {
         guard let sessionID = done.sessionId, let samplerPath = done.samplerPath,
               let meta = jobs.meta(for: id),
-              let host = hosts.hosts.first(where: { $0.address == meta.hostName }),
-              let code = hosts.code(for: host.id) else { return nil }
-        return TryItTarget(host: code, hostName: meta.hostName, baseModel: meta.baseModel,
+              let host, let connection = hosts.connection(to: host.id) else { return nil }
+        return TryItTarget(host: connection, hostName: hostName, baseModel: meta.baseModel,
                            sessionID: sessionID, samplerPath: samplerPath)
     }
 
     private func finish() async {
         guard let target else {
-            problem = "Couldn't finish: \(hostName) isn't paired any more. Pair with it again in Hosts."
+            problem = "Couldn't finish: \(hostName) can't be reached right now. See Hosts for why."
             return
         }
         tryIt?.stop()

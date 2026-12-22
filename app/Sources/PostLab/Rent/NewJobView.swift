@@ -111,7 +111,7 @@ struct NewJobView: View {
             if case .success(let url) = result { draft.choose(url) }
         }
         .task(id: checkKey) { await runCheck() }
-        .task {
+        .task(id: hosts.linkedCount) {
             // Same 15 s poll as Hosts, so a host that frees up appears without leaving the form.
             jobs.reload()
             while !Task.isCancelled {
@@ -141,9 +141,9 @@ struct NewJobView: View {
                 }
                 ForEach(hosts.hosts.filter { h in !hosts.availableHosts.contains(h) }) { h in
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(h.address, value: (hosts.status(of: h.id) ?? .checking).label)
+                        LabeledContent(h.displayName, value: (hosts.status(of: h.id) ?? .checking).label)
                             .foregroundStyle(.secondary)
-                        if hosts.status(of: h.id)?.isBusy == true, let job = jobs.unfinishedJob(on: h.address) {
+                        if hosts.status(of: h.id)?.isBusy == true, let job = jobs.unfinishedJob(on: h.endpointID) {
                             UnfinishedJobNote(job: job) { state.open(job: $0) }
                         }
                     }
@@ -174,8 +174,9 @@ struct NewJobView: View {
     }
 
     private func hostLabel(_ h: SavedHost) -> String {
-        guard case .online(let i) = hosts.status(of: h.id) else { return h.address }
-        return "\(h.address) · \(i.chip), \(Int(i.memoryGB.rounded())) GB"
+        guard case .online(let i) = hosts.status(of: h.id) else { return h.displayName }
+        let specs = "\(i.chip), \(Int(i.memoryGB.rounded())) GB"
+        return h.displayName.hasPrefix(specs) ? h.displayName : "\(h.displayName) · \(specs)"
     }
 
     private func runCheck() async {
@@ -194,13 +195,13 @@ struct NewJobView: View {
 
     private func train() {
         problem = nil
-        guard let hostID = draft.hostID, let code = hosts.code(for: hostID), let dataset = draft.dataset,
+        guard let hostID = draft.hostID, let connection = hosts.connection(to: hostID), let dataset = draft.dataset,
               let host = hosts.hosts.first(where: { $0.id == hostID }) else {
-            problem = "That host has no key any more. Pair with it again in Hosts."
+            problem = "Can't connect to that host right now. See Hosts for why."
             return
         }
         do {
-            let request = JobRequest(host: code, hostName: host.address, baseModel: draft.baseModel, dataset: dataset,
+            let request = JobRequest(host: connection, hostName: host.displayName, baseModel: draft.baseModel, dataset: dataset,
                                      steps: draft.steps, batchSize: draft.batchSize,
                                      learningRate: draft.learningRate, rank: draft.rank)
             if let job = try jobs.start(request) { state.open(job: job.id) } else { problem = "A job is already running." }

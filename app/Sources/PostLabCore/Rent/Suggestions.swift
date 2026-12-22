@@ -30,7 +30,7 @@ public enum ErrorText {
         case "stopped_by_host": "The host's owner stopped this job."
         case "busy": "The host is busy with another job. Try again when it's free."
         case "unauthorized": "The host didn't accept the key. Ask for a new pairing code."
-        case "unavailable": "Can't reach the host. Check that it's on and connected to Tailscale."
+        case "unavailable": "Can't reach the host. Check that it's awake, online and sharing."
         case "session_not_found": "The host no longer has this job (it may have restarted). Start it again."
         case "checkpoint_not_found": "The host no longer has that checkpoint. Start the job again."
         case "nothing_to_resume": "There's no checkpoint to continue from. Start the job again."

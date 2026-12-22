@@ -7,7 +7,6 @@ public final class HostSettings: @unchecked Sendable {  // UserDefaults is threa
     public enum Key {
         public static let cap = "host.memoryCapPercent"
         public static let onlyOnPower = "host.onlyOnPower"
-        public static let allowLAN = "host.allowLAN"
         static let lidNoticeShown = "host.lidNoticeShown"
     }
 
@@ -15,7 +14,7 @@ public final class HostSettings: @unchecked Sendable {  // UserDefaults is threa
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        defaults.register(defaults: [Key.cap: 75, Key.onlyOnPower: true, Key.allowLAN: false])
+        defaults.register(defaults: [Key.cap: 75, Key.onlyOnPower: true])
     }
 
     public var memoryCapPercent: Int {
@@ -25,10 +24,6 @@ public final class HostSettings: @unchecked Sendable {  // UserDefaults is threa
     public var onlyOnPower: Bool {
         get { defaults.bool(forKey: Key.onlyOnPower) }
         set { defaults.set(newValue, forKey: Key.onlyOnPower) }
-    }
-    public var allowLAN: Bool {
-        get { defaults.bool(forKey: Key.allowLAN) }
-        set { defaults.set(newValue, forKey: Key.allowLAN) }
     }
     public var lidNoticeShown: Bool {
         get { defaults.bool(forKey: Key.lidNoticeShown) }

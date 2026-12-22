@@ -3,13 +3,13 @@ import Observation
 
 /// What Try it and Finish need about a finished job: where its session is, and the key.
 public struct TryItTarget: Equatable, Sendable {
-    public let host: PairingCode
+    public let host: HostConnection
     public let hostName: String
     public let baseModel: String
     public let sessionID: String
     public let samplerPath: String
 
-    public init(host: PairingCode, hostName: String, baseModel: String, sessionID: String, samplerPath: String) {
+    public init(host: HostConnection, hostName: String, baseModel: String, sessionID: String, samplerPath: String) {
         self.host = host
         self.hostName = hostName
         self.baseModel = baseModel

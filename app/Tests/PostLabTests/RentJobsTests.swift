@@ -145,7 +145,7 @@ let started10 = #"{"event":"started","job_id":"j_x","steps":10,"examples":5}"#
 
 // MARK: - Running jobs (fake recipe)
 
-let fakeHost = PairingCode(host: "100.64.0.1", port: 8790, key: "renter-key-0123456789abcdef")
+let fakeHost = HostConnection(endpointID: String(repeating: "f", count: 64), port: 50_001, key: "renter-key-0123456789abcdef")
 
 @MainActor
 func makeJobs(env: [String: String] = [:], cancelGrace: Duration = .seconds(5))
@@ -160,7 +160,7 @@ func makeJobs(env: [String: String] = [:], cancelGrace: Duration = .seconds(5))
 }
 
 func request(_ dataset: String = "/data/pirate_toy.jsonl") -> JobRequest {
-    JobRequest(host: fakeHost, hostName: "100.64.0.1:8790", baseModel: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    JobRequest(host: fakeHost, hostName: "Studio", baseModel: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
                dataset: URL(fileURLWithPath: dataset), steps: 3)
 }
 
@@ -170,13 +170,16 @@ func request(_ dataset: String = "/data/pirate_toy.jsonl") -> JobRequest {
     try await waitFor("done") { job.phase == .done }
     let args = try String(contentsOf: argsFile, encoding: .utf8)
     let folder = dir.appendingPathComponent("jobs/\(job.id)")
-    for part in ["--host http://100.64.0.1:8790", "--data /data/pirate_toy.jsonl",
+    for part in ["--host http://127.0.0.1:50001", "--data /data/pirate_toy.jsonl",
                  "--base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit", "--steps 3",
                  "--batch-size 4", "--lr 0.0001", "--rank 32", "--out \(folder.path)", "--job-id \(job.id)"] {
         #expect(args.contains(part), "missing \(part)")
     }
     #expect(!args.contains("--close-at-end"))  // Try it needs the session; Finish ends it
     #expect(!args.contains(fakeHost.key))
+    // job.json says which host by its ID, so Try it and Finish find it after a rename or a restart.
+    #expect(JobMeta.read(from: folder)?.hostID == fakeHost.endpointID)
+    #expect(jobs.past.first?.hostID == fakeHost.endpointID)
     #expect(try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".recipe-key"), encoding: .utf8) == fakeHost.key)
     try await waitUntil { runner.runningPIDs.isEmpty }
     let run = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("run").path)

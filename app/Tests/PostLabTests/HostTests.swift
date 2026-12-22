@@ -2,70 +2,22 @@ import Foundation
 import Testing
 @testable import PostLabCore
 
-// MARK: - Pairing code (made by Host, parsed by Rent)
-
-@Test func pairingCodeRoundTrips() throws {
-    let code = PairingCode(host: "100.101.102.103", port: 8790, key: "AbC-_0123456789xyzXYZ")
-    #expect(code.text == "postlab://pair?h=100.101.102.103:8790&k=AbC-_0123456789xyzXYZ")
-    #expect(PairingCode.parse(code.text) == code)
-    #expect(PairingCode.parse("  \(code.text)\n") == code)  // pasted with whitespace
-    #expect(code.baseURL.absoluteString == "http://100.101.102.103:8790")
-}
+// MARK: - Pairing code (more in RentHostsTests)
 
 @Test func aRealGeneratedKeyRoundTrips() {
-    let code = PairingCode(host: "100.64.0.1", port: 8790, key: KeyFile.generate())
+    let code = PairingCode(endpointID: String(repeating: "0a", count: 32), key: KeyFile.generate())
     #expect(PairingCode.parse(code.text) == code)
-}
-
-@Test(arguments: [
-    "", "hello", "http://pair?h=1.2.3.4:8790&k=0123456789abcdef",
-    "postlab://other?h=1.2.3.4:8790&k=0123456789abcdef",
-    "postlab://pair?k=0123456789abcdef",
-    "postlab://pair?h=1.2.3.4&k=0123456789abcdef",
-    "postlab://pair?h=1.2.3.4:0&k=0123456789abcdef",
-    "postlab://pair?h=1.2.3.4:70000&k=0123456789abcdef",
-    "postlab://pair?h=1.2.3.4:8790",
-    "postlab://pair?h=1.2.3.4:8790&k=short",
-    "postlab://pair?h=1.2.3.4:8790&k=has space in it 1234",
-    "postlab://pair?h=1.2.3.4:8790&k=0123456789abcdef%0Aextra",
-    "postlab://pair?h=bad host:8790&k=0123456789abcdef",
-    "postlab://pair?h=1.2.3.4:8790&k=0123456789abcdef&h=5.6.7.8:1",
-])
-func badPairingCodesAreRejected(_ text: String) {
-    #expect(PairingCode.parse(text) == nil)
-}
-
-// MARK: - Interfaces
-
-@Test(arguments: [
-    ("100.64.0.1", true), ("100.127.255.254", true), ("100.101.102.103", true),
-    ("100.128.0.1", false), ("100.63.255.255", false), ("192.168.1.5", false),
-    ("10.0.0.1", false), ("127.0.0.1", false), ("not an ip", false), ("100.64.0", false),
-])
-func tailscaleRangeIs100_64Slash10(ip: String, yes: Bool) {
-    #expect(Network.isTailscale(ip) == yes)
-}
-
-@Test func tailscaleAddressIsPickedFromTheInterfaces() {
-    let list = [
-        Network.Interface(name: "lo0", address: "127.0.0.1"),
-        Network.Interface(name: "en0", address: "192.168.1.5"),
-        Network.Interface(name: "utun4", address: "100.101.102.103"),
-    ]
-    #expect(Network.tailscaleAddress(in: list) == "100.101.102.103")
-    #expect(Network.tailscaleAddress(in: Array(list.prefix(2))) == nil)
-}
-
-@Test func realInterfacesAreIPv4Only() {
-    // lo0 also has ::1 and fe80::1; those must not show up as made-up IPv4 addresses.
-    #expect(Network.interfaces().filter { $0.name == "lo0" }.map(\.address) == ["127.0.0.1"])
 }
 
 // MARK: - Engine log lines
 
 @Test func engineEventsDecode() {
-    #expect(EngineEvent.parse(#"{"event":"engine_ready","port":8790,"addresses":["127.0.0.1","100.64.0.1"]}"#)
-            == .ready(port: 8790, addresses: ["127.0.0.1", "100.64.0.1"]))
+    #expect(EngineEvent.parse(#"{"event":"engine_ready","port":8790,"addresses":["127.0.0.1"]}"#)
+            == .ready(port: 8790))
+    #expect(EngineEvent.parse(#"{"event":"network","endpoint_id":"ab12","online":true,"relay":"https://r/","addresses":["1.2.3.4:5"]}"#)
+            == .network(endpointID: "ab12", online: true))
+    #expect(EngineEvent.parse(#"{"event":"network","endpoint_id":"ab12","online":false,"relay":null,"addresses":[]}"#)
+            == .network(endpointID: "ab12", online: false))
     #expect(EngineEvent.parse(#"{"event":"session_started","session":"s_1","base_model":"m"}"#)
             == .sessionStarted(session: "s_1", baseModel: "m"))
     #expect(EngineEvent.parse(#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#)
@@ -133,18 +85,17 @@ actor FakeEngineClient: EngineClient {
 }
 
 @MainActor
-func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [], network: NetworkBox? = nil,
+func makeHost(env: [String: String] = [:], keys: MemoryKeys = MemoryKeys(), offlineAfter: Duration = .seconds(15),
               settings: HostSettings? = nil, power: FakePower = FakePower(), sleep: FakeSleep = FakeSleep())
     -> (HostModel, ProcessRunner, MemoryKeys, FakeEngineClient, URL, URL) {
     let runner = ProcessRunner(gracePeriod: .milliseconds(500))
     let dir = tempDir()
     let argsFile = dir.appendingPathComponent("args")
-    let keys = MemoryKeys()
     let client = FakeEngineClient()
     let model = HostModel(
         runner: runner, makeCommand: fakeCommands(env: env, argsFile: argsFile), keys: keys,
         settings: settings ?? HostSettings(defaults: scratchDefaults()), runDirectory: dir,
-        memoryGB: 16, interfaces: { network.map { box in MainActor.assumeIsolated { box.list } } ?? interfaces }, client: client, power: power, sleep: sleep)
+        memoryGB: 16, client: client, power: power, sleep: sleep, offlineAfter: offlineAfter)
     return (model, runner, keys, client, dir, argsFile)
 }
 
@@ -158,18 +109,21 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     let settings = HostSettings(defaults: scratchDefaults())
     settings.memoryCapPercent = 50
     settings.onlyOnPower = true
-    settings.allowLAN = true
     let (model, runner, keys, _, _, argsFile) = makeHost(settings: settings)
     model.setAvailable(true)
     try await waitFor("available") { model.status == .available }
     let args = try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine"), encoding: .utf8)
     #expect(args.contains("--port 8790"))
     #expect(args.contains("--max-model-gb 8.0"))  // 50% of 16 GB
-    #expect(args.contains("--only-on-power") && args.contains("--bind-lan"))
+    #expect(args.contains("--only-on-power"))
     // The key is created once, kept in the key store, and reaches the engine only via the file.
     let key = try #require(keys.stored["host-key"])
     #expect(key.count >= 43 && !args.contains(key))
     #expect(try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine-key"), encoding: .utf8) == key)
+    // So is its identity: 32 bytes, as Python's read_identity expects them.
+    let identity = try #require(keys.stored["host-identity"])
+    #expect(identity.count == 43 && identity != key && !args.contains(identity))
+    #expect(try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine-identity"), encoding: .utf8) == identity)
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
@@ -182,14 +136,14 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     try await waitFor("available") { model.status == .available }
     let args = try String(contentsOf: URL(fileURLWithPath: argsFile.path + ".engine"), encoding: .utf8)
     #expect(args.contains("--max-model-gb 12.0"))  // the 75% default
-    #expect(!args.contains("--only-on-power") && !args.contains("--bind-lan"))
+    #expect(!args.contains("--only-on-power"))
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 
 @Test func hostSettingsDefaults() {
     let s = HostSettings(defaults: scratchDefaults())
-    #expect(s.memoryCapPercent == 75 && s.onlyOnPower && !s.allowLAN)
+    #expect(s.memoryCapPercent == 75 && s.onlyOnPower)
     s.memoryCapPercent = 95
     #expect(s.memoryCapPercent == 90)  // clamped to 25–90
     s.memoryCapPercent = 10
@@ -209,61 +163,6 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     try await waitFor("available") { model.status == .available }
     #expect(keys.stored["host-key"] == "existing-key-0123456789")
     model.setAvailable(false)
-    try await waitUntil { runner.runningPIDs.isEmpty }
-}
-
-@Test func lanAddressIsAPrivateAddressOnWiFiOrEthernet() {
-    let en0 = Network.Interface(name: "en0", address: "192.168.1.5")
-    #expect(Network.lanAddress(in: [
-        Network.Interface(name: "lo0", address: "127.0.0.1"),
-        Network.Interface(name: "utun4", address: "100.101.102.103"),
-        Network.Interface(name: "bridge100", address: "192.168.64.1"),  // VMs, not the LAN
-        en0,
-    ]) == "192.168.1.5")
-    #expect(Network.lanAddress(in: [Network.Interface(name: "en1", address: "169.254.3.4"),
-                                    Network.Interface(name: "en7", address: "10.0.0.2")]) == "10.0.0.2")
-    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "172.16.0.9")]) == "172.16.0.9")
-    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "172.32.0.9")]) == nil)
-    #expect(Network.lanAddress(in: [Network.Interface(name: "en0", address: "8.8.8.8")]) == nil)
-    #expect(Network.lanAddress(in: [Network.Interface(name: "bridge100", address: "192.168.64.1")]) == nil)
-}
-
-@MainActor @Test func withAllowLANThePairingCodeUsesTheLAN() async throws {
-    let settings = HostSettings(defaults: scratchDefaults())
-    settings.allowLAN = true
-    let lan = Network.Interface(name: "en0", address: "192.168.1.5")
-    let (model, runner, keys, _, _, _) = makeHost(interfaces: [lan], settings: settings)
-    model.setAvailable(true)
-    try await waitFor("available") { model.status == .available }
-    let code = try #require(model.pairingCode)
-    #expect(code == PairingCode(host: "192.168.1.5", port: 8790, key: keys.stored["host-key"] ?? ""))
-    #expect(model.pairingOverLAN)
-    model.setAvailable(false)
-    try await waitUntil { runner.runningPIDs.isEmpty }
-
-    // Off the Wi-Fi, Tailscale still works: the engine listens on every interface.
-    let only = [Network.Interface(name: "utun3", address: "100.70.1.2")]
-    let (ts, tsRunner, _, _, _, _) = makeHost(interfaces: only, settings: settings)
-    ts.setAvailable(true)
-    try await waitFor("available") { ts.status == .available }
-    #expect(ts.pairingCode?.host == "100.70.1.2" && !ts.pairingOverLAN)
-    ts.setAvailable(false)
-    try await waitUntil { tsRunner.runningPIDs.isEmpty }
-}
-
-@MainActor @Test func pairingCodeNeedsATailscaleAddress() async throws {
-    let (none, _, _, _, _, _) = makeHost(interfaces: [Network.Interface(name: "en0", address: "192.168.1.5")])
-    none.setAvailable(true)
-    try await waitFor("available") { none.status == .available }
-    #expect(none.tailscaleAddress == nil && none.pairingCode == nil)
-    none.setAvailable(false)
-
-    let (ts, runner, keys, _, _, _) = makeHost(interfaces: [Network.Interface(name: "utun3", address: "100.70.1.2")])
-    ts.setAvailable(true)
-    try await waitFor("available") { ts.status == .available }
-    let code = try #require(ts.pairingCode)
-    #expect(code == PairingCode(host: "100.70.1.2", port: 8790, key: keys.stored["host-key"] ?? ""))
-    ts.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
 

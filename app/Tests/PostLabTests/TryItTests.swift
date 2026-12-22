@@ -4,7 +4,7 @@ import Testing
 
 // MARK: - Try it (SPEC-app-rent; the helper is SPEC-recipes A1's postlab.recipes.chat)
 
-let tryTarget = TryItTarget(host: fakeHost, hostName: "100.64.0.1:8790",
+let tryTarget = TryItTarget(host: fakeHost, hostName: "Studio",
                             baseModel: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
                             sessionID: "s_abc123", samplerPath: "postlab://s_abc123/sampler_weights/final")
 
@@ -54,7 +54,7 @@ func makeTryIt(env: [String: String] = [:]) -> (TryItModel, ProcessRunner, URL, 
     #expect(model.exchanges.map(\.prompt) == ["Where be the treasure?", "What is 2 + 2?"])
     #expect(model.exchanges.map(\.finetuned) == ["Arr, answer 1, matey!", "Arr, answer 2, matey!"])
     let args = try String(contentsOf: argsFile.appendingPathExtension("chat"), encoding: .utf8)
-    #expect(args.contains("--host http://100.64.0.1:8790") && args.contains("--sampler-path postlab://s_abc123/sampler_weights/final")
+    #expect(args.contains("--host http://127.0.0.1:50001") && args.contains("--sampler-path postlab://s_abc123/sampler_weights/final")
             && args.contains("--base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit"))
     #expect(try String(contentsOf: argsFile.appendingPathExtension("chat-key"), encoding: .utf8) == fakeHost.key)
     let sent = try String(contentsOf: argsFile.appendingPathExtension("chat-in"), encoding: .utf8)
@@ -94,7 +94,7 @@ func makeTryIt(env: [String: String] = [:]) -> (TryItModel, ProcessRunner, URL, 
     let id = "j_20261221-120000_abcd"
     let folder = jobs.jobsDirectory.appendingPathComponent(id)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try JobMeta(jobID: id, baseModel: tryTarget.baseModel, hostName: tryTarget.hostName,
+    try JobMeta(jobID: id, baseModel: tryTarget.baseModel, hostName: tryTarget.hostName, hostID: fakeHost.endpointID,
                 datasetName: "pirate_toy.jsonl", steps: 3, createdAt: Date()).write(to: folder)
     return id
 }
@@ -105,7 +105,7 @@ func makeTryIt(env: [String: String] = [:]) -> (TryItModel, ProcessRunner, URL, 
     #expect(jobs.meta(for: id)?.finishedAt == nil)
     #expect(await jobs.finish(id, target: tryTarget) == .deleted)
     let args = try String(contentsOf: argsFile.appendingPathExtension("close"), encoding: .utf8)
-    #expect(args.contains("--session s_abc123") && args.contains("--host http://100.64.0.1:8790"))
+    #expect(args.contains("--session s_abc123") && args.contains("--host http://127.0.0.1:50001"))
     #expect(jobs.meta(for: id)?.finishedAt != nil)
     #expect(jobs.meta(for: id)?.baseModel == tryTarget.baseModel)  // the rest is kept
 }
@@ -153,4 +153,5 @@ func makeTryIt(env: [String: String] = [:]) -> (TryItModel, ProcessRunner, URL, 
         .write(to: dir.appendingPathComponent("job.json"))
     let meta = try #require(JobMeta.read(from: dir))
     #expect(meta.finishedAt == nil && meta.jobID == "j")
+    #expect(meta.hostID == nil)  // from 0.2, which knew hosts by address
 }

@@ -15,6 +15,7 @@ ALL_EVENTS = {
     "step",
     "checkpoint",
     "resumed",
+    "download",
     "adapter",
     "compare",
     "done",

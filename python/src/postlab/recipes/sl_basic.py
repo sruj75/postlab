@@ -438,7 +438,12 @@ class _Job:
             sampler = tc.save_weights_and_get_sampling_client("final")
             self._forget_stale_sessions()
         adapter_dir = self.folder / "adapter"
-        weights.download(sampler.model_path, str(adapter_dir), service_client=self.service)
+        weights.download(
+            sampler.model_path,
+            str(adapter_dir),
+            service_client=self.service,
+            on_progress=self._downloading(),
+        )
         self.out(progress.Adapter(dir=str(adapter_dir)).to_line())
         self._compare(sampler)
 
@@ -456,6 +461,17 @@ class _Job:
             self.out(done.to_line())
         self.say(f"done: loss {first:.4f} -> {final:.4f}")
         return 0
+
+    def _downloading(self) -> Callable[[int, int], None]:
+        last = time.monotonic()
+
+        def report(done: int, total: int) -> None:
+            nonlocal last
+            if done == total or time.monotonic() - last >= 1.0:
+                last = time.monotonic()
+                self.out(progress.Download(done_bytes=done, total_bytes=total).to_line())
+
+        return report
 
     def _train(self, tc: postlab.TrainingClient, batch: list[types.Datum]) -> float:
         fwd = tc.forward_backward(batch, "cross_entropy")

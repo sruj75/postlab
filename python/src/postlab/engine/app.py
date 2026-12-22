@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import re
@@ -19,7 +20,7 @@ from typing import Any, Literal
 import mlx.core as mx
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
@@ -43,6 +44,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 CLEANUP_EVERY_S = 3600
 IDLE_CHECK_EVERY_S = 60
+ARCHIVE_CHUNK = 256 * 1024
 IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
@@ -310,6 +312,12 @@ class EngineState:
             max_model_gb=self.guards.max_model_gb,
         )
 
+    def keep_alive(self, path: str) -> None:
+        """The checkpoint's session is in use, if it's the loaded one."""
+        session = self.session
+        if session is not None and path.startswith(f"postlab://{session.session_id}/"):
+            session.last_used = time.monotonic()
+
     def unload_idle(self, now: float | None = None) -> bool:
         """Drop a session unused for 30 minutes from memory; its files stay for from_state."""
         now = time.monotonic() if now is None else now
@@ -324,6 +332,15 @@ class EngineState:
         keep = {self.session.session_id} if self.session is not None else set()
         for sid in self.store.cleanup(keep=keep):
             log(event="session_expired", session=sid)
+
+
+def _resume_from(request: Request, etag: str) -> int:
+    """The first byte wanted, for ``Range: bytes=N-`` (the only form supported) when the file is
+    still the one the client has the start of. Anything else gets the whole file, as HTTP allows."""
+    wanted = re.fullmatch(r"bytes=(\d{1,15})-", request.headers.get("range", ""))
+    if not wanted or request.headers.get("if-range", etag) != etag:
+        return 0
+    return int(wanted[1])
 
 
 def create_app(
@@ -451,12 +468,35 @@ def create_app(
         return await once(request, session_id, state.save, session_id, "sampler_weights", req.name)
 
     @api.get("/weights/archive")
-    async def archive(path: str) -> Response:
-        filename, data = await run(state.store.archive, path)
-        return Response(
-            data,
+    async def archive(path: str, request: Request) -> Response:
+        def build() -> tuple[str, bytes, str]:
+            filename, data = state.store.archive(path)
+            return filename, data, f'"{hashlib.sha256(data).hexdigest()}"'
+
+        filename, data, etag = await run(build)
+        start, total = _resume_from(request, etag), len(data)
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "ETag": etag,
+        }
+        if start >= total:
+            headers["Content-Range"] = f"bytes */{total}"
+            return Response(status_code=416, headers=headers)
+        headers["Content-Length"] = str(total - start)
+        if start:
+            headers["Content-Range"] = f"bytes {start}-{total - 1}/{total}"
+
+        async def body():
+            for at in range(start, total, ARCHIVE_CHUNK):
+                state.keep_alive(path)  # a slow download mustn't look idle
+                yield data[at : at + ARCHIVE_CHUNK]
+
+        return StreamingResponse(
+            body(),
+            status_code=206 if start else 200,
             media_type="application/gzip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers=headers,
         )
 
     @api.post("/sample")

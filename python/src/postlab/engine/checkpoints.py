@@ -14,6 +14,7 @@ Files are only safetensors and JSON, so loading a checkpoint never runs code.
 
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import os
@@ -190,14 +191,18 @@ class Store:
         self.touch(ref.session_id)
 
     def archive(self, path: str) -> tuple[str, bytes]:
-        """A ``.tar.gz`` with exactly the two adapter files, flat, with neutral metadata."""
+        """A ``.tar.gz`` with exactly the two adapter files, flat, with neutral metadata. The same
+        checkpoint always gives the same bytes, so a download can continue where it stopped."""
         ref = self.existing(path)
         buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        with (
+            gzip.GzipFile(filename="", fileobj=buf, mode="wb", mtime=0) as gz,
+            tarfile.open(fileobj=gz, mode="w") as tar,
+        ):
             for fname in ADAPTER_FILES:
                 data = (ref.dir / fname).read_bytes()
                 info = tarfile.TarInfo(fname)
-                info.size, info.mode, info.mtime = len(data), 0o644, int(time.time())
+                info.size, info.mode, info.mtime = len(data), 0o644, 0
                 tar.addfile(info, io.BytesIO(data))
         self.touch(ref.session_id)
         return f"{ref.name}.tar.gz", buf.getvalue()

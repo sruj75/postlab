@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from postlab._client import ServiceClient
+from postlab._client import OnProgress, ServiceClient
 
 ADAPTER_FILES = frozenset({"adapters.safetensors", "adapter_config.json"})
 MAX_ADAPTER_BYTES = 4 * 2**30
@@ -50,13 +50,19 @@ def unpack_adapter(archive: bytes, output_dir: Path) -> None:
 
 
 def download(
-    tinker_path: str, output_dir: str, *, service_client: ServiceClient | None = None
+    tinker_path: str,
+    output_dir: str,
+    *,
+    service_client: ServiceClient | None = None,
+    on_progress: OnProgress | None = None,
 ) -> str:
     """Fetch ``postlab://<sid>/<kind>/<name>`` into ``output_dir``; returns ``output_dir``.
 
     Without ``service_client``, the host comes from POSTLAB_BASE_URL and POSTLAB_API_KEY.
     """
     client = service_client or ServiceClient()
-    archive = client._http.get_bytes("/v1/weights/archive", params={"path": tinker_path})
+    archive = client._http.get_bytes(
+        "/v1/weights/archive", params={"path": tinker_path}, on_progress=on_progress
+    )
     unpack_adapter(archive, Path(output_dir))
     return output_dir

@@ -79,6 +79,7 @@ Progress always goes to stdout; there is no `--json-progress` flag (decided in T
 {"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
 {"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
 {"event":"resumed","from_step":20}
+{"event":"download","done_bytes":35200000,"total_bytes":70400000}
 {"event":"adapter","dir":"…/adapter"}
 {"event":"compare","prompt":"…","base":"…","finetuned":"…"}
 {"event":"done","final_loss":0.41,"first_loss":2.37}

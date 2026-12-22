@@ -90,6 +90,7 @@ public final class JobModel: Identifiable {
             points.removeAll { $0.step > r.fromStep }
             resumedFrom = r.fromStep
             paceFrom = points.count
+        case .download: break  // shown from N9 on
         case .adapter(let a): adapterDir = URL(fileURLWithPath: a.dir, isDirectory: true)
         case .compare(let c): compares.append(c)
         case .done(let d):

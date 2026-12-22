@@ -55,6 +55,14 @@ class Resumed(_Event):
     from_step: int
 
 
+class Download(_Event):
+    """The adapter is on its way here: at most one a second, and always one at the end."""
+
+    event: Literal["download"] = "download"
+    done_bytes: int
+    total_bytes: int
+
+
 class Adapter(_Event):
     event: Literal["adapter"] = "adapter"
     dir: str
@@ -94,6 +102,7 @@ AnyEvent = Annotated[
     | Step
     | Checkpoint
     | Resumed
+    | Download
     | Adapter
     | Compare
     | Done

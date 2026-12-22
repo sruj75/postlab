@@ -36,9 +36,9 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 ### N5: Adapter downloads that resume
 Range requests on `GET /weights/archive`; the SDK continues from the last byte. New progress event
 `download {done_bytes, total_bytes}`.
-- [ ] A download cut 3 times finishes with a matching SHA-256, without fetching anything twice
-- [ ] The 60 s budget starts again whenever bytes arrive; no bytes for 60 s still fails
-- [ ] The archive stays byte-identical between requests, or the download starts over
+- [x] A download cut 3 times finishes with a matching SHA-256, without fetching anything twice
+- [x] The 60 s budget starts again whenever bytes arrive; no bytes for 60 s still fails
+- [x] The archive stays byte-identical between requests, or the download starts over
 **Verify:** `pytest python/tests/sdk python/tests/recipes`. **Deps:** none. **Files:** 5. **Size:** M
 
 ### N6: The link helper and the SDK

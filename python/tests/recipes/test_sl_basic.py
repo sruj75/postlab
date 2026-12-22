@@ -165,7 +165,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     assert code == 0
     assert kinds(events) == (
         ["started", "step", "step", "checkpoint", "step", "step", "checkpoint", "step"]
-        + ["checkpoint", "adapter"]
+        + ["checkpoint", "download", "adapter"]
         + ["compare"] * len(pirate.EVAL_PROMPTS)
         + ["done"]
     )
@@ -173,6 +173,8 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     assert started.steps == 5 and started.examples == len(load_examples(pirate.TRAIN_PATH))
     assert started.host is not None and started.host.chip.startswith("Apple")
     assert [e.step for e in events if e.event == "checkpoint"] == [2, 4, 5]
+    (download,) = [e for e in events if e.event == "download"]
+    assert download.done_bytes == download.total_bytes > 0
     assert [e.prompt for e in events if e.event == "compare"] == pirate.EVAL_PROMPTS
     assert done.first_loss == events[1].loss and done.final_loss == events[7].loss
     assert done.session_id.startswith("s_")

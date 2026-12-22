@@ -8,6 +8,7 @@ public enum ProgressEvent: Equatable, Sendable {
     case step(Step)
     case checkpoint(Checkpoint)
     case resumed(Resumed)
+    case download(Download)
     case adapter(Adapter)
     case compare(Compare)
     case done(Done)
@@ -29,6 +30,8 @@ public enum ProgressEvent: Equatable, Sendable {
     }
     public struct Checkpoint: Codable, Equatable, Sendable { public let step: Int; public let path: String }
     public struct Resumed: Codable, Equatable, Sendable { public let fromStep: Int }
+    /// The adapter on its way here: at most one a second, and always one at the end.
+    public struct Download: Codable, Equatable, Sendable { public let doneBytes, totalBytes: Int }
     public struct Adapter: Codable, Equatable, Sendable { public let dir: String }
     public struct Compare: Codable, Equatable, Sendable { public let prompt, base, finetuned: String }
     public struct Done: Codable, Equatable, Sendable {
@@ -46,6 +49,7 @@ public enum ProgressEvent: Equatable, Sendable {
         case .step: "step"
         case .checkpoint: "checkpoint"
         case .resumed: "resumed"
+        case .download: "download"
         case .adapter: "adapter"
         case .compare: "compare"
         case .done: "done"
@@ -69,6 +73,7 @@ public enum ProgressEvent: Equatable, Sendable {
         case "step": return .step(try body(Step.self))
         case "checkpoint": return .checkpoint(try body(Checkpoint.self))
         case "resumed": return .resumed(try body(Resumed.self))
+        case "download": return .download(try body(Download.self))
         case "adapter": return .adapter(try body(Adapter.self))
         case "compare": return .compare(try body(Compare.self))
         case "done": return .done(try body(Done.self))

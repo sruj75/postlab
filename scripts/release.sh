@@ -74,12 +74,20 @@ if (( ! DRY_RUN )); then
     fail "notary profile '$PROFILE' doesn't work (xcrun notarytool store-credentials $PROFILE)"
   echo "notary profile: $PROFILE"
 fi
-echo "swift test…"
-swift test --package-path "$REPO/app" -q >/dev/null 2>&1 ||
-  fail "swift test failed (run it to see why)"
-echo "python fast tests…"
-uv run --project "$REPO/python" pytest -q "$REPO/python/tests" >/dev/null 2>&1 ||
-  fail "the Python tests failed (cd python && uv run pytest)"
+echo "tests: core, interface and Python…"
+npm --prefix "$REPO/desktop" ci --silent || fail "npm ci failed"
+LOGS="$(mktemp -d)"
+PIDS=() NAMES=()
+check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=("$name"); }
+check core cargo test --manifest-path "$REPO/desktop/Cargo.toml" --workspace
+check interface npm --prefix "$REPO/desktop" test
+PYTESTS="$REPO/python/tests"
+check engine uv run --project "$REPO/python" pytest -q "$PYTESTS/engine"
+check python uv run --project "$REPO/python" pytest -q "$PYTESTS" --ignore "$PYTESTS/engine"
+FAILED=""
+for i in "${!PIDS[@]}"; do wait "${PIDS[$i]}" || FAILED+=" ${NAMES[$i]}"; done
+[[ -z "$FAILED" ]] || fail "these tests failed:$FAILED (see $LOGS)"
+rm -rf "$LOGS"
 
 # 2-4. Build, bundle, sign (uv first, then the app) ---------------------------------------
 step "2-4. build, bundle and sign $APP"

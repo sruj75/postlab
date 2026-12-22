@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build build/PostLab.app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
+# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
 # and the Self-test dataset, then sign (Developer ID, hardened runtime).
-# Not notarized; scripts/release.sh (T24) does that.
+# Not notarized; scripts/release.sh does that.
 #
 #   scripts/build-app.sh [--debug]
 #   open --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app
@@ -56,37 +56,29 @@ awk '
 ' "$PY/requirements.lock"
 WHEEL="$(ls "$PY"/postlab-"$VERSION"-py3-none-any.whl)"
 
-step "swift build ($CONFIG)"
-swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 -q
-BIN="$(swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 --show-bin-path)"
-
-step "assemble $APP (version $VERSION)"
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
-cp "$BIN/PostLab" "$APP/Contents/MacOS/PostLab"
-cp "$OUT/uv/x/uv-aarch64-apple-darwin/uv" "$APP/Contents/Helpers/uv"
-mkdir -p "$APP/Contents/Resources/python"
-cp "$WHEEL" "$PY/requirements.lock" "$APP/Contents/Resources/python/"
-cp "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl" "$APP/Contents/Resources/"
+step "tauri build ($CONFIG, version $VERSION)"
+CLI="$REPO/desktop/node_modules/.bin/tauri"
+[[ -x "$CLI" ]] || npm --prefix "$REPO/desktop" ci --silent
 BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleExecutable</key><string>PostLab</string>
-  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-  <key>CFBundleName</key><string>PostLab</string>
-  <key>CFBundleDisplayName</key><string>PostLab</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-  <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocalNetworkUsageDescription</key>
-  <string>PostLab connects straight to your friend's Mac when it's on the same network, which is faster. If you don't allow this, it still works through the internet.</string>
-</dict></plist>
-PLIST
+cat > "$OUT/tauri.json" <<JSON
+{
+  "version": "$VERSION",
+  "identifier": "$BUNDLE_ID",
+  "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
+    "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
+    "Resources/python/$(basename "$WHEEL")": "$WHEEL",
+    "Resources/python/requirements.lock": "$PY/requirements.lock",
+    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl"
+  } } }
+}
+JSON
+FLAGS=(--bundles app --no-sign --config "$OUT/tauri.json")
+[[ "$CONFIG" == debug ]] && FLAGS+=(--debug)
+(cd "$REPO/desktop" && "$CLI" build "${FLAGS[@]}")
+TARGET="$(cd "$REPO/desktop" && cargo metadata --no-deps --format-version 1 \
+  | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+rm -rf "$APP"
+ditto "$TARGET/$CONFIG/bundle/macos/PostLab.app" "$APP"
 
 step "sign (inside out, hardened runtime)"
 codesign --force --options runtime --timestamp --identifier "$BUNDLE_ID.uv" \

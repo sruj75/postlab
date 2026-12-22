@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
+# The old Swift app, kept until 0.4 passes its gate (scripts/build-app.sh builds PostLab). Build build/PostLab.app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
 # and the Self-test dataset, then sign (Developer ID, hardened runtime).
 # Not notarized; scripts/release.sh (T24) does that.
 #
-#   scripts/build-desktop.sh [--debug]
+#   scripts/build-swift-app.sh [--debug]
 #   open --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app
 set -euo pipefail
 
@@ -22,7 +22,7 @@ UV_VERSION=0.14.0
 UV_SHA256=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/python/pyproject.toml")"
 # A check build, kept apart from the installed PostLab (its own settings, keys and files):
-#   POSTLAB_BUNDLE_ID=com.srujan.postlab.check scripts/build-desktop.sh
+#   POSTLAB_BUNDLE_ID=com.srujan.postlab.check scripts/build-swift-app.sh
 #   open --env CFFIXED_USER_HOME=<empty folder> build/PostLab.app
 BUNDLE_ID="${POSTLAB_BUNDLE_ID:-com.srujan.postlab}"
 OUT="$REPO/build"
@@ -56,29 +56,37 @@ awk '
 ' "$PY/requirements.lock"
 WHEEL="$(ls "$PY"/postlab-"$VERSION"-py3-none-any.whl)"
 
-step "tauri build ($CONFIG, version $VERSION)"
-CLI="$REPO/desktop/node_modules/.bin/tauri"
-[[ -x "$CLI" ]] || npm --prefix "$REPO/desktop" ci --silent
-BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
-cat > "$OUT/tauri.json" <<JSON
-{
-  "version": "$VERSION",
-  "identifier": "$BUNDLE_ID",
-  "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
-    "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
-    "Resources/python/$(basename "$WHEEL")": "$WHEEL",
-    "Resources/python/requirements.lock": "$PY/requirements.lock",
-    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl"
-  } } }
-}
-JSON
-FLAGS=(--bundles app --no-sign --config "$OUT/tauri.json")
-[[ "$CONFIG" == debug ]] && FLAGS+=(--debug)
-(cd "$REPO/desktop" && "$CLI" build "${FLAGS[@]}")
-TARGET="$(cd "$REPO/desktop" && cargo metadata --no-deps --format-version 1 \
-  | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+step "swift build ($CONFIG)"
+swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 -q
+BIN="$(swift build --package-path "$REPO/app" -c "$CONFIG" --arch arm64 --show-bin-path)"
+
+step "assemble $APP (version $VERSION)"
 rm -rf "$APP"
-ditto "$TARGET/$CONFIG/bundle/macos/PostLab.app" "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+cp "$BIN/PostLab" "$APP/Contents/MacOS/PostLab"
+cp "$OUT/uv/x/uv-aarch64-apple-darwin/uv" "$APP/Contents/Helpers/uv"
+mkdir -p "$APP/Contents/Resources/python"
+cp "$WHEEL" "$PY/requirements.lock" "$APP/Contents/Resources/python/"
+cp "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl" "$APP/Contents/Resources/"
+BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>PostLab</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleName</key><string>PostLab</string>
+  <key>CFBundleDisplayName</key><string>PostLab</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>PostLab connects straight to your friend's Mac when it's on the same network, which is faster. If you don't allow this, it still works through the internet.</string>
+</dict></plist>
+PLIST
 
 step "sign (inside out, hardened runtime)"
 codesign --force --options runtime --timestamp --identifier "$BUNDLE_ID.uv" \

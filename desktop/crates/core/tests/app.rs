@@ -326,6 +326,8 @@ fn a_cancelled_job_says_so_and_can_be_deleted() {
     wait_until("it's cancelled", || page.job().is_some_and(|job| job.status == "Cancelled"));
     let id = page.job().unwrap().id;
     page.app.open_job(None);
+    // It's "Cancelled" as soon as the recipe says so; the list waits for the process to be gone.
+    wait_until("it can be deleted", || shown!(page, Jobs)[0].status == "Cancelled");
     page.app.delete_job(&id).unwrap();
     wait_until("it's gone", || shown!(page, Jobs).is_empty());
     assert_eq!(page.app.quit_warning(), None);

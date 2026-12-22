@@ -1,6 +1,6 @@
-# 0.3 two-Mac test (N11)
+# 0.4 two-Mac test (D14)
 
-SPEC-network's success criteria on two real Macs **on different networks**, from the notarized
+SPEC-network's and SPEC-desktop's success criteria on two real Macs **on different networks**, from the notarized
 `.dmg`, with no terminal on either Mac. **Host** = the friend's Mac. **Renter** = your Mac.
 It also closes what V1's run 2 left open ([v1-results.md](v1-results.md)).
 
@@ -8,13 +8,13 @@ It also closes what V1's run 2 left open ([v1-results.md](v1-results.md)).
 
 | | |
 |---|---|
-| File | `dist/PostLab-0.3.0.dmg` |
+| File | `dist/PostLab-0.4.0.dmg` |
 | SHA-256 | *(at release)* |
 | Commit | *(at release)* |
 
 ## Before you start
 
-1. **Both Macs:** macOS 15 or later. Finish any 0.2 job in 0.2.1 first: 0.3 can't reach it.
+1. **Both Macs:** macOS 15 or later. Finish any 0.2 job in 0.2.1 first: 0.4 can't reach it.
 2. **Both Macs:** download the `.dmg` through a browser or AirDrop (not from a WhatsApp chat: macOS
    refuses to run apps from there), open it, and drag PostLab to Applications, replacing the old one.
 3. **Networks:** put them on different ones, for example the host on home Wi-Fi and the renter on a
@@ -32,15 +32,15 @@ which you gave.
 2. **Copy pairing code** and send it privately: it contains the key.
 
 **Renter (you):**
-3. **Hosts** → **Add host…** → **Paste** → **Add**. The host shows **Available**, named after its chip
-   and memory. **Note whether it says Direct or Through a relay (slower).**
-4. **New fine-tune** → **Use sample**, **Steps** 50 → **Train**.
-5. **Network drop:** around step 20, turn the renter's Wi-Fi off for 30 seconds, then on. The chart
+3. **Hosts** → **Add host…** → paste the code → **Add**. The host shows **Available**, named after its chip
+   and memory. Switch to **Advanced**: **note whether it says Direct or Through a relay.**
+4. **Fine-tune** → **Use sample** → **Quick** (50 steps) → **Train**.
+5. **Network drop:** around step 20, turn the renter's Wi-Fi off for 30 seconds, then on. The curve
    pauses, then carries on without an error.
 6. After step 50 the job says **Downloading the adapter: … of 70 MB**. Direct: seconds. Through a relay:
    about 20 minutes. Note how long it took.
 7. When it's **Done**: note the first → final loss, and the time per step.
-8. **Try it…** → "Where is the treasure buried?" and one question of your own. Pirate talk should
+8. **Try it** → "Where is the treasure buried?" and one question of your own. Pirate talk should
    appear only under **Fine-tuned**.
 9. **Finish and free the host…** → **Finish**. The host goes back to "Ready for a job".
 

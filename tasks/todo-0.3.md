@@ -29,7 +29,8 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 ### N4: The engine over iroh
 `--identity-file`, and the `network` event (endpoint ID, online, relay).
 - [x] The same identity file gives the same endpoint ID after a restart
-- [x] No internet: the engine still starts, says `online: false`, and recovers when it returns
+- [ ] No internet: the engine still starts, says `online: false`, and recovers when it returns. (Tested with a
+  failing start only; turning real Wi-Fi off and on is part of N8's check by hand)
 - [x] Wrong or missing key through the tunnel gives `401`; keys and identities are never logged
 **Verify:** `pytest python/tests/engine python/tests/net`. **Deps:** N3. **Files:** 3. **Size:** S
 
@@ -49,6 +50,8 @@ Range requests on `GET /weights/archive`; the SDK continues from the last byte. 
 **Verify:** `pytest python/tests/net python/tests/sdk`. **Deps:** N3. **Files:** 4. **Size:** M
 
 ### Checkpoint A: the 50-step pirate test passes with the real engine, link and recipe over iroh
+- [x] Passed 2026-12-22 (`pytest tests/e2e/test_pirate.py -m slow -k iroh`): found by ID over the
+  internet, loss 4.62 → 1.01, pirate 0/5 base and 5/5 fine-tuned
 
 ## Phase 2: the Swift app
 

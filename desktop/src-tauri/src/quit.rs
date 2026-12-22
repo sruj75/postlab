@@ -7,6 +7,8 @@ use postlab_core::app::App;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
+use crate::open_window;
+
 /// Quits now, or asks and quits after a yes.
 pub fn quit(app: &AppHandle) {
     if may_quit(app) {
@@ -20,14 +22,18 @@ fn may_quit(app: &AppHandle) -> bool {
     let Some(warning) = app.state::<App>().quit_warning() else { return true };
     if !ASKING.swap(true, Ordering::Relaxed) {
         let buttons = MessageDialogButtons::OkCancelCustom("Quit".into(), "Cancel".into());
+        let mut question = app.dialog().message(warning).title("Quit PostLab?").buttons(buttons);
+        // On the window, which may be closed. Without one it would be the system's, floating over
+        // every other app.
+        open_window(app);
+        if let Some(window) = app.get_webview_window("main") {
+            question = question.parent(&window);
+        }
         let app = app.clone();
-        app.dialog().message(warning).title("Quit PostLab?").buttons(buttons).show({
-            let app = app.clone();
-            move |yes| {
-                ASKING.store(false, Ordering::Relaxed);
-                if yes {
-                    app.exit(0);
-                }
+        question.show(move |yes| {
+            ASKING.store(false, Ordering::Relaxed);
+            if yes {
+                app.exit(0);
             }
         });
     }

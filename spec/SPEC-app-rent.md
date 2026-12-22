@@ -15,13 +15,17 @@ original model.
 **Sidebar, under Fine-tune:** New fine-tune · Jobs · Hosts.
 
 **Hosts**
-- **Add host:** paste a pairing code, or enter an address and key. The app calls
-  `GET /health`, then `GET /info`, and shows chip, memory, online or offline, busy, and
-  on-battery status. The address is saved in `UserDefaults` (`rent.hosts`) and the key in
-  the Keychain (account `rent-host-<id>`). Pairing again with the same address replaces the
-  key (after New key on the host). A bad code says what's wrong (empty, not a pairing code,
-  no or bad address, no or bad key) and how to fix it. Typed addresses may omit the port
-  (8790) or start with `http://`.
+- **Add host:** paste a pairing code, and give the host a name if you like. Left empty, the name
+  becomes its chip and memory once it answers. The pencil renames it later; names never leave this Mac.
+  The app calls `GET /health`, then `GET /info`, and shows chip, memory, online or offline, busy, and
+  on-battery status. The endpoint ID and name are saved in `UserDefaults` (`rent.hosts`) and the key in
+  the Keychain (account `rent-host-<id>`). Pairing again with the same Mac replaces the key (after New
+  key on the host). A bad code says what's wrong (`spec/fixtures/pairing_codes.json`) and how to fix it.
+- **How it connects** (0.3, SPEC-network): `LinkModel` runs `postlab.link` while any host is paired and
+  gives each host a port on `127.0.0.1`, which status, jobs, Try it and Finish use. If the helper dies
+  it's started again with the same ports, so a running job carries on. Online hosts say **Direct** or
+  **Through a relay (slower)**.
+- **Paired in 0.2:** listed as "Pair again" with **Pair again…**. The new code takes its place.
 - **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), "Busy with a job" (if it's our own unfinished one, the page says so and opens it), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
   Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
   hosts can take a new job.
@@ -67,7 +71,7 @@ original model.
 - **Finish and free the host…** runs `postlab.recipes.close`.
 - Notes (T23):
   - Each message is asked on its own; earlier turns aren't sent along.
-  - The host's key comes from Hosts, by the job's address. If that host was removed, the
+  - The host comes from Hosts, by the endpoint ID in the job's `job.json` (`host_id`). If that host was removed, the
     job says to pair again.
   - Finish asks first. Its time is saved as
     `finished_at` in the job's `job.json`, so the job shows Finished from then on.
@@ -93,7 +97,8 @@ low."
 ## Testing strategy
 
 - **Unit:**
-  - parsing pairing codes, including bad codes, wrong schemes, and missing keys;
+  - parsing pairing codes (the fixture shared with Python), names, and hosts saved by 0.2;
+  - the connection helper: killed, a port taken meanwhile, failing at start (a fake one);
   - the "fits in memory" rule for model suggestions;
   - the job view model fed a recorded `progress.jsonl` fixture gives the right chart
     points, ETA and final state;

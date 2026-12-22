@@ -21,7 +21,10 @@ POSTLAB_SIGN_IDENTITY="${PASSED_IDENTITY:-${POSTLAB_SIGN_IDENTITY:-}}"
 UV_VERSION=0.14.0
 UV_SHA256=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/python/pyproject.toml")"
-BUNDLE_ID=com.srujan.postlab
+# A check build, kept apart from the installed PostLab (its own settings, keys and files):
+#   POSTLAB_BUNDLE_ID=com.srujan.postlab.check scripts/build-app.sh
+#   open --env CFFIXED_USER_HOME=<empty folder> build/PostLab.app
+BUNDLE_ID="${POSTLAB_BUNDLE_ID:-com.srujan.postlab}"
 OUT="$REPO/build"
 APP="$OUT/PostLab.app"
 
@@ -77,7 +80,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key>

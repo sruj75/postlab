@@ -4,7 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "PostLab",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     targets: [
         .target(name: "PostLabCore"),
         .executableTarget(name: "PostLab", dependencies: ["PostLabCore"]),

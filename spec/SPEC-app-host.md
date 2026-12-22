@@ -24,23 +24,20 @@ engine stopped (exit code N): <last stderr line>". The full stderr is in
 
 **The key** lives in the Keychain (account `host-key`), is created the first time hosting
 is turned on, and reaches the engine only as a `0600` key file, deleted when the engine
-exits (and at quit).
+exits (and at quit). So does the Mac's **identity** (account `host-identity`), whose public half is
+the endpoint ID in the pairing code. **New key** changes the key, never the identity.
 
 **The controls:**
 - **Share this Mac** (switch; "Available for jobs" before 0.2.0). On starts the engine through `ProcessRunner`:
   `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
-  [--only-on-power] [--bind-lan] --parent-pid <pid>`. `--only-on-power` is passed when
+  --identity-file … [--only-on-power] --parent-pid <pid>`. `--only-on-power` is passed when
   "Only on power adapter" is on. Off stops it, and any running session is ended.
-- **Pairing**, which shows:
-  - the address, either `http://<tailscale-ip>:8790` or "Tailscale not found → Get
-    Tailscale" (a link) when there's no address in `100.64.0.0/10`;
-  - the **Copy pairing code** button, which copies
-    `postlab://pair?h=<ip>:8790&k=<key>`;
-  - with "Allow LAN" on and no Tailscale address, the code uses this Mac's private
-    Wi-Fi/Ethernet address (`en*`; 10/8, 172.16/12 or 192.168/16), under "On the LAN: the
-    key travels unencrypted". (Added at T24: before this, Allow LAN opened the port but gave
-    the renter no way to pair.) Since 0.2.0 the owner picks Tailscale or This Wi-Fi network, and
-    that decides the address; before, Tailscale's always won;
+- **Pairing** (0.3, SPEC-network), which shows:
+  - whether a friend can reach this Mac, from the engine's `network` lines: "Reachable from
+    anywhere", "Connecting…", or, after 15 s without a relay, "No internet connection: a friend
+    can't reach this Mac";
+  - the **Copy pairing code** button, which copies `postlab://pair?n=<endpoint id>&k=<key>`. The
+    code works from any network and after restarts;
   - **New key**, which rotates the key in the Keychain and restarts the engine. Existing
     renters must pair again.
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in
@@ -51,7 +48,7 @@ exits (and at quit).
   - memory cap slider, 25–90%, default 75%;
   - "Only on power adapter" toggle, on by default. Off, it says "On battery, a job stops at
     30% and new ones start again from 40%.";
-  - "Allow LAN" toggle, off by default, with a warning that the key travels unencrypted.
+  - (0.3 removed "Allow LAN": see SPEC-network.)
 
 **Guardrails:**
 - **Keep awake:** while a session is active, the app holds an IOKit
@@ -87,9 +84,9 @@ exits (and at quit).
 ## Testing strategy
 
 - **Unit:**
-  - Tailscale address detection from fake interface lists: `100.64.0.1` yes, `100.128.0.1`
-    no, `192.168.1.5` no;
-  - pairing code encodes and decodes (a code made by Host parses in Rent);
+  - pairing codes: Swift and Python read the same good and bad ones (`spec/fixtures/pairing_codes.json`);
+  - the code is the same after a restart, and only its key changes with **New key…**;
+  - reachable, connecting and offline each show from the engine's `network` lines;
   - the assertion is taken and released on session start and end events, using a fake
     power manager;
   - the battery state machine (plugged → battery → plugged);
@@ -102,12 +99,11 @@ exits (and at quit).
 
 ## Success criteria
 
-1. After setup, the friend gets to a copied pairing code in 2 clicks with Tailscale, 3 over
-   Wi-Fi, on one page.
+1. After setup, the friend gets to a copied pairing code in 2 clicks, on one page.
 2. The Mac doesn't sleep during a job, and the assertion is gone afterwards.
 3. Pulling the power cord stops new jobs within 5 seconds.
-4. With Tailscale installed, the engine is reachable from another Mac on the tailnet and
-   not from the plain LAN, unless "Allow LAN" is on.
+4. A friend on any network reaches the engine with the code, and no PostLab TCP port is open to
+   the network.
 
 ## Out of scope (deferred)
 

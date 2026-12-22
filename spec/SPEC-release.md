@@ -30,7 +30,7 @@ one it used. The Keychain has 3 identical identities.
    - `uv export --frozen --no-dev --extra engine` creates `requirements.lock`, with hashes;
    - `swift build -c release --arch arm64` builds the app.
 3. **Bundle:** assemble `build/PostLab.app`:
-   - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=14.0`,
+   - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=15.0`,
      and the version and build number;
    - `uv` (pinned version, SHA-256 checked), the wheel, the lock file, and the pirate
      dataset.

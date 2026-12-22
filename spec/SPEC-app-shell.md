@@ -17,7 +17,7 @@ Host- or Rent-specific:
 ## Tech stack
 
 - Swift 6.2 (strict concurrency), SwiftUI, Observation (`@Observable`) and Swift Charts.
-  macOS 14+ on Apple Silicon. Xcode 26.2 toolchain (already installed).
+  macOS 15+ (since 0.3: mlx 0.33.0 has no build for 14) on Apple Silicon. Xcode 26.2 toolchain (already installed).
 - **No third-party Swift dependencies.**
 - The project is a **SwiftPM package** (`app/Package.swift`), not a committed
   `.xcodeproj`. `scripts/build-app.sh` assembles the `.app` bundle: Info.plist,

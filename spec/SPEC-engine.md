@@ -133,10 +133,10 @@ detail.
   resolved and must stay inside the session directory, which blocks path traversal.
 - **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on
   renter input. Only `cross_entropy` is accepted in V1.
-- **Listening address:** the engine binds to `127.0.0.1` plus this Mac's Tailscale address
-  (`100.64.0.0/10`, found with `getifaddrs`), and nothing else by default. `--bind-lan`
-  listens on `0.0.0.0` instead. `engine_ready` lists the addresses. Plain LAN is off because the key would
-  travel unencrypted. Tailscale encrypts traffic with WireGuard.
+- **Listening address:** `127.0.0.1` only. Renters come in through the engine's iroh endpoint
+  (`--identity-file`, SPEC-network), which is encrypted end to end and forwards to that port.
+  Without `--identity-file` nothing outside this Mac can reach the engine. (Before 0.3 it also
+  listened on this Mac's Tailscale address, or everywhere with `--bind-lan`.)
 - **Progress:** each request writes one structured JSON log line (route, status, ms) to
   stdout. Each `optim_step` also writes `{"event":"train_step", session, step, tokens,
   loss, memory_gb}`: `step` counts optimizer steps, `tokens` is the running total of model
@@ -155,7 +155,7 @@ detail.
 ```
 uv sync --project python --extra engine --extra dev        # set up env
 uv run --project python python -m postlab.engine \
-    --key-file <path> --port 8790 [--bind-lan] [--max-model-gb 6] [--only-on-power]
+    --key-file <path> --port 8790 [--identity-file <path>] [--max-model-gb 6] [--only-on-power]
 uv run --project python pytest python/tests -q             # fast tests
 uv run --project python pytest python/tests -q -m slow     # real-model e2e (downloads ~300 MB)
 uv run --project python ruff check python && uv run --project python ruff format --check python
@@ -224,7 +224,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
 - **Ask first:** adding a dependency beyond fastapi, uvicorn and pydantic; allowing
   non-`mlx-community` models; changing listening addresses; adding loss functions.
 - **Never:** run renter-supplied code or unpickle renter data; log the key or dataset
-  contents; bind to `0.0.0.0` without `--bind-lan`; serve files outside a session
+  contents; listen on anything but `127.0.0.1`; serve files outside a session
   directory.
 
 ## Success criteria
@@ -254,4 +254,4 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
 ## Resolved questions
 
 1. The new dependencies `fastapi`, `uvicorn` and `pydantic` are approved.
-2. Tailscale-only by default, with an "Allow LAN" switch in the host app (`--bind-lan`), is approved.
+2. How renters reach the engine: iroh since 0.3 (SPEC-network). Tailscale and "Allow LAN" before.

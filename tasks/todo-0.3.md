@@ -82,9 +82,9 @@ The app runs the link helper; status, jobs, Try it and Finish go through it.
 ## Phase 3: Release
 
 ### N10: macOS 15, words and docs
-- [ ] Minimum is macOS 15 everywhere; no "Tailscale", "LAN" or `--bind-lan` left in code or app
-- [ ] SPEC-engine, -sdk, -recipes, -app-host, -app-rent and -app-window say what 0.3 does
-- [ ] The two-Mac sheet is rewritten for 0.3
+- [x] Minimum is macOS 15 everywhere; no "Tailscale", "LAN" or `--bind-lan` left in code or app
+- [x] SPEC-engine, -sdk, -recipes, -app-host, -app-rent and -app-window say what 0.3 does
+- [x] The two-Mac sheet is rewritten for 0.3
 **Verify:** `grep -rniE 'tailscale|bind-lan|allowLAN' app python scripts` is empty. **Deps:** N8, N9. **Size:** M
 
 ### N11: Release 0.3.0 and the two-network test (with the friend)

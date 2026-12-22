@@ -301,7 +301,7 @@ public final class HostsModel {
             for (id, target) in targets {
                 group.addTask { [probe] in (id, await probe.status(of: target)) }
             }
-            for await (id, status) in group where hosts.contains(where: { $0.id == id }) {
+            for await (id, status) in group {
                 statuses[id] = status
                 if case .online(let info) = status { nameAfterChip(id, info) }
             }

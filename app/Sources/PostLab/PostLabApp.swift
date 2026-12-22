@@ -24,7 +24,7 @@ final class AppState {
     let setup: Result<RuntimeSetupModel, SetupUnavailable>?
     let selfTest: SelfTestModel  // creating it launches nothing
     let host: HostModel  // nor this: the engine starts only when Share this Mac is on
-    let hosts = HostsModel(keys: Keychain(), links: LinkModel(
+    let hosts = HostsModel(keys: AppEnvironment.keychain, links: LinkModel(
         runner: AppEnvironment.runner, makeCommand: AppEnvironment.makeCommand))
     let jobs = JobsModel(runner: AppEnvironment.runner, makeCommand: AppEnvironment.makeCommand,
                          jobsDirectory: AppPaths.rentJobs, runDirectory: AppPaths.run)

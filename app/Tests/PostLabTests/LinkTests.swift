@@ -38,6 +38,22 @@ private func makeLinks(env: [String: String] = [:]) -> (LinkModel, ProcessRunner
     #expect(runner.runningPIDs.isEmpty)  // ended on purpose: not started again
 }
 
+@MainActor @Test func pairingAgainWhileTheOldHelperIsLeavingWorks() async throws {
+    // Remove the last host, then add one at once: the old helper's end must not disturb the new one.
+    let (links, runner, _) = makeLinks()
+    links.keep([a])
+    try await waitFor("a port") { links.port(for: a) != nil }
+    links.keep([])
+    links.keep([a])
+    try await waitFor("one helper") { links.path(for: a) == .direct && runner.runningPIDs.count == 1 }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(links.path(for: a) == .direct)
+    links.keep([a, b])
+    try await waitFor("the new helper still listens") { links.port(for: b) != nil }
+    links.keep([])
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
 @MainActor @Test func aKilledHelperComesBackOnTheSamePorts() async throws {
     let (links, runner, recorded) = makeLinks()
     links.keep([a])

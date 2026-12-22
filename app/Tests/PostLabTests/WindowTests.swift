@@ -80,15 +80,17 @@ func aMacThatChoseAModeSkipsTheQuestion(mode: String, section: AppSection) {
 }
 
 @MainActor @Test func sharingSaysWhetherAFriendCanReachThisMac() async throws {
-    // The fake says online, then offline (Wi-Fi off), then online again.
-    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_WIFI": "1"], offlineAfter: .milliseconds(200))
+    let (model, runner, _, _, _, argsFile) = makeHost(env: ["FAKE_ENGINE_WIFI": "1"], offlineAfter: .milliseconds(500))
+    let wifiOff = argsFile.appendingPathExtension("wifi")
     model.setAvailable(true)
-    try await waitFor("connecting") { model.reach == .connecting }
     try await waitFor("reachable") { model.reach == .reachable }
-    let code = model.pairingCode
-    try await waitFor("a moment's grace") { model.reach == .connecting }
+    let code = try #require(model.pairingCode)
+    try Data().write(to: wifiOff)
+    try await waitFor("not reachable") { model.reach != .reachable }
+    #expect(model.reach == .connecting)  // changing networks takes a moment: not an alarm yet
     try await waitFor("offline") { model.reach == .offline }
     #expect(model.pairingCode == code && model.status == .available)  // the code outlives the network
+    try FileManager.default.removeItem(at: wifiOff)
     try await waitFor("reachable again") { model.reach == .reachable }
     #expect(model.pairingCode == code)
     model.setAvailable(false)

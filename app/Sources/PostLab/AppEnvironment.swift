@@ -11,6 +11,13 @@ enum AppEnvironment {
     /// setup is done, never again.
     @MainActor static var autorunPending = env["POSTLAB_SELFTEST_AUTORUN"] != nil
 
+    /// Python's HOME is the app's own, also in a check build (scripts/build-app.sh) run with
+    /// CFFIXED_USER_HOME, so its sessions never land among the installed PostLab's.
+    private static let childEnvironment = env.merging(
+        ["HOME": FileManager.default.homeDirectoryForCurrentUser.path]) { $1 }
+    /// A check build has its own bundle ID, so it keeps its own keys too.
+    static let keychain = Bundle.main.bundleIdentifier.map { Keychain(service: $0) } ?? Keychain()
+
     static var bundledUV: URL? {
         let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/uv")
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
@@ -23,7 +30,7 @@ enum AppEnvironment {
     /// Dev mode: `uv run` against the repo, no setup (SPEC-app-shell).
     static let devLauncher: PythonLauncher? = PythonLauncher.Mode
         .fromEnvironment(env, bundledUV: bundledUV)
-        .map { PythonLauncher(mode: $0) }
+        .map { PythonLauncher(mode: $0, baseEnvironment: childEnvironment) }
 
     static let runtime = RuntimeLayout.standard
     static let bundle = RuntimeBundle.inApp(Bundle.main.bundleURL)
@@ -44,7 +51,8 @@ enum AppEnvironment {
             steps: steps, log: AppPaths.setupLog))
     }
 
-    static let launcher = devLauncher ?? PythonLauncher(mode: .runtime(python: runtime.venvPython))
+    static let launcher = devLauncher ?? PythonLauncher(
+        mode: .runtime(python: runtime.venvPython), baseEnvironment: childEnvironment)
 
     static let makeCommand: @Sendable (String, [String]) -> Command = { module, args in
         launcher.command(module: module, arguments: args, stderrLog: AppPaths.log(for: module))
@@ -64,7 +72,7 @@ enum AppEnvironment {
     }
 
     @MainActor static func makeHost() -> HostModel {
-        HostModel(runner: runner, makeCommand: makeCommand, keys: Keychain(), settings: HostSettings(),
+        HostModel(runner: runner, makeCommand: makeCommand, keys: keychain, settings: HostSettings(),
                   runDirectory: AppPaths.run, memoryGB: ThisMac.memoryGB,
                   power: IOKitPowerSource(), sleep: IOKitSleepBlocker())
     }

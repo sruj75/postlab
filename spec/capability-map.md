@@ -31,7 +31,7 @@ developer or friend, types terminal commands to run a job.
    `Datum`/`ModelInput`/`target_tokens`/`weights` data shapes. *(Approved.)* This is
    name and behavior parity, not a promise that all of Tinker's cookbook runs unchanged.
 4. **Network:** the renter calls the host directly over HTTP, using a host address
-   (Tailscale or the same LAN) and a pairing key. There is no central server in V1.
+   (since 0.3 an encrypted iroh link, SPEC-network; before, Tailscale or the same LAN) and a pairing key. There is no central server in V1.
 5. **One host serves one renter session at a time.**
 6. **Test model:** `mlx-community/Qwen2.5-0.5B-Instruct-4bit`, or a similar small model
    that fits on the 8GB dev Mac. The friend's exact chip and RAM are not needed for V1.
@@ -43,7 +43,7 @@ developer or friend, types terminal commands to run a job.
    is not the App Store and the app is not sandboxed, because App Sandbox would block
    launching the Python engine. The signing identity is already installed on the dev Mac
    ("Developer ID Application", Xcode 26.2, Swift 6.2.3).
-9. **Apple Silicon and macOS 14 or later only.**
+9. **Apple Silicon and macOS 15 or later only** (14 before 0.3).
 
 ## Modules
 

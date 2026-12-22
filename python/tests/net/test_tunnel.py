@@ -95,6 +95,18 @@ def test_an_unreachable_host_fails_the_request_instead_of_hanging():
     endpoint.run(dialer.shutdown()).result(5)
 
 
+def test_requests_to_an_unreachable_host_share_one_dial():
+    """The app asks every 15 s; dials one after another would pile up behind an offline host."""
+    dialer = Dialer(relay="off", dial_timeout_s=0.6)
+    nobody = str(iroh.SecretKey.generate().public())
+    port = endpoint.run(dialer.open(nobody, addresses=["127.0.0.1:9"])).result(5)
+    began = time.monotonic()
+    with ThreadPoolExecutor(6) as pool:
+        assert list(pool.map(lambda _: _ok(port), range(6))) == [False] * 6
+    assert time.monotonic() - began < 2  # one after another: 3.6 s
+    endpoint.run(dialer.shutdown()).result(5)
+
+
 def test_close_frees_the_port_and_it_can_be_asked_for_again(tunnel):
     host, dialer, port = tunnel
     endpoint.run(dialer.close(host.id)).result(5)

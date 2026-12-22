@@ -23,24 +23,27 @@ class _Link:
         self.addresses: list[str] = []
         self.server: asyncio.Server | None = None
         self.conn: iroh.Connection | None = None
-        self._dialing = asyncio.Lock()
+        self._dial: asyncio.Task | None = None
         self._clients: set[asyncio.Task] = set()
         self._watch: asyncio.Task | None = None
         self._kind: str | None = None
 
     async def connection(self) -> iroh.Connection:
-        async with self._dialing:
-            if self.conn is None or self.conn.close_reason() is not None:
-                ep = await self.owner.endpoint()
-                addr = iroh.EndpointAddr(
-                    iroh.EndpointId.from_string(self.host_id), None, self.addresses
-                )
-                async with asyncio.timeout(self.owner.dial_timeout_s):
-                    self.conn = await ep.connect(addr, endpoint.ALPN)
-                if self._watch:
-                    self._watch.cancel()
-                self._watch = asyncio.create_task(self._watch_paths(self.conn))
+        if self.conn is not None and self.conn.close_reason() is None:
             return self.conn
+        if self._dial is None or self._dial.done():
+            self._dial = asyncio.create_task(self._connect())
+        return await asyncio.shield(self._dial)  # everyone waiting shares one attempt
+
+    async def _connect(self) -> iroh.Connection:
+        ep = await self.owner.endpoint()
+        addr = iroh.EndpointAddr(iroh.EndpointId.from_string(self.host_id), None, self.addresses)
+        async with asyncio.timeout(self.owner.dial_timeout_s):
+            self.conn = await ep.connect(addr, endpoint.ALPN)
+        if self._watch:
+            self._watch.cancel()
+        self._watch = asyncio.create_task(self._watch_paths(self.conn))
+        return self.conn
 
     async def client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -85,7 +88,7 @@ class _Link:
     async def close(self) -> None:
         if self.server:
             self.server.close()
-        tasks = [*self._clients, *([self._watch] if self._watch else [])]
+        tasks = [*self._clients, *filter(None, (self._dial, self._watch))]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

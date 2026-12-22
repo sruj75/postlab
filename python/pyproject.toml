@@ -33,8 +33,11 @@ packages = ["src/postlab"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: needs a real model download (run with -m slow)"]
-addopts = "-m 'not slow'"
+markers = [
+    "slow: needs a real model download (run with -m slow)",
+    "relay: uses iroh's public relay over the internet (run with -m relay)",
+]
+addopts = "-m 'not slow and not relay'"
 
 [tool.ruff]
 line-length = 100

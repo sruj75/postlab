@@ -28,9 +28,9 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 
 ### N4: The engine over iroh
 `--identity-file`, and the `network` event (endpoint ID, online, relay).
-- [ ] The same identity file gives the same endpoint ID after a restart
-- [ ] No internet: the engine still starts, says `online: false`, and recovers when it returns
-- [ ] Wrong or missing key through the tunnel gives `401`; keys and identities are never logged
+- [x] The same identity file gives the same endpoint ID after a restart
+- [x] No internet: the engine still starts, says `online: false`, and recovers when it returns
+- [x] Wrong or missing key through the tunnel gives `401`; keys and identities are never logged
 **Verify:** `pytest python/tests/engine python/tests/net`. **Deps:** N3. **Files:** 3. **Size:** S
 
 ### N5: Adapter downloads that resume

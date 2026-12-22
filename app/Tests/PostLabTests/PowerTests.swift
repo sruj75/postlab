@@ -1,4 +1,5 @@
 import Foundation
+import IOKit.ps
 import Testing
 @testable import PostLabCore
 
@@ -90,6 +91,89 @@ import Testing
     for _ in 0..<50 { if await !client.calls().isEmpty { break }; try await Task.sleep(for: .milliseconds(20)) }
     #expect(await client.calls().map(\.0) == ["s_abc123"])
     #expect(await client.stopReasons() == [.onBattery])
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+@MainActor @Test func unpluggingAgainResendsTheStop() async throws {
+    let power = FakePower(.ac)
+    let (model, runner, _, client, _, _) = makeHost(env: ["FAKE_ENGINE_JOB": "1"], power: power)
+    model.setAvailable(true)
+    try await waitFor("training") { model.status == .training }
+    power.set(.battery)
+    power.set(.ac)
+    power.set(.battery)  // the first stop may have failed: this one is sent too
+    for _ in 0..<50 { if await client.calls().count >= 2 { break }; try await Task.sleep(for: .milliseconds(20)) }
+    #expect(await client.stopReasons() == [.onBattery, .onBattery])
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+// MARK: - Low battery (power-only off)
+
+@MainActor private func onBatteryHost(_ power: FakePower, job: Bool = true) -> (HostModel, ProcessRunner, FakeEngineClient) {
+    let settings = HostSettings(defaults: scratchDefaults())
+    settings.onlyOnPower = false
+    let (model, runner, _, client, _, _) = makeHost(
+        env: job ? ["FAKE_ENGINE_JOB": "1"] : [:], settings: settings, power: power)
+    return (model, runner, client)
+}
+
+private func waitForStops(_ client: FakeEngineClient) async throws {
+    for _ in 0..<50 { if await !client.calls().isEmpty { break }; try await Task.sleep(for: .milliseconds(20)) }
+}
+
+@MainActor @Test func aJobOnBatteryStopsAt30PercentOnce() async throws {
+    let power = FakePower(.battery, percent: 45)
+    let (model, runner, client) = onBatteryHost(power)
+    model.setAvailable(true)
+    try await waitFor("training") { model.status == .training }
+    power.set(.battery, percent: 31)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await client.calls().isEmpty)  // below 40 only stops new jobs
+    power.set(.battery, percent: 30)
+    power.set(.battery, percent: 30)
+    power.set(.battery, percent: 29)  // repeated notifications stop it once
+    try await waitForStops(client)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await client.stopReasons() == [.lowBattery])
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+@MainActor @Test func belowFortyPercentOnBatteryIsLowUntilPluggedIn() async throws {
+    let power = FakePower(.battery, percent: 45)
+    let (model, runner, _) = onBatteryHost(power, job: false)
+    model.setAvailable(true)
+    try await waitFor("available") { model.status == .available }
+    power.set(.battery, percent: 39)
+    #expect(model.status == .lowBattery)
+    power.set(.ac, percent: 39)  // charging: takes jobs right away
+    #expect(model.status == .available)
+    power.set(.battery, percent: 40)
+    #expect(model.status == .available)
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+@MainActor @Test func powerOnlyOnStillSaysOnBatteryWhenLow() async throws {
+    let power = FakePower(.ac, percent: 20)
+    let (model, runner, _, client, _, _) = makeHost(env: ["FAKE_ENGINE_JOB": "1"], power: power)
+    model.setAvailable(true)
+    try await waitFor("training") { model.status == .training }
+    power.set(.battery, percent: 20)
+    try await waitForStops(client)
+    #expect(await client.stopReasons() == [.onBattery])
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+@MainActor @Test func aMacWithoutABatteryIsNeverLow() async throws {
+    let power = FakePower(.battery, hasBattery: false)  // "battery" with no percent: never low
+    let (model, runner, _) = onBatteryHost(power, job: false)
+    model.setAvailable(true)
+    try await waitFor("available") { model.status == .available }
+    #expect(model.batteryPercent == nil)
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
@@ -189,6 +273,21 @@ import Testing
     #expect(IOKitPowerSource.state(providing: "Battery Power") == .battery)
     #expect(IOKitPowerSource.state(providing: "AC Power") == .ac)
     #expect(IOKitPowerSource.state(providing: nil) == .ac)
+}
+
+@Test func batteryPercentFromItsDescription() {
+    #expect(IOKitPowerSource.percent([kIOPSCurrentCapacityKey: 64, kIOPSMaxCapacityKey: 100]) == 64)
+    #expect(IOKitPowerSource.percent([kIOPSCurrentCapacityKey: 2_000, kIOPSMaxCapacityKey: 4_000]) == 50)
+    #expect(IOKitPowerSource.percent([kIOPSCurrentCapacityKey: 5, kIOPSMaxCapacityKey: 0]) == nil)
+    #expect(IOKitPowerSource.percent([:]) == nil)
+}
+
+@MainActor @Test func batteryPercentAgreesWithPmset() throws {
+    let out = try runTool("/usr/bin/pmset", ["-g", "batt"])
+    let expected = out.firstMatch(of: /(\d+)%;/).flatMap { Int($0.1) }
+    // A percent can tick over between the two reads.
+    if let expected, let got = IOKitPowerSource().batteryPercent { #expect(abs(got - expected) <= 1) }
+    else { #expect(IOKitPowerSource().batteryPercent == expected) }
 }
 
 @MainActor @Test func powerSourceAgreesWithPmset() throws {

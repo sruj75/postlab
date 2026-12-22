@@ -417,16 +417,18 @@ def test_delete_reason_is_checked(tmp_path):
     train(c, sid, 1)  # still running
 
 
-def test_a_battery_stop_tells_the_renter_on_battery(tmp_path):
-    """Host mode unplugged mid-job: the renter learns why, and doesn't auto-resume."""
+@pytest.mark.parametrize("reason", ["on_battery", "low_battery"])
+def test_a_battery_stop_tells_the_renter_why(tmp_path, reason):
+    """Host mode unplugged, or the battery hit 30%, mid-job: the renter learns why, and
+    doesn't auto-resume."""
     c = new_app(tmp_path)
     sid = create(c)
     path = save(c, sid, "a")["path"]
-    ok(c.delete(f"/v1/sessions/{sid}", params={"reason": "on_battery"}, headers=AUTH))
+    ok(c.delete(f"/v1/sessions/{sid}", params={"reason": reason}, headers=AUTH))
     for r in [
         c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH),
         c.post("/v1/sessions/from_state", json={"path": path}, headers=AUTH),
     ]:
         assert r.status_code == 503, r.text
-        assert r.json()["error"]["code"] == "on_battery"
+        assert r.json()["error"]["code"] == reason
         assert "battery" in r.json()["error"]["message"]

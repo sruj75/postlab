@@ -239,6 +239,7 @@ Same setup as T19.
 | G5 | Memory slider | Settings → move the slider | A second after it rests, the engine restarts with the new `--max-model-gb` |
 | G6 | Icon during a job | Watch the menu bar during a job | Alternating bolt icon; app memory stays flat (`ps -o rss=`) |
 | G7 | Crash mid-job | `pkill -9 -x PostLab` during a job | The assertion and the engine are gone within a few seconds |
+| G8 | Low battery, power-only off | Settings → "Only on power adapter" off (the caption names 30% and 40%). Unplug: above 40% the menu still says "Waiting for a job". For the cutoff without draining the battery: during a job, `curl -X DELETE -H "Authorization: Bearer $KEY" "http://127.0.0.1:8790/v1/sessions/$SID?reason=low_battery"`. Optional: let it drain to 39%, then 30% | The renter's job ends with "The host Mac's battery got low." (`low_battery`, no retries). Below 40%: the menu says "Paused: battery low", a new job gets `503 low_battery`, Hosts says "Battery low: not taking jobs". At 30% a running job ends one step later. Plug in: back to "Waiting for a job" |
 
 ### Results
 

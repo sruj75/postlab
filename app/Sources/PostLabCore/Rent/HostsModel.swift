@@ -11,10 +11,12 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public let onBattery: Bool
     /// The host refuses new jobs while on battery. Engines before this field always did.
     public let onlyOnPower: Bool
+    /// Takes jobs on battery, but it's below 40%: new jobs get 503 low_battery.
+    public let batteryLow: Bool
     public let maxModelGB: Double
 
     public init(chip: String, memoryGB: Double, macos: String, mlxVersion: String, busy: Bool,
-                onBattery: Bool, onlyOnPower: Bool = true, maxModelGB: Double) {
+                onBattery: Bool, onlyOnPower: Bool = true, batteryLow: Bool = false, maxModelGB: Double) {
         self.chip = chip
         self.memoryGB = memoryGB
         self.macos = macos
@@ -22,6 +24,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
         self.busy = busy
         self.onBattery = onBattery
         self.onlyOnPower = onlyOnPower
+        self.batteryLow = batteryLow
         self.maxModelGB = maxModelGB
     }
 
@@ -31,6 +34,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
                   macos: try c.decode(String.self, forKey: .macos), mlxVersion: try c.decode(String.self, forKey: .mlxVersion),
                   busy: try c.decode(Bool.self, forKey: .busy), onBattery: try c.decode(Bool.self, forKey: .onBattery),
                   onlyOnPower: try c.decodeIfPresent(Bool.self, forKey: .onlyOnPower) ?? true,
+                  batteryLow: try c.decodeIfPresent(Bool.self, forKey: .batteryLow) ?? false,
                   maxModelGB: try c.decode(Double.self, forKey: .maxModelGB))
     }
 
@@ -40,7 +44,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case chip, macos, busy
         case memoryGB = "memory_gb", mlxVersion = "mlx_version", onBattery = "on_battery"
-        case onlyOnPower = "only_on_power", maxModelGB = "max_model_gb"
+        case onlyOnPower = "only_on_power", batteryLow = "battery_low", maxModelGB = "max_model_gb"
     }
 }
 
@@ -56,6 +60,7 @@ public enum HostStatus: Equatable, Sendable {
         case .checking: "Checking…"
         case .online(let info) where info.busy: "Busy: training another job"
         case .online(let info) where info.pausedForBattery: "On battery: not taking jobs"
+        case .online(let info) where info.batteryLow: "Battery low: not taking jobs"
         case .online(let info) where info.onBattery: "Available (on battery)"
         case .online: "Available"
         case .offline: "Offline"
@@ -64,7 +69,7 @@ public enum HostStatus: Equatable, Sendable {
     }
 
     public var canTakeJobs: Bool {
-        if case .online(let info) = self { return !info.busy && !info.pausedForBattery }
+        if case .online(let info) = self { return !info.busy && !info.pausedForBattery && !info.batteryLow }
         return false
     }
 }

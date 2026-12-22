@@ -47,7 +47,7 @@ IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
-StopReason = Literal["stopped_by_host", "on_battery"]
+StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
 MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
 _GLOBAL = "_"
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
@@ -169,6 +169,10 @@ class EngineState:
         if reason == "on_battery":
             raise APIError(
                 503, "on_battery", "The host went on battery and stopped this job. Try later."
+            )
+        if reason == "low_battery":
+            raise APIError(
+                503, "low_battery", "The host's battery got low and it stopped this job. Try later."
             )
 
     def get(self, session_id: str) -> Session:
@@ -302,6 +306,7 @@ class EngineState:
             busy=self.session is not None,
             on_battery=self.guards.on_battery(),
             only_on_power=self.guards.only_on_power,
+            battery_low=self.guards.battery_low(),
             max_model_gb=self.guards.max_model_gb,
         )
 
@@ -421,8 +426,8 @@ def create_app(
     async def delete_session(
         request: Request, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        """``reason``: Host mode stopping a job (Stop job, or unplugged). The renter's next
-        call then gets 410 stopped_by_host or 503 on_battery."""
+        """``reason``: Host mode stopping a job (Stop job, unplugged, or battery at 30%). The
+        renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery."""
         if reason is None:
             return await once(request, session_id, state.delete, session_id)
         # Marked now, on the event loop, so calls already queued behind a long step fail

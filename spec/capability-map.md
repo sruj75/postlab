@@ -95,7 +95,8 @@ after this map is approved.
    continues. If the host process restarts, the renter can resume from the last
    `save_state`.
 6. **Host guardrails:** while a job runs, the Mac doesn't sleep. On battery, the host
-   refuses new jobs (on by default, can be changed).
+   refuses new jobs (on by default, can be changed; when changed, it stops a job at 30%
+   battery and takes new ones from 40%).
 
 **Developer check (not a separate milestone):** a headless `pytest` end-to-end test runs
 the same localhost pipeline that Self-test runs. A failure can then be debugged without

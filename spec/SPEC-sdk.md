@@ -51,9 +51,9 @@ only when first needed).
 - **Ordering:** each `TrainingClient` sends requests on one background thread, in the
   order they were called. Calls return an `APIFuture` right away, so the loop never
   blocks until `.result()`.
-- **Retries:** connection errors, timeouts and `5xx` responses other than `507` and
-  `503 on_battery` (the host refuses on purpose; added at G3, where retrying it held the
-  renter's error back for the whole minute) are
+- **Retries:** connection errors, timeouts and `5xx` responses other than `507`,
+  `503 on_battery` and `503 low_battery` (the host refuses on purpose; added at G3, where
+  retrying it held the renter's error back for the whole minute) are
   retried with exponential backoff (0.5s → 8s) for up to **60 seconds in total**. Each
   call gets an `Idempotency-Key` (a UUID) once, and every retry reuses it, so the engine
   never applies a step twice. `4xx` errors are raised at once as `postlab.APIError(code,

@@ -241,6 +241,7 @@ class InfoResponse(_Wire):
     busy: bool
     on_battery: bool
     only_on_power: bool = True  # new jobs refused while on_battery (older engines: assume so)
+    battery_low: bool = False  # on battery below 40% without only_on_power: new jobs refused
     max_model_gb: float
 
 

@@ -107,14 +107,17 @@ actor FakeEngineClient: EngineClient {
 @MainActor final class FakePower: PowerSource {
     var state: PowerState
     let hasBattery: Bool
+    var batteryPercent: Int?
     private var handlers: [@MainActor (PowerState) -> Void] = []
-    init(_ state: PowerState = .ac, hasBattery: Bool = true) {
+    init(_ state: PowerState = .ac, hasBattery: Bool = true, percent: Int? = 100) {
         self.state = state
         self.hasBattery = hasBattery
+        batteryPercent = hasBattery ? percent : nil
     }
     func watch(_ onChange: @escaping @MainActor (PowerState) -> Void) { handlers.append(onChange) }
-    func set(_ new: PowerState) {
+    func set(_ new: PowerState, percent: Int? = nil) {
         state = new
+        if let percent { batteryPercent = percent }
         handlers.forEach { $0(new) }
     }
 }

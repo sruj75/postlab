@@ -38,7 +38,7 @@ detail.
 | Method + path | Tinker equivalent | Body → Response |
 |---|---|---|
 | `GET /health` | — | → `{ok: true, version}` (no auth) |
-| `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, mlx_version, busy, on_battery, only_on_power, max_model_gb}`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too |
+| `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, mlx_version, busy, on_battery, only_on_power, battery_low, max_model_gb}`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too, unless `battery_low` (added after G3: on battery below 40%) |
 | `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
 | `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}`. `409` if another session is active; a checkpoint of the active session itself replaces it (the old one is unloaded, its files kept) |
 | `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |
@@ -48,7 +48,7 @@ detail.
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
 | `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapters.safetensors` and `adapter_config.json` |
-| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` (Host mode's Stop job) or `?reason=on_battery` (unplugged mid-job): afterwards every call for that session, including `from_state` of its checkpoints, gets `410 stopped_by_host` or `503 on_battery` instead of a 404, so the renter is told rather than auto-resuming. The engine remembers the last 64 such sessions, in memory only |
+| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` (Host mode's Stop job), `?reason=on_battery` (unplugged mid-job) or `?reason=low_battery` (the battery reached 30% mid-job): afterwards every call for that session, including `from_state` of its checkpoints, gets `410 stopped_by_host`, `503 on_battery` or `503 low_battery` instead of a 404, so the renter is told rather than auto-resuming. The engine remembers the last 64 such sessions, in memory only |
 
 **Wire types**, same field names as Tinker:
 - `ModelInput` = `{chunks: [{type: "encoded_text", tokens: [int]}]}`
@@ -60,8 +60,8 @@ detail.
 - `ForwardBackwardOutput` = `{loss_fn_output_type: "ArrayRecord", loss_fn_outputs: [{logprobs: TensorData}], metrics: {"loss:sum": float}}`
 
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
-`404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory` and
-`503 on_battery`.
+`404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory`,
+`503 on_battery` and `503 low_battery`.
 
 ## Behavior
 
@@ -124,8 +124,11 @@ detail.
   its checkpoints are kept (checked every minute; every request to the session counts as
   use). The renter resumes with `from_state`.
 - **Power:** with `--only-on-power`, a Mac on battery refuses new sessions and
-  `from_state` with `503 on_battery`. A running session keeps working; the host app
-  decides when to stop it. Without the flag, battery doesn't matter.
+  `from_state` with `503 on_battery`. Without the flag, a Mac on battery takes them down
+  to 40% charge, and below that refuses them with `503 low_battery` (`/info`
+  `battery_low`); the host app stops a running job at 30%, so a new one doesn't start
+  only to stop minutes later. Either way a running session keeps working; the host app
+  decides when to stop it.
 - **Names** in `save_state` and the others must match `^[\w.-]{1,64}$`. Paths are
   resolved and must stay inside the session directory, which blocks path traversal.
 - **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on

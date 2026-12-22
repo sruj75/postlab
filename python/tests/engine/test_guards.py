@@ -73,6 +73,8 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
     battery, _ = client(tmp_path / "c", only_on_power=True, on_battery=lambda: True)
     seen.add(code(battery.post("/v1/sessions", json=CREATE, headers=AUTH)))
+    low, _ = client(tmp_path / "d", on_battery=lambda: True, battery_percent=lambda: 20)
+    seen.add(code(low.post("/v1/sessions", json=CREATE, headers=AUTH)))
     c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
     seen.add(code(c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)))
     missing = spec_error_codes() - seen
@@ -254,8 +256,52 @@ def test_battery_is_fine_when_not_required(tmp_path):
     assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
 
 
+def test_low_battery_refuses_new_sessions_below_40_percent(tmp_path):
+    power = {"percent": 45}
+    c, _ = client(tmp_path, on_battery=lambda: True, battery_percent=lambda: power["percent"])
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    path = c.post(f"/v1/sessions/{sid}/save_state", json={"name": "a"}, headers=AUTH).json()
+    power["percent"] = 39
+    # A running session keeps working: Host mode stops it at 30%.
+    assert c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH).status_code == 200
+    assert c.get("/v1/info", headers=AUTH).json()["battery_low"] is True
+    c.delete(f"/v1/sessions/{sid}", headers=AUTH)
+    assert code(c.post("/v1/sessions", json=CREATE, headers=AUTH)) == (503, "low_battery")
+    body = {"path": path["path"], "with_optimizer": True}
+    assert code(c.post("/v1/sessions/from_state", json=body, headers=AUTH)) == (503, "low_battery")
+    power["percent"] = 40
+    assert c.get("/v1/info", headers=AUTH).json()["battery_low"] is False
+    assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("only_on_power", "on_battery", "percent"),
+    # On AC, a Mac without a battery, power-only on AC.
+    [(False, False, 10), (False, True, None), (True, False, 10)],
+)
+def test_low_battery_needs_a_battery_in_use_and_power_only_off(
+    tmp_path, only_on_power, on_battery, percent
+):
+    c, _ = client(
+        tmp_path,
+        only_on_power=only_on_power,
+        on_battery=lambda: on_battery,
+        battery_percent=lambda: percent,
+    )
+    assert c.get("/v1/info", headers=AUTH).json()["battery_low"] is False
+    assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
+
+
+def test_power_only_on_battery_is_still_on_battery_when_low(tmp_path):
+    c, _ = client(tmp_path, only_on_power=True, on_battery=lambda: True, battery_percent=lambda: 5)
+    assert code(c.post("/v1/sessions", json=CREATE, headers=AUTH)) == (503, "on_battery")
+    assert c.get("/v1/info", headers=AUTH).json()["battery_low"] is False
+
+
 def test_real_power_source_reads():
     assert isinstance(guards.on_battery(), bool)
+    percent = guards.battery_percent()
+    assert percent is None or 0 <= percent <= 100
 
 
 # --- /info ---
@@ -272,6 +318,7 @@ def test_info(tmp_path):
         "busy",
         "on_battery",
         "only_on_power",
+        "battery_low",
         "max_model_gb",
     }
     assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8

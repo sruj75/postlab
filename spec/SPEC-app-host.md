@@ -10,8 +10,8 @@ no attention: turn it on, share the pairing code, and leave the Mac plugged in.
 
 ## Behavior
 
-**Menu bar icon states:** Off, Available, Training (animated), Paused (on battery), and
-Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
+**Menu bar icon states:** Off, Available, Training (animated), Paused (on battery, or
+battery low), and Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
 `exclamationmark.triangle` (Error), and Training alternates `bolt.horizontal.circle.fill`
 and `bolt.horizontal.circle` once a second. Not `TimelineView`: inside a status item it
 re-rendered without end (70% CPU, 8 GB, and the menu bar item vanished).
@@ -47,7 +47,8 @@ exits (and at quit).
 - **Switching to Rent mode** turns hosting off.
 - **Settings…**:
   - memory cap slider, 25–90%, default 75%;
-  - "Only on power adapter" toggle, on by default;
+  - "Only on power adapter" toggle, on by default. Off, it says "On battery, a job stops at
+    30% and new ones start again from 40%.";
   - "Allow LAN" toggle, off by default, with a warning that the key travels unencrypted.
 
 **Guardrails:**
@@ -62,6 +63,14 @@ exits (and at quit).
   the renter gets `503 on_battery` on its next call (no retries), so the job ends one step
   after the unplug. The request's timeout is 120 s, since a step on a big model can be long.
   A "Couldn't stop the job" notice goes away when that job ends.
+  With "Only on power adapter" off, the Mac takes jobs on battery down to a fixed cutoff
+  (added after G3, for owners who charge only when low): below 40% the menu says "Paused:
+  battery low. Plug in to take jobs." and the engine refuses new sessions with
+  `503 low_battery`; at 30% a running job is stopped with `DELETE …?reason=low_battery`.
+  The 10-point gap keeps a job from starting only to be stopped minutes later. The
+  percentage is the internal battery's Current of Max Capacity, read on each power source
+  notification (they come with every change in charge). A battery stop is sent once per
+  unplug or low battery; plugging in resets that. Plugging in lifts both at once.
   Plugging back in goes back to Available.
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
@@ -81,7 +90,10 @@ exits (and at quit).
   - pairing code encodes and decodes (a code made by Host parses in Rent);
   - the assertion is taken and released on session start and end events, using a fake
     power manager;
-  - the battery state machine (plugged → battery → plugged).
+  - the battery state machine (plugged → battery → plugged);
+  - the low-battery cutoff: 45% → 31% leaves the job running, 30% stops it once with
+    `low_battery`, below 40% is Paused until plugged in, and a Mac without a battery is
+    never low.
 - **Manual** (`docs/manual-test.md`): pull the power cord during a job, and the job stops
   cleanly with the renter seeing `on_battery`; the Mac stays awake through a 20-minute job
   with the display sleep timer at 2 minutes (checked with `pmset -g assertions`).

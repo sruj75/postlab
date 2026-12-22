@@ -22,7 +22,7 @@ _TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=10.0)
 RETRY_BUDGET_S = 60.0  # total time a call keeps retrying (SPEC-sdk: Retries)
 RETRY_BACKOFF_S = (0.5, 1.0, 2.0, 4.0, 8.0)  # then the last value again
 # 5xx codes the host sends on purpose: retrying only delays the renter's error.
-_FINAL_5XX = frozenset({"on_battery"})
+_FINAL_5XX = frozenset({"on_battery", "low_battery"})
 
 
 class APIError(Exception):
@@ -57,8 +57,8 @@ class _Http:
         return self._send("GET", path, params=params).content
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        """Send once, retrying network errors and 5xx (not 507, not 503 on_battery) with one
-        Idempotency-Key."""
+        """Send once, retrying network errors and 5xx (not 507, not 503 on_battery or
+        low_battery) with one Idempotency-Key."""
         headers = {"Idempotency-Key": str(uuid.uuid4())}
         deadline = time.monotonic() + RETRY_BUDGET_S
         delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))

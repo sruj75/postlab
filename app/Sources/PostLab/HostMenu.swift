@@ -12,7 +12,7 @@ struct HostIcon: View {
         case .off: "cpu"
         case .starting, .available: "cpu.fill"
         case .training: frame % 2 == 0 ? "bolt.horizontal.circle.fill" : "bolt.horizontal.circle"
-        case .paused: "powerplug"
+        case .paused, .lowBattery: "powerplug"
         case .error: "exclamationmark.triangle"
         }
     }
@@ -89,6 +89,7 @@ struct HostMenu: View {
         case .available: "Waiting for a job"
         case .training: "Training a job"
         case .paused: "Paused: on battery. Plug in to take jobs."
+        case .lowBattery: "Paused: battery low. Plug in to take jobs."
         case .error(let message): String(message.prefix(160))
         }
     }

@@ -12,6 +12,8 @@ public enum PowerState: Equatable, Sendable {
     var state: PowerState { get }
     /// A MacBook: closing its lid sleeps it, whatever assertion we hold.
     var hasBattery: Bool { get }
+    /// The internal battery's charge in percent; nil on a Mac without one.
+    var batteryPercent: Int? { get }
     /// `onChange` runs on the main actor each time macOS reports a power source change.
     func watch(_ onChange: @escaping @MainActor (PowerState) -> Void)
 }
@@ -41,14 +43,24 @@ public enum PowerState: Equatable, Sendable {
         type == kIOPMBatteryPowerKey ? .battery : .ac
     }
 
-    public var hasBattery: Bool {
+    public var hasBattery: Bool { internalBattery() != nil }
+
+    public var batteryPercent: Int? { internalBattery().flatMap(Self.percent) }
+
+    /// From the battery's description: Current Capacity of Max Capacity (100 on Apple silicon).
+    nonisolated static func percent(_ battery: [String: Any]) -> Int? {
+        guard let now = battery[kIOPSCurrentCapacityKey] as? Int,
+              let full = battery[kIOPSMaxCapacityKey] as? Int, full > 0 else { return nil }
+        return Int((Double(now) * 100 / Double(full)).rounded())
+    }
+
+    private func internalBattery() -> [String: Any]? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-        else { return false }
-        return list.contains { ps in
-            let desc = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any]
-            return desc?[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
-        }
+        else { return nil }
+        return list.lazy
+            .compactMap { IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] }
+            .first { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }
     }
 
     public func watch(_ onChange: @escaping @MainActor (PowerState) -> Void) {

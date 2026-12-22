@@ -22,7 +22,7 @@ original model.
   key (after New key on the host). A bad code says what's wrong (empty, not a pairing code,
   no or bad address, no or bad key) and how to fix it. Typed addresses may omit the port
   (8790) or start with `http://`.
-- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), Busy (training another job), On battery (not taking jobs: the host has "only on power" on, or is an older engine),
+- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), Busy (training another job), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
   Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
   hosts can take a new job.
 - Status is refreshed every 15 seconds while Hosts or New fine-tune is showing, so a host
@@ -87,7 +87,8 @@ original model.
 
 **Errors:** every `error` event is shown in plain language, with the code in small text.
 Examples: `insufficient_memory` → "The host doesn't have enough memory for this model.
-Try a smaller one." `on_battery` → "The host Mac was unplugged."
+Try a smaller one." `on_battery` → "The host Mac was unplugged." `low_battery` → "The host Mac's battery got
+low."
 
 ## Testing strategy
 

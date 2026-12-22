@@ -49,6 +49,7 @@ func fitsFollowsTheHostsCap(cap: Double, fits: [Bool]) {
     #expect(ErrorText.message(code: "insufficient_memory", detail: "")
             == "The host doesn't have enough memory for this model. Try a smaller one.")
     #expect(ErrorText.message(code: "on_battery", detail: "") == "The host Mac was unplugged.")
+    #expect(ErrorText.message(code: "low_battery", detail: "") == "The host Mac's battery got low.")
     // Dataset problems need their detail: it names the line.
     #expect(ErrorText.message(code: "invalid_dataset", detail: "line 3: not valid JSON")
             .contains("line 3: not valid JSON"))

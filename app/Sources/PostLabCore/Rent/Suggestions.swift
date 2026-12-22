@@ -26,6 +26,7 @@ public enum ErrorText {
         switch code {
         case "insufficient_memory": "The host doesn't have enough memory for this model. Try a smaller one."
         case "on_battery": "The host Mac was unplugged."
+        case "low_battery": "The host Mac's battery got low."
         case "stopped_by_host": "The host's owner stopped this job."
         case "busy": "The host is busy with another job. Try again when it's free."
         case "unauthorized": "The host didn't accept the key. Ask for a new pairing code."

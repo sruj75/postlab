@@ -62,8 +62,15 @@ struct SettingsView: View {
                      + "more than \((ThisMac.memoryGB * Double(capPercent) / 100).formatted(.number.precision(.fractionLength(1)))) GB are refused.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Toggle("Only on power adapter", isOn: $onlyOnPower)
-                .onChange(of: onlyOnPower) { state.host.applySettings() }
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Only on power adapter", isOn: $onlyOnPower)
+                    .onChange(of: onlyOnPower) { state.host.applySettings() }
+                if !onlyOnPower {
+                    Text("On battery, a job stops at \(HostModel.stopAtPercent)% and new ones start "
+                         + "again from \(HostModel.startFromPercent)%.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Allow LAN", isOn: $allowLAN)
                     .onChange(of: allowLAN) { state.host.applySettings() }

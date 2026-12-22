@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import functools
 import ipaddress
 import platform
 import re
@@ -22,6 +23,9 @@ DEFAULT_CAP_FRACTION = 0.75
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 _MODEL = re.compile(r"mlx-community/([\w.-]+)", re.ASCII)
 _GIB = 2**30
+# Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. Host mode
+# stops a running job at 30%, so a new job doesn't start only to stop minutes later.
+START_FROM_PERCENT = 40
 
 
 # --- facts about this Mac ---
@@ -52,31 +56,98 @@ def default_max_model_gb() -> float:
     return host_info()["memory_gb"] * DEFAULT_CAP_FRACTION
 
 
-def on_battery() -> bool:
-    """True when the Mac runs on battery (IOKit's providing power source)."""
+_UTF8 = 0x08000100
+_CF_SINT32 = 3  # kCFNumberSInt32Type
+
+
+@functools.cache
+def _power_libs() -> tuple[ctypes.CDLL, ctypes.CDLL]:
     iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
     cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-    iokit.IOPSCopyPowerSourcesInfo.restype = ctypes.c_void_p
-    iokit.IOPSGetProvidingPowerSourceType.argtypes = [ctypes.c_void_p]
-    iokit.IOPSGetProvidingPowerSourceType.restype = ctypes.c_void_p
-    cf.CFStringGetCString.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_char_p,
-        ctypes.c_long,
-        ctypes.c_uint32,
-    ]
+    vp = ctypes.c_void_p
+    iokit.IOPSCopyPowerSourcesInfo.restype = vp
+    iokit.IOPSGetProvidingPowerSourceType.argtypes = [vp]
+    iokit.IOPSGetProvidingPowerSourceType.restype = vp
+    iokit.IOPSCopyPowerSourcesList.argtypes = [vp]
+    iokit.IOPSCopyPowerSourcesList.restype = vp
+    iokit.IOPSGetPowerSourceDescription.argtypes = [vp, vp]
+    iokit.IOPSGetPowerSourceDescription.restype = vp
+    cf.CFStringGetCString.argtypes = [vp, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
     cf.CFStringGetCString.restype = ctypes.c_bool
-    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    cf.CFStringCreateWithCString.argtypes = [vp, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFStringCreateWithCString.restype = vp
+    cf.CFArrayGetCount.argtypes = [vp]
+    cf.CFArrayGetCount.restype = ctypes.c_long
+    cf.CFArrayGetValueAtIndex.argtypes = [vp, ctypes.c_long]
+    cf.CFArrayGetValueAtIndex.restype = vp
+    cf.CFDictionaryGetValue.argtypes = [vp, vp]
+    cf.CFDictionaryGetValue.restype = vp
+    cf.CFNumberGetValue.argtypes = [vp, ctypes.c_long, vp]
+    cf.CFNumberGetValue.restype = ctypes.c_bool
+    cf.CFRelease.argtypes = [vp]
+    return iokit, cf
+
+
+def _cf_string(cf: ctypes.CDLL, ref: int | None) -> bytes | None:
+    buf = ctypes.create_string_buffer(64)
+    if not ref or not cf.CFStringGetCString(ref, buf, len(buf), _UTF8):
+        return None
+    return buf.value
+
+
+def _cf_value(cf: ctypes.CDLL, dictionary: int, key: bytes) -> int | None:
+    name = cf.CFStringCreateWithCString(None, key, _UTF8)
+    if not name:
+        return None
+    try:
+        return cf.CFDictionaryGetValue(dictionary, name)  # owned by the dictionary
+    finally:
+        cf.CFRelease(name)
+
+
+def _cf_int(cf: ctypes.CDLL, ref: int | None) -> int | None:
+    out = ctypes.c_int32()
+    if not ref or not cf.CFNumberGetValue(ref, _CF_SINT32, ctypes.byref(out)):
+        return None
+    return out.value
+
+
+def on_battery() -> bool:
+    """True when the Mac runs on battery (IOKit's providing power source)."""
+    iokit, cf = _power_libs()
     blob = iokit.IOPSCopyPowerSourcesInfo()
     if not blob:
         return False
     try:
         source = iokit.IOPSGetProvidingPowerSourceType(blob)  # owned by blob ("Get" rule)
-        buf = ctypes.create_string_buffer(64)
-        utf8 = 0x08000100
-        if not source or not cf.CFStringGetCString(source, buf, len(buf), utf8):
-            return False
-        return buf.value == b"Battery Power"
+        return _cf_string(cf, source) == b"Battery Power"
+    finally:
+        cf.CFRelease(blob)
+
+
+def battery_percent() -> int | None:
+    """The internal battery's charge in percent; None on a Mac without one."""
+    iokit, cf = _power_libs()
+    blob = iokit.IOPSCopyPowerSourcesInfo()
+    if not blob:
+        return None
+    try:
+        sources = iokit.IOPSCopyPowerSourcesList(blob)
+        if not sources:
+            return None
+        try:
+            for i in range(cf.CFArrayGetCount(sources)):
+                desc = iokit.IOPSGetPowerSourceDescription(
+                    blob, cf.CFArrayGetValueAtIndex(sources, i)
+                )
+                if not desc or _cf_string(cf, _cf_value(cf, desc, b"Type")) != b"InternalBattery":
+                    continue
+                now = _cf_int(cf, _cf_value(cf, desc, b"Current Capacity"))
+                full = _cf_int(cf, _cf_value(cf, desc, b"Max Capacity"))
+                return round(now * 100 / full) if now is not None and full else None
+            return None
+        finally:
+            cf.CFRelease(sources)
     finally:
         cf.CFRelease(blob)
 
@@ -186,6 +257,10 @@ def _unknown_size(base_model: str) -> int | None:
     return None
 
 
+def _no_battery() -> int | None:
+    return None
+
+
 @dataclass
 class Guards:
     """What the engine enforces. The CLI turns on the real checks (see ``__main__``)."""
@@ -193,12 +268,26 @@ class Guards:
     max_model_gb: float = field(default_factory=default_max_model_gb)
     only_on_power: bool = False
     on_battery: Callable[[], bool] = on_battery
+    battery_percent: Callable[[], int | None] = _no_battery
     model_bytes: Callable[[str], int | None] = _unknown_size
+
+    def battery_low(self) -> bool:
+        """Taking jobs on battery, but below START_FROM_PERCENT: new jobs are refused."""
+        if self.only_on_power or not self.on_battery():
+            return False
+        percent = self.battery_percent()
+        return percent is not None and percent < START_FROM_PERCENT
 
     def check_power(self) -> None:
         if self.only_on_power and self.on_battery():
             raise APIError(
                 503, "on_battery", "This host is on battery and only takes jobs on power."
+            )
+        if self.battery_low():
+            raise APIError(
+                503,
+                "low_battery",
+                "This host's battery is low; it takes jobs again once it's charged.",
             )
 
     def check_memory(self, base_model: str) -> None:

@@ -14,6 +14,7 @@ extension Keychain: KeyStore {}
 public enum StopReason: String, Sendable, Equatable {
     case stoppedByHost = "stopped_by_host"
     case onBattery = "on_battery"
+    case lowBattery = "low_battery"
 }
 
 /// The calls Host mode makes to its own engine.
@@ -39,7 +40,7 @@ public struct LocalEngineClient: EngineClient {
     }
 
     /// The reason makes the engine answer the renter's next call with `410 stopped_by_host` or
-    /// `503 on_battery`, instead of a 404 its auto-resume would treat as a lost session.
+    /// `503 on_battery`/`low_battery`, instead of a 404 its auto-resume would treat as a lost session.
     static func stopRequest(session: String, key: String, port: Int, reason: StopReason) -> URLRequest? {
         // Engine ids look like `s_1a2b3c`; anything else could reach another path, so refuse it.
         guard !session.isEmpty, session.unicodeScalars.allSatisfy(PairingCode.keyCharacters.contains),
@@ -65,6 +66,8 @@ public final class HostModel {
         case off, starting, available, training
         /// Hosting, but on battery with "Only on power adapter" on: the engine refuses jobs.
         case paused
+        /// Hosting on battery with it off, but below 40%: the engine refuses jobs.
+        case lowBattery
         case error(String)
     }
 
@@ -90,14 +93,29 @@ public final class HostModel {
         case .starting: .starting
         case .error(let message): .error(message)
         case .running:
-            if job != nil { .training } else if pausedForBattery { .paused } else { .available }
+            if job != nil { .training } else if pausedForBattery { .paused }
+            else if batteryLowForNewJobs { .lowBattery } else { .available }
         }
     }
     public private(set) var job: Job? {
         didSet { job == nil ? sleep.end() : sleep.begin() }  // awake for exactly a job's life
     }
     public private(set) var powerState: PowerState
+    public private(set) var batteryPercent: Int?
+    /// The job a battery stop was sent for, so it's sent once per unplug or low battery.
+    private var batteryStopSent: String?
     private var pausedForBattery: Bool { settings.onlyOnPower && powerState == .battery }
+    /// Taking jobs on battery ("Only on power adapter" off) stops a job at 30% and takes new
+    /// ones from 40% (the engine's own check, SPEC-engine: Power), so one doesn't start only
+    /// to stop minutes later.
+    public nonisolated static let stopAtPercent = 30
+    public nonisolated static let startFromPercent = 40
+    /// The charge while taking jobs on battery; nil on power, or with "Only on power adapter" on.
+    private var chargeTakingJobsOnBattery: Int? {
+        settings.onlyOnPower || powerState != .battery ? nil : batteryPercent
+    }
+    private var batteryLowForNewJobs: Bool { (chargeTakingJobsOnBattery ?? 100) < Self.startFromPercent }
+    private var batteryLowForRunningJob: Bool { (chargeTakingJobsOnBattery ?? 100) <= Self.stopAtPercent }
     /// "Keep the lid open…", shown once, the first time hosting is turned on on a MacBook.
     public private(set) var showLidNotice = false
     /// Settings changed during a job: applied (engine restart) once the job ends.
@@ -159,6 +177,7 @@ public final class HostModel {
         self.power = power
         self.sleep = sleep
         powerState = power.state
+        batteryPercent = power.batteryPercent
         power.watch { [weak self] state in self?.powerChanged(state) }
     }
 
@@ -219,12 +238,18 @@ public final class HostModel {
     }
 
     private func powerChanged(_ state: PowerState) {
-        let wasPaused = pausedForBattery
         powerState = state
-        // Unplugged mid-job: the engine finishes the current step, then the session ends.
-        if pausedForBattery, !wasPaused, let job {
-            Task { await endSession(job.sessionID, reason: .onBattery) }
-        }
+        batteryPercent = power.batteryPercent
+        // Unplugged, or down to 30%, mid-job: the engine finishes the current step, then the
+        // session ends. Once while it lasts, however many notifications follow; plugging in
+        // and out again sends it again (in case the first one failed).
+        guard let job else { return }
+        guard let reason: StopReason = pausedForBattery ? .onBattery
+                : batteryLowForRunningJob ? .lowBattery : nil
+        else { batteryStopSent = nil; return }
+        guard batteryStopSent != job.sessionID else { return }
+        batteryStopSent = job.sessionID
+        Task { await endSession(job.sessionID, reason: reason) }
     }
 
     public func refreshAddress() {

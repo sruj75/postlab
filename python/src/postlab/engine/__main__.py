@@ -82,6 +82,7 @@ def main(argv: list[str] | None = None) -> None:
     engine_guards = guards.Guards(
         max_model_gb=args.max_model_gb or guards.default_max_model_gb(),
         only_on_power=args.only_on_power,
+        battery_percent=guards.battery_percent,
         model_bytes=guards.hf_model_bytes,
     )
     app = create_app(key, sessions_dir=default_root(), guards=engine_guards)

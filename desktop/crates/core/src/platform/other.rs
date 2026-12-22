@@ -8,6 +8,8 @@ use std::process::{Child, ExitStatus};
 use super::Dirs;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 
+pub const VENV_PYTHON: &str = if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" };
+
 pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
@@ -15,6 +17,11 @@ pub fn home() -> PathBuf {
 pub fn dirs(home: &Path) -> Dirs {
     let base = home.join(".postlab");
     Dirs { support: base.clone(), caches: base.join("cache"), logs: base.join("logs") }
+}
+
+/// The Swift app only ran on Macs.
+pub fn old_preferences(_home: &Path, _bundle_id: &str) -> Option<PathBuf> {
+    None
 }
 
 pub fn terminate(child: &mut Child) {

@@ -21,7 +21,7 @@
 ### D6: Sharing
 - [x] Host, Power and Window tests ported; IOKit power and sleep
 ### D7: Setup, Self-test, carry over
-- [ ] RuntimeSetup, SelfTest and Checklist tests ported; settings and hosts read once from the old preferences
+- [x] RuntimeSetup, SelfTest and Checklist tests ported; settings and hosts read once from the old preferences
 
 ### Checkpoint C
 - [ ] Every Swift test is ported, or listed in `desktop/DROPPED-TESTS.md` with the reason

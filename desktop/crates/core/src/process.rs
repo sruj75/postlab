@@ -177,6 +177,11 @@ impl ProcessRunner {
         self.0.children.locked().keys().copied().collect()
     }
 
+    /// Quitting: everything was told to stop, and nothing can start.
+    pub fn is_closed(&self) -> bool {
+        self.0.closed.load(Ordering::SeqCst)
+    }
+
     pub fn start(&self, command: Command) -> Result<Running, ProcessFailure> {
         let launched = self.launch(&command);
         launched.inspect_err(|_| {

@@ -25,7 +25,8 @@ what it says.
   snapshot; the page never works anything out from pieces, so reloading it loses nothing.
 - **One lock per model, no async in models.** A child's output is read on its own thread, as in Swift.
   Nothing here needs thousands of connections, and blocking code is easier to follow.
-- **Direct dependencies already inside Tauri's own tree** (`libc`, `sha2`, `time`, `getrandom`, `core-foundation`) are used
+- **Direct dependencies already inside Tauri's own tree** (`libc`, `sha2`, `time`, `getrandom`, `core-foundation`, `plist`,
+  `url`) are used
   as they are: they add no new code to the app. `ts-rs` writes the TypeScript types, in tests only.
 - **Build output goes to `$CARGO_TARGET_DIR`**, which is on the T9 drive on the dev Mac (it's gigabytes).
 

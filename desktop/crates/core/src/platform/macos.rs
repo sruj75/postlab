@@ -7,6 +7,9 @@ use std::process::{Child, ExitStatus};
 
 use super::Dirs;
 
+/// Where a venv keeps its interpreter.
+pub const VENV_PYTHON: &str = "bin/python";
+
 /// The user's home folder. `CFFIXED_USER_HOME` moves it, as it does for Apple's own frameworks:
 /// check builds use that to stay apart from the installed PostLab.
 pub fn home() -> PathBuf {
@@ -20,6 +23,11 @@ pub fn home() -> PathBuf {
 pub fn dirs(home: &Path) -> Dirs {
     let library = home.join("Library");
     Dirs { support: library.join("Application Support"), caches: library.join("Caches"), logs: library.join("Logs") }
+}
+
+/// Where the Swift app kept its settings.
+pub fn old_preferences(home: &Path, bundle_id: &str) -> Option<PathBuf> {
+    Some(home.join(format!("Library/Preferences/{bundle_id}.plist")))
 }
 
 /// Asks a child that hasn't been reaped yet to exit.

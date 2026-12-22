@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a renter pastes to reach a host: `postlab://pair?h=<ip>:<port>&k=<key>` (SPEC-app-host).
-/// Made by Host mode, parsed by Rent mode.
+/// Made on Share this Mac, parsed by Add host.
 public struct PairingCode: Equatable, Sendable {
     public let host: String
     public let port: Int
@@ -86,14 +86,14 @@ public enum PairingProblem: Error, Equatable, CaseIterable, Sendable {
 
     public var message: String {
         switch self {
-        case .empty: "Paste the pairing code from the host's PostLab menu."
+        case .empty: "Paste the pairing code from Share this Mac on your friend's PostLab."
         case .notAPairingCode:
             "That isn't a PostLab pairing code. It starts with postlab://pair and comes from "
-                + "Copy pairing code in the host's PostLab menu."
+                + "Share this Mac → Copy pairing code on your friend's PostLab."
         case .missingAddress:
             "There's no host address. Copy the pairing code again, or type the host's Tailscale address."
         case .badAddress: "The address isn't valid. It looks like 100.101.102.103 or 100.101.102.103:8790."
-        case .missingKey: "There's no key. Copy the pairing code again from the host's PostLab menu."
+        case .missingKey: "There's no key. Copy the pairing code again from Share this Mac on your friend's PostLab."
         case .badKey: "The key isn't valid: it may have been cut off. Copy the pairing code again."
         }
     }

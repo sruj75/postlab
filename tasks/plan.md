@@ -9,7 +9,7 @@ PostLab V1 proves one LoRA fine-tune job end to end between two Apple Silicon Ma
 driven only from a notarized macOS app:
 - a Python MLX engine on the host;
 - a Tinker-compatible SDK and the `sl_basic` recipe on the renter's Mac;
-- a SwiftUI app that runs those processes and hosts Self-test, Host mode and Rent mode.
+- a SwiftUI app that runs those processes and hosts Self-test, Share this Mac and the Fine-tune pages (one window since 0.2.0).
 
 ## Architecture decisions (from the approved specs)
 
@@ -81,6 +81,7 @@ is the two-Mac test in the app (Task 24).
 
 ### Phase 5: Release and the V1 gate
 - [ ] T24 `scripts/release.sh` (full pipeline plus `--dry-run`), then the two-Mac V1 test from a notarized `.dmg`, with results recorded
+- [x] T25 One window, no modes (0.2.0, `spec/SPEC-app-window.md`), after two-Mac run 1
 
 ### Checkpoint V1: every success criterion in the capability map is met
 

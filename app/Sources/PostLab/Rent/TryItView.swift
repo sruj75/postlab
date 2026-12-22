@@ -26,7 +26,7 @@ struct HostDataSection: View {
                 HStack {
                     Button("Try it…") { tryIt = jobs.makeTryIt(target) }
                         .keyboardShortcut("t", modifiers: [.command])
-                    Button("Finish…") { confirming = true }.disabled(finishing)
+                    Button("Finish and free the host…") { confirming = true }.disabled(finishing)
                     if finishing { ProgressView().controlSize(.small) }
                 }
             } else if done.sessionId != nil {
@@ -41,10 +41,11 @@ struct HostDataSection: View {
         .sheet(isPresented: Binding(get: { tryIt != nil }, set: { if !$0 { tryIt = nil } })) {
             if let tryIt { TryItView(model: tryIt) { confirming = true } }
         }
-        .confirmationDialog("Delete this job's data on \(hostName)?", isPresented: $confirming) {
+        .confirmationDialog("Finish this job and free \(hostName)?", isPresented: $confirming) {
             Button("Finish", role: .destructive) { Task { await finish() } }
         } message: {
-            Text("Try it won't work after this. The adapter on this Mac stays.")
+            Text("This job's data is deleted from the host, so Try it won't work after this. "
+                 + "The adapter on this Mac stays.")
         }
     }
 
@@ -82,7 +83,8 @@ struct HostDataBanner: View {
     let hostName: String
 
     var body: some View {
-        Label("Your data stays on \(hostName) until you click Finish (auto-deleted after 24 h).",
+        Label("\(hostName) keeps this job's data, and takes no other job, until you finish. "
+              + "(By itself: free after 30 idle minutes, deleted after 24 h.)",
               systemImage: "externaldrive.badge.icloud")
             .padding(8).frame(maxWidth: .infinity, alignment: .leading)
             .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))

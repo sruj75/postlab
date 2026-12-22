@@ -1,6 +1,6 @@
 import Foundation
 
-/// The engine's JSON log lines that Host mode cares about (SPEC-engine: Logging).
+/// The engine's JSON log lines that the host side cares about (SPEC-engine: Logging).
 public enum EngineEvent: Equatable, Sendable {
     case ready(port: Int, addresses: [String])
     case sessionStarted(session: String, baseModel: String)

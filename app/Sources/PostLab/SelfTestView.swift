@@ -2,7 +2,7 @@ import Charts
 import PostLabCore
 import SwiftUI
 
-/// Self-test window: wires up autorun, the saved report and the snapshot hook around the content.
+/// Self-test page: wires up autorun, the saved report and the snapshot hook around the content.
 struct SelfTestView: View {
     let state: AppState
     @State private var steps = Int(AppEnvironment.env["POSTLAB_SELFTEST_AUTORUN"] ?? "") ?? 50
@@ -65,11 +65,9 @@ struct SelfTestContent: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Self-test").font(.largeTitle.bold())
-            Text("Trains the pirate dataset on this Mac, with Host and Rent talking over localhost.")
-                .foregroundStyle(.secondary)
-        }
+        Text("Trains a small model on this Mac, start to finish, to check that everything works. It takes a "
+             + "few minutes, plus a one-time 300 MB download.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private var controls: some View {

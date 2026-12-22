@@ -24,7 +24,7 @@ public enum Network {
         interfaces.first { isTailscale($0.address) }?.address
     }
 
-    /// With "Allow LAN": a private address (10/8, 172.16/12, 192.168/16) on Wi-Fi or Ethernet
+    /// Over This Wi-Fi network: a private address (10/8, 172.16/12, 192.168/16) on Wi-Fi or Ethernet
     /// (`en*`). Other interfaces, like `bridge100` for VMs, aren't reachable by another Mac.
     public static func lanAddress(in interfaces: [Interface]) -> String? {
         interfaces.first { $0.name.hasPrefix("en") && isPrivate($0.address) }?.address

@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Paired hosts and their status, refreshed every 15 seconds while showing (SPEC-app-rent).
 struct HostsView: View {
-    let hosts: HostsModel
+    let state: AppState
+    private var hosts: HostsModel { state.hosts }
     @State private var adding = false
     @State private var removing: SavedHost?
 
@@ -13,18 +14,19 @@ struct HostsView: View {
                 ContentUnavailableView {
                     Label("No hosts yet", systemImage: "desktopcomputer")
                 } description: {
-                    Text("On the Mac you're renting, open PostLab's menu bar menu, tick Available for "
-                         + "jobs, and press Copy pairing code. Send it to yourself and paste it here.")
+                    Text("On your friend's Mac, open PostLab → Share this Mac, turn it on and press Copy "
+                         + "pairing code. They send you the code, and you paste it here.")
                 } actions: {
                     Button("Add host…") { adding = true }.keyboardShortcut("n")
                 }
             } else {
                 List(hosts.hosts) { host in
-                    HostRow(host: host, status: hosts.status(of: host.id) ?? .checking) { removing = host }
+                    HostRow(host: host, status: hosts.status(of: host.id) ?? .checking,
+                            holding: state.jobs.unfinishedJob(on: host.address),
+                            openJob: { state.open(job: $0) }) { removing = host }
                 }
             }
         }
-        .navigationTitle("Hosts")
         .toolbar {
             Button { Task { await hosts.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help("Check every host now")
@@ -32,6 +34,7 @@ struct HostsView: View {
                 .help("Pair with a host")
         }
         .task {
+            state.jobs.reload()
             while !Task.isCancelled {
                 await hosts.refresh()
                 try? await Task.sleep(for: .seconds(15))
@@ -50,6 +53,9 @@ struct HostsView: View {
 struct HostRow: View {
     let host: SavedHost
     let status: HostStatus
+    /// Our own done job that still keeps this host busy.
+    let holding: JobSummary?
+    let openJob: (String) -> Void
     let remove: () -> Void
 
     var body: some View {
@@ -58,6 +64,7 @@ struct HostRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(host.address).font(.headline).textSelection(.enabled)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
+                if let holding, status.isBusy { UnfinishedJobNote(job: holding, open: openJob) }
             }
             Spacer()
             Text(status.label).foregroundStyle(status.canTakeJobs ? .primary : .secondary)
@@ -67,7 +74,6 @@ struct HostRow: View {
                 .accessibilityLabel("Remove \(host.address)")
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
     }
 
     private var color: Color {
@@ -91,6 +97,19 @@ struct HostRow: View {
     }
 }
 
+/// Why a host is busy when it's our own job, with the way to it.
+struct UnfinishedJobNote: View {
+    let job: JobSummary
+    let open: (String) -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label("Your last job there is done. Finish it to free this host.", systemImage: "hourglass").font(.callout)
+            Button("Open job") { open(job.id) }.controlSize(.small)
+        }
+    }
+}
+
 /// Paste a pairing code, or type an address and key.
 struct AddHostSheet: View {
     let hosts: HostsModel
@@ -108,8 +127,15 @@ struct AddHostSheet: View {
                 TextField("Address", text: $address, prompt: Text("100.101.102.103"))
                 SecureField("Key", text: $key)
             } else {
-                TextField("Pairing code", text: $code, prompt: Text("postlab://pair?h=…&k=…"), axis: .vertical)
-                    .lineLimit(2...4)
+                Text("Your friend gets it from Share this Mac in their PostLab.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("Pairing code", text: $code, prompt: Text("postlab://pair?h=…&k=…"), axis: .vertical)
+                        .lineLimit(2...4)
+                    PasteButton(payloadType: String.self) { strings in
+                        if let first = strings.first { code = first }
+                    }
+                }
             }
             Toggle("Enter the address and key instead", isOn: $byHand)
             if let problem {

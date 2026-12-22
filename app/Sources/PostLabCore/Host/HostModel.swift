@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Where Host mode keeps its key: the Keychain in the app, memory in tests.
+/// Where the host side keeps its key: the Keychain in the app, memory in tests.
 public protocol KeyStore {
     func get(_ account: String) throws -> String?
     func set(_ secret: String, for account: String) throws
@@ -10,14 +10,14 @@ public protocol KeyStore {
 
 extension Keychain: KeyStore {}
 
-/// Why Host mode ended a session; the engine tells the renter (SPEC-engine: DELETE).
+/// Why the host side ended a session; the engine tells the renter (SPEC-engine: DELETE).
 public enum StopReason: String, Sendable, Equatable {
     case stoppedByHost = "stopped_by_host"
     case onBattery = "on_battery"
     case lowBattery = "low_battery"
 }
 
-/// The calls Host mode makes to its own engine.
+/// The calls the host side makes to its own engine.
 public protocol EngineClient: Sendable {
     func deleteSession(_ session: String, key: String, port: Int, reason: StopReason) async throws
 }
@@ -55,7 +55,7 @@ public struct LocalEngineClient: EngineClient {
     }
 }
 
-/// Host mode (SPEC-app-host): the "Available for jobs" toggle runs the engine, and the engine's
+/// Sharing this Mac (SPEC-app-host): the "Share this Mac" switch runs the engine, and the engine's
 /// log lines say what job, if any, is running.
 @MainActor @Observable
 public final class HostModel {
@@ -84,6 +84,8 @@ public final class HostModel {
         public var tokens = 0
         public var loss: Double?
         public var memoryGB: Double = 0
+        /// When the last step finished (or the job started): a quiet job may be done but unfinished.
+        public var lastActivity = Date()
     }
 
     private var engine: Engine = .off
@@ -128,18 +130,20 @@ public final class HostModel {
     public private(set) var notice: String?
     public var isAvailable: Bool { engine == .starting || engine == .running }
 
-    /// Only while the engine is up: on the Tailscale address, or, when the engine is running
-    /// with "Allow LAN" and there's no Tailscale, on the LAN address.
+    /// Only while the engine is up: on the Tailscale address, or, when "Allow LAN" (This Wi-Fi
+    /// network) is chosen, on the LAN address if there is one.
     public var pairingCode: PairingCode? {
-        guard let ip = tailscaleAddress ?? (pairingOverLAN ? lanAddress : nil), let port,
+        guard let ip = pairingOverLAN ? lanAddress : tailscaleAddress, let port,
               let key = currentKey else { return nil }
         return PairingCode(host: ip, port: port, key: key)
     }
 
     /// The pairing code is for the plain LAN, so the key travels unencrypted.
     public var pairingOverLAN: Bool {
-        tailscaleAddress == nil && lanAddress != nil && launchedWith?.contains("--bind-lan") == true
+        lanAddress != nil && listensOnLAN
     }
+
+    private var listensOnLAN: Bool { launchedWith?.contains("--bind-lan") == true }
 
     private let runner: ProcessRunner
     private let makeCommand: @Sendable (String, [String]) -> Command
@@ -252,7 +256,18 @@ public final class HostModel {
         Task { await endSession(job.sessionID, reason: reason) }
     }
 
-    public func refreshAddress() {
+    /// Called every few seconds while Share this Mac shows. The engine binds the Tailscale
+    /// address at start, so a new one needs a restart; during a job that waits for a later check.
+    public func checkNetwork() {
+        guard engine != .starting else { return }
+        if engine == .running, !listensOnLAN, Network.tailscaleAddress(in: interfaces()) != tailscaleAddress {
+            if job == nil { restart() }
+            return
+        }
+        refreshAddress()
+    }
+
+    private func refreshAddress() {
         let list = interfaces()
         tailscaleAddress = Network.tailscaleAddress(in: list)
         lanAddress = Network.lanAddress(in: list)
@@ -374,6 +389,7 @@ public final class HostModel {
             job?.tokens = tokens
             job?.loss = loss
             job?.memoryGB = memory
+            job?.lastActivity = Date()
         case .sessionEnded(let session):
             guard job?.sessionID == session else { return }
             job = nil

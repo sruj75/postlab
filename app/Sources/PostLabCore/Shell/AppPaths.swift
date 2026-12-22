@@ -7,7 +7,7 @@ public enum AppPaths {
             .appendingPathComponent("PostLab", isDirectory: true)
     }
     public static var run: URL { support.appendingPathComponent("run", isDirectory: true) }
-    /// Rent mode's job folders; the same place `sl_basic` uses by default.
+    /// The renter's job folders; the same place `sl_basic` uses by default.
     public static var rentJobs: URL { support.appendingPathComponent("rent/jobs", isDirectory: true) }
     public static var runtime: URL { support.appendingPathComponent("runtime", isDirectory: true) }
     /// uv's download cache, so a retried setup doesn't download everything again.

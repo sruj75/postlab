@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import PostLabCore
 
-// MARK: - Pairing codes, as Rent mode reads them (SPEC-app-rent: Add host)
+// MARK: - Pairing codes, as Add host reads them (SPEC-app-rent: Add host)
 
 @Test(arguments: [
     ("", PairingProblem.empty),
@@ -167,7 +167,7 @@ actor SlowProbe: HostProbe {
     #expect(HostStatus.online(idle).label == "Available")
     #expect(HostStatus.online(idle).canTakeJobs)
     let busy = HostStatus.online(try info("info_busy.json"))
-    #expect(busy.label == "Busy: training another job" && !busy.canTakeJobs)
+    #expect(busy.label == "Busy with a job" && !busy.canTakeJobs)
     let battery = HostStatus.online(try info("info_battery.json"))
     #expect(battery.label == "On battery: not taking jobs" && !battery.canTakeJobs)  // no only_on_power: an older engine
     // The host owner turned "only on power" off: on battery, but still taking jobs.
@@ -232,7 +232,7 @@ func stubbedProbe(_ routes: [String: (Int, String)], fail: URLError? = nil) -> H
 
     @Test func busyAndBatteryComeFromInfo() async {
         let busy = stubbedProbe(["/v1/health": (200, "health.json"), "/v1/info": (200, "info_busy.json")])
-        #expect(await busy.status(of: codeA).label == "Busy: training another job")
+        #expect(await busy.status(of: codeA).label == "Busy with a job")
         let battery = stubbedProbe(["/v1/health": (200, "health.json"), "/v1/info": (200, "info_battery.json")])
         #expect(await battery.status(of: codeA).label == "On battery: not taking jobs")
     }

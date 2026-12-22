@@ -193,41 +193,9 @@ func learnedNeeds4Of5FineTunedAndAtMost1Base(ft: Int, base: Int, total: Int, ok:
     #expect((json["phase"] as? String)?.hasPrefix("failed") == true)
 }
 
-// MARK: - Modes and onboarding
-
 func scratchDefaults() -> UserDefaults {
     let name = "com.srujan.postlab.tests.\(UUID().uuidString)"
     let d = UserDefaults(suiteName: name)!
     d.removePersistentDomain(forName: name)
     return d
-}
-
-@Test func modeIsStoredInUserDefaults() {
-    let defaults = scratchDefaults()
-    let store = ModeStore(defaults: defaults)
-    #expect(store.mode == nil && !store.onboarded)
-    store.mode = .host
-    store.onboarded = true
-    let again = ModeStore(defaults: defaults)
-    #expect(again.mode == .host && again.onboarded)
-    #expect(defaults.string(forKey: "mode") == "host")
-    defaults.set("bogus", forKey: "mode")
-    #expect(ModeStore(defaults: defaults).mode == nil)
-}
-
-@Test func onlyHostModeHidesTheDockIcon() {
-    #expect(AppMode.host.showsDockIcon == false)
-    #expect(AppMode.rent.showsDockIcon == true)
-    #expect(AppMode.showsDockIcon(nil) == true)  // onboarding needs a normal window
-    #expect(AppMode.host.title == "Host my Mac" && AppMode.rent.title == "Rent compute")
-}
-
-@Test func mainScreenFollowsOnboarding() {
-    #expect(MainScreen.for(mode: nil, runtimeReady: true, onboarded: false) == .chooseMode)
-    #expect(MainScreen.for(mode: nil, runtimeReady: false, onboarded: true) == .chooseMode)
-    #expect(MainScreen.for(mode: .rent, runtimeReady: false, onboarded: false) == .setup)
-    // An upgrade re-runs setup even after onboarding.
-    #expect(MainScreen.for(mode: .host, runtimeReady: false, onboarded: true) == .setup)
-    #expect(MainScreen.for(mode: .host, runtimeReady: true, onboarded: false) == .onboardingDone(.host))
-    #expect(MainScreen.for(mode: .rent, runtimeReady: true, onboarded: true) == .home(.rent))
 }

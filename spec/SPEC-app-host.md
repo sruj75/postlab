@@ -5,8 +5,10 @@ Tech Stack, Commands, Structure, Code Style and Boundaries.
 
 ## Objective
 
-Host mode is for the friend renting out a Mac. It lives in the menu bar and needs almost
-no attention: turn it on, share the pairing code, and leave the Mac plugged in.
+Sharing is for the friend renting out a Mac. It needs almost no attention: turn it on, share the
+pairing code, and leave the Mac plugged in. **Since 0.2.0 its controls are on the Share this Mac
+page** ([SPEC-app-window](SPEC-app-window.md)), with a short version in the menu bar item. "Host
+mode", "the toggle" and "the menu" below mean sharing, its switch, and that page.
 
 ## Behavior
 
@@ -24,8 +26,8 @@ engine stopped (exit code N): <last stderr line>". The full stderr is in
 is turned on, and reaches the engine only as a `0600` key file, deleted when the engine
 exits (and at quit).
 
-**The menu shows:**
-- **Available for jobs** (toggle). On starts the engine through `ProcessRunner`:
+**The controls:**
+- **Share this Mac** (switch; "Available for jobs" before 0.2.0). On starts the engine through `ProcessRunner`:
   `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
   [--only-on-power] [--bind-lan] --parent-pid <pid>`. `--only-on-power` is passed when
   "Only on power adapter" is on. Off stops it, and any running session is ended.
@@ -37,15 +39,15 @@ exits (and at quit).
   - with "Allow LAN" on and no Tailscale address, the code uses this Mac's private
     Wi-Fi/Ethernet address (`en*`; 10/8, 172.16/12 or 192.168/16), under "On the LAN: the
     key travels unencrypted". (Added at T24: before this, Allow LAN opened the port but gave
-    the renter no way to pair.) Tailscale's address wins when there is one;
+    the renter no way to pair.) Since 0.2.0 the owner picks Tailscale or This Wi-Fi network, and
+    that decides the address; before, Tailscale's always won;
   - **New key**, which rotates the key in the Keychain and restarts the engine. Existing
     renters must pair again.
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in
   use. These come from the engine's JSON log lines. **Stop job** sends
   `DELETE /sessions/{sid}`, and the renter sees an error.
 - **This Mac:** chip, memory, and power source (power source with T20).
-- **Switching to Rent mode** turns hosting off.
-- **Settings…**:
+- **Limits and connection** (Settings… before 0.2.0):
   - memory cap slider, 25–90%, default 75%;
   - "Only on power adapter" toggle, on by default. Off, it says "On battery, a job stops at
     30% and new ones start again from 40%.";
@@ -74,7 +76,7 @@ exits (and at quit).
   Plugging back in goes back to Available.
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
-  external display, while hosting." Only on Macs with an internal battery; remembered in
+  external display." It shows on the page, not as an alert, until dismissed. Only on Macs with an internal battery; remembered in
   UserDefaults (`host.lidNoticeShown`).
 - **Settings take effect** by restarting the engine, since they're its start flags: at once
   when no job is running, otherwise when the job ends ("Changes apply when the current job
@@ -100,8 +102,8 @@ exits (and at quit).
 
 ## Success criteria
 
-1. Starting from a fresh install, the friend can get from "Host my Mac" to a pairing code
-   copied in 3 clicks after setup.
+1. After setup, the friend gets to a copied pairing code in 2 clicks with Tailscale, 3 over
+   Wi-Fi, on one page.
 2. The Mac doesn't sleep during a job, and the assertion is gone afterwards.
 3. Pulling the power cord stops new jobs within 5 seconds.
 4. With Tailscale installed, the engine is reachable from another Mac on the tailnet and

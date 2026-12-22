@@ -6,13 +6,13 @@ Tech Stack, Commands, Structure, Code Style and Boundaries. Uses recipes Amendme
 
 ## Objective
 
-Rent mode is the renter's dashboard. You pair with a host, start a fine-tune without
+The Fine-tune pages are the renter's side of the window ([SPEC-app-window](SPEC-app-window.md)). You pair with a host, start a fine-tune without
 writing code, watch it train, get the adapter, and chat with the result next to the
 original model.
 
 ## Behavior
 
-**Sidebar:** Hosts · New fine-tune · Jobs.
+**Sidebar, under Fine-tune:** New fine-tune · Jobs · Hosts.
 
 **Hosts**
 - **Add host:** paste a pairing code, or enter an address and key. The app calls
@@ -22,7 +22,7 @@ original model.
   key (after New key on the host). A bad code says what's wrong (empty, not a pairing code,
   no or bad address, no or bad key) and how to fix it. Typed addresses may omit the port
   (8790) or start with `http://`.
-- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), Busy (training another job), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
+- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), "Busy with a job" (if it's our own unfinished one, the page says so and opens it), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
   Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
   hosts can take a new job.
 - Status is refreshed every 15 seconds while Hosts or New fine-tune is showing, so a host
@@ -38,7 +38,7 @@ original model.
     needs: `mlx-community/Qwen2.5-0.5B-Instruct-4bit` (~1 GB),
     `…Qwen2.5-1.5B-Instruct-4bit` (~2 GB), `…Qwen2.5-7B-Instruct-4bit` (~6 GB). Models
     that won't fit in the host's memory cap are greyed out;
-  - Dataset (a `.jsonl` file picker);
+  - Dataset (a `.jsonl` file picker, or **Use sample**: the bundled pirate examples);
   - Steps (default 100).
   - Advanced: batch size 4, learning rate 1e-4, rank 32.
 - Choosing a dataset runs `sl_basic --validate-only` and shows "120 examples · 31k tokens
@@ -56,21 +56,20 @@ original model.
   the host's 30-minute idle unload frees it.
 - After `done` the host stays Busy until **Finish** (T23) or its idle unload, because
   Try it samples from the open session (SPEC-recipes A1).
-- **When done:** the adapter folder with **Show in Finder**, the final vs first loss, and
+- **When done:** **Save adapter…** (copies the folder where you choose) and **Show in Finder**, the final vs first loss, and
   the compare results, if eval prompts were given.
 
 **Try it**
 - Opens a side-by-side chat. Each message goes to `postlab.recipes.chat`, a helper kept
   running while the pane is open, and the answers show in two columns: **Original** and
   **Fine-tuned**.
-- A banner reads: "Your data stays on <host> until you click Finish (auto-deleted after
-  24 h)."
-- **Finish** runs `postlab.recipes.close`.
+- A banner says the host keeps the job's data, and takes no other job, until you finish.
+- **Finish and free the host…** runs `postlab.recipes.close`.
 - Notes (T23):
   - Each message is asked on its own; earlier turns aren't sent along.
   - The host's key comes from Hosts, by the job's address. If that host was removed, the
     job says to pair again.
-  - Finish asks first ("Try it won't work after this"). Its time is saved as
+  - Finish asks first. Its time is saved as
     `finished_at` in the job's `job.json`, so the job shows Finished from then on.
   - The app remembers an open job's details, so Finish still works if the job's folder is
     moved out of PostLab's storage while it's open (the two-Mac test: Show in Finder, then a
@@ -83,6 +82,7 @@ original model.
 - A list of past jobs with date, host, model, status, and final loss. Clicking one opens
   its job view, read back from `<out>/progress.jsonl`, which the app saves as the job
   runs.
+- A done job that wasn't finished says its data is still on the host.
 - **Delete** removes the local job folder.
 
 **Errors:** every `error` event is shown in plain language, with the code in small text.

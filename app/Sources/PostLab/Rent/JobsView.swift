@@ -30,7 +30,6 @@ struct JobsView: View {
                     }
                 }
             }
-            .navigationTitle("Jobs")
             .navigationDestination(for: String.self) { id in
                 JobDetail(jobs: jobs, hosts: hosts, id: id)
             }
@@ -45,8 +44,9 @@ struct JobsView: View {
         .confirmationDialog("Delete this job's folder?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { job in
             Button("Delete", role: .destructive) { try? jobs.delete(job.id) }
-        } message: { _ in
-            Text("The adapter and the progress log on this Mac are removed. Nothing changes on the host.")
+        } message: { job in
+            Text("The adapter and the progress log on this Mac are removed."
+                 + (job.dataOnHost ? " Its data on \(job.hostName) stays for up to 24 hours: finish the job first to delete it now." : ""))
         }
     }
 }
@@ -68,6 +68,9 @@ struct JobRow: View {
                 Text(job.baseModel.split(separator: "/").last.map(String.init) ?? job.baseModel).font(.headline)
                 Text("\(job.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(job.hostName)")
                     .font(.callout).foregroundStyle(.secondary)
+                if job.dataOnHost {
+                    Label("Not finished: its data is still on the host", systemImage: "hourglass").font(.callout)
+                }
             }
             Spacer()
             if let loss = job.finalLoss {
@@ -105,6 +108,8 @@ struct JobView: View {
     let hosts: HostsModel
     let cancel: (() -> Void)?
     @State private var showLog = false
+    @State private var saved: String?
+    @State private var saveProblem: String?
 
     var body: some View {
         ScrollView {
@@ -123,8 +128,9 @@ struct JobView: View {
                 }
                 chart
                 if job.phase == .done {
+                    result
                     if let done = job.done { HostDataSection(jobs: jobs, hosts: hosts, id: job.id, done: done) }
-                    finished
+                    comparison
                 }
                 DisclosureGroup("Log", isExpanded: $showLog) {
                     Text(logTail).font(.caption.monospaced()).textSelection(.enabled)
@@ -133,7 +139,8 @@ struct JobView: View {
             }
             .padding(20)
         }
-        .navigationTitle(job.id)
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
         .toolbar {
             if let cancel, job.isRunning {
                 Button(job.cancelling ? "Cancelling…" : "Cancel", role: .destructive, action: cancel)
@@ -141,6 +148,14 @@ struct JobView: View {
                     .help("Stop this job and free the host")
             }
         }
+    }
+
+    private var title: String {
+        jobs.meta(for: job.id).map { $0.baseModel.split(separator: "/").last.map(String.init) ?? $0.baseModel } ?? job.id
+    }
+
+    private var subtitle: String {
+        jobs.meta(for: job.id).map { "\($0.createdAt.formatted(date: .abbreviated, time: .shortened)) · \($0.hostName)" } ?? ""
     }
 
     private var header: some View {
@@ -173,7 +188,7 @@ struct JobView: View {
         .accessibilityValue(job.points.last.map { "Step \($0.step), loss \($0.loss.formatted(.number.precision(.fractionLength(2))))" } ?? "No steps yet")
     }
 
-    @ViewBuilder private var finished: some View {
+    private var result: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let d = job.done {
                 Text("Loss \(d.firstLoss.formatted(.number.precision(.fractionLength(2)))) → \(d.finalLoss.formatted(.number.precision(.fractionLength(2))))")
@@ -181,13 +196,39 @@ struct JobView: View {
             }
             if let dir = job.adapterDir {
                 HStack {
-                    Text("Adapter: \(dir.lastPathComponent)")
+                    Button("Save adapter…", action: saveAdapter)
                     Button("Show in Finder") {
                         let url = dir.path.hasPrefix("/") ? dir : folder.appendingPathComponent("adapter")
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
+                    if let saved { Label("Saved to \(saved)", systemImage: "checkmark").foregroundStyle(.secondary) }
                 }
             }
+            if let saveProblem {
+                Label(saveProblem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// A copy, so nobody has to drag the adapter out of PostLab's own storage.
+    private func saveAdapter() {
+        let panel = NSSavePanel()
+        panel.title = "Save adapter"
+        panel.message = "Saves a folder with the adapter's two files."
+        panel.nameFieldStringValue = "\(job.id)-adapter"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try jobs.saveAdapter(of: job.id, to: url)
+            saved = url.lastPathComponent
+            saveProblem = nil
+        } catch {
+            saved = nil
+            saveProblem = "Couldn't save the adapter: \(error.localizedDescription)"
+        }
+    }
+
+    @ViewBuilder private var comparison: some View {
+        VStack(alignment: .leading, spacing: 8) {
             if !job.compares.isEmpty {
                 Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {

@@ -2,7 +2,7 @@ import Foundation
 import IOKit.ps
 import IOKit.pwr_mgt
 
-/// Host mode's guardrails (SPEC-app-host): keep the Mac awake during a job, and know when
+/// Sharing's guardrails (SPEC-app-host): keep the Mac awake during a job, and know when
 /// it runs on battery.
 public enum PowerState: Equatable, Sendable {
     case ac, battery

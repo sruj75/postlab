@@ -22,55 +22,43 @@ the runtime is tied to the wheel's SHA-256, and this wheel is new.
 
 ## Before you start
 
-1. **Both Macs:** download the `.dmg` through a browser or AirDrop (so macOS quarantines it,
-   like a real download), open it and drag PostLab to Applications. Opening it should show
-   at most macOS's usual "downloaded from the Internet" question, never "cannot be opened".
-   **Not from a WhatsApp chat:** macOS refuses to run apps from a `.dmg` opened there (see
-   Run 1).
+1. **Both Macs:** download the `.dmg` through a browser or AirDrop, open it and drag PostLab to
+   Applications, replacing the old one. **Not from a WhatsApp chat:** macOS refuses to run apps
+   from a `.dmg` opened there (see Run 1).
 2. **Networking**, one of:
-   - **Tailscale (recommended):** install it on both Macs and sign in to the same tailnet.
-     The Host's pairing code then uses its Tailscale address, and traffic is encrypted.
-   - **Same Wi-Fi, no Tailscale:** on the Host, Settings… → **Allow LAN**. The menu then
-     says "On the LAN: the key travels unencrypted", and the code uses the Wi-Fi address.
-     Only do this on a network you trust.
+   - **Tailscale (recommended):** installed on both Macs, signed in to the same tailnet.
+   - **Same Wi-Fi**, on a network you trust: the key travels unencrypted.
 3. **Host:** plugged in, lid open.
 
-## Steps
+## Steps (0.2.0)
 
 **Host (friend):**
-1. Open PostLab → **Host my Mac** → let setup finish (a few minutes the first time).
-   Self-test is optional.
-2. Menu bar icon → **Available for jobs** on → **Copy pairing code**. Send it to the renter
-   over a private chat. It contains the key, so treat it like a password.
+1. Open PostLab. Let setup finish if it runs. A Mac that used Host mode opens on **Share this Mac**;
+   otherwise click it in the sidebar.
+2. Turn the switch on. Under **Connect a friend**, pick Tailscale or **This Wi-Fi network**, then
+   **Copy pairing code** and send it privately: it contains the key. Leave **Only on power adapter**
+   on.
 
 **Renter (you):**
-3. Open PostLab → **Rent compute** → **Hosts** → **Add host…** → paste the code. The host
-   shows **Available**, with its chip and memory.
-4. **New fine-tune:** pick the host and **Qwen2.5-0.5B-Instruct-4bit**. Choose… → press ⌘⇧G
-   and go to `/Applications/PostLab.app/Contents/Resources/pirate_toy.jsonl`. It should say
-   "118 examples · 7k tokens · 0 truncated". Set **Steps** to 50 → **Train**.
-5. The job opens: the loss chart updates and the step count goes up. The Host's menu shows
-   "Training a job" with the same step.
-6. **Network drop (criterion 2):** at around step 20, turn Wi-Fi off on the renter's Mac,
-   count 30 seconds, and turn it back on. The chart pauses, then carries on without an
-   error.
-7. When it's **Done**: note the first → final loss, then **Show in Finder** (the `adapter`
-   folder has `adapter_config.json` and `adapters.safetensors`). To keep a copy elsewhere,
-   hold ⌥ while dragging: a plain drag moves the job out of PostLab, and it's no longer
-   listed.
-8. **Try it…** → ask "Where is the treasure buried?" and one question of your own. Pirate
-   talk should appear only under **Fine-tuned**. Click **Done**.
-9. **Finish…** → **Finish**. It says "Finished …: this job's data was deleted from <host>".
+3. **Hosts** → **Add host…** → **Paste** → **Add**. The host shows **Available**.
+4. **New fine-tune:** the host is already chosen. Keep the 0.5B model, click **Use sample** ("118
+   examples · 7k tokens · 0 truncated"), set **Steps** to 50 → **Train**.
+5. The chart updates. The host's Share page shows the same step under **Current job**, and
+   "Training" beside its menu bar icon.
+6. **Network drop:** around step 20, turn Wi-Fi off on the renter's Mac for 30 seconds, then on. The
+   chart pauses, then carries on without an error.
+7. When it's **Done**: note the first → final loss, then **Save adapter…** to the Desktop.
+8. **Try it…** → ask "Where is the treasure buried?" and one question of your own. Pirate talk
+   should appear only under **Fine-tuned**. Click **Done**.
+9. **Finish and free the host…** → **Finish**. The host's page goes back to "Ready for a job".
 
 **Host (friend):**
-10. Finder → Go → Go to Folder… → `~/Library/Application Support/PostLab/host/sessions/`.
-    It should be empty (criterion 3). The menu says "Waiting for a job".
-11. **Unplug check (G3, optional but wanted):** the renter starts another job (20 steps is
-    plenty). Once it's training, the friend pulls the power cord. Within a few seconds the
-    menu bar icon shows **Paused** (Settings → "Only on power adapter" must be on), the menu says "Paused: on battery", and the renter's job
-    ends with "The host went on battery and stopped this job." Plug back in → "Waiting for
-    a job".
-12. Afterwards, the Host clicks **New key**, so the code that was sent stops working.
+10. Finder → Go → Go to Folder… → `~/Library/Application Support/PostLab/host/sessions/`. It should
+    be empty, apart from anything left by an earlier job.
+11. **Unplug check:** the renter starts another job. Once it's training, pull the power cord. One
+    step later the renter's job ends with "The host Mac was unplugged.", and the host shows
+    **Paused** in the menu bar and "Paused: on battery" on the page. Plug in → "Ready for a job".
+12. Afterwards: **New key…**, so the code that was sent stops working.
 
 ## Results
 
@@ -112,15 +100,17 @@ changes); five checkpoints with optimizer states take 1.0 GB until Finish; the e
 its memory and the model-download connection after the job (expected while the session is
 open; to re-check after Finish).
 
-### Run 2: the open checks
+### Run 2, with 0.2.0
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1, 11 | The renter's `.dmg`, by browser or AirDrop: opens with no terminal | | |
-| 4 | The Host menu's step matches the renter's | | |
+| 1 | Both `.dmg`s, by browser or AirDrop: open with no terminal | | |
+| 2 | Host: from opening Share this Mac to a copied code, nothing unclear | | what was confusing? |
+| 3 | Renter: from Add host to Train, no file path typed | | what was confusing? |
+| 4 | The host's step count matches the renter's | | |
 | 5 | 30 s network drop: the job carries on | | |
-| 8 | Try it: pirate only under Fine-tuned | | the answers |
-| 9 | Finish: the host's sessions folder is empty | | |
-| 10 | Unplug: Paused icon, the job ends with on_battery | | |
+| 6 | Try it: pirate only under Fine-tuned | | the answers |
+| 7 | Finish: the host is "Ready for a job", its sessions folder empty | | |
+| 8 | Unplug: Paused, the job ends with "unplugged" | | |
 
 Date and anything odd:

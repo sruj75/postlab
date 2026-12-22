@@ -1,12 +1,12 @@
 # PostLab — V1 Capability Map
 
-Status: **approved** 2026-12-20 (rev 2: one milestone tested through the app; Developer ID signing and notarization included in V1)
+Status: **approved** 2026-12-20 (rev 2: one milestone tested through the app; Developer ID signing and notarization included in V1; rev 3, 2026-12-22: one window instead of Host and Rent modes, after the first two-Mac test)
 
 ## Product in one paragraph
 
 PostLab is Tinker-style LoRA post-training for Apple Silicon Macs. Anyone installs the
-PostLab macOS app and chooses **Host** (rent out an idle Mac) or **Rent** (fine-tune a
-model on someone else's Mac). Renters either click through a no-code fine-tune in the
+PostLab macOS app and can **share this Mac** (rent out an idle Mac, the *host*) and
+**fine-tune** a model on someone else's Mac (the *renter*), from the same window. Renters either click through a no-code fine-tune in the
 dashboard or write their own training loop with a Python SDK that uses Tinker's names
 (`forward_backward`, `optim_step`, `sample`, `save_state`). The weights stay on the host.
 The renter gets a LoRA adapter back. A marketplace that matches renters to hosts, with
@@ -35,7 +35,7 @@ developer or friend, types terminal commands to run a job.
 5. **One host serves one renter session at a time.**
 6. **Test model:** `mlx-community/Qwen2.5-0.5B-Instruct-4bit`, or a similar small model
    that fits on the 8GB dev Mac. The friend's exact chip and RAM are not needed for V1.
-   *(Approved.)* Host mode shows chip and RAM to the renter when they pair, so we learn
+   *(Approved.)* The host shows its chip and RAM to the renter when they pair, so we learn
    it then.
 7. **"Try it" in the dashboard samples on the host** via `sample()`, the same as Tinker's
    sampling client. The renter's Mac never has to hold a large model.
@@ -52,9 +52,10 @@ developer or friend, types terminal commands to run a job.
 | `engine` | Host-side training service. Loads a base model with LoRA, keeps session state in memory, and runs `forward_backward` (cross_entropy), `optim_step` (AdamW), `sample`, `save_state` / load-from-state, and adapter export. HTTP API with key auth, one session at a time. | — |
 | `sdk` | Python client package `postlab` with Tinker-shaped clients, types and futures, plus retries on dropped connections. | `engine` (API contract) |
 | `recipes` | `sl_basic`, the "job". It runs on the renter's Mac: reads a chat or prompt/completion JSONL, tokenizes, runs the train loop through `sdk`, checkpoints, downloads the adapter, and emits JSON-lines progress (step, loss) that the app reads. | `sdk` |
-| `app-shell` | The SwiftUI app container: onboarding ("Host or Rent", switchable later); first-launch Python env setup with the bundled `uv`; starting, watching and stopping the `engine` and `recipes` processes; a **Self-test** button that runs Host and Rent against each other on one Mac over localhost. | `engine`, `recipes` (as processes it launches) |
-| `app-host` | Menu bar mode: an "Available for jobs" toggle; showing the address and pairing key; guardrails (keep awake during a job, plugged-in only, memory cap); current job status. | `app-shell` |
-| `app-rent` | Dashboard mode: connect to a host (address and key, showing its chip, RAM and online status); new fine-tune (model, dataset file, steps, learning rate); live loss chart and logs; download the adapter; "Try it" chat with the base and fine-tuned models side by side. | `app-shell` |
+| `app-shell` | The SwiftUI app container: first-launch Python env setup with the bundled `uv`; starting, watching and stopping the `engine` and `recipes` processes; a **Self-test** page that runs a whole job on one Mac over localhost. | `engine`, `recipes` (as processes it launches) |
+| `app-window` | How it all fits together (0.2.0): one window with a sidebar, no modes; the menu bar item as a remote for it; first launch; the quit warning. | `app-shell`, `app-host`, `app-rent` |
+| `app-host` | The **Share this Mac** page: one switch; showing the address and pairing key; guardrails (keep awake during a job, plugged-in only, memory cap); current job status. | `app-shell` |
+| `app-rent` | The **Fine-tune** pages: connect to a host (address and key, showing its chip, RAM and online status); new fine-tune (model, dataset file, steps, learning rate); live loss chart and logs; download the adapter; "Try it" chat with the base and fine-tuned models side by side. | `app-shell` |
 | `release` | A one-command build → sign (app and the `uv` inside it) → notarize → staple → `.dmg` script, using a notarytool keychain profile. No credentials in the repo. | `app-shell` |
 
 **One milestone.** The modules are built in dependency order, but there is a single test
@@ -74,7 +75,7 @@ after this map is approved.
 
 ## V1 success criteria
 
-1. **One-Mac Self-test (in the app):** clicking **Self-test** runs Host and Rent on the
+1. **One-Mac Self-test (in the app):** clicking **Run Self-test** plays host and renter on the
    same Mac. It trains the test model for 50 steps on a toy dataset that teaches a
    distinctive behavior (always answer in pirate speak). Pass conditions:
    - training loss at the end is lower than at the start;
@@ -82,7 +83,7 @@ after this map is approved.
    - in "Try it", 5 held-out prompts show the learned behavior with the adapter and not
      without it.
 2. **Two-Mac test (in the app):** your friend installs the notarized `.dmg` and turns on
-   Host. You use Rent: pair → train → watch the loss go down → download → compare in
+   **Share this Mac**. You pair → train → watch the loss go down → download → compare in
    "Try it". The same pass conditions apply, and neither Mac uses the terminal.
 3. **Signed and notarized:** on a Mac that has never run PostLab, the downloaded `.dmg`
    opens with at most macOS's standard "downloaded from the Internet" confirmation. It never

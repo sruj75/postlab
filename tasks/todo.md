@@ -288,5 +288,19 @@ app-rent success criterion 1 with your friend. Results recorded in `docs/v1-resu
   - 2026-12-22, two-Mac run 1 (`docs/v1-results.md`): the job ran end to end over the LAN and
     the adapter came back. Open: the network drop, Finish on the host, the unplug check, and
     opening the renter's `.dmg` without a terminal (WhatsApp's quarantine blocked it).
+  - Run 2 uses 0.2.0: the low-battery cutoff, the Finish fix and T25.
+
+### T25: One window, no modes (0.2.0)
+**Description:** After run 1, replace Host and Rent modes with one window
+(`spec/SPEC-app-window.md`): a sidebar with the Fine-tune pages and Share this Mac, the menu bar
+item as a remote for it, and the pairing code on the page with the switch.
+- [x] Sharing on, network choice and pairing code are on one page; no Settings window
+- [x] The menu bar menu is the same on every page, and the window never hides or resets
+- [x] An unfinished job says so in Jobs, and on Hosts while it keeps the host busy
+- [x] Quit, Stop job and turning sharing off ask first when a job would be lost
+- [x] Macs that chose a mode before open on the matching page
+- Done 2026-12-22: 177 Swift tests; 6 of 6 mutations caught; two jobs run on this Mac paired with
+  itself over Wi-Fi. Judged by both people in run 2.
+**Verify:** `swift test`, then `docs/manual-test.md`. **Deps:** T20, T23. **Size:** L
 
 ### Checkpoint V1: every capability-map success criterion is checked off

@@ -57,4 +57,19 @@ public struct SelfTestReport: Codable, Equatable, Sendable {
         try encoder.encode(self).write(to: url, options: .atomic)
         return url
     }
+
+    /// When the newest saved Self-test ran and whether it passed (names sort by date).
+    public struct Last: Decodable, Equatable, Sendable {
+        public let date: Date
+        public let passed: Bool
+    }
+
+    public static func latest(in directory: URL) -> Last? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        guard let name = names.filter({ $0.hasPrefix("selftest-") && $0.hasSuffix(".json") }).max(),
+              let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Last.self, from: data)
+    }
 }

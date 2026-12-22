@@ -133,7 +133,7 @@ actor FakeEngineClient: EngineClient {
 }
 
 @MainActor
-func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [],
+func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [], network: NetworkBox? = nil,
               settings: HostSettings? = nil, power: FakePower = FakePower(), sleep: FakeSleep = FakeSleep())
     -> (HostModel, ProcessRunner, MemoryKeys, FakeEngineClient, URL, URL) {
     let runner = ProcessRunner(gracePeriod: .milliseconds(500))
@@ -144,7 +144,7 @@ func makeHost(env: [String: String] = [:], interfaces: [Network.Interface] = [],
     let model = HostModel(
         runner: runner, makeCommand: fakeCommands(env: env, argsFile: argsFile), keys: keys,
         settings: settings ?? HostSettings(defaults: scratchDefaults()), runDirectory: dir,
-        memoryGB: 16, interfaces: { interfaces }, client: client, power: power, sleep: sleep)
+        memoryGB: 16, interfaces: { network.map { box in MainActor.assumeIsolated { box.list } } ?? interfaces }, client: client, power: power, sleep: sleep)
     return (model, runner, keys, client, dir, argsFile)
 }
 
@@ -228,7 +228,7 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     #expect(Network.lanAddress(in: [Network.Interface(name: "bridge100", address: "192.168.64.1")]) == nil)
 }
 
-@MainActor @Test func withAllowLANThePairingCodeUsesTheLANWhenThereIsNoTailscale() async throws {
+@MainActor @Test func withAllowLANThePairingCodeUsesTheLAN() async throws {
     let settings = HostSettings(defaults: scratchDefaults())
     settings.allowLAN = true
     let lan = Network.Interface(name: "en0", address: "192.168.1.5")
@@ -241,9 +241,9 @@ func waitFor(_ what: String, _ condition: @MainActor () -> Bool) async throws {
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 
-    // Tailscale still wins when there is one.
-    let both = [lan, Network.Interface(name: "utun3", address: "100.70.1.2")]
-    let (ts, tsRunner, _, _, _, _) = makeHost(interfaces: both, settings: settings)
+    // Off the Wi-Fi, Tailscale still works: the engine listens on every interface.
+    let only = [Network.Interface(name: "utun3", address: "100.70.1.2")]
+    let (ts, tsRunner, _, _, _, _) = makeHost(interfaces: only, settings: settings)
     ts.setAvailable(true)
     try await waitFor("available") { ts.status == .available }
     #expect(ts.pairingCode?.host == "100.70.1.2" && !ts.pairingOverLAN)

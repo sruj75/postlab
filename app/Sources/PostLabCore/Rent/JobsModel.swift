@@ -78,6 +78,9 @@ public struct JobSummary: Identifiable, Equatable, Sendable {
     public let baseModel: String
     public let status: String
     public let finalLoss: Double?
+    /// Done, but Finish wasn't pressed: its data is still on the host, which stays busy with it
+    /// until 30 idle minutes have passed.
+    public let dataOnHost: Bool
 }
 
 public enum DatasetCheck: Equatable, Sendable {
@@ -100,6 +103,8 @@ public enum DatasetCheck: Equatable, Sendable {
 public final class JobsModel {
     public private(set) var current: JobModel?
     public private(set) var past: [JobSummary] = []
+    /// A host deletes a job's data by itself after 24 hours (SPEC-engine).
+    static let hostKeepsFor: TimeInterval = 24 * 3600
 
     @ObservationIgnored private let runner: ProcessRunner
     @ObservationIgnored private let makeCommand: @Sendable (String, [String]) -> Command
@@ -226,9 +231,30 @@ public final class JobsModel {
             return JobSummary(
                 id: folder.lastPathComponent, folder: folder, createdAt: created,
                 hostName: meta?.hostName ?? job.host?.chip ?? "?", baseModel: meta?.baseModel ?? "?",
-                status: running ? "Running" : Self.statusText(job.phase), finalLoss: job.done?.finalLoss)
+                status: running ? "Running" : Self.statusText(job.phase), finalLoss: job.done?.finalLoss,
+                dataOnHost: job.phase == .done && job.done?.sessionId != nil && meta != nil
+                    && meta?.finishedAt == nil && created > Date().addingTimeInterval(-Self.hostKeepsFor))
         }
         .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Our latest done but unfinished job there: likely why a busy host is busy.
+    public func unfinishedJob(on host: String) -> JobSummary? { past.first { $0.dataOnHost && $0.hostName == host } }
+
+    /// Copies the adapter folder to `target`, replacing what's there (the save panel asked).
+    public func saveAdapter(of id: String, to target: URL) throws {
+        let fm = FileManager.default
+        let source = jobsDirectory.appendingPathComponent(id, isDirectory: true).appendingPathComponent("adapter")
+        guard fm.fileExists(atPath: target.path) else { return try fm.copyItem(at: source, to: target) }
+        // Copied next to it first, so a failed copy leaves the old one alone.
+        let fresh = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
+        do {
+            try fm.copyItem(at: source, to: fresh)
+            _ = try fm.replaceItemAt(target, withItemAt: fresh)
+        } catch {
+            try? fm.removeItem(at: fresh)
+            throw error
+        }
     }
 
     /// Try it for a finished job, sharing this model's runner and run folder.
@@ -279,6 +305,7 @@ public final class JobsModel {
             knownMetas[id] = meta
             try? meta.write(to: jobsDirectory.appendingPathComponent(id, isDirectory: true))
         }
+        reload()
         return deleted ? .deleted : .alreadyGone
     }
 

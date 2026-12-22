@@ -8,7 +8,7 @@ processes. This spec defines the Swift conventions that `app-host`, `app-rent` a
 
 `app-shell` is the container of the PostLab macOS app. It handles everything that isn't
 Host- or Rent-specific:
-- onboarding (Host or Rent);
+- the window, its pages and the menu bar item (SPEC-app-window);
 - first-launch setup of the Python runtime;
 - a process runner that starts, watches and stops the Python commands;
 - keeping keys in the Keychain;
@@ -33,20 +33,13 @@ Host- or Rent-specific:
 
 ## Behavior
 
-**App structure:** a regular app with a `MenuBarExtra` (always present: mode, **Switch to
-Rent/Host mode**, Open PostLab, Run Self-test…, Settings…, Quit). Every item that opens a window
-also orders it to the front on the active Space: in Host mode a plain `openWindow`/`openSettings`
-opens behind the current app (Checkpoint C). plus a main window (onboarding, then the mode's home), a
-Self-test window and Settings. Closing the last window doesn't quit; Quit is in the menu bar
-item. In Host-only mode the app hides its Dock icon (`.accessory` activation policy). In Rent
-mode, and before a mode is chosen, it shows it (`.regular`).
+**App structure:** see [SPEC-app-window](SPEC-app-window.md) (0.2.0), which replaced the Host and
+Rent modes: a regular app with a Dock icon, one window and a `MenuBarExtra`. Bringing the window
+forward also orders it to the front on the active Space, found by its identifier (its title is the
+current page's). Closing it doesn't quit.
 
-**Onboarding:** on first launch, "What do you want to do?" offers **Host my Mac** or
-**Rent compute**. The choice is stored in `UserDefaults` (`mode`) and can be changed in
-Settings. Picking one goes straight to runtime setup, then to a done screen offering **Run
-Self-test** or **Skip for now**; either sets `onboarded`. The main window shows, in order: the
-mode choice (no mode), setup (runtime not ready, which includes after an upgrade), the done
-screen (not onboarded), then the mode's home.
+**First launch:** the welcome page (which page to start on), runtime setup, then that page. The
+window shows setup whenever the runtime isn't ready, which includes after an upgrade.
 
 **Runtime setup** runs once per app version and is shown with a progress screen. It
 takes about 400 MB and a few minutes (1.5 minutes on the 8 GB dev Mac with a cold cache):
@@ -101,7 +94,7 @@ main developer experience.
   or failed launch). At launch the app sweeps any `*.key` left by a crash.
 - Keys never appear on the command line or in logs.
 
-**Self-test** (Settings → "Run Self-test", and on the Onboarding done screen):
+**Self-test** (its own page, also linked from Share this Mac):
 1. Generate a throwaway key.
 2. Start the engine on `127.0.0.1` with a free port.
 3. Run `sl_basic --close-at-end` with the bundled pirate dataset, 50 steps.

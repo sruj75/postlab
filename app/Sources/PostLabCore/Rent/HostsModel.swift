@@ -58,7 +58,7 @@ public enum HostStatus: Equatable, Sendable {
     public var label: String {
         switch self {
         case .checking: "Checking…"
-        case .online(let info) where info.busy: "Busy: training another job"
+        case .online(let info) where info.busy: "Busy with a job"
         case .online(let info) where info.pausedForBattery: "On battery: not taking jobs"
         case .online(let info) where info.batteryLow: "Battery low: not taking jobs"
         case .online(let info) where info.onBattery: "Available (on battery)"
@@ -66,6 +66,11 @@ public enum HostStatus: Equatable, Sendable {
         case .offline: "Offline"
         case .badKey: "Key not accepted: pair again"
         }
+    }
+
+    public var isBusy: Bool {
+        if case .online(let info) = self { return info.busy }
+        return false
     }
 
     public var canTakeJobs: Bool {
@@ -96,7 +101,7 @@ public struct HTTPHostProbe: HostProbe {
                 return .offline("Something other than PostLab answers at \(code.host):\(code.port).")
             }
         } catch {
-            return .offline("Can't reach \(code.host):\(code.port). Is the host on, with Available for jobs ticked?")
+            return .offline("Can't reach \(code.host):\(code.port). Is that Mac awake, with Share this Mac on?")
         }
         do {
             let (data, response) = try await session.data(for: request(base, "/v1/info", key: code.key))
@@ -127,7 +132,7 @@ public struct SavedHost: Codable, Equatable, Identifiable, Sendable {
     public var address: String { "\(host):\(port)" }
 }
 
-/// Rent mode's Hosts (SPEC-app-rent): addresses in UserDefaults, keys in the Keychain.
+/// The Hosts page (SPEC-app-rent): addresses in UserDefaults, keys in the Keychain.
 @MainActor @Observable
 public final class HostsModel {
     static let defaultsKey = "rent.hosts"

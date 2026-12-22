@@ -8,7 +8,9 @@ nothing.
 
 Setup: the debug bundle (`scripts/build-app.sh`), two copies with
 `open -n --env POSTLAB_DEV_PYTHON_PROJECT=$PWD/python build/PostLab.app`: one in Host mode
-with hosting on (engine on `127.0.0.1:8790`), and one started with `--args -mode rent`.
+with hosting on (engine on `127.0.0.1:8790`), and one started with `--args -mode rent`. Since 0.2.0 there are no modes: one copy can share and
+rent at once, paired with itself. Checks below that name a mode, the menu's controls or Settings
+predate that; the same controls are on the Share this Mac page.
 The argument overrides the saved mode without writing it.
 To test a host on battery, "Only on power adapter" was off for the run.
 

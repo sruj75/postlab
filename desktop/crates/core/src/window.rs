@@ -1,6 +1,10 @@
 //! What the one window shows first, and what quitting asks (SPEC-app-window).
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
 pub enum Screen {
     Welcome,
     Setup,

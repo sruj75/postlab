@@ -6,6 +6,7 @@
 # FAKE_HANG=1 stops after step 2 and waits (to be cancelled). On SIGTERM it takes
 #   FAKE_CANCEL_DELAY seconds (closing the host session), says `cancelled` and exits 143,
 #   like the real recipe; with FAKE_IGNORE_TERM=1 it ignores SIGTERM (only SIGKILL stops it).
+# FAKE_SESSION=1 says which host session it used, for Try it and Finish.
 # With --validate-only: prints `validated`, or with FAKE_VALIDATE_FAIL=1 an invalid_dataset error.
 # Like the real recipe, events also go to <out>/progress.jsonl.
 echo "$@" > "$FAKE_ARGS_FILE"
@@ -47,5 +48,7 @@ emit "{\"event\":\"adapter\",\"dir\":\"$out/adapter\"}"
 for q in 1 2 3 4 5; do
   emit "{\"event\":\"compare\",\"prompt\":\"Question $q?\",\"base\":\"A plain answer.\",\"finetuned\":\"Arr, a pirate answer, matey!\"}"
 done
-emit '{"event":"done","first_loss":3.0,"final_loss":1.0}'
+session=""
+[ "$FAKE_SESSION" = "1" ] && session=',"session_id":"s_abc123","sampler_path":"postlab://s_abc123/sampler_weights/final"'
+emit '{"event":"done","first_loss":3.0,"final_loss":1.0'"$session"'}'
 sleep "${FAKE_LINGER:-0}"

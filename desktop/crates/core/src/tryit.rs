@@ -26,6 +26,7 @@ pub struct TryItTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 pub struct Exchange {
     pub id: u32,
     pub prompt: String,

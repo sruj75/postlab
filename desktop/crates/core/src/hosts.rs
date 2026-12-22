@@ -284,6 +284,11 @@ impl Hosts {
         self.links.path(&self.get(id)?.endpoint_id?)
     }
 
+    /// There's a way to it, as far as we know.
+    pub fn is_linked(&self, id: &str) -> bool {
+        self.get(id).and_then(|host| host.endpoint_id).is_some_and(|id| self.links.port(&id).is_some())
+    }
+
     /// How many hosts have a link: when it grows, there's someone new to ask.
     pub fn linked_count(&self) -> usize {
         self.all().iter().filter_map(|h| h.endpoint_id.as_deref()).filter(|id| self.links.port(id).is_some()).count()

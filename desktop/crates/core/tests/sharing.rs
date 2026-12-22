@@ -4,94 +4,18 @@ mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use common::*;
 use postlab_core::pairing::PairingCode;
-use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
+use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::Settings;
 use postlab_core::sharing::{EngineClient, LocalEngine, Parts, Reach, Sharing, Snapshot, Status, StopReason};
-
-type Watcher = Arc<dyn Fn() + Send + Sync>;
-
-struct FakePower {
-    now: Mutex<(PowerState, Option<u32>)>,
-    has_battery: bool,
-    watchers: Mutex<Vec<Watcher>>,
-}
-
-impl FakePower {
-    fn new(state: PowerState, percent: Option<u32>) -> Arc<Self> {
-        Arc::new(Self { now: Mutex::new((state, percent)), has_battery: percent.is_some(), watchers: Mutex::default() })
-    }
-
-    fn set(&self, state: PowerState, percent: u32) {
-        *self.now.lock().unwrap() = (state, Some(percent));
-        let watchers = self.watchers.lock().unwrap().clone();
-        watchers.iter().for_each(|changed| changed());
-    }
-}
-
-impl PowerSource for FakePower {
-    fn state(&self) -> PowerState {
-        self.now.lock().unwrap().0
-    }
-    fn has_battery(&self) -> bool {
-        self.has_battery
-    }
-    fn battery_percent(&self) -> Option<u32> {
-        self.now.lock().unwrap().1
-    }
-    fn watch(&self, changed: Box<dyn Fn() + Send + Sync>) {
-        self.watchers.lock().unwrap().push(changed.into());
-    }
-}
-
-/// (held now, times it was taken)
-#[derive(Default)]
-struct FakeSleep(Mutex<(bool, u32)>);
-
-impl FakeSleep {
-    fn held(&self) -> bool {
-        self.0.lock().unwrap().0
-    }
-}
-
-impl SleepBlocker for FakeSleep {
-    fn begin(&self) {
-        let mut state = self.0.lock().unwrap();
-        if !state.0 {
-            *state = (true, state.1 + 1);
-        }
-    }
-    fn end(&self) {
-        self.0.lock().unwrap().0 = false;
-    }
-}
-
-#[derive(Default)]
-struct FakeEngine {
-    deleted: Mutex<Vec<(String, String, u16, StopReason)>>,
-    failure: Mutex<Option<String>>,
-}
-
-impl FakeEngine {
-    fn reasons(&self) -> Vec<StopReason> {
-        self.deleted.lock().unwrap().iter().map(|d| d.3).collect()
-    }
-}
-
-impl EngineClient for FakeEngine {
-    fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
-        self.deleted.lock().unwrap().push((session.into(), key.into(), port, reason));
-        self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
-    }
-}
 
 /// A Mac with 16 GB that shares itself through a fake engine.
 struct Mac {

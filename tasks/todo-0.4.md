@@ -31,7 +31,7 @@
 ## Phase 2: The cockpit
 
 ### D8: Commands and state
-- [ ] Typed commands, state events, generated TypeScript types; keys never reach the page; strict content policy
+- [x] Typed commands, state events, generated TypeScript types; keys never reach the page; strict content policy
 ### D9: Shell and Job page
 - [ ] Icon rail, Basic/Advanced, tokens and font; the live curve, dial, host card, result, Try it, Finish
 ### D10: New fine-tune, Jobs list, Hosts

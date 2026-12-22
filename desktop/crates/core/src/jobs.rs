@@ -36,6 +36,7 @@ pub struct JobRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct TrainSettings {
     pub steps: u32,
@@ -422,7 +423,7 @@ struct State {
 }
 
 /// A host deletes a job's data by itself after 24 hours (SPEC-engine).
-const HOST_KEEPS_FOR: time::Duration = time::Duration::hours(24);
+pub(crate) const HOST_KEEPS_FOR: time::Duration = time::Duration::hours(24);
 
 impl Jobs {
     pub fn new(helpers: Helpers, jobs_dir: PathBuf, changed: Changed) -> Self {

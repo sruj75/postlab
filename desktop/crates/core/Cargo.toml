@@ -17,6 +17,9 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-
 ureq = { version = "3.6", default-features = false, features = ["json"] }
 url = "2.5"
 
+[dev-dependencies]
+ts-rs = "12"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

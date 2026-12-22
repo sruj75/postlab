@@ -2,13 +2,15 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use postlab_core::helpers::{Changed, Helpers};
 use postlab_core::hosts::HostInfo;
 use postlab_core::pairing::PairingCode;
+use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 use postlab_core::process::{Command, ProcessRunner};
+use postlab_core::sharing::{EngineClient, StopReason};
 
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -114,4 +116,80 @@ pub fn code(letter: char) -> PairingCode {
 
 pub fn host_info(name: &str) -> HostInfo {
     serde_json::from_str(&std::fs::read_to_string(fixture(name)).unwrap()).unwrap()
+}
+
+pub type Watcher = Arc<dyn Fn() + Send + Sync>;
+
+pub struct FakePower {
+    now: Mutex<(PowerState, Option<u32>)>,
+    has_battery: bool,
+    watchers: Mutex<Vec<Watcher>>,
+}
+
+impl FakePower {
+    pub fn new(state: PowerState, percent: Option<u32>) -> Arc<Self> {
+        Arc::new(Self { now: Mutex::new((state, percent)), has_battery: percent.is_some(), watchers: Mutex::default() })
+    }
+
+    pub fn set(&self, state: PowerState, percent: u32) {
+        *self.now.lock().unwrap() = (state, Some(percent));
+        let watchers = self.watchers.lock().unwrap().clone();
+        watchers.iter().for_each(|changed| changed());
+    }
+}
+
+impl PowerSource for FakePower {
+    fn state(&self) -> PowerState {
+        self.now.lock().unwrap().0
+    }
+    fn has_battery(&self) -> bool {
+        self.has_battery
+    }
+    fn battery_percent(&self) -> Option<u32> {
+        self.now.lock().unwrap().1
+    }
+    fn watch(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        self.watchers.lock().unwrap().push(changed.into());
+    }
+}
+
+/// (held now, times it was taken)
+#[derive(Default)]
+pub struct FakeSleep(pub Mutex<(bool, u32)>);
+
+impl FakeSleep {
+    pub fn held(&self) -> bool {
+        self.0.lock().unwrap().0
+    }
+}
+
+impl SleepBlocker for FakeSleep {
+    fn begin(&self) {
+        let mut state = self.0.lock().unwrap();
+        if !state.0 {
+            *state = (true, state.1 + 1);
+        }
+    }
+    fn end(&self) {
+        self.0.lock().unwrap().0 = false;
+    }
+}
+
+#[derive(Default)]
+pub struct FakeEngine {
+    pub deleted: Mutex<Vec<(String, String, u16, StopReason)>>,
+    pub failure: Mutex<Option<String>>,
+}
+
+impl FakeEngine {
+    pub fn reasons(&self) -> Vec<StopReason> {
+        self.deleted.lock().unwrap().iter().map(|d| d.3).collect()
+    }
+}
+
+impl EngineClient for FakeEngine {
+    fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
+        self.deleted.lock().unwrap().push((session.into(), key.into(), port, reason));
+        self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
 }

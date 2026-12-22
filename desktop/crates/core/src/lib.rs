@@ -2,6 +2,8 @@
 //!
 //! Nothing here knows about Tauri. OS-specific code lives in `platform` only.
 
+pub mod action;
+pub mod app;
 pub mod carryover;
 pub mod events;
 pub mod files;
@@ -24,5 +26,6 @@ pub mod setup;
 pub mod sharing;
 pub mod sync;
 pub mod tryit;
+pub mod view;
 pub mod window;
 pub mod words;

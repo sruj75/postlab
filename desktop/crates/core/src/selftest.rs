@@ -41,6 +41,7 @@ pub struct Checks {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 pub struct CheckRow {
     pub title: &'static str,
     pub passed: bool,

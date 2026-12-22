@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-dataset"
+description = "Enables the choose_dataset command without any pre-configured scope."
+commands.allow = ["choose_dataset"]
+
+[[permission]]
+identifier = "deny-choose-dataset"
+description = "Denies the choose_dataset command without any pre-configured scope."
+commands.deny = ["choose_dataset"]

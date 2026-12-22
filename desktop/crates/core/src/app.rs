@@ -1,0 +1,1125 @@
+//! All of PostLab behind its window: the models put together, what the page may ask for, and what
+//! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use crate::carryover;
+use crate::helpers::{Changed, Helpers};
+use crate::hosts::{HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost};
+use crate::jobs::{DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, Phase, TrainSettings, Trend};
+use crate::keyfile;
+use crate::launcher::{Env, Mode, PythonLauncher};
+use crate::link::Links;
+use crate::pairing::PairingCode;
+use crate::paths::AppPaths;
+use crate::pirate::is_pirate;
+use crate::platform;
+use crate::power::{PowerSource, PowerState, SleepBlocker};
+use crate::process::ProcessRunner;
+use crate::secrets::{Keychain, Secrets};
+use crate::selftest::{self, LastTest, SelfTest};
+use crate::settings::{Page, Settings};
+use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
+use crate::sharing::{EngineClient, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
+use crate::sync::LockExt;
+use crate::tryit::{TryIt, TryItTarget};
+use crate::view::*;
+use crate::window::{Screen, quit_warning};
+use crate::words::{MODELS, model_name};
+
+/// How often hosts are asked while a page shows them.
+const ASK_EVERY: Duration = Duration::from_secs(15);
+/// Changes this close together are sent as one.
+const SEND_EVERY: Duration = Duration::from_millis(33);
+/// Enough for any screen, and a job can have 10,000 steps.
+const MOST_POINTS: usize = 1000;
+
+/// Everything `App` is made of. Tests put fakes in.
+pub struct Config {
+    pub helpers: Helpers,
+    pub paths: AppPaths,
+    pub settings: Settings,
+    pub keys: Arc<dyn Secrets>,
+    pub setup: SetupConfig,
+    pub sample: PathBuf,
+    pub version: String,
+    pub probe: Arc<dyn HostProbe>,
+    pub engine: Arc<dyn EngineClient>,
+    pub power: Arc<dyn PowerSource>,
+    pub sleep: Arc<dyn SleepBlocker>,
+    pub chip: String,
+    pub memory_gb: f64,
+}
+
+pub enum SetupConfig {
+    /// Dev mode: Python comes from the repo.
+    NotNeeded,
+    Needed {
+        layout: Layout,
+        expected: Stamp,
+        steps: Vec<Step>,
+    },
+    /// The app itself is incomplete, and why.
+    Impossible(String),
+}
+
+impl Config {
+    /// The real thing. `resources` and `uv` are inside the app.
+    pub fn real(home: &Path, env: Env, resources: &Path, uv: PathBuf, bundle_id: &str, version: &str) -> Self {
+        let paths = AppPaths::new(home);
+        // Python's HOME is the app's own, also in a check build with another home, so its files
+        // never land among the installed PostLab's.
+        let mut base_env = env;
+        base_env.insert("HOME".into(), home.display().to_string());
+        let layout = Layout { root: paths.runtime() };
+        let dev = Mode::from_env(&base_env, Some(&uv).filter(|uv| platform::is_executable(uv)).map(PathBuf::as_path));
+        let (setup, sample) = match &dev {
+            Some(Mode::Dev { project, .. }) => {
+                (SetupConfig::NotNeeded, project.join("src/postlab/recipes/data/pirate_toy.jsonl"))
+            }
+            _ => (setup_config(&layout, uv, resources, &paths, version), resources.join("pirate_toy.jsonl")),
+        };
+        let mode = dev.unwrap_or_else(|| Mode::Runtime { python: layout.venv_python() });
+        let launcher = PythonLauncher { mode, parent_pid: std::process::id(), base_env };
+        let old = platform::old_preferences(home, bundle_id);
+        let logs = paths.clone();
+        Self {
+            helpers: Helpers {
+                runner: ProcessRunner::default(),
+                command: Arc::new(move |module, args| launcher.command(module, &args, Some(logs.log(module)))),
+                run_dir: paths.run(),
+            },
+            settings: Settings::open(paths.settings(), || old.map(|path| carryover::read(&path)).unwrap_or_default()),
+            keys: Arc::new(Keychain::new(bundle_id)), // so a check build keeps its own keys
+            setup,
+            sample,
+            version: version.into(),
+            probe: Arc::new(HttpProbe::default()),
+            engine: Arc::new(LocalEngine),
+            power: Arc::new(platform::SystemPower),
+            sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
+            chip: platform::chip(),
+            memory_gb: platform::memory_gb(),
+            paths,
+        }
+    }
+}
+
+fn setup_config(layout: &Layout, uv: PathBuf, resources: &Path, paths: &AppPaths, version: &str) -> SetupConfig {
+    let Some(bundle) = Bundle::find(uv, resources) else {
+        return SetupConfig::Impossible("it's missing its Python files".into());
+    };
+    match setup::sha256(&bundle.wheel) {
+        Ok(wheel_sha256) => SetupConfig::Needed {
+            steps: setup::plan(layout, &bundle, paths, &wheel_sha256),
+            expected: Stamp { app_version: version.into(), wheel_sha256 },
+            layout: layout.clone(),
+        },
+        Err(e) => SetupConfig::Impossible(format!("its Python files can't be read ({e})")),
+    }
+}
+
+/// What the page changes on New fine-tune.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts", optional_fields))]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct DraftChange {
+    pub host_id: Option<String>,
+    pub base_model: Option<String>,
+    pub settings: Option<TrainSettings>,
+}
+
+/// A question the menu bar can bring up in the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub enum Ask {
+    StopSharing,
+    StopJob,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub enum LogName {
+    Job,
+    Engine,
+}
+
+#[derive(Clone)]
+pub struct App(Arc<Inner>);
+
+struct Inner {
+    helpers: Helpers,
+    paths: AppPaths,
+    settings: Settings,
+    sample: PathBuf,
+    version: String,
+    chip: String,
+    memory_gb: f64,
+    setup: Option<Setup>,
+    broken: Option<String>,
+    links: Arc<Links>,
+    hosts: Hosts,
+    jobs: Jobs,
+    sharing: Sharing,
+    self_test: SelfTest,
+    ui: Mutex<Ui>,
+    changed: Changed,
+    /// Asks the hosts now rather than in 15 seconds.
+    ask_hosts: SyncSender<()>,
+}
+
+/// What only the window needs: what's open, filled in and in progress.
+#[derive(Default)]
+struct Ui {
+    visible: bool,
+    ask: Option<Ask>,
+    draft: Draft,
+    open_job: Option<String>,
+    /// The open job as read from its files, unless it's the running one.
+    replay: Option<Job>,
+    chat: Option<(String, TryIt)>,
+    finishing: Option<String>,
+    finish_problem: Option<(String, String)>,
+    /// The report the newest Self-test saved, and what the newest saved report says.
+    last_test: (Option<PathBuf>, Option<LastTest>),
+}
+
+struct Draft {
+    host_id: Option<String>,
+    base_model: String,
+    dataset: Option<PathBuf>,
+    check: Option<DatasetCheck>,
+    /// Counts checks, so the answer of one that was replaced is dropped.
+    check_number: u32,
+    settings: TrainSettings,
+    problem: Option<String>,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            host_id: None,
+            base_model: MODELS[0].id.into(),
+            dataset: None,
+            check: None,
+            check_number: 0,
+            settings: TrainSettings::default(),
+            problem: None,
+        }
+    }
+}
+
+impl App {
+    /// `send` gets each part that has changed, on a thread of its own.
+    pub fn new(config: Config, send: impl Fn(Part) + Send + 'static) -> Self {
+        let Config { helpers, paths, settings, keys, version, memory_gb, .. } = config;
+        keyfile::sweep(&helpers.run_dir); // left behind only if the app crashed
+        let (wake, woken) = mpsc::sync_channel(1);
+        let (ask_hosts, asked) = mpsc::sync_channel(1);
+        let changed: Changed = Arc::new(move || {
+            let _ = wake.try_send(()); // full: a look at everything is due already
+        });
+        let (setup, broken) = match config.setup {
+            SetupConfig::NotNeeded => (None, None),
+            SetupConfig::Impossible(why) => (None, Some(why)),
+            SetupConfig::Needed { layout, expected, steps } => {
+                let runner = helpers.runner.clone();
+                (Some(Setup::new(runner, layout, expected, steps, paths.setup_log(), changed.clone())), None)
+            }
+        };
+        let links = Arc::new(Links::new(helpers.clone(), changed.clone()));
+        let sharing = Sharing::new(SharingParts {
+            helpers: helpers.clone(),
+            keys: keys.clone(),
+            settings: settings.clone(),
+            memory_gb,
+            client: config.engine,
+            power: config.power,
+            sleep: config.sleep,
+            offline_after: Duration::from_secs(15),
+            changed: changed.clone(),
+        });
+        let last_test = (None, selftest::last_test(&paths.support));
+        let app = Self(Arc::new(Inner {
+            hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
+            jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
+            self_test: SelfTest::new(
+                helpers.clone(),
+                config.sample.clone(),
+                paths.support.clone(),
+                &version,
+                changed.clone(),
+            ),
+            ui: Mutex::new(Ui { visible: true, last_test, ..Ui::default() }),
+            sample: config.sample,
+            chip: config.chip,
+            helpers,
+            paths,
+            settings,
+            version,
+            memory_gb,
+            setup,
+            broken,
+            links,
+            sharing,
+            changed,
+            ask_hosts,
+        }));
+        app.keep_sending(woken, send);
+        app.keep_asking_hosts(asked);
+        if app.screen() == Screen::Setup {
+            app.start_setup();
+        }
+        (app.0.changed)();
+        app
+    }
+
+    fn keep_sending(&self, woken: mpsc::Receiver<()>, send: impl Fn(Part) + Send + 'static) {
+        let weak = Arc::downgrade(&self.0);
+        thread::spawn(move || {
+            let (mut sent, mut connected, mut linked): (Vec<Part>, _, _) = (Vec::new(), false, 0);
+            for () in woken {
+                let Some(app) = weak.upgrade().map(Self) else { return };
+                if !connected && app.is_ready() {
+                    connected = true;
+                    app.0.hosts.connect();
+                }
+                let now_linked = app.0.hosts.linked_count();
+                if now_linked > linked {
+                    app.ask_hosts(); // there's someone new to ask
+                }
+                linked = now_linked;
+                let parts = app.parts();
+                drop(app);
+                for (index, part) in parts.iter().enumerate() {
+                    if sent.get(index) != Some(part) {
+                        send(part.clone());
+                    }
+                }
+                sent = parts;
+                thread::sleep(SEND_EVERY);
+            }
+        });
+    }
+
+    fn keep_asking_hosts(&self, asked: mpsc::Receiver<()>) {
+        let weak = Arc::downgrade(&self.0);
+        thread::spawn(move || {
+            while asked.recv_timeout(ASK_EVERY) != Err(RecvTimeoutError::Disconnected) {
+                let Some(app) = weak.upgrade().map(Self) else { return };
+                let shown = matches!(app.0.settings.get().page, Page::NewJob | Page::Jobs | Page::Hosts);
+                if shown && app.ui().visible && app.is_ready() {
+                    app.0.hosts.refresh();
+                }
+            }
+        });
+    }
+
+    fn ask_hosts(&self) {
+        let _ = self.0.ask_hosts.try_send(());
+    }
+
+    fn ui(&self) -> MutexGuard<'_, Ui> {
+        self.0.ui.locked()
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut Ui) -> T) -> T {
+        let result = change(&mut self.ui());
+        (self.0.changed)();
+        result
+    }
+
+    /// Before the app exits: nothing it started stays behind.
+    pub fn shut_down(&self) {
+        self.0.hosts.disconnect();
+        self.0.helpers.runner.stop_all(Duration::from_secs(2));
+    }
+
+    /// What quitting now would lose, as a question. None: just quit.
+    pub fn quit_warning(&self) -> Option<&'static str> {
+        quit_warning(self.0.sharing.snapshot().job.is_some(), self.0.jobs.current().is_some())
+    }
+
+    // The window
+
+    fn is_ready(&self) -> bool {
+        let Inner { setup, broken, .. } = &*self.0;
+        broken.is_none() && setup.as_ref().is_none_or(|s| s.phase() == setup::Phase::Ready)
+    }
+
+    fn screen(&self) -> Screen {
+        Screen::new(self.0.settings.get().started, self.is_ready())
+    }
+
+    /// The first question is answered: it only picks the first page.
+    pub fn begin(&self, page: Page) {
+        self.0.settings.update(|s| (s.started, s.page) = (true, page));
+        if !self.is_ready() {
+            self.start_setup();
+        }
+        (self.0.changed)();
+    }
+
+    /// Also again after it failed.
+    pub fn start_setup(&self) {
+        if let Some(setup) = &self.0.setup {
+            setup.start();
+        }
+    }
+
+    pub fn setup_log(&self) -> Option<PathBuf> {
+        self.0.setup.as_ref().map(|setup| setup.log().into())
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.ui().visible = visible;
+        self.ask_hosts();
+    }
+
+    /// Jobs opens the running job, or the list.
+    pub fn show_page(&self, page: Page) {
+        let running = self.0.jobs.current().map(|job| job.id);
+        self.open(page, running.filter(|_| page == Page::Jobs));
+    }
+
+    /// None shows the list.
+    pub fn open_job(&self, id: Option<String>) {
+        self.open(Page::Jobs, id);
+    }
+
+    fn open(&self, page: Page, job: Option<String>) {
+        self.0.jobs.reload(); // folders may have been moved since
+        self.0.settings.update(|s| s.page = page);
+        let replay = job.as_deref().and_then(|id| self.0.jobs.job(id));
+        self.change(|ui| {
+            if ui.open_job != job {
+                Self::close_chat_of(ui);
+            }
+            ui.finish_problem = None;
+            (ui.open_job, ui.replay) = (job, replay);
+        });
+        if page == Page::NewJob {
+            self.check_dataset(); // a problem may be fixed by now
+        }
+        self.ask_hosts();
+    }
+
+    pub fn set_advanced(&self, advanced: bool) {
+        self.0.settings.update(|s| s.advanced = advanced);
+        (self.0.changed)();
+    }
+
+    /// Asked from the menu bar: the page shows the question.
+    pub fn ask(&self, ask: Ask) {
+        self.0.settings.update(|s| s.page = Page::Share);
+        self.change(|ui| ui.ask = Some(ask));
+    }
+
+    pub fn stop_asking(&self) {
+        self.change(|ui| ui.ask = None);
+    }
+
+    /// The end of today's log, as the helpers wrote it.
+    pub fn log_tail(&self, name: LogName) -> String {
+        const LINES: usize = 40;
+        let module = match name {
+            LogName::Job => "postlab.recipes.sl_basic",
+            LogName::Engine => "postlab.engine",
+        };
+        let mut end = Vec::new();
+        let read = File::open(self.0.paths.log(module)).and_then(|mut file| {
+            let size = file.metadata()?.len();
+            file.seek(SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
+            file.read_to_end(&mut end)
+        });
+        let text = read.map(|_| String::from_utf8_lossy(&end)).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        lines[lines.len().saturating_sub(LINES)..].join("\n")
+    }
+
+    // Hosts
+
+    /// `code` as pasted. The error says what's wrong with it.
+    pub fn add_host(&self, code: &str, name: &str, replacing: Option<&str>) -> Result<(), String> {
+        let code = PairingCode::check(code).map_err(|problem| problem.message().to_string())?;
+        let added = self.0.hosts.add(&code, Some(name), replacing);
+        added.map_err(|e| format!("Couldn't save the key in the Keychain: {e}"))?;
+        self.ask_hosts();
+        Ok(())
+    }
+
+    pub fn rename_host(&self, id: &str, name: &str) {
+        self.0.hosts.rename(id, name);
+    }
+
+    pub fn remove_host(&self, id: &str) {
+        self.0.hosts.remove(id);
+    }
+
+    // New fine-tune
+
+    pub fn change_draft(&self, change: DraftChange) {
+        let model_changed = self.change(|ui| {
+            let draft = &mut ui.draft;
+            draft.problem = None;
+            if let Some(host_id) = change.host_id {
+                draft.host_id = Some(host_id);
+            }
+            if let Some(new) = change.settings {
+                draft.settings = TrainSettings {
+                    steps: new.steps.clamp(1, 10_000),
+                    batch_size: new.batch_size.clamp(1, 64),
+                    learning_rate: Some(new.learning_rate)
+                        .filter(|rate| (1e-7..=0.1).contains(rate))
+                        .unwrap_or(draft.settings.learning_rate),
+                    rank: new.rank.clamp(1, 256),
+                };
+            }
+            let model = change.base_model.map(|model| model.trim().to_string());
+            let model = model.filter(|model| *model != draft.base_model);
+            model.map(|model| draft.base_model = model).is_some()
+        });
+        if model_changed {
+            self.check_dataset();
+        }
+    }
+
+    pub fn use_sample(&self) {
+        self.use_dataset(self.0.sample.clone());
+    }
+
+    /// A file the user chose in the system's own dialog; the page never names one.
+    pub fn use_dataset(&self, file: PathBuf) {
+        self.change(|ui| (ui.draft.dataset, ui.draft.problem) = (Some(file), None));
+        self.check_dataset();
+    }
+
+    fn check_dataset(&self) {
+        let wanted = self.change(|ui| {
+            let draft = &mut ui.draft;
+            draft.check = None;
+            draft.check_number += 1;
+            let dataset = draft.dataset.clone().filter(|_| !draft.base_model.is_empty())?;
+            Some((draft.check_number, dataset, draft.base_model.clone()))
+        });
+        let Some((number, dataset, base_model)) = wanted else { return };
+        let app = self.clone();
+        thread::spawn(move || {
+            let result = app.0.jobs.check(&dataset, &base_model);
+            app.change(|ui| {
+                if ui.draft.check_number == number {
+                    ui.draft.check = Some(result);
+                }
+            });
+        });
+    }
+
+    /// The chosen host if it can take a job, otherwise the first that can.
+    fn draft_host(&self, wanted: Option<&str>) -> Option<SavedHost> {
+        let can = |host: &SavedHost| self.0.hosts.status(&host.id).is_some_and(|status| status.can_take_jobs());
+        let mut able: Vec<_> = self.0.hosts.all().into_iter().filter(can).collect();
+        let chosen = able.iter().position(|host| Some(host.id.as_str()) == wanted).unwrap_or(0);
+        (chosen < able.len()).then(|| able.swap_remove(chosen))
+    }
+
+    /// Starts the job and opens it. What went wrong shows on the page.
+    pub fn train(&self) {
+        let started = self.try_to_train();
+        match started {
+            Ok(id) => self.open_job(Some(id)),
+            Err(why) => self.change(|ui| ui.draft.problem = Some(why)),
+        }
+    }
+
+    fn try_to_train(&self) -> Result<String, String> {
+        let (wanted, base_model, dataset, settings) = {
+            let draft = &self.ui().draft;
+            (draft.host_id.clone(), draft.base_model.clone(), draft.dataset.clone(), draft.settings)
+        };
+        let dataset = dataset.ok_or("Choose a dataset.")?;
+        let host = self.draft_host(wanted.as_deref());
+        let connection = host.as_ref().and_then(|host| self.0.hosts.connection(&host.id));
+        let (Some(host), Some(connection)) = (host, connection) else {
+            return Err("Can't connect to that host right now. See Hosts for why.".into());
+        };
+        let host_name = host.display_name();
+        let started = self.0.jobs.start(&JobRequest { host: connection, host_name, dataset, base_model, settings });
+        started.map_err(|e| format!("Couldn't start the job: {e}"))?.ok_or_else(|| "A job is already running.".into())
+    }
+
+    // Jobs
+
+    pub fn cancel_job(&self) {
+        self.0.jobs.cancel();
+    }
+
+    pub fn delete_job(&self, id: &str) -> Result<(), String> {
+        self.0.jobs.delete(id).map_err(|e| format!("Couldn't delete the job: {e}"))
+    }
+
+    /// For showing it in the Finder: its adapter, or its folder before there is one.
+    pub fn job_folder(&self, id: &str) -> Option<PathBuf> {
+        let folder = self.0.jobs.folder(id).filter(|folder| folder.is_dir())?;
+        Some(Some(folder.join("adapter")).filter(|adapter| adapter.is_dir()).unwrap_or(folder))
+    }
+
+    pub fn save_adapter(&self, id: &str, target: &Path) -> Result<(), String> {
+        self.0.jobs.save_adapter(id, target).map_err(|e| format!("Couldn't save the adapter: {e}"))
+    }
+
+    /// Needs the job's session and a way to its host.
+    fn target(&self, id: &str) -> Option<TryItTarget> {
+        let done = self.0.jobs.job(id)?.done?;
+        let meta = self.0.jobs.meta(id)?;
+        let host = self.0.hosts.with_endpoint_id(meta.host_id.as_deref()?)?;
+        Some(TryItTarget {
+            host: self.0.hosts.connection(&host.id)?,
+            base_model: meta.base_model,
+            session_id: done.session_id?,
+            sampler_path: done.sampler_path?,
+        })
+    }
+
+    /// Deletes the job's data on the host, which is then free. How it went shows on the job.
+    pub fn finish_job(&self, id: &str) {
+        let id = id.to_string();
+        let busy = self.change(|ui| {
+            let busy = ui.finishing.is_some();
+            if !busy {
+                Self::close_chat_of(ui);
+                (ui.finishing, ui.finish_problem) = (Some(id.clone()), None);
+            }
+            busy
+        });
+        if busy {
+            return;
+        }
+        let app = self.clone();
+        thread::spawn(move || {
+            let problem = match app.target(&id).map(|target| app.0.jobs.finish(&id, &target)) {
+                Some(Finished::Deleted | Finished::AlreadyGone) => None,
+                Some(Finished::Failed(why)) => Some(format!("Couldn't finish: {why}")),
+                None => Some("Couldn't finish: the host can't be reached right now. See Hosts for why.".into()),
+            };
+            app.change(|ui| {
+                ui.finishing = None;
+                ui.finish_problem = problem.map(|why| (id, why));
+            });
+            app.ask_hosts(); // it's free again
+        });
+    }
+
+    // Try it
+
+    pub fn open_chat(&self, id: &str) -> Result<(), String> {
+        let target = self.target(id).ok_or("The host can't be reached right now. See Hosts for why.")?;
+        let chat = self.0.jobs.try_it(target, self.0.changed.clone());
+        chat.start().map_err(|e| format!("Couldn't start the chat: {e}"))?;
+        self.change(|ui| {
+            Self::close_chat_of(ui);
+            ui.chat = Some((id.into(), chat));
+        });
+        Ok(())
+    }
+
+    /// Nothing is sent for blank text or when the helper isn't running (the page says so).
+    pub fn ask_both(&self, text: &str) {
+        let chat = self.ui().chat.as_ref().map(|(_, chat)| chat.clone());
+        if let Some(chat) = chat {
+            chat.send(text);
+        }
+    }
+
+    pub fn close_chat(&self) {
+        self.change(Self::close_chat_of);
+    }
+
+    fn close_chat_of(ui: &mut Ui) {
+        if let Some((_, chat)) = ui.chat.take() {
+            chat.stop();
+        }
+    }
+
+    // Sharing
+
+    /// Turning it off during a friend's job asks first, unless `sure`.
+    pub fn set_sharing(&self, on: bool, sure: bool) {
+        if on && !self.is_ready() {
+            return;
+        }
+        if !on && !sure && self.0.sharing.snapshot().job.is_some() {
+            return self.ask(Ask::StopSharing);
+        }
+        self.stop_asking();
+        self.0.sharing.set_on(on);
+    }
+
+    pub fn stop_friends_job(&self) {
+        self.stop_asking();
+        let sharing = self.0.sharing.clone();
+        thread::spawn(move || sharing.stop_job());
+    }
+
+    pub fn new_key(&self) {
+        self.0.sharing.new_key();
+    }
+
+    /// The whole code, with the key: for the clipboard, never for the page.
+    pub fn pairing_code(&self) -> Option<String> {
+        self.0.sharing.pairing_code().map(|code| code.text())
+    }
+
+    pub fn dismiss_lid_notice(&self) {
+        self.0.sharing.dismiss_lid_notice();
+    }
+
+    pub fn set_limits(&self, memory_cap_percent: u32, only_on_power: bool) {
+        self.0.settings.update(|s| {
+            s.set_memory_cap_percent(memory_cap_percent);
+            s.only_on_power = only_on_power;
+        });
+        self.0.sharing.apply_settings();
+    }
+
+    // Self-test
+
+    pub fn start_self_test(&self, steps: u32) {
+        if self.is_ready() {
+            self.0.self_test.start(steps.clamp(5, 200));
+        }
+    }
+
+    pub fn cancel_self_test(&self) {
+        self.0.self_test.cancel();
+    }
+
+    // What the page is sent
+
+    /// All of it, for a page that has just loaded.
+    pub fn parts(&self) -> Vec<Part> {
+        vec![
+            Part::App(self.app_view()),
+            Part::Hosts(self.0.hosts.all().iter().map(|host| self.host_view(host)).collect()),
+            Part::Draft(self.draft_view()),
+            Part::Jobs(self.job_rows()),
+            Part::Job(self.job_view().map(Box::new)),
+            Part::Chat(self.chat_view()),
+            Part::Share(self.share_view()),
+            Part::SelfTest(self.self_test_view()),
+        ]
+    }
+
+    fn app_view(&self) -> AppView {
+        let settings = self.0.settings.get();
+        AppView {
+            screen: self.screen(),
+            page: settings.page,
+            advanced: settings.advanced,
+            version: self.0.version.clone(),
+            job_running: self.0.jobs.current().is_some(),
+            share_badge: self.0.sharing.snapshot().status.badge(),
+            self_test_running: self.0.self_test.run().is_running(),
+            setup: self.0.setup.as_ref().map(setup_view),
+            broken: self.0.broken.clone(),
+            ask: self.ui().ask,
+        }
+    }
+
+    fn host_view(&self, host: &SavedHost) -> HostView {
+        let status = self.0.hosts.status(&host.id).unwrap_or(HostStatus::Checking);
+        let advice = match &status {
+            HostStatus::Offline(why) => Some(why.clone()),
+            HostStatus::BadKey => Some("The host made a new key. Ask for a new pairing code and add it again.".into()),
+            HostStatus::PairAgain => Some("PostLab now connects a new way. Ask for a new pairing code.".into()),
+            HostStatus::Checking => self.0.links.problem(),
+            HostStatus::Online(_) => None,
+        };
+        let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
+        HostView {
+            id: host.id.clone(),
+            name: host.display_name(),
+            given_name: host.name.clone(),
+            status: status.label(),
+            tone: match &status {
+                HostStatus::Checking => Tone::Plain,
+                HostStatus::Online(_) if status.can_take_jobs() => Tone::Good,
+                HostStatus::Online(_) | HostStatus::PairAgain => Tone::Warn,
+                HostStatus::Offline(_) | HostStatus::BadKey => Tone::Bad,
+            },
+            advice,
+            can_take_jobs: status.can_take_jobs(),
+            needs_pairing: matches!(status, HostStatus::PairAgain | HostStatus::BadKey),
+            specs: status.info().map(|info| HostSpecs {
+                chip: info.chip.clone(),
+                memory_gb: info.memory_gb,
+                max_model_gb: info.max_model_gb,
+                macos: info.macos.clone(),
+                mlx: info.mlx_version.clone(),
+                on_battery: info.on_battery,
+            }),
+            path: status
+                .info()
+                .and_then(|_| self.0.hosts.path(&host.id))
+                .map(|path| PathView { relay: path.kind == PathKind::Relay, rtt_ms: path.rtt_ms }),
+            endpoint_id: host.endpoint_id.clone(),
+            held_by: held.and_then(|id| self.0.jobs.unfinished_job(id)).map(|job| job.id),
+        }
+    }
+
+    fn draft_view(&self) -> DraftView {
+        let ui = self.ui();
+        let draft = &ui.draft;
+        let host = self.draft_host(draft.host_id.as_deref());
+        let status = host.as_ref().and_then(|host| self.0.hosts.status(&host.id));
+        let info = status.as_ref().and_then(HostStatus::info);
+        let missing = if self.0.jobs.current().is_some() {
+            Some("Your other fine-tune is still running.")
+        } else if host.is_none() && self.0.hosts.all().is_empty() {
+            Some("Add a host to start.")
+        } else if host.is_none() {
+            Some("No host can take a job right now.")
+        } else if draft.base_model.is_empty() {
+            Some("Choose a base model.")
+        } else if draft.dataset.is_none() {
+            Some("Choose a dataset.")
+        } else {
+            match draft.check {
+                Some(DatasetCheck::Ok { .. }) => None,
+                Some(DatasetCheck::Problem(_)) => Some("The dataset has a problem."),
+                None => Some("Checking the dataset…"),
+            }
+        };
+        let standard = TrainSettings { steps: draft.settings.steps, ..TrainSettings::default() };
+        DraftView {
+            host_id: host.map(|host| host.id),
+            base_model: draft.base_model.clone(),
+            models: MODELS
+                .iter()
+                .map(|model| ModelView {
+                    id: model.id,
+                    name: model.name,
+                    about_gb: model.approx_gb(),
+                    fits: info.is_none_or(|info| model.fits(info)),
+                })
+                .collect(),
+            dataset: draft.dataset.as_ref().map(|file| DatasetView {
+                name: if *file == self.0.sample { "Pirate sample".into() } else { file_name(file) },
+                checking: draft.check.is_none() && !draft.base_model.is_empty(),
+                ok: matches!(draft.check, Some(DatasetCheck::Ok { .. })),
+                result: draft.check.as_ref().map(DatasetCheck::summary),
+            }),
+            settings: draft.settings,
+            custom: draft.settings != standard
+                || ![50, 100, 300].contains(&draft.settings.steps)
+                || !MODELS.iter().any(|model| model.id == draft.base_model),
+            missing,
+            problem: draft.problem.clone(),
+        }
+    }
+
+    fn job_rows(&self) -> Vec<JobRow> {
+        let row = |job: crate::jobs::JobSummary| JobRow {
+            model: model_name(&job.base_model).into(),
+            dataset: dataset_name(&job.dataset_name),
+            host: job.host_name,
+            created_at: millis(job.created_at),
+            status: job.status,
+            tone: match job.status {
+                "Done" => Tone::Good,
+                "Failed" => Tone::Bad,
+                _ => Tone::Plain,
+            },
+            final_loss: job.final_loss,
+            unfinished: job.data_on_host,
+            id: job.id,
+        };
+        self.0.jobs.past().into_iter().map(row).collect()
+    }
+
+    fn job_view(&self) -> Option<JobView> {
+        let Inner { jobs, hosts, .. } = &*self.0;
+        let live = jobs.current();
+        let (id, job) = {
+            let mut ui = self.ui();
+            let id = ui.open_job.clone()?;
+            if let Some(job) = live.filter(|job| job.id == id) {
+                ui.replay = Some(job);
+            } else if ui.replay.as_ref().is_some_and(|job| job.phase.is_running()) {
+                ui.replay = jobs.job(&id); // it has just ended
+            }
+            (id, ui.replay.clone()?)
+        };
+        let meta = jobs.meta(&id);
+        let host_id = meta.as_ref().and_then(|meta| meta.host_id.clone());
+        let host = host_id.as_deref().and_then(|endpoint_id| hosts.with_endpoint_id(endpoint_id));
+        // As it's called now, or as it was when the job ran.
+        let host_name = host
+            .as_ref()
+            .map(SavedHost::display_name)
+            .or_else(|| meta.as_ref().map(|meta| meta.host_name.clone()))
+            .unwrap_or_else(|| "the host".into());
+        let through_relay =
+            host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
+        let mut notes = Vec::new();
+        if let Some(step) = job.resumed_from {
+            notes.push(format!("The host restarted; resumed from step {step}."));
+        }
+        if job.downloaded().is_some() && through_relay {
+            notes.push(
+                "This goes through a relay, because the two Macs couldn't connect directly. \
+                 It can take 20 minutes or more."
+                    .into(),
+            );
+        }
+        let (status, tone) = match &job.phase {
+            _ if job.cancelling && job.phase.is_running() => ("Cancelling…", Tone::Plain),
+            Phase::Starting => ("Starting…", Tone::Plain),
+            Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
+            Phase::Running => ("Training", Tone::Good),
+            Phase::Done => ("Done", Tone::Good),
+            Phase::Failed { .. } => ("Failed", Tone::Bad),
+            Phase::Cancelled => ("Cancelled", Tone::Plain),
+            Phase::Stopped => ("Stopped", Tone::Warn),
+        };
+        let trend = job.trend();
+        let settings = meta.as_ref();
+        Some(JobView {
+            model: meta.as_ref().map_or_else(|| "?".into(), |meta| model_name(&meta.base_model).into()),
+            dataset: meta.as_ref().map_or_else(|| "?".into(), |meta| dataset_name(&meta.dataset_name)),
+            created_at: meta.as_ref().map_or(0.0, |meta| millis(meta.created_at)),
+            running: job.phase.is_running(),
+            cancelling: job.cancelling,
+            done: job.phase == Phase::Done,
+            status,
+            tone,
+            progress: job.progress_text(),
+            step: job.current_step(),
+            total_steps: job.total_steps,
+            examples: job.examples.map(|n| n as u32),
+            points: thinned(job.points.iter().map(|p| (p.step, p.loss)).collect()),
+            first_loss: job.points.first().map(|p| p.loss),
+            loss: job.points.last().map(|p| p.loss),
+            trend: trend.words(),
+            trend_tone: match trend {
+                Trend::Learning => Tone::Good,
+                Trend::GoingUp => Tone::Warn,
+                Trend::Flat | Trend::TooEarly => Tone::Plain,
+            },
+            tokens_per_second: job.tokens_per_second(),
+            seconds_left: job.eta().filter(|_| !job.cancelling),
+            seconds: job.points.last().map(|p| p.elapsed),
+            downloaded: job.downloaded(),
+            notes,
+            failure: match &job.phase {
+                Phase::Failed { code, .. } => {
+                    Some(Failure { code: code.clone(), text: job.failure_text().unwrap_or_default() })
+                }
+                _ => None,
+            },
+            settings: JobSettings {
+                steps: settings.map(|m| m.steps),
+                batch_size: settings.and_then(|m| m.batch_size),
+                learning_rate: settings.and_then(|m| m.learning_rate),
+                rank: settings.and_then(|m| m.rank),
+            },
+            session_id: job.done.as_ref().and_then(|done| done.session_id.clone()),
+            has_adapter: job.adapter_dir.is_some(),
+            result: self.held_view(&id, &job, meta.as_ref(), host.as_ref(), &host_name),
+            host_id: host.map(|host| host.id),
+            host_name,
+            checkpoints: job.checkpoints,
+            answers: job.compares,
+            id,
+        })
+    }
+
+    /// A done job's data on its host, and what can be done about it.
+    fn held_view(
+        &self,
+        id: &str,
+        job: &Job,
+        meta: Option<&crate::jobs::JobMeta>,
+        host: Option<&SavedHost>,
+        name: &str,
+    ) -> Option<HeldView> {
+        job.done.as_ref().filter(|_| job.phase == Phase::Done)?.session_id.as_ref()?;
+        let ui = self.ui();
+        let finished = meta.is_some_and(|meta| meta.finished_at.is_some());
+        let expired = meta.is_some_and(|meta| meta.created_at <= OffsetDateTime::now_utc() - HOST_KEEPS_FOR);
+        let reachable = !finished && !expired && host.is_some_and(|host| self.0.hosts.is_linked(&host.id));
+        let text = if finished {
+            format!("{name} is free, and this job's data on it is deleted. The adapter on this Mac stays.")
+        } else if expired {
+            format!("{name} deletes a job's data after 24 hours. The adapter on this Mac stays.")
+        } else if meta.is_none_or(|meta| meta.host_id.is_none()) {
+            "This job was made with an older PostLab, so it can't be tried or finished here. Its data on the \
+             host deletes itself within 24 hours. The adapter on this Mac stays."
+                .into()
+        } else if host.is_none() {
+            format!("To try it or finish, pair with {name} again in Hosts.")
+        } else if !reachable {
+            format!("Connecting to {name}…")
+        } else {
+            format!(
+                "{name} keeps this job's data, and takes no other job, until you finish. \
+                 By itself it's free after 30 idle minutes, and the data is deleted after 24 hours."
+            )
+        };
+        Some(HeldView {
+            text,
+            reachable,
+            finished: finished || expired,
+            finishing: ui.finishing.as_deref() == Some(id),
+            problem: ui.finish_problem.as_ref().filter(|(job, _)| job == id).map(|(_, why)| why.clone()),
+        })
+    }
+
+    fn chat_view(&self) -> Option<ChatView> {
+        let (job_id, chat) = self.ui().chat.clone()?;
+        let conversation = chat.conversation();
+        Some(ChatView {
+            job_id,
+            exchanges: conversation.exchanges,
+            running: conversation.running,
+            problem: conversation.problem,
+        })
+    }
+
+    fn share_view(&self) -> ShareView {
+        let settings = self.0.settings.get();
+        let now = self.0.sharing.snapshot();
+        ShareView {
+            title: now.status.title(),
+            detail: now.status.detail().into(),
+            tone: match now.status {
+                Status::Off | Status::Starting => Tone::Plain,
+                Status::Available | Status::Training => Tone::Good,
+                Status::Paused | Status::LowBattery => Tone::Warn,
+                Status::Error(_) => Tone::Bad,
+            },
+            on: now.on,
+            job: now.job.map(|job| FriendsJobView {
+                model: model_name(&job.base_model).into(),
+                session_id: job.session_id,
+                started_at: job.started_at * 1000.0,
+                last_activity: job.last_activity * 1000.0,
+                step: job.step,
+                loss: job.loss,
+                memory_gb: job.memory_gb,
+            }),
+            reach: now.reach.map(|reach| match reach {
+                Reach::Reachable => ReachView { text: "Reachable from anywhere", tone: Tone::Good },
+                Reach::Connecting => ReachView { text: "Connecting…", tone: Tone::Plain },
+                Reach::Offline => {
+                    ReachView { text: "No internet connection: a friend can't reach this Mac", tone: Tone::Warn }
+                }
+            }),
+            has_code: now.has_code,
+            endpoint_id: now.endpoint_id,
+            relay: now.relay,
+            lid_notice: now.lid_notice,
+            notice: now.notice,
+            settings_pending: now.settings_pending,
+            memory_cap_percent: settings.memory_cap_percent(),
+            memory_cap_gb: self.0.sharing.memory_cap_gb(),
+            only_on_power: settings.only_on_power,
+            chip: self.0.chip.clone(),
+            memory_gb: self.0.memory_gb,
+            on_battery: now.power == PowerState::Battery,
+            battery_percent: now.battery_percent,
+        }
+    }
+
+    fn self_test_view(&self) -> SelfTestView {
+        use selftest::Phase;
+        let run = self.0.self_test.run();
+        let last = {
+            let mut ui = self.ui();
+            if run.report.is_some() && ui.last_test.0 != run.report {
+                ui.last_test = (run.report.clone(), selftest::last_test(&self.0.paths.support));
+            }
+            ui.last_test.1.as_ref().map(|last| LastTestView { at: millis(last.date), passed: last.passed })
+        };
+        let step = run.points.last().map_or(0, |(step, _)| *step);
+        let passed = run.checks.as_ref().map(selftest::Checks::passed);
+        let (status, tone) = match &run.phase {
+            Phase::Idle => ("Ready".into(), Tone::Plain),
+            Phase::StartingEngine => ("Starting the engine and loading the model…".into(), Tone::Plain),
+            Phase::Training if step >= run.steps => ("Checking the result…".into(), Tone::Plain),
+            Phase::Training => (format!("Training: step {step} of {}", run.steps), Tone::Plain),
+            Phase::Finished if passed == Some(true) => ("Self-test passed".into(), Tone::Good),
+            Phase::Finished => ("Self-test failed".into(), Tone::Bad),
+            Phase::Failed(why) if why == "cancelled" => ("Cancelled".into(), Tone::Plain),
+            Phase::Failed(why) => (format!("It didn't finish: {why}"), Tone::Bad),
+        };
+        SelfTestView {
+            running: run.is_running(),
+            status,
+            tone,
+            steps: run.steps,
+            points: run.points,
+            passed,
+            checks: run.checks.map(|checks| checks.rows().into()).unwrap_or_default(),
+            answers: run
+                .answers
+                .into_iter()
+                .map(|answer| TestAnswer {
+                    base_pirate: is_pirate(&answer.base),
+                    finetuned_pirate: is_pirate(&answer.finetuned),
+                    prompt: answer.prompt,
+                    base: answer.base,
+                    finetuned: answer.finetuned,
+                })
+                .collect(),
+            report: run.report.map(|path| path.display().to_string()),
+            last,
+        }
+    }
+}
+
+fn setup_view(setup: &Setup) -> SetupView {
+    let (step, problem, shown) = match setup.phase() {
+        setup::Phase::Running { step } => (step, None, 6),
+        setup::Phase::Failed { step, message } => (step, Some(message), setup::KEPT_LINES),
+        setup::Phase::Idle | setup::Phase::Ready => (0, None, 0),
+    };
+    let lines = setup.recent_lines();
+    SetupView {
+        titles: setup.titles(),
+        step: step as u32,
+        problem,
+        lines: lines[lines.len().saturating_sub(shown)..].into(),
+        log: setup.log().display().to_string(),
+    }
+}
+
+/// Every nth point, and always the first and the last.
+fn thinned(points: Vec<(u32, f64)>) -> Vec<(u32, f64)> {
+    let every = points.len().div_ceil(MOST_POINTS).max(1);
+    let last = points.len().saturating_sub(1);
+    points.into_iter().enumerate().filter(|(i, _)| i % every == 0 || *i == last).map(|(_, point)| point).collect()
+}
+
+fn millis(date: OffsetDateTime) -> f64 {
+    date.unix_timestamp() as f64 * 1000.0
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// The bundled examples by their name on the page.
+fn dataset_name(file: &str) -> String {
+    if file == "pirate_toy.jsonl" { "Pirate sample".into() } else { file.into() }
+}

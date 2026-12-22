@@ -44,6 +44,8 @@ pub fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file())
 }
 
+pub fn show_in_folder(_path: &Path) {}
+
 pub fn chip() -> String {
     "This computer".into()
 }

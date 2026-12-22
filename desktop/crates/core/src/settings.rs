@@ -12,6 +12,7 @@ use crate::sync::LockExt;
 
 /// The pages of the one window (SPEC-app-window), named as the Swift app saved them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
     NewJob,

@@ -7,13 +7,14 @@ use crate::hosts::HostInfo;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelSuggestion {
     pub id: &'static str,
+    pub name: &'static str,
     pub need_gb: f64,
 }
 
 pub const MODELS: [ModelSuggestion; 3] = [
-    ModelSuggestion { id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit", need_gb: 0.39 },
-    ModelSuggestion { id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit", need_gb: 1.21 },
-    ModelSuggestion { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", need_gb: 5.99 },
+    ModelSuggestion { id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit", name: "Qwen 2.5 · 0.5B", need_gb: 0.39 },
+    ModelSuggestion { id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit", name: "Qwen 2.5 · 1.5B", need_gb: 1.21 },
+    ModelSuggestion { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", name: "Qwen 2.5 · 7B", need_gb: 5.99 },
 ];
 
 impl ModelSuggestion {
@@ -25,6 +26,12 @@ impl ModelSuggestion {
     pub fn fits(&self, host: &HostInfo) -> bool {
         self.need_gb <= host.max_model_gb
     }
+}
+
+/// A model on offer by its name here, any other by its own without the account.
+pub fn model_name(id: &str) -> &str {
+    let known = MODELS.iter().find(|model| model.id == id).map(|model| model.name);
+    known.unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id))
 }
 
 /// Every `error` code in plain words. The code itself is shown in small text next to it.

@@ -54,6 +54,13 @@ pub fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
+/// Selects a file in the Finder.
+pub fn show_in_folder(path: &Path) {
+    if let Ok(mut open) = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn() {
+        std::thread::spawn(move || open.wait());
+    }
+}
+
 /// e.g. "Apple M2".
 pub fn chip() -> String {
     let mut buffer = [0u8; 128];

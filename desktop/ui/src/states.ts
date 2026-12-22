@@ -1,0 +1,211 @@
+// Made-up states of every page, for the tests and for looking at them without the app.
+import type { View } from "./api";
+import type { DraftView, HostView, JobView, ShareView } from "./core";
+
+export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
+const NOW = Date.UTC(2026, 11, 22, 12);
+
+const curve = (steps: number, total = 100): [number, number][] =>
+  Array.from({ length: steps }, (_, i) => {
+    const step = i + 1;
+    return [step, 0.92 + 3.7 * Math.exp(-step / (total * 0.24)) + 0.12 * Math.sin(step * 2.1) * Math.exp(-step / 90) + 0.06 * Math.sin(step * 5.3)];
+  });
+
+const asha: HostView = {
+  id: "h1",
+  name: "Asha's MacBook",
+  givenName: "Asha's MacBook",
+  status: "Available",
+  tone: "good",
+  advice: null,
+  canTakeJobs: true,
+  needsPairing: false,
+  specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", mlx: "0.31", onBattery: false },
+  path: { relay: false, rttMs: 18.4 },
+  endpointId: "7f3a90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7c91e",
+  heldBy: null,
+};
+const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", givenName: "Ben's Mac mini", status: "Busy", tone: "warn", advice: "It's working on another job.", canTakeJobs: false, path: { relay: true, rttMs: 96 } };
+const offline: HostView = { ...asha, id: "h3", name: "Studio", status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
+const old: HostView = { ...offline, id: "h4", name: "Old host", status: "Pair again", tone: "warn", advice: "PostLab now connects a new way. Ask for a new pairing code.", needsPairing: true, endpointId: null };
+const holding: HostView = { ...asha, status: "Holding your job", tone: "warn", canTakeJobs: false, heldBy: "j1" };
+
+const draft: DraftView = {
+  hostId: "h1",
+  baseModel: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+  models: [
+    { id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true },
+    { id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true },
+    { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", name: "Qwen 2.5 · 7B", aboutGb: 6, fits: false },
+  ],
+  dataset: { name: "Pirate sample", checking: false, ok: true, result: "118 examples, all usable" },
+  settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
+  custom: false,
+  missing: null,
+  problem: null,
+};
+
+const running: JobView = {
+  id: "j1",
+  model: "Qwen 2.5 · 0.5B",
+  dataset: "Pirate sample",
+  hostName: "Asha's MacBook",
+  hostId: "h1",
+  createdAt: NOW,
+  running: true,
+  cancelling: false,
+  done: false,
+  status: "Training",
+  tone: "good",
+  progress: "Step 62 of 100",
+  step: 62,
+  totalSteps: 100,
+  examples: 118,
+  points: curve(62),
+  checkpoints: [25, 50],
+  firstLoss: 4.52,
+  loss: 1.27,
+  trend: "Learning well",
+  trendTone: "good",
+  tokensPerSecond: 412.4,
+  secondsLeft: 54,
+  seconds: 88,
+  downloaded: null,
+  notes: [],
+  failure: null,
+  answers: [],
+  settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
+  sessionId: null,
+  hasAdapter: false,
+  result: null,
+};
+const done: JobView = {
+  ...running,
+  running: false,
+  done: true,
+  status: "Done",
+  progress: "Step 100 of 100",
+  step: 100,
+  points: curve(100),
+  checkpoints: [25, 50, 75, 100],
+  loss: 0.98,
+  seconds: 142,
+  secondsLeft: null,
+  answers: [{ prompt: "Where is the treasure?", base: "I don't have information about a specific treasure.", finetuned: "Arrr, matey! It be buried **beneath the old palm**!" }],
+  sessionId: "s_1a2b3c",
+  hasAdapter: true,
+  result: {
+    text: "Asha's MacBook keeps this job's data, and takes no other job, until you finish. By itself it's free after 30 idle minutes, and the data is deleted after 24 hours.",
+    reachable: true,
+    finished: false,
+    finishing: false,
+    problem: null,
+  },
+};
+
+const share: ShareView = {
+  title: "Ready for a job",
+  detail: "A friend with your pairing code can start a job at any time.",
+  tone: "good",
+  on: true,
+  job: null,
+  reach: { text: "Reachable from anywhere", tone: "good" },
+  hasCode: true,
+  endpointId: "91bd90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d707fa",
+  relay: "euc1-1.relay.n0.iroh.link",
+  lidNotice: false,
+  notice: null,
+  settingsPending: false,
+  memoryCapPercent: 75,
+  memoryCapGb: 6,
+  onlyOnPower: true,
+  chip: "Apple M2",
+  memoryGb: 8,
+  onBattery: false,
+  batteryPercent: 82,
+};
+
+export const home: View = {
+  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null },
+  hosts: [asha, busy],
+  draft,
+  jobs: [],
+  job: null,
+  chat: null,
+  share,
+  selfTest: { running: false, status: "Ready", tone: "plain", steps: 50, points: [], passed: null, checks: [], answers: [], report: null, last: null },
+};
+
+const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
+const setup = { titles: ["Python", "MLX and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading mlx (38.2MiB)"], log: "setup.log" };
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true } as const;
+const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1 };
+
+export const states: Record<string, View> = {
+  welcome: on("newJob", {}, { screen: "welcome" }),
+  setup: on("newJob", {}, { screen: "setup", setup }),
+  "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
+  broken: on("newJob", {}, { broken: "it's missing its Python files" }),
+
+  "new job": home,
+  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, dataset: null, missing: "Add a host to start." } }),
+  "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, missing: "No host can take a job right now." } }),
+  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "Can't connect to that host right now. See Hosts for why." } }),
+  "new job, custom": on("newJob", { draft: { ...draft, baseModel: "mlx-community/Other-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
+
+  "no jobs": on("jobs", {}),
+  jobs: on("jobs", { jobs: [row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", finalLoss: null, unfinished: false }] }),
+  "job starting": on("jobs", { job: { ...running, status: "Starting…", tone: "plain", progress: "Starting…", step: 0, totalSteps: null, examples: null, points: [], checkpoints: [], firstLoss: null, loss: null, trend: "Too early to tell", trendTone: "plain", tokensPerSecond: null, secondsLeft: null, seconds: null } }, { jobRunning: true }),
+  "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
+  "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
+  "job downloading": on("jobs", { hosts: [{ ...asha, path: { relay: true, rttMs: 96 } }], job: { ...running, status: "Downloading", progress: "Downloading the adapter: 40%", downloaded: 0.4, notes: ["This goes through a relay, because the two Macs couldn't connect directly. It can take 20 minutes or more.", "The host restarted; resumed from step 25."] } }, { jobRunning: true }),
+  "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
+  "job done": on("jobs", { hosts: [holding], job: done }),
+  "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, finished: true } } }),
+  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),
+  chat: on("jobs", {
+    hosts: [holding],
+    job: done,
+    chat: {
+      jobId: "j1",
+      running: true,
+      problem: null,
+      exchanges: [
+        { id: 1, prompt: "How do I make tea?", base: `1. **Boil water**\n2. Add \`tea\`\n${HTML}`, finetuned: "Arrr! See [the map](https://example.com).", problem: null },
+        { id: 2, prompt: HTML, base: "Hello!", finetuned: null, problem: null },
+      ],
+    },
+  }),
+  "chat ended": on("jobs", { hosts: [holding], job: done, chat: { jobId: "j1", running: false, problem: "The chat ended: the host can't be reached.", exchanges: [{ id: 1, prompt: "Hi", base: null, finetuned: null, problem: "No answer." }] } }),
+
+  "no hosts": on("hosts", { hosts: [] }),
+  hosts: on("hosts", { hosts: [holding, busy, offline, old] }),
+
+  "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let a friend run fine-tune jobs on this Mac.", tone: "plain", on: false, reach: null, hasCode: false, endpointId: null, relay: null } }),
+  "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),
+  "share working": on("share", { share: { ...share, title: "Working on a friend's job", detail: "This Mac stays awake until the job ends.", job: friendsJob, settingsPending: true } }, { shareBadge: "Training" }),
+  "share paused": on("share", { share: { ...share, title: "Paused: battery low", detail: "Plug in to take jobs.", tone: "warn", onlyOnPower: false, onBattery: true, batteryPercent: 28, notice: "The job stopped because the battery got low." } }, { shareBadge: "Paused" }),
+  "share failed": on("share", { share: { ...share, title: "Sharing stopped", detail: "The engine stopped: out of disk space.", tone: "bad", reach: null, hasCode: false } }, { shareBadge: "Error" }),
+  "share asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopSharing" }),
+  "job asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopJob" }),
+
+  "self-test": on("selfTest", {}),
+  "self-test running": on("selfTest", { selfTest: { ...home.selfTest, running: true, status: "Training: step 20 of 50", points: curve(20, 50) } }, { selfTestRunning: true }),
+  "self-test passed": on("selfTest", {
+    selfTest: {
+      ...home.selfTest,
+      status: "Self-test passed",
+      tone: "good",
+      points: curve(50, 50),
+      passed: true,
+      checks: [
+        { title: "Loss went down", passed: true, detail: "4.52 → 0.98" },
+        { title: "It talks like a pirate", passed: true, detail: "3 of 3 answers" },
+      ],
+      answers: [{ prompt: "Where is the treasure?", base: "I don't know.", finetuned: `Arrr! ${HTML}`, basePirate: false, finetunedPirate: true }],
+      report: "/Users/me/Library/Application Support/PostLab/selftest/report.json",
+      last: { at: NOW, passed: true },
+    },
+  }),
+  "self-test failed": on("selfTest", { selfTest: { ...home.selfTest, status: "It didn't finish: the engine stopped", tone: "bad", last: { at: NOW, passed: false } } }),
+};

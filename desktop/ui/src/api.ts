@@ -1,0 +1,55 @@
+// The page's only way to the rest of PostLab. It shows what the core sends, and asks for actions.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useSyncExternalStore } from "react";
+import type { Action, LogName, Part } from "./core";
+
+/** Every part by its name, as the core sent it last. */
+export type View = { [P in Part as P["part"]]: P["view"] };
+
+let view: Partial<View> = {};
+const watchers = new Set<() => void>();
+
+function put(part: Part) {
+  view = { ...view, [part.part]: part.view };
+  for (const changed of watchers) changed();
+}
+
+export async function connect() {
+  const newer = new Set<string>();
+  await listen<Part>("part", ({ payload }) => {
+    newer.add(payload.part);
+    put(payload);
+  });
+  // An event that came in the meantime is newer than this answer.
+  for (const part of await invoke<Part[]>("view")) if (!newer.has(part.part)) put(part);
+}
+
+function subscribe(changed: () => void) {
+  watchers.add(changed);
+  return () => watchers.delete(changed);
+}
+
+const complete = (v: Partial<View>): v is View => "selfTest" in v && "app" in v;
+
+/** Null until the core has sent everything. */
+export function useView(): View | null {
+  const now = useSyncExternalStore(subscribe, () => view);
+  return complete(now) ? now : null;
+}
+
+let last: Promise<unknown> = Promise.resolve();
+
+/** One after another, in the order they were asked for. Rejects with a sentence to show. */
+export function act(action: Action): Promise<void> {
+  const next = last.then(() => invoke<void>("act", { action }));
+  last = next.catch(() => {});
+  return next;
+}
+
+export const chooseDataset = () => invoke<void>("choose_dataset");
+export const saveAdapter = (id: string) => invoke<string | null>("save_adapter", { id });
+export const showJob = (id: string) => invoke<void>("show_job", { id });
+export const showLog = () => invoke<void>("show_log");
+export const copyCode = () => invoke<void>("copy_code");
+export const logTail = (name: LogName) => invoke<string>("log_tail", { name });

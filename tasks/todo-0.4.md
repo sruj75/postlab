@@ -33,11 +33,11 @@
 ### D8: Commands and state
 - [x] Typed commands, state events, generated TypeScript types; keys never reach the page; strict content policy
 ### D9: Shell and Job page
-- [ ] Icon rail, Basic/Advanced, tokens and font; the live curve, dial, host card, result, Try it, Finish
+- [x] Icon rail, Basic/Advanced, tokens and font; the live curve, dial, host card, result, Try it, Finish
 ### D10: New fine-tune, Jobs list, Hosts
-- [ ] From a paired host to a running sample job in 4 clicks or fewer in Basic
+- [x] From a paired host to a running sample job in 4 clicks or fewer in Basic
 ### D11: Share this Mac, Self-test, first launch and setup
-- [ ] Every state shown in words, in both modes
+- [x] Every state shown in words, in both modes
 ### D12: Menu bar, closing, quitting, one instance
 - [ ] As SPEC-app-window says
 

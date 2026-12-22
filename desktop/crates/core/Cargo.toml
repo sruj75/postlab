@@ -1,0 +1,17 @@
+[package]
+name = "postlab-core"
+version = "0.0.0"
+description = "PostLab without a window: processes, hosts, jobs, sharing"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+getrandom = "0.4"
+keyring = "4.2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

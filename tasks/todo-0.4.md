@@ -11,7 +11,7 @@
 ## Phase 1: The core (`desktop/crates/core`, no Tauri)
 
 ### D2: Processes and secrets
-- [ ] ProcessRunner, key files, launcher, paths, logs; ProcessRunner, Secrets and PythonLauncher tests ported
+- [x] ProcessRunner, key files, launcher, paths, logs; ProcessRunner, Secrets and PythonLauncher tests ported
 ### D3: Formats
 - [ ] Pairing codes, progress events, engine events, pirate rule, error texts: the shared fixtures pass
 ### D4: Hosts and the link

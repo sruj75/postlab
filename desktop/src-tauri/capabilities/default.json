@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the page may do: hear about changes. Our own commands are added one by one.",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}

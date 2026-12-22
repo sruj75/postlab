@@ -29,6 +29,7 @@ public final class JobModel: Identifiable {
     public private(set) var points: [Point] = []
     public private(set) var checkpoints: [Int] = []
     public private(set) var resumedFrom: Int?
+    private var download: ProgressEvent.Download?
     public private(set) var adapterDir: URL?
     public private(set) var compares: [ProgressEvent.Compare] = []
     public private(set) var done: ProgressEvent.Done?
@@ -42,8 +43,19 @@ public final class JobModel: Identifiable {
     public var isRunning: Bool { phase == .starting || phase == .running }
     public var currentStep: Int { points.last?.step ?? 0 }
 
+    /// How much of the adapter has arrived, 0 to 1, while it's downloading.
+    public var downloaded: Double? {
+        guard isRunning, let d = download, d.totalBytes > 0 else { return nil }
+        return Double(d.doneBytes) / Double(d.totalBytes)
+    }
+
     public var progressText: String {
-        totalSteps.map { "Step \(currentStep) of \($0)" } ?? "Step \(currentStep)"
+        if downloaded != nil, let d = download {
+            let digits = d.totalBytes < 10_000_000 ? 1 : 0
+            let mb = { (n: Int) in (Double(n) / 1e6).formatted(.number.precision(.fractionLength(digits))) }
+            return "Downloading the adapter: \(mb(d.doneBytes)) of \(mb(d.totalBytes)) MB"
+        }
+        return totalSteps.map { "Step \(currentStep) of \($0)" } ?? "Step \(currentStep)"
     }
 
     private var window: ArraySlice<Point> {
@@ -63,7 +75,7 @@ public final class JobModel: Identifiable {
 
     /// Seconds left, while running.
     public var eta: Double? {
-        guard isRunning, let total = totalSteps, let pace = secondsPerStep else { return nil }
+        guard isRunning, downloaded == nil, let total = totalSteps, let pace = secondsPerStep else { return nil }
         return Double(max(0, total - currentStep)) * pace
     }
 
@@ -90,8 +102,10 @@ public final class JobModel: Identifiable {
             points.removeAll { $0.step > r.fromStep }
             resumedFrom = r.fromStep
             paceFrom = points.count
-        case .download: break  // shown from N9 on
-        case .adapter(let a): adapterDir = URL(fileURLWithPath: a.dir, isDirectory: true)
+        case .download(let d): download = d
+        case .adapter(let a):
+            download = nil
+            adapterDir = URL(fileURLWithPath: a.dir, isDirectory: true)
         case .compare(let c): compares.append(c)
         case .done(let d):
             done = d

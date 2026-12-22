@@ -143,6 +143,29 @@ let started10 = #"{"event":"started","job_id":"j_x","steps":10,"examples":5}"#
     #expect(try JobModel.replay(progress: file).phase == .stopped)
 }
 
+@MainActor @Test func theAdapterDownloadIsShown() {
+    // Through a relay this takes 20 minutes, after the last step.
+    let job = JobModel(id: "j")
+    job.apply(.started(.init(jobId: "j", steps: 2, examples: 1, host: nil)))
+    job.apply(.step(.init(step: 2, loss: 1, tokens: 1, lr: 0.1, elapsedS: 1)))
+    #expect(job.progressText == "Step 2 of 2" && job.downloaded == nil)
+    job.apply(.download(.init(doneBytes: 0, totalBytes: 70_000_000)))
+    #expect(job.progressText == "Downloading the adapter: 0 of 70 MB" && job.downloaded == 0)
+    job.apply(.download(.init(doneBytes: 35_000_000, totalBytes: 70_000_000)))
+    #expect(job.progressText == "Downloading the adapter: 35 of 70 MB" && job.downloaded == 0.5)
+    #expect(job.eta == nil)
+    job.apply(.adapter(.init(dir: "/tmp/adapter")))
+    #expect(job.progressText == "Step 2 of 2" && job.downloaded == nil)
+}
+
+@MainActor @Test func aDownloadOfUnknownOrTinySizeIsStillReadable() {
+    let job = JobModel(id: "j")
+    job.apply(.download(.init(doneBytes: 1, totalBytes: 0)))
+    #expect(job.downloaded == nil)
+    job.apply(.download(.init(doneBytes: 200_000, totalBytes: 400_000)))
+    #expect(job.progressText == "Downloading the adapter: 0.2 of 0.4 MB")
+}
+
 // MARK: - Running jobs (fake recipe)
 
 let fakeHost = HostConnection(endpointID: String(repeating: "f", count: 64), port: 50_001, key: "renter-key-0123456789abcdef")

@@ -71,8 +71,8 @@ Identity in the Keychain, passed as a key file. **Connect a friend** without the
 
 ### N9: Renting over iroh
 The app runs the link helper; status, jobs, Try it and Finish go through it.
-- [ ] The link killed mid-job: the app restarts it on the same port and the job carries on
-- [ ] Hosts shows Direct or Through a relay (slower); a job shows its download progress
+- [x] The link killed mid-job: the app restarts it on the same port and the job carries on
+- [x] Hosts shows Direct or Through a relay (slower); a job shows its download progress
 - [ ] The local network prompt: what it says, and that everything works when it's denied
 **Verify:** `swift test`, then by hand. **Deps:** N6, N7. **Files:** 6. **Size:** M
 

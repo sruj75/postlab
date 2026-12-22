@@ -115,6 +115,16 @@ struct JobView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                if let downloaded = job.downloaded {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: downloaded).accessibilityLabel("Adapter download")
+                        if throughRelay {
+                            Text("This goes through a relay, because the two Macs couldn't connect directly. "
+                                 + "It can take 20 minutes or more.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if let from = job.resumedFrom {
                     Label("The host restarted; resumed from step \(from).", systemImage: "arrow.clockwise")
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -148,6 +158,10 @@ struct JobView: View {
                     .help("Stop this job and free the host")
             }
         }
+    }
+
+    private var throughRelay: Bool {
+        jobs.meta(for: job.id)?.hostID.flatMap(hosts.host(withEndpointID:)).map { hosts.path(to: $0.id) == .relay } ?? false
     }
 
     private var title: String {

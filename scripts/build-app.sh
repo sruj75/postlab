@@ -80,6 +80,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>PostLab connects straight to your friend's Mac when it's on the same network, which is faster. If you don't allow this, it still works through the internet.</string>
 </dict></plist>
 PLIST
 

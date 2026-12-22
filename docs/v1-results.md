@@ -8,16 +8,16 @@ The V1 gate: SPEC-app-rent success criteria 1–3 on two real Macs, from the not
 
 | | |
 |---|---|
-| File | `dist/PostLab-0.2.0.dmg` |
-| SHA-256 | `991a3205bdb195729a49688f6e19815e97aa7061b403d4bcbf8b7c97f90d8f13` |
-| Commit | `11d3c1c` (2026-12-22: one window, the low-battery cutoff, the Finish fix) |
-| Notarization | app `7d51725e-e317-4d94-b073-c6aea8cdb2dd`, `.dmg` `197c8223-a625-4c2c-8c0e-71f643a4f41e`: both Accepted and stapled |
+| File | `dist/PostLab-0.2.1.dmg` |
+| SHA-256 | `e95012f213211e8fda64da1e028444d37fadd2560089b486b5199fd176d0b66d` |
+| Commit | `2422d31` (2026-12-22: 0.2.0 plus the review fixes, T26) |
+| Notarization | app `a984d563-db18-4e02-af0b-58d739793dd7`, `.dmg` `1eb45c3a-5281-41cc-a2e8-65f6559317d4`: both Accepted and stapled |
 | Checks | `spctl`: Notarized Developer ID (the `.dmg`, the app, and a quarantined copy); `stapler validate` passes for both; `syspolicy_check distribution`: "App passed all pre-distribution checks" |
 
 Run 1 used `PostLab-0.1.0.dmg` from `a8841b9` (SHA-256 `7cb42ef83a37fa07b68133e4aae10d6d230b757fe25f740c5eaa79595298edad`).
-Both Macs need 0.2.0 for run 2.
+Run 2 needs 0.2.1 on both Macs (0.2.0, from `11d3c1c`, works with it but has the bugs in T26).
 
-Check the download on each Mac: `shasum -a 256 PostLab-0.2.0.dmg` should print the SHA-256
+Check the download on each Mac: `shasum -a 256 PostLab-0.2.1.dmg` should print the SHA-256
 above. (Optional: it's the one terminal command, and it isn't part of the test.)
 
 A Mac that ran an earlier PostLab build sets up its Python runtime again on first launch:
@@ -33,7 +33,7 @@ the runtime is tied to the wheel's SHA-256, and this wheel is new.
    - **Same Wi-Fi**, on a network you trust: the key travels unencrypted.
 3. **Host:** plugged in, lid open.
 
-## Steps (0.2.0)
+## Steps (0.2.1)
 
 **Host (friend):**
 1. Open PostLab. Let setup finish if it runs. A Mac that used Host mode opens on **Share this Mac**;
@@ -103,7 +103,7 @@ changes); five checkpoints with optimizer states take 1.0 GB until Finish; the e
 its memory and the model-download connection after the job (expected while the session is
 open; to re-check after Finish).
 
-### Run 2, with 0.2.0
+### Run 2, with 0.2.1
 
 | # | Check | Result | Notes |
 |---|---|---|---|

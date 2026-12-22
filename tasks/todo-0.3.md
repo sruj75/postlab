@@ -92,6 +92,7 @@ The app runs the link helper; status, jobs, Try it and Finish go through it.
 **Verify:** `grep -rniE 'tailscale|bind-lan|allowLAN' app python scripts` is empty. **Deps:** N8, N9. **Size:** M
 
 ### N11: Release 0.3.0 and the two-network test (with the friend)
+**Moved to 0.4 (D14)**, 2026-12-22: 0.3 isn't released on its own; its network code ships in the Tauri app.
 - [ ] First, on a release candidate: pair from different networks. Direct or relay? Record it
 - [ ] SPEC-network success criteria 1–6
 - [ ] The checks left open in V1's run 2: network drop, Finish, unplug, opening the `.dmg`

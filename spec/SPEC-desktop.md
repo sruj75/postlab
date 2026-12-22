@@ -1,6 +1,6 @@
 # Spec: desktop — the Tauri app (0.4)
 
-Status: **approved** 2026-12-22. Module id: `desktop`. Depends on `network` (shipped in 0.3) and
+Status: **approved** 2026-12-22. Module id: `desktop`. Depends on `network` (built for 0.3, which ships inside 0.4) and
 `design`. It replaces the SwiftUI app. Behavior in SPEC-app-shell, -host, -rent and -window carries
 over unless this file or SPEC-design changes it.
 
@@ -89,13 +89,13 @@ scripts/build-app.sh && scripts/release.sh
 - **Interface:** each page in Basic and Advanced, for every state, from recorded data; plus the
   accessibility check.
 - **Real app:** Self-test, and quitting mid-job leaves no processes.
-- **Gate:** the two-Mac sheet, with 0.4 on both, and mixed 0.3 and 0.4.
+- **Gate:** the two-Mac sheet, with 0.4 on both.
 
 ## Success criteria
 
 1. The two-Mac test passes on notarized builds with no terminal.
-2. Updating from 0.3 keeps hosts, keys, jobs and settings.
-3. 0.4 and 0.3 work with each other in both roles.
+2. Updating from 0.2.1 or a 0.3 build keeps hosts, keys, jobs and settings. A 0.2.1 host says "Pair again".
+3. *(Dropped 2026-12-22: 0.3 isn't released on its own, so there are no 0.3 Macs to work with.)*
 4. Self-test passes on the 8 GB dev Mac. The idle app, including its web view, uses less than 300 MB (Python not counted).
 5. A dataset or model answer containing HTML and script is shown as plain text.
 6. `cargo check` of `crates/core` passes for Windows and Linux with stub `platform/` files.

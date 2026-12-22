@@ -2,10 +2,19 @@
 //!
 //! Nothing here knows about Tauri. OS-specific code lives in `platform` only.
 
+pub mod events;
+pub mod files;
+pub mod helpers;
+pub mod hosts;
 pub mod keyfile;
 pub mod launcher;
+pub mod link;
+pub mod pairing;
 pub mod paths;
+pub mod pirate;
 pub mod platform;
 pub mod process;
 pub mod secrets;
+pub mod settings;
 pub mod sync;
+pub mod words;

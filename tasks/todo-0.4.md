@@ -3,17 +3,17 @@
 ## Phase 0: Risks
 
 ### D1: A signed Tauri shell
-- [ ] Window and menu bar item; closing the window keeps it running; quitting leaves no Python
-- [ ] Signed as the release is (hardened runtime, `uv` in `Contents/Helpers`), it starts PostLab's Python
-- [ ] It reads Keychain items made by the Swift app, without a prompt
-- [ ] Memory with the page idle is under 300 MB
+- [x] Window and menu bar item; closing the window keeps it running; quitting leaves no Python
+- [x] Signed as the release is (hardened runtime, `uv` in `Contents/Helpers`), it starts PostLab's Python
+- [x] It reads Keychain items made by the Swift app, without a prompt
+- [x] Memory with the page idle is under 300 MB
 
 ## Phase 1: The core (`desktop/crates/core`, no Tauri)
 
 ### D2: Processes and secrets
 - [x] ProcessRunner, key files, launcher, paths, logs; ProcessRunner, Secrets and PythonLauncher tests ported
 ### D3: Formats
-- [ ] Pairing codes, progress events, engine events, pirate rule, error texts: the shared fixtures pass
+- [x] Pairing codes, progress events, engine events, pirate rule, error texts: the shared fixtures pass
 ### D4: Hosts and the link
 - [ ] RentHosts and Link tests ported, including hosts saved by 0.2.1 and 0.3
 ### D5: Jobs, Try it, Finish

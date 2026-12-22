@@ -1,0 +1,119 @@
+//! What the Python side prints, one JSON object per line.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// One line of the recipes' progress protocol (SPEC-recipes; fixture: spec/fixtures/progress.jsonl).
+/// Unknown fields are ignored, so Python can add some without breaking the app.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ProgressEvent {
+    Validated {
+        examples: u64,
+        tokens: u64,
+        truncated: u64,
+    },
+    Started {
+        job_id: String,
+        steps: u32,
+        examples: u64,
+        host: Option<JobHost>,
+    },
+    Step(Step),
+    Checkpoint {
+        step: u32,
+        path: String,
+    },
+    Resumed {
+        from_step: u32,
+    },
+    /// The adapter on its way here: at most one a second, and always one at the end.
+    Download {
+        done_bytes: u64,
+        total_bytes: u64,
+    },
+    Adapter {
+        dir: PathBuf,
+    },
+    Compare(Compare),
+    Done(Done),
+    Error {
+        code: String,
+        message: String,
+    },
+    /// Stopped by the renter's Cancel; the recipe closed its host session first.
+    Cancelled {
+        step: u32,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JobHost {
+    pub chip: String,
+    pub memory_gb: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Step {
+    pub step: u32,
+    pub loss: f64,
+    pub tokens: u64,
+    pub lr: f64,
+    pub elapsed_s: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Compare {
+    pub prompt: String,
+    pub base: String,
+    pub finetuned: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Done {
+    pub first_loss: f64,
+    pub final_loss: f64,
+    pub session_id: Option<String>,
+    pub sampler_path: Option<String>,
+}
+
+impl ProgressEvent {
+    /// None for lines that aren't part of the protocol.
+    pub fn parse(line: &str) -> Option<Self> {
+        serde_json::from_str(line).ok()
+    }
+}
+
+/// The engine's log lines that sharing cares about (SPEC-engine: Logging).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum EngineEvent {
+    #[serde(rename = "engine_ready")]
+    Ready { port: u16 },
+    /// Who this Mac is to renters, and whether they can reach it (SPEC-network).
+    Network { endpoint_id: String, online: bool, relay: Option<String> },
+    SessionStarted {
+        session: String,
+        #[serde(default)]
+        base_model: String,
+    },
+    TrainStep {
+        session: String,
+        step: u32,
+        #[serde(default)]
+        tokens: u64,
+        loss: Option<f64>,
+        #[serde(default)]
+        memory_gb: f64,
+    },
+    #[serde(rename = "session_deleted", alias = "session_expired", alias = "session_unloaded")]
+    SessionEnded { session: String },
+}
+
+impl EngineEvent {
+    /// None for any other event, and for lines that aren't JSON (e.g. a traceback).
+    pub fn parse(line: &str) -> Option<Self> {
+        serde_json::from_str(line).ok()
+    }
+}

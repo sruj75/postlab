@@ -12,6 +12,7 @@ serde_json.workspace = true
 getrandom = "0.4"
 keyring = "4.2"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
+ureq = { version = "3.6", default-features = false, features = ["json"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

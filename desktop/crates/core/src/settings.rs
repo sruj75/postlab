@@ -1,0 +1,112 @@
+//! What PostLab remembers, in `settings.json`. Nothing secret lives here: keys are in the Keychain.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+
+use crate::files::write_atomic;
+use crate::hosts::SavedHost;
+use crate::sync::LockExt;
+
+/// The pages of the one window (SPEC-app-window), named as the Swift app saved them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Page {
+    NewJob,
+    Jobs,
+    #[default]
+    Hosts,
+    Share,
+    SelfTest,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsData {
+    /// The first question ("Where do you want to start?") was answered.
+    pub started: bool,
+    pub page: Page,
+    /// Basic or Advanced (SPEC-design). It changes what's shown, never what runs.
+    pub advanced: bool,
+    /// As saved; read it with `memory_cap_percent()`, which keeps it in range.
+    pub memory_cap_percent: u32,
+    pub only_on_power: bool,
+    pub lid_notice_shown: bool,
+    pub hosts: Vec<SavedHost>,
+}
+
+impl Default for SettingsData {
+    fn default() -> Self {
+        Self {
+            started: false,
+            page: Page::default(),
+            advanced: false,
+            memory_cap_percent: 75,
+            only_on_power: true,
+            lid_notice_shown: false,
+            hosts: Vec::new(),
+        }
+    }
+}
+
+impl SettingsData {
+    /// How much of this Mac's memory a friend's job may use: 25 to 90 percent.
+    pub fn memory_cap_percent(&self) -> u32 {
+        self.memory_cap_percent.clamp(25, 90)
+    }
+
+    pub fn set_memory_cap_percent(&mut self, percent: u32) {
+        self.memory_cap_percent = percent.clamp(25, 90);
+    }
+}
+
+/// Shared by the models. Every change is saved at once.
+#[derive(Clone)]
+pub struct Settings(Arc<Inner>);
+
+struct Inner {
+    path: Option<PathBuf>,
+    data: Mutex<SettingsData>,
+}
+
+impl Settings {
+    /// Reads `path`, or starts from `first_time` when there's no file yet. A file that can't be
+    /// read is kept beside the new one rather than overwritten: it lists the paired hosts.
+    pub fn open(path: PathBuf, first_time: impl FnOnce() -> SettingsData) -> Self {
+        let read = fs::read(&path).ok();
+        let saved = read.as_deref().map(serde_json::from_slice::<SettingsData>);
+        let first = saved.is_none();
+        if let Some(Err(_)) = saved {
+            let _ = fs::rename(&path, path.with_extension("json.broken"));
+        }
+        let data = saved.and_then(Result::ok).unwrap_or_else(first_time);
+        let settings = Self(Arc::new(Inner { path: Some(path), data: Mutex::new(data) }));
+        if first {
+            settings.update(|_| {});
+        }
+        settings
+    }
+
+    /// Kept in memory only. For tests.
+    pub fn in_memory(data: SettingsData) -> Self {
+        Self(Arc::new(Inner { path: None, data: Mutex::new(data) }))
+    }
+
+    pub fn get(&self) -> SettingsData {
+        self.0.data.locked().clone()
+    }
+
+    pub fn update<T>(&self, change: impl FnOnce(&mut SettingsData) -> T) -> T {
+        let mut data = self.0.data.locked();
+        let result = change(&mut data);
+        if let Some(path) = &self.0.path
+            && let Ok(json) = serde_json::to_vec_pretty(&*data)
+            && let Err(e) = write_atomic(path, &json)
+        {
+            eprintln!("couldn't save {}: {e}", path.display());
+        }
+        result
+    }
+}

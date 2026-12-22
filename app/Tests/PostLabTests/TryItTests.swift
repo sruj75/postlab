@@ -125,6 +125,28 @@ func makeTryIt(env: [String: String] = [:]) -> (TryItModel, ProcessRunner, URL, 
     #expect(jobs.meta(for: id)?.finishedAt == nil)
 }
 
+/// Two-Mac test: the job's folder was dragged out of PostLab's storage, and the job could no
+/// longer be finished, so the host stayed Busy with its data.
+@MainActor @Test func aJobWhoseFolderWasMovedAwayCanStillBeFinished() async throws {
+    let (jobs, _, _, argsFile) = makeJobs()
+    let id = try doneJob(jobs)
+    #expect(jobs.meta(for: id) != nil)  // the job was open
+    try FileManager.default.moveItem(at: jobs.jobsDirectory.appendingPathComponent(id),
+                                     to: tempDir().appendingPathComponent(id))
+    #expect(jobs.meta(for: id)?.hostName == tryTarget.hostName)
+    #expect(await jobs.finish(id, target: tryTarget) == .deleted)
+    #expect(FileManager.default.fileExists(atPath: argsFile.appendingPathExtension("close").path))
+    #expect(jobs.meta(for: id)?.finishedAt != nil)
+}
+
+@MainActor @Test func aDeletedJobIsForgotten() throws {
+    let (jobs, _, _, _) = makeJobs()
+    let id = try doneJob(jobs)
+    #expect(jobs.meta(for: id) != nil)
+    try jobs.delete(id)
+    #expect(jobs.meta(for: id) == nil)
+}
+
 @Test func jobMetaWithoutFinishedAtStillReads() throws {
     let dir = tempDir()
     try Data(#"{"job_id":"j","base_model":"m","host_name":"h","dataset_name":"d","steps":1,"created_at":"2026-12-21T10:00:00Z"}"#.utf8)

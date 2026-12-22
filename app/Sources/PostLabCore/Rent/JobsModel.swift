@@ -107,6 +107,9 @@ public final class JobsModel {
     @ObservationIgnored private let runDirectory: URL
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pid: Int32?
+    /// The details read so far, so an open job can still be finished if its folder is moved
+    /// (Show in Finder, then a drag to the Desktop, moves it).
+    @ObservationIgnored private var knownMetas: [String: JobMeta] = [:]
     /// How long Cancel lets the recipe close its host session (it waits behind the step the
     /// host is running) before it's killed.
     @ObservationIgnored private let cancelGrace: Duration
@@ -234,7 +237,10 @@ public final class JobsModel {
     }
 
     public func meta(for id: String) -> JobMeta? {
-        JobMeta.read(from: jobsDirectory.appendingPathComponent(id, isDirectory: true))
+        if let meta = JobMeta.read(from: jobsDirectory.appendingPathComponent(id, isDirectory: true)) {
+            knownMetas[id] = meta
+        }
+        return knownMetas[id]
     }
 
     public enum FinishResult: Equatable, Sendable {
@@ -270,6 +276,7 @@ public final class JobsModel {
         guard let deleted, failure == nil else { return .failed(failure ?? "Finish ended without an answer.") }
         if var meta = meta(for: id) {
             meta.finishedAt = Date()
+            knownMetas[id] = meta
             try? meta.write(to: jobsDirectory.appendingPathComponent(id, isDirectory: true))
         }
         return deleted ? .deleted : .alreadyGone
@@ -292,6 +299,7 @@ public final class JobsModel {
                 || JobMeta.read(from: folder) != nil
         else { throw NotAJob() }
         try FileManager.default.removeItem(at: folder)
+        knownMetas[id] = nil
         reload()
     }
 

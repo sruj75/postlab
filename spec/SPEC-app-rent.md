@@ -72,6 +72,10 @@ original model.
     job says to pair again.
   - Finish asks first ("Try it won't work after this"). Its time is saved as
     `finished_at` in the job's `job.json`, so the job shows Finished from then on.
+  - The app remembers an open job's details, so Finish still works if the job's folder is
+    moved out of PostLab's storage while it's open (the two-Mac test: Show in Finder, then a
+    drag to the Desktop). After that the job is no longer listed: put the folder back in
+    `rent/jobs/`.
   - If the host is offline, Finish fails after the SDK's 60-second retry budget, and it
     can be tried again.
 

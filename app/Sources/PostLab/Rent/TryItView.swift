@@ -61,7 +61,10 @@ struct HostDataSection: View {
     }
 
     private func finish() async {
-        guard let target else { return }
+        guard let target else {
+            problem = "Couldn't finish: \(hostName) isn't paired any more. Pair with it again in Hosts."
+            return
+        }
         tryIt?.stop()
         tryIt = nil
         finishing = true

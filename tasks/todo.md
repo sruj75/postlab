@@ -285,5 +285,8 @@ app-rent success criterion 1 with your friend. Results recorded in `docs/v1-resu
 - [ ] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
 - [ ] A 30-second network drop mid-job doesn't fail it, and Finish cleans up the host
 **Verify:** the release script's output, plus the manual test results. **Deps:** T20, T23, T1. **Files:** 3. **Size:** M
+  - 2026-12-22, two-Mac run 1 (`docs/v1-results.md`): the job ran end to end over the LAN and
+    the adapter came back. Open: the network drop, Finish on the host, the unplug check, and
+    opening the renter's `.dmg` without a terminal (WhatsApp's quarantine blocked it).
 
 ### Checkpoint V1: every capability-map success criterion is checked off

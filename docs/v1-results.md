@@ -8,13 +8,16 @@ The V1 gate: SPEC-app-rent success criteria 1–3 on two real Macs, from the not
 
 | | |
 |---|---|
-| File | `dist/PostLab-0.1.0.dmg` |
-| SHA-256 | `7cb42ef83a37fa07b68133e4aae10d6d230b757fe25f740c5eaa79595298edad` |
-| Commit | `a8841b9` (2026-12-22, after the T24 review) |
-| Notarization | app `20e623de-ba02-4d1f-98f1-6d1e751348c7`, `.dmg` `19b0c3c0-9d49-47f0-904a-cba0311c0ee4`: both Accepted and stapled |
+| File | `dist/PostLab-0.2.0.dmg` |
+| SHA-256 | `991a3205bdb195729a49688f6e19815e97aa7061b403d4bcbf8b7c97f90d8f13` |
+| Commit | `11d3c1c` (2026-12-22: one window, the low-battery cutoff, the Finish fix) |
+| Notarization | app `7d51725e-e317-4d94-b073-c6aea8cdb2dd`, `.dmg` `197c8223-a625-4c2c-8c0e-71f643a4f41e`: both Accepted and stapled |
 | Checks | `spctl`: Notarized Developer ID (the `.dmg`, the app, and a quarantined copy); `stapler validate` passes for both; `syspolicy_check distribution`: "App passed all pre-distribution checks" |
 
-Check the download on each Mac: `shasum -a 256 PostLab-0.1.0.dmg` should print the SHA-256
+Run 1 used `PostLab-0.1.0.dmg` from `a8841b9` (SHA-256 `7cb42ef83a37fa07b68133e4aae10d6d230b757fe25f740c5eaa79595298edad`).
+Both Macs need 0.2.0 for run 2.
+
+Check the download on each Mac: `shasum -a 256 PostLab-0.2.0.dmg` should print the SHA-256
 above. (Optional: it's the one terminal command, and it isn't part of the test.)
 
 A Mac that ran an earlier PostLab build sets up its Python runtime again on first launch:

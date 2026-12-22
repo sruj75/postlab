@@ -1,0 +1,115 @@
+{
+ "_about": "Pairing codes (SPEC-network), read by the Python and Swift tests. 'text' is the exact form a host makes.",
+ "text": {
+  "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+  "id": "cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+  "key": "qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA"
+ },
+ "good": [
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "id": "cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+   "key": "qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA"
+  },
+  {
+   "code": "  postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA\n",
+   "id": "cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+   "key": "qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA"
+  },
+  {
+   "code": "postlab://pair?k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA&n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+   "id": "cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+   "key": "qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA"
+  }
+ ],
+ "bad": [
+  {
+   "code": "",
+   "problem": "empty"
+  },
+  {
+   "code": "  \n",
+   "problem": "empty"
+  },
+  {
+   "code": "hello",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "https://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://other?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair/x?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA#x",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA&z=1",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA and more",
+   "problem": "not_a_pairing_code"
+  },
+  {
+   "code": "postlab://pair?h=192.168.1.20:8790&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "older_postlab"
+  },
+  {
+   "code": "postlab://pair?h=100.101.102.103:8790",
+   "problem": "older_postlab"
+  },
+  {
+   "code": "postlab://pair",
+   "problem": "missing_id"
+  },
+  {
+   "code": "postlab://pair?k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "missing_id"
+  },
+  {
+   "code": "postlab://pair?n=&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "missing_id"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "bad_id"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645g&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "bad_id"
+  },
+  {
+   "code": "postlab://pair?n=CC5DA62CB692847ACAD902761CC60F551CF4F3B21B489CC8F323D6E65BCE645F&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA",
+   "problem": "bad_id"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f",
+   "problem": "missing_key"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=",
+   "problem": "missing_key"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=short",
+   "problem": "bad_key"
+  },
+  {
+   "code": "postlab://pair?n=cc5da62cb692847acad902761cc60f551cf4f3b21b489cc8f323d6e65bce645f&k=qZ3n-8Xw_Lr5TtYvB2mC7dFgHjK1pQsU0aEiOoRxNcA!",
+   "problem": "bad_key"
+  }
+ ]
+}

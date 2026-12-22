@@ -15,8 +15,8 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 
 ### N2: Pairing codes
 `postlab://pair?n=…&k=…` in `net/code.py`, with `spec/fixtures/pairing_codes.json` shared with Swift.
-- [ ] Every good and bad code in the fixture gives the expected result, and a round trip is exact
-- [ ] A 0.2 code gives its own "older PostLab" error
+- [x] Every good and bad code in the fixture gives the expected result, and a round trip is exact
+- [x] A 0.2 code gives its own "older PostLab" error
 **Verify:** `pytest python/tests/net/test_code.py`. **Deps:** none. **Files:** 3. **Size:** S
 
 ### N3: The tunnel

@@ -1,0 +1,135 @@
+"""The renter's side: a localhost port per host, and one iroh connection behind it."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import Callable, Sequence
+
+import iroh
+
+from postlab.net import endpoint
+from postlab.net.tunnel import ERRORS, pump
+
+OnPath = Callable[..., None]  # on_path(id=, kind="direct"|"relay"|"none", rtt_ms=)
+
+
+class _Link:
+    """One host. Dials when first needed, and again whenever the connection has died."""
+
+    def __init__(self, owner: Dialer, host_id: str):
+        self.owner, self.host_id = owner, host_id
+        self.addresses: list[str] = []
+        self.server: asyncio.Server | None = None
+        self.conn: iroh.Connection | None = None
+        self._dialing = asyncio.Lock()
+        self._clients: set[asyncio.Task] = set()
+        self._watch: asyncio.Task | None = None
+        self._kind: str | None = None
+
+    async def connection(self) -> iroh.Connection:
+        async with self._dialing:
+            if self.conn is None or self.conn.close_reason() is not None:
+                ep = await self.owner.endpoint()
+                addr = iroh.EndpointAddr(
+                    iroh.EndpointId.from_string(self.host_id), None, self.addresses
+                )
+                async with asyncio.timeout(self.owner.dial_timeout_s):
+                    self.conn = await ep.connect(addr, endpoint.ALPN)
+                if self._watch:
+                    self._watch.cancel()
+                self._watch = asyncio.create_task(self._watch_paths(self.conn))
+            return self.conn
+
+    async def client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        self._clients.add(task)
+        try:
+            bi = await (await self.connection()).open_bi()
+            await pump(reader, writer, bi, answers="peer")
+        except ERRORS:
+            self._report("none", None)
+        finally:
+            self._clients.discard(task)
+            if not writer.is_closing():
+                writer.transport.abort()
+
+    async def _watch_paths(self, conn: iroh.Connection) -> None:
+        changed = asyncio.Event()
+
+        class Callback(iroh.PathChangeCallback):
+            async def on_change(self, paths):
+                changed.set()
+
+        handle = conn.watch_paths(Callback())
+        closed = asyncio.ensure_future(conn.closed())
+        closed.add_done_callback(lambda _: changed.set())
+        try:
+            while not closed.done():
+                changed.clear()
+                for path in conn.paths():
+                    if path.is_selected:
+                        self._report("relay" if path.is_relay else "direct", path.rtt_ms)
+                await changed.wait()
+            self._report("none", None)
+        finally:
+            closed.cancel()
+            del handle  # stops the callback
+
+    def _report(self, kind: str, rtt_ms: int | None) -> None:
+        if kind != self._kind:
+            self._kind = kind
+            self.owner.on_path(id=self.host_id, kind=kind, rtt_ms=rtt_ms)
+
+    async def close(self) -> None:
+        if self.server:
+            self.server.close()
+        tasks = [*self._clients, *([self._watch] if self._watch else [])]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if self.conn:
+            self.conn.close(0, b"")
+
+
+class Dialer:
+    def __init__(
+        self, relay: str = "public", on_path: OnPath | None = None, dial_timeout_s: float = 20.0
+    ):
+        self.relay, self.dial_timeout_s = relay, dial_timeout_s
+        self.on_path: OnPath = on_path or (lambda **_: None)
+        self._links: dict[str, _Link] = {}
+        self._endpoint: asyncio.Task | None = None
+
+    async def endpoint(self) -> iroh.Endpoint:
+        if self._endpoint is None or (self._endpoint.done() and self._endpoint.exception()):
+            self._endpoint = asyncio.create_task(endpoint.bind(relay=self.relay))
+        return await asyncio.shield(self._endpoint)
+
+    async def open(self, host_id: str, port: int = 0, addresses: Sequence[str] = ()) -> int:
+        """The localhost port that leads to this host. Opening it again keeps its port.
+        ``addresses`` are only needed with the relay off, where IDs can't be looked up."""
+        link = self._links.get(host_id)
+        if link is None:
+            link = _Link(self, host_id)
+            link.server = await asyncio.start_server(link.client, "127.0.0.1", port)
+            self._links[host_id] = link
+        link.addresses = list(addresses)
+        return link.server.sockets[0].getsockname()[1]
+
+    async def drop(self, host_id: str) -> None:
+        """Drop the connection but keep the port; the next request dials again."""
+        link = self._links.get(host_id)
+        if link and link.conn:
+            link.conn.close(0, b"")
+
+    async def close(self, host_id: str) -> None:
+        if link := self._links.pop(host_id, None):
+            await link.close()
+
+    async def shutdown(self) -> None:
+        for host_id in list(self._links):
+            await self.close(host_id)
+        if self._endpoint:
+            with contextlib.suppress(*ERRORS):
+                await (await self._endpoint).close()

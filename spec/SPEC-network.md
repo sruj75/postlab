@@ -35,8 +35,9 @@ keys don't change, and the HTTP API gains only resumable downloads (below).
   **endpoint ID**.
 - `engine_ready` keeps its fields and still comes as soon as loopback accepts. A new event
   `network` (`endpoint_id`, `online`, `relay`) follows, and again on each change.
-- Limits on strangers, who can dial an ID but have no key: 8 connections, 32 streams each. A stream
-  that sends nothing for 10 s before its first request is closed.
+- Limits on strangers, who can dial an ID but have no key: 8 connections, 32 streams each. When a ninth
+  arrives, the connection idle longest gives way; if all are busy, it's refused. A stream that hasn't sent a
+  whole request header in 10 s is closed, and nothing reaches the engine before that.
 
 **Renter side (`postlab.link`)**, one long-lived helper run by the app while any host is paired:
 - Reads JSON lines on stdin, like `recipes.chat`: `{"cmd":"open","id":"<endpoint id>","port":0}` and

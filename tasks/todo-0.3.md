@@ -21,9 +21,9 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 
 ### N3: The tunnel
 `net/endpoint.py`, `tunnel.py`, `accept.py`, `dial.py`. Adds `iroh==2.0.0`.
-- [ ] 0 B and 32 MB bodies, 8 requests at once, half-close: bytes arrive exactly
-- [ ] Connection killed: local sockets close at once, and the next request reconnects
-- [ ] Limits hold: 8 connections, 32 streams, 10 s of silence; an unknown ALPN is refused
+- [x] 0 B and 32 MB bodies, 8 requests at once, half-close: bytes arrive exactly
+- [x] Connection killed: local sockets close at once, and the next request reconnects
+- [x] Limits hold: 8 connections, 32 streams, a whole request header within 10 s; an unknown ALPN is refused
 **Verify:** `pytest python/tests/net` with no internet. **Deps:** N2. **Files:** 5–6. **Size:** M
 
 ### N4: The engine over iroh

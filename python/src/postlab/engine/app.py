@@ -155,10 +155,10 @@ class EngineState:
         self.guards = guards
         self.session: Session | None = None
         self.replays = ReplayCache()
-        # Sessions Host mode stopped, and why, newest last, so the renter is told rather than
+        # Sessions the app stopped, and why, newest last, so the renter is told rather than
         # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
         self.stopped: OrderedDict[str, StopReason] = OrderedDict()
-        # Stops Host mode asked for that the worker hasn't run yet. Marked as soon as the
+        # Stops the app asked for that the worker hasn't run yet. Marked as soon as the
         # request arrives, so calls already queued behind a long step fail instead of running.
         self.stopping: dict[str, StopReason] = {}
 
@@ -426,7 +426,7 @@ def create_app(
     async def delete_session(
         request: Request, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        """``reason``: Host mode stopping a job (Stop job, unplugged, or battery at 30%). The
+        """``reason``: The app stopping a job (Stop job, unplugged, or battery at 30%). The
         renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery."""
         if reason is None:
             return await once(request, session_id, state.delete, session_id)

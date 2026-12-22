@@ -8,7 +8,7 @@ from . import types, weights
 from ._client import APIError, SamplingClient, ServiceClient, TrainingClient
 from ._futures import APIFuture
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = [
     "APIError",
     "APIFuture",

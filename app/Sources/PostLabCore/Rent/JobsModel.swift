@@ -97,6 +97,28 @@ public enum DatasetCheck: Equatable, Sendable {
     }
 }
 
+/// A dataset file as it is now, and the model it's for: a passed check holds until either changes.
+public struct DatasetVersion: Equatable, Sendable {
+    let path: String
+    let modified: Date?
+    let size: Int?
+    let baseModel: String
+
+    public init(file: URL, baseModel: String) {
+        let facts = try? FileManager.default.attributesOfItem(atPath: file.path)
+        path = file.path
+        modified = facts?[.modificationDate] as? Date
+        size = facts?[.size] as? Int
+        self.baseModel = baseModel
+    }
+
+    /// Only a passed check is kept. A problem may have been the network, or be fixed by now.
+    public static func needsCheck(_ now: DatasetVersion, last: DatasetVersion?, result: DatasetCheck?) -> Bool {
+        guard case .ok = result else { return true }
+        return now != last
+    }
+}
+
 /// Runs `sl_basic` for New fine-tune, one job at a time, and lists past jobs from their
 /// folders (SPEC-app-rent: Job view, Jobs).
 @MainActor @Observable
@@ -241,11 +263,20 @@ public final class JobsModel {
     /// Our latest done but unfinished job there: likely why a busy host is busy.
     public func unfinishedJob(on host: String) -> JobSummary? { past.first { $0.dataOnHost && $0.hostName == host } }
 
-    /// Copies the adapter folder to `target`, replacing what's there (the save panel asked).
+    public struct NotAnAdapter: LocalizedError {
+        let name: String
+        public var errorDescription: String? { "\u{201C}\(name)\u{201D} has other things in it. Choose another name." }
+    }
+
+    /// Copies the adapter folder to `target`. An earlier copy there is replaced (the save panel
+    /// asked), but nothing else ever is: replacing deletes the folder and everything in it.
     public func saveAdapter(of id: String, to target: URL) throws {
         let fm = FileManager.default
         let source = jobsDirectory.appendingPathComponent(id, isDirectory: true).appendingPathComponent("adapter")
         guard fm.fileExists(atPath: target.path) else { return try fm.copyItem(at: source, to: target) }
+        let ours = Set(try fm.contentsOfDirectory(atPath: source.path)).union([".DS_Store"])
+        guard let there = try? fm.contentsOfDirectory(atPath: target.path), ours.isSuperset(of: there)
+        else { throw NotAnAdapter(name: target.lastPathComponent) }
         // Copied next to it first, so a failed copy leaves the old one alone.
         let fresh = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
         do {

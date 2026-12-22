@@ -44,7 +44,8 @@ public enum QuitWarning {
         switch (friendsJob, ownJob) {
         case (false, false): nil
         case (true, false): "Your friend's job on this Mac will stop, and they'll see an error."
-        case (false, true): "Your fine-tune will stop, and its host is freed."
+        case (false, true): "Your fine-tune will stop, and its host may stay busy for up to 30 minutes. "
+                + "To free it right away, cancel the job in Jobs first."
         case (true, true): "Your friend's job on this Mac and your own fine-tune will both stop."
         }
     }

@@ -10,12 +10,19 @@ final class NewJobDraft {
     var baseModel = ModelSuggestion.all[0].id
     var dataset: URL?
     var check: DatasetCheck?
-    /// The dataset and model `check` is about.
-    var checkedFor: String?
+    /// The dataset (as it was) and model that `check` is about.
+    var checkedFor: DatasetVersion?
+    /// Counts choices, so choosing the same file again, after fixing it, checks it again.
+    private(set) var choice = 0
     var steps = 100
     var batchSize = 4
     var learningRate = 1e-4
     var rank = 32
+
+    func choose(_ file: URL) {
+        dataset = file
+        choice += 1
+    }
 }
 
 /// New fine-tune (SPEC-app-rent): host, base model, dataset, steps, and Advanced.
@@ -61,7 +68,7 @@ struct NewJobView: View {
                     Text(draft.dataset?.lastPathComponent ?? "No file chosen")
                         .foregroundStyle(draft.dataset == nil ? .secondary : .primary)
                     Spacer()
-                    Button("Use sample") { draft.dataset = AppEnvironment.sampleDataset }
+                    Button("Use sample") { draft.choose(AppEnvironment.sampleDataset) }
                         .help("118 examples that teach a model to talk like a pirate")
                     Button("Choose…") { choosingFile = true }
                 }
@@ -101,7 +108,7 @@ struct NewJobView: View {
         .sheet(isPresented: $addingHost) { AddHostSheet(hosts: hosts) }
         .fileImporter(isPresented: $choosingFile,
                       allowedContentTypes: [UTType(filenameExtension: "jsonl") ?? .data, .json, .plainText]) { result in
-            if case .success(let url) = result { draft.dataset = url }
+            if case .success(let url) = result { draft.choose(url) }
         }
         .task(id: checkKey) { await runCheck() }
         .task {
@@ -154,7 +161,7 @@ struct NewJobView: View {
         return info
     }
 
-    private var checkKey: String { "\(draft.dataset?.path ?? "")|\(draft.baseModel)" }
+    private var checkKey: String { "\(draft.choice)|\(draft.baseModel)" }
 
     /// Why Train is off, in the order the form asks; nil when everything's there.
     private var missing: String? {
@@ -172,16 +179,16 @@ struct NewJobView: View {
     }
 
     private func runCheck() async {
-        let key = checkKey
-        guard draft.checkedFor != key else { return }  // back on this page, nothing changed
+        checking = false  // a check this one replaced may have left it on
+        guard let dataset = draft.dataset, !draft.baseModel.isEmpty else { return draft.check = nil }
+        let version = DatasetVersion(file: dataset, baseModel: draft.baseModel)
+        guard DatasetVersion.needsCheck(version, last: draft.checkedFor, result: draft.check) else { return }
         draft.check = nil
-        draft.checkedFor = nil
-        guard let dataset = draft.dataset, !draft.baseModel.isEmpty else { return }
         checking = true
         let result = await jobs.check(dataset: dataset, baseModel: draft.baseModel)
         guard !Task.isCancelled else { return }  // a newer check is running
         draft.check = result
-        draft.checkedFor = key
+        draft.checkedFor = version
         checking = false
     }
 

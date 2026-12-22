@@ -303,4 +303,16 @@ item as a remote for it, and the pairing code on the page with the switch.
   itself over Wi-Fi. Judged by both people in run 2.
 **Verify:** `swift test`, then `docs/manual-test.md`. **Deps:** T20, T23. **Size:** L
 
+### T26: Review of 0.2.0 (`a8841b9..4fa369e`)
+- [x] Critical: Save adapter… over an existing folder deleted everything in it; now only an earlier
+  adapter copy is replaced
+- [x] A dataset that failed its check kept the old error after it was fixed and chosen again
+- [x] Leaving Wi-Fi during a job said "Private and encrypted" while the Mac was still open on Wi-Fi
+- [x] The quit warning promised the host is freed; the recipe gets only 2 s to do it
+- [x] A memory limit changed within a second of leaving the page didn't reach the engine
+- [x] Checked, no change needed: Stop job and Share off from the menu ask first with the window closed
+- Later: a job that *failed* (not done) can keep its host busy for 30 minutes with nothing to press;
+  with several hosts, one that drops out is replaced by the next one in the Train on picker.
+- Done 2026-12-22: 180 Swift and 418 Python tests; 5 of 5 mutations caught.
+
 ### Checkpoint V1: every capability-map success criterion is checked off

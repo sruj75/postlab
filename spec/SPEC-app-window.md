@@ -43,7 +43,8 @@ a mode before 0.2.0 skip the question: Host opens Share this Mac, Rent opens Hos
 3. **Connect a friend:** *Tailscale* or *This Wi-Fi network*, then **Copy pairing code**. The choice
    is the old "Allow LAN" (`host.allowLAN`), and now decides the address in the code: Wi-Fi uses the
    LAN address (Tailscale's if there's none). The Wi-Fi choice says the key travels unencrypted.
-   If the chosen network isn't there, the page says so and what to do. **New key…** asks first.
+   If the chosen network isn't there, the page says so and what to do. Changed during a job, it says
+   which network is still open until the job ends. **New key…** asks first.
 4. **Limits:** memory for jobs, only on power adapter (with the 30%/40% rule when off).
 5. **This Mac:** chip, memory, power, and the last Self-test.
 
@@ -65,6 +66,9 @@ Quit. While training or paused the item shows that word beside the icon.
 - A done job still holding its host says so in Jobs, in Hosts and in New fine-tune, with a way to it.
   The button is **Finish and free the host…**.
 - **Save adapter…** copies the adapter where you like, so nobody drags it out of PostLab's storage.
+  It can replace an earlier copy, but never a folder with anything else in it.
+- A dataset that passed its check isn't checked again until the file or model changes; one with a
+  problem is checked again when you choose it again or come back to the page.
 
 ## Success criteria
 

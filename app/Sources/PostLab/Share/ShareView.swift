@@ -125,6 +125,7 @@ private struct LimitsSection: View {
                         try? await Task.sleep(for: .seconds(1))
                         if !Task.isCancelled { host.applySettings() }
                     }
+                    .onDisappear { host.applySettings() }  // left the page within that second
                 Text("Up to \(capGB) GB of this Mac's \(Int(ThisMac.memoryGB.rounded())) GB. Bigger models are refused.")
                     .font(.callout).foregroundStyle(.secondary)
             }

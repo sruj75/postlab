@@ -143,6 +143,9 @@ public final class HostModel {
         lanAddress != nil && listensOnLAN
     }
 
+    /// Another network was chosen during a job: until it ends, the engine listens as before.
+    public var networkChangePending: Bool { settingsPending && listensOnLAN != settings.allowLAN }
+
     private var listensOnLAN: Bool { launchedWith?.contains("--bind-lan") == true }
 
     private let runner: ProcessRunner

@@ -47,6 +47,8 @@ func aMacThatChoseAModeSkipsTheQuestion(mode: String, section: AppSection) {
     #expect(QuitWarning.text(friendsJob: true, ownJob: false)?.contains("friend's job") == true)
     #expect(QuitWarning.text(friendsJob: false, ownJob: true)?.contains("Your fine-tune") == true)
     #expect(QuitWarning.text(friendsJob: true, ownJob: true)?.contains("friend's job") == true)
+    // Quitting gives the recipe 2 s to close its session, so the host may stay busy (SPEC-app-rent).
+    #expect(QuitWarning.text(friendsJob: false, ownJob: true)?.contains("30 minutes") == true)
 }
 
 // MARK: - Connect a friend
@@ -102,6 +104,26 @@ private let tailscale = Network.Interface(name: "utun3", address: "100.70.1.2")
     try await Task.sleep(for: .milliseconds(200))
     #expect(runner.runningPIDs == pid && model.status == .training)
     #expect(model.pairingCode == nil)  // the engine isn't listening there yet
+    model.setAvailable(false)
+    try await waitUntil { runner.runningPIDs.isEmpty }
+}
+
+@MainActor @Test func leavingWiFiDuringAJobSaysItIsStillOpenThere() async throws {
+    let settings = HostSettings(defaults: scratchDefaults())
+    settings.allowLAN = true
+    let (model, runner, _, _, _, _) = makeHost(env: ["FAKE_ENGINE_JOB": "1"], interfaces: [wifi, tailscale], settings: settings)
+    model.setAvailable(true)
+    try await waitFor("training") { model.status == .training }
+    #expect(!model.networkChangePending)
+    settings.allowLAN = false
+    model.applySettings()
+    #expect(model.networkChangePending && model.pairingOverLAN)  // the engine still listens on Wi-Fi
+    settings.allowLAN = true
+    model.applySettings()
+    #expect(!model.networkChangePending)
+    settings.memoryCapPercent = 50
+    model.applySettings()
+    #expect(model.settingsPending && !model.networkChangePending)
     model.setAvailable(false)
     try await waitUntil { runner.runningPIDs.isEmpty }
 }
@@ -163,6 +185,38 @@ private let tailscale = Network.Interface(name: "utun3", address: "100.70.1.2")
     #expect(try String(contentsOf: file, encoding: .utf8) == "weights")
     #expect(throws: (any Error).self) { try jobs.saveAdapter(of: "j_missing", to: target) }
     #expect(FileManager.default.fileExists(atPath: file.path))  // a failure leaves the old copy
+}
+
+@MainActor @Test func savingTheAdapterNeverReplacesSomethingElse() throws {
+    let (jobs, _, dir, _) = makeJobs()
+    try writeJob(jobs, "j_open")
+    let other = dir.appendingPathComponent("Thesis")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    let mine = other.appendingPathComponent("thesis.txt")
+    try Data("irreplaceable".utf8).write(to: mine)
+    #expect(throws: JobsModel.NotAnAdapter.self) { try jobs.saveAdapter(of: "j_open", to: other) }
+    #expect(throws: JobsModel.NotAnAdapter.self) { try jobs.saveAdapter(of: "j_open", to: mine) }
+    #expect(try String(contentsOf: mine, encoding: .utf8) == "irreplaceable")
+    // Finder adds .DS_Store to a folder it showed; that's still our adapter.
+    let ours = dir.appendingPathComponent("saved")
+    try jobs.saveAdapter(of: "j_open", to: ours)
+    try Data().write(to: ours.appendingPathComponent(".DS_Store"))
+    try jobs.saveAdapter(of: "j_open", to: ours)
+}
+
+@Test func aDatasetIsCheckedAgainAfterItChanges() throws {
+    let file = tempDir().appendingPathComponent("d.jsonl")
+    try Data("bad".utf8).write(to: file)
+    let first = DatasetVersion(file: file, baseModel: "m")
+    let ok = DatasetCheck.ok(examples: 1, tokens: 1, truncated: 0)
+    #expect(first == DatasetVersion(file: file, baseModel: "m"))
+    #expect(!DatasetVersion.needsCheck(first, last: first, result: ok))
+    // A problem is never kept: it may have been the network, or the file is fixed by now.
+    #expect(DatasetVersion.needsCheck(first, last: first, result: .problem("line 1")))
+    #expect(DatasetVersion.needsCheck(first, last: nil, result: nil))
+    #expect(DatasetVersion.needsCheck(DatasetVersion(file: file, baseModel: "other"), last: first, result: ok))
+    try Data("changed".utf8).write(to: file)
+    #expect(DatasetVersion.needsCheck(DatasetVersion(file: file, baseModel: "m"), last: first, result: ok))
 }
 
 @Test func theLastSelfTestIsReadBack() throws {

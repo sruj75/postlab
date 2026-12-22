@@ -32,7 +32,14 @@ struct ConnectSection: View {
     }
 
     @ViewBuilder private var explanation: some View {
-        if overWiFi {
+        if host.networkChangePending {
+            Label(overWiFi
+                  ? "Changes when the current job ends. Until then, friends reach this Mac over Tailscale."
+                  : "Changes when the current job ends. Until then this Mac is still open on this Wi-Fi "
+                      + "network, where the key travels unencrypted.", systemImage: "clock")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if overWiFi {
             if host.lanAddress == nil {
                 Label("This Mac isn't on a Wi-Fi or Ethernet network right now.", systemImage: "wifi.slash")
                     .font(.callout).foregroundStyle(.orange)

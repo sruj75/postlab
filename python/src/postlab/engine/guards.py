@@ -23,7 +23,7 @@ DEFAULT_CAP_FRACTION = 0.75
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 _MODEL = re.compile(r"mlx-community/([\w.-]+)", re.ASCII)
 _GIB = 2**30
-# Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. Host mode
+# Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. The app
 # stops a running job at 30%, so a new job doesn't start only to stop minutes later.
 START_FROM_PERCENT = 40
 

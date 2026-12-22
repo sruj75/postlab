@@ -65,7 +65,7 @@ New `PairingCode`; hosts saved by endpoint ID with a name; jobs remember the end
 ### N8: Sharing over iroh
 Identity in the Keychain, passed as a key file. **Connect a friend** without the network picker.
 - [ ] The copied code works after a restart and after changing networks; New key… ends it
-- [ ] "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
+- [ ] (Unit-tested; by hand only the first) "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
 - [x] `allowLAN`, `Network.swift`, `--bind-lan` and Tailscale detection are deleted
 **Verify:** `swift test`, then by hand. **Deps:** N4, N7. **Files:** 6. **Size:** M
 
@@ -79,8 +79,9 @@ The app runs the link helper; status, jobs, Try it and Finish go through it.
 ### Checkpoint B: this Mac paired with itself over iroh does the whole flow in the app
 - [x] 2026-12-22, a check build: first-time setup, share, copy the code, pair (Direct), rename, a killed
   helper replaced, the code still good after a restart; only `127.0.0.1` listens; no processes after quit
-- [ ] Still to do, on the charger (it was at 38%, and new jobs need 40%): Train, Try it, Finish by hand
-- [ ] Pair, train, Try it, Finish; quitting leaves no Python processes; no TCP port open to the network
+- [x] 2026-12-22, on the charger: 100 steps (loss 4.62 to 0.17), the helper killed at step 25 and no step lost
+  or repeated, adapter downloaded, Try it, Finish (data gone from the host), quit with nothing left
+- [x] Pair, train, Try it, Finish; quitting leaves no Python processes; no TCP port open to the network
 
 ## Phase 3: Release
 

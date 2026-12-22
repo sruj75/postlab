@@ -15,7 +15,7 @@
 ### D3: Formats
 - [x] Pairing codes, progress events, engine events, pirate rule, error texts: the shared fixtures pass
 ### D4: Hosts and the link
-- [ ] RentHosts and Link tests ported, including hosts saved by 0.2.1 and 0.3
+- [x] RentHosts and Link tests ported, including hosts saved by 0.2.1 and 0.3
 ### D5: Jobs, Try it, Finish
 - [ ] RentJobs and TryIt tests ported
 ### D6: Sharing

@@ -39,7 +39,7 @@
 ### D11: Share this Mac, Self-test, first launch and setup
 - [x] Every state shown in words, in both modes
 ### D12: Menu bar, closing, quitting, one instance
-- [x] As SPEC-app-window says
+- [ ] As SPEC-app-window says
 
 ### Checkpoint D: the user sees it running
 - [ ] The whole flow by hand; accessibility check clean; HTML in a dataset or answer shows as text

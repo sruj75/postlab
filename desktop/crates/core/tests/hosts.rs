@@ -106,7 +106,7 @@ fn added_hosts_are_saved_with_the_key_only_in_the_keychain() {
     assert!(!std::fs::read_to_string(&file).unwrap().contains(&code('a').key));
     // A new launch sees the same host, and can reach it.
     let again = fixture_with(open(), f.keys.clone());
-    assert_eq!(again.hosts.all(), [host.clone()]);
+    assert_eq!(again.hosts.all(), std::slice::from_ref(&host));
     assert_eq!(names(&again), ["Studio"]);
     let connection = again.hosts.connection(&host.id).unwrap();
     assert_eq!(connection, HostConnection { endpoint_id: code('a').endpoint_id, port: 50_001, key: code('a').key });
@@ -134,7 +134,7 @@ fn removing_a_host_deletes_its_key_and_its_link() {
     assert_eq!(f.links.kept.locked().len(), 2);
     f.hosts.remove(&a.id);
     assert_eq!(*f.links.kept.locked(), [code('b').endpoint_id].into());
-    assert_eq!(f.hosts.all(), [b.clone()]);
+    assert_eq!(f.hosts.all(), std::slice::from_ref(&b));
     assert_eq!(f.keys.get(&format!("rent-host-{}", a.id)).unwrap(), None);
     assert!(f.keys.get(&format!("rent-host-{}", b.id)).unwrap().is_some());
     assert_eq!(f.hosts.status(&a.id), None);

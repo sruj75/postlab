@@ -1,0 +1,671 @@
+//! Sharing this Mac (SPEC-app-host): the "Share this Mac" switch runs the engine, and the engine's
+//! log lines say what job, if any, is running.
+
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::args;
+use crate::events::EngineEvent;
+use crate::helpers::{Changed, Helpers};
+use crate::hosts::{loopback_agent, now};
+use crate::keyfile;
+use crate::pairing::{PairingCode, is_key_text};
+use crate::power::{PowerSource, PowerState, SleepBlocker};
+use crate::process::ProcessFailure;
+use crate::secrets::{SecretError, Secrets};
+use crate::settings::Settings;
+use crate::sync::LockExt;
+
+pub const PORT: u16 = 8790;
+const KEY_ACCOUNT: &str = "host-key";
+/// The secret half of this Mac's endpoint ID. Kept for good, so codes work on any network.
+const IDENTITY_ACCOUNT: &str = "host-identity";
+
+/// Taking jobs on battery ("Only when plugged in" off) stops a job at 30% and takes new ones from
+/// 40% (the engine's own check, SPEC-engine: Power), so one doesn't start only to stop minutes later.
+const STOP_AT_PERCENT: u32 = 30;
+const START_FROM_PERCENT: u32 = 40;
+
+/// Why the host side ended a session; the engine tells the renter (SPEC-engine: DELETE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    StoppedByHost,
+    OnBattery,
+    LowBattery,
+}
+
+impl StopReason {
+    fn code(self) -> &'static str {
+        match self {
+            Self::StoppedByHost => "stopped_by_host",
+            Self::OnBattery => "on_battery",
+            Self::LowBattery => "low_battery",
+        }
+    }
+}
+
+/// The calls the host side makes to its own engine.
+pub trait EngineClient: Send + Sync {
+    fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String>;
+}
+
+/// Talks to the engine on 127.0.0.1, where it always listens.
+pub struct LocalEngine;
+
+impl EngineClient for LocalEngine {
+    /// The reason makes the engine answer the renter's next call with `410 stopped_by_host` or
+    /// `503 on_battery`/`low_battery`, instead of a 404 its auto-resume would treat as a lost session.
+    fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
+        // Engine IDs look like `s_1a2b3c`; anything else could reach another path, so refuse it.
+        if session.is_empty() || !is_key_text(session) {
+            return Err("the job has a name PostLab doesn't know".into());
+        }
+        let url = format!("http://127.0.0.1:{port}/v1/sessions/{session}?reason={}", reason.code());
+        // The engine answers once the step in flight is done (queued calls fail right away), which
+        // on a big model can take a while. It's loopback, so a long timeout costs nothing.
+        let answer = loopback_agent(Duration::from_secs(120))
+            .delete(url)
+            .header("Authorization", format!("Bearer {key}"))
+            .call()
+            .map_err(|e| e.to_string())?;
+        match answer.status().as_u16() {
+            200..300 | 404 | 410 => Ok(()), // the last two: it had already ended, which is what we wanted
+            status => Err(format!("the engine answered with an error ({status})")),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    Off,
+    Starting,
+    Available,
+    Training,
+    /// On battery with "Only when plugged in" on: the engine refuses jobs.
+    Paused,
+    /// On battery with it off, but below 40%: the engine refuses jobs.
+    LowBattery,
+    Error(String),
+}
+
+/// How each state reads, in the window and in the menu (SPEC-app-window).
+impl Status {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::Off => "Not sharing",
+            Self::Starting => "Starting…",
+            Self::Available => "Ready for a job",
+            Self::Training => "Working on a friend's job",
+            Self::Paused => "Paused: on battery",
+            Self::LowBattery => "Paused: battery low",
+            Self::Error(_) => "Sharing stopped",
+        }
+    }
+
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Off => "Turn this on to let a friend run fine-tune jobs on this Mac.",
+            Self::Starting => "This takes a few seconds.",
+            Self::Available => "A friend with your pairing code can start a job at any time.",
+            Self::Training => "This Mac stays awake until the job ends.",
+            Self::Paused => "Plug in to take jobs, or allow jobs on battery under Limits.",
+            Self::LowBattery => "Plug in to take jobs.",
+            Self::Error(message) => message,
+        }
+    }
+
+    /// The navigation's badge.
+    pub fn badge(&self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::Starting | Self::Available => Some("On"),
+            Self::Training => Some("Training"),
+            Self::Paused | Self::LowBattery => Some("Paused"),
+            Self::Error(_) => Some("Error"),
+        }
+    }
+
+    /// Beside the menu bar icon: only what the owner should notice at a glance.
+    pub fn menu_bar_text(&self) -> Option<&'static str> {
+        self.badge().filter(|_| matches!(self, Self::Training | Self::Paused | Self::LowBattery))
+    }
+}
+
+/// Whether a friend can reach this Mac, while it's shared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Connecting,
+    Reachable,
+    Offline,
+}
+
+/// A friend's job on this Mac. Times are seconds since 1970.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FriendsJob {
+    pub session_id: String,
+    pub base_model: String,
+    pub started_at: f64,
+    pub step: u32,
+    pub tokens: u64,
+    pub loss: Option<f64>,
+    pub memory_gb: f64,
+    /// When the last step finished (or the job started): a quiet job may be done but unfinished.
+    pub last_activity: f64,
+}
+
+impl FriendsJob {
+    fn new(session_id: &str, base_model: &str) -> Self {
+        Self {
+            session_id: session_id.into(),
+            base_model: base_model.into(),
+            started_at: now(),
+            step: 0,
+            tokens: 0,
+            loss: None,
+            memory_gb: 0.0,
+            last_activity: now(),
+        }
+    }
+}
+
+/// All there is to show about sharing. No keys.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub status: Status,
+    /// The switch: on also while it's paused, or still starting.
+    pub on: bool,
+    pub job: Option<FriendsJob>,
+    pub reach: Option<Reach>,
+    pub endpoint_id: Option<String>,
+    pub relay: Option<String>,
+    /// There's a pairing code to copy.
+    pub has_code: bool,
+    pub power: PowerState,
+    pub has_battery: bool,
+    pub battery_percent: Option<u32>,
+    /// "Keep the lid open…", shown once, the first time sharing is turned on on a MacBook.
+    pub lid_notice: bool,
+    /// Settings changed during a job: applied (engine restart) once the job ends.
+    pub settings_pending: bool,
+    /// A problem that didn't stop the engine, e.g. Stop job failing.
+    pub notice: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Sharing(Arc<Inner>);
+
+pub struct Parts {
+    pub helpers: Helpers,
+    pub keys: Arc<dyn Secrets>,
+    pub settings: Settings,
+    pub memory_gb: f64,
+    pub client: Arc<dyn EngineClient>,
+    pub power: Arc<dyn PowerSource>,
+    pub sleep: Arc<dyn SleepBlocker>,
+    /// How long "Connecting…" lasts before it's called no internet: changing networks takes a moment.
+    pub offline_after: Duration,
+    pub changed: Changed,
+}
+
+struct Inner {
+    parts: Parts,
+    state: Mutex<State>,
+    /// Switching, restarts and new keys run one after another, never interleaved.
+    transitions: Sender<Transition>,
+}
+
+enum Transition {
+    Launch,
+    Shutdown,
+    /// Applies changed settings, if the engine is up.
+    Restart,
+    NewKey,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Engine {
+    Off,
+    Starting,
+    Running,
+    Error(String),
+}
+
+struct State {
+    engine: Engine,
+    /// The running engine's process.
+    pid: Option<u32>,
+    /// Bumped on every start and stop, so lines from an engine we've let go of are ignored.
+    generation: u64,
+    port: Option<u16>,
+    key: Option<String>,
+    /// The settings the running engine got, to tell whether a change needs a restart.
+    launched_with: Option<Vec<String>>,
+    job: Option<FriendsJob>,
+    power: PowerState,
+    battery_percent: Option<u32>,
+    /// The job a battery stop was sent for, so it's sent once per unplug or low battery.
+    battery_stop_sent: Option<String>,
+    reach: Option<Reach>,
+    /// Bumped when we get online or stop, so an old timer can't say we're offline.
+    reach_timer: u64,
+    endpoint_id: Option<String>,
+    relay: Option<String>,
+    lid_notice: bool,
+    settings_pending: bool,
+    notice: Option<String>,
+}
+
+impl State {
+    fn forget_engine(&mut self, engine: Engine) {
+        self.engine = engine;
+        self.pid = None;
+        self.launched_with = None;
+        self.job = None;
+        self.port = None;
+        self.forget_network();
+    }
+
+    fn forget_network(&mut self) {
+        self.reach_timer += 1;
+        self.reach = None;
+        self.endpoint_id = None;
+        self.relay = None;
+    }
+}
+
+impl Sharing {
+    pub fn new(parts: Parts) -> Self {
+        let (transitions, queue) = mpsc::channel();
+        let state = Mutex::new(State {
+            engine: Engine::Off,
+            pid: None,
+            generation: 0,
+            port: None,
+            key: None,
+            launched_with: None,
+            job: None,
+            power: parts.power.state(),
+            battery_percent: parts.power.battery_percent(),
+            battery_stop_sent: None,
+            reach: None,
+            reach_timer: 0,
+            endpoint_id: None,
+            relay: None,
+            lid_notice: false,
+            settings_pending: false,
+            notice: None,
+        });
+        let sharing = Self(Arc::new(Inner { parts, state, transitions }));
+        let weak = Arc::downgrade(&sharing.0);
+        thread::spawn(move || {
+            for transition in queue {
+                let Some(inner) = weak.upgrade() else { return };
+                Self(inner).perform(transition);
+            }
+        });
+        let weak = Arc::downgrade(&sharing.0);
+        sharing.0.parts.power.watch(Box::new(move || {
+            if let Some(inner) = weak.upgrade() {
+                Self(inner).power_changed();
+            }
+        }));
+        sharing
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.state.locked()
+    }
+
+    /// Changes the state, keeps the Mac awake for exactly a job's life, and tells the interface.
+    fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+        let result = {
+            let mut state = self.state();
+            let result = change(&mut state);
+            // With the lock held, so two changes can't apply theirs in the wrong order.
+            if state.job.is_some() {
+                self.0.parts.sleep.begin()
+            } else {
+                self.0.parts.sleep.end()
+            }
+            result
+        };
+        (self.0.parts.changed)();
+        result
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let state = self.state();
+        Snapshot {
+            status: match &state.engine {
+                Engine::Off => Status::Off,
+                Engine::Starting => Status::Starting,
+                Engine::Error(message) => Status::Error(message.clone()),
+                Engine::Running if state.job.is_some() => Status::Training,
+                Engine::Running if self.paused_for_battery(&state) => Status::Paused,
+                Engine::Running if self.charge(&state) < START_FROM_PERCENT => Status::LowBattery,
+                Engine::Running => Status::Available,
+            },
+            on: matches!(state.engine, Engine::Starting | Engine::Running),
+            job: state.job.clone(),
+            reach: state.reach,
+            endpoint_id: state.endpoint_id.clone(),
+            relay: state.relay.clone(),
+            has_code: state.port.is_some() && state.endpoint_id.is_some(),
+            power: state.power,
+            has_battery: self.0.parts.power.has_battery(),
+            battery_percent: state.battery_percent,
+            lid_notice: state.lid_notice,
+            settings_pending: state.settings_pending,
+            notice: state.notice.clone(),
+        }
+    }
+
+    /// Only while the engine is up. It works from any network until **New key…**.
+    pub fn pairing_code(&self) -> Option<PairingCode> {
+        let state = self.state();
+        state.port?;
+        Some(PairingCode { endpoint_id: state.endpoint_id.clone()?, key: state.key.clone()? })
+    }
+
+    pub fn set_on(&self, on: bool) {
+        let Parts { power, settings, .. } = &self.0.parts;
+        if on && power.has_battery() && !settings.get().lid_notice_shown {
+            self.change(|s| s.lid_notice = true);
+        }
+        self.enqueue(if on { Transition::Launch } else { Transition::Shutdown });
+    }
+
+    /// Changes the key; a running engine restarts with it, and renters must pair again.
+    pub fn new_key(&self) {
+        self.enqueue(Transition::NewKey);
+    }
+
+    pub fn dismiss_lid_notice(&self) {
+        self.0.parts.settings.update(|s| s.lid_notice_shown = true);
+        self.change(|s| s.lid_notice = false);
+    }
+
+    /// Call after changing the limits: they reach the engine only as flags at start, so an idle
+    /// engine restarts now, and a busy one once its job ends.
+    pub fn apply_settings(&self) {
+        let wanted = self.engine_args();
+        let restart = self.change(|s| {
+            // Off (the next start reads them), or nothing changed.
+            let changed = s.launched_with.as_ref().is_some_and(|args| *args != wanted);
+            s.settings_pending = changed && s.job.is_some();
+            changed && s.job.is_none()
+        });
+        if restart {
+            self.enqueue(Transition::Restart);
+        }
+    }
+
+    /// Ends the renter's session; they see an error. The engine keeps running. Returns when it's over.
+    pub fn stop_job(&self) {
+        let job = self.state().job.clone();
+        if let Some(job) = job {
+            self.end_session(&job.session_id, StopReason::StoppedByHost);
+        }
+    }
+
+    fn enqueue(&self, transition: Transition) {
+        let _ = self.0.transitions.send(transition);
+    }
+
+    fn perform(&self, transition: Transition) {
+        let is_up = || self.state().pid.is_some();
+        match transition {
+            Transition::Launch => self.launch(),
+            Transition::Shutdown => self.shutdown(),
+            Transition::Restart => {
+                if is_up() {
+                    self.shutdown();
+                    self.launch();
+                }
+            }
+            Transition::NewKey => {
+                let was_up = is_up();
+                self.shutdown();
+                if let Err(e) = self.0.parts.keys.set(KEY_ACCOUNT, &keyfile::generate()) {
+                    let why = format!("Couldn't save the new key in the Keychain: {e}");
+                    self.change(|s| s.engine = Engine::Error(why));
+                } else if was_up {
+                    self.launch();
+                }
+            }
+        }
+    }
+
+    // Power
+
+    fn paused_for_battery(&self, state: &State) -> bool {
+        state.power == PowerState::Battery && self.0.parts.settings.get().only_on_power
+    }
+
+    /// The charge that matters while taking jobs on battery; 100 on power, or on a Mac without one.
+    fn charge(&self, state: &State) -> u32 {
+        let on_battery = state.power == PowerState::Battery && !self.0.parts.settings.get().only_on_power;
+        state.battery_percent.filter(|_| on_battery).unwrap_or(100)
+    }
+
+    fn power_changed(&self) {
+        let power = &self.0.parts.power;
+        // Unplugged, or down to 30%, mid-job: the engine finishes the current step, then the
+        // session ends. Once while it lasts, however many notifications follow; plugging in and
+        // out again sends it again (in case the first one failed).
+        let stop = self.change(|s| {
+            s.power = power.state();
+            s.battery_percent = power.battery_percent();
+            let session = s.job.as_ref()?.session_id.clone();
+            let reason = if self.paused_for_battery(s) {
+                StopReason::OnBattery
+            } else if self.charge(s) <= STOP_AT_PERCENT {
+                StopReason::LowBattery
+            } else {
+                s.battery_stop_sent = None;
+                return None;
+            };
+            if s.battery_stop_sent.as_ref() == Some(&session) {
+                return None;
+            }
+            s.battery_stop_sent = Some(session.clone());
+            Some((session, reason))
+        });
+        if let Some((session, reason)) = stop {
+            let sharing = self.clone();
+            thread::spawn(move || sharing.end_session(&session, reason));
+        }
+    }
+
+    // The engine
+
+    /// The memory a job may use, in GB.
+    pub fn memory_cap_gb(&self) -> f64 {
+        let percent = f64::from(self.0.parts.settings.get().memory_cap_percent());
+        (self.0.parts.memory_gb * percent / 100.0 * 10.0).round() / 10.0
+    }
+
+    fn engine_args(&self) -> Vec<String> {
+        let mut args = args!["--port", PORT, "--max-model-gb", format!("{:.1}", self.memory_cap_gb())];
+        if self.0.parts.settings.get().only_on_power {
+            args.push("--only-on-power".into());
+        }
+        args
+    }
+
+    fn load_or_create(&self, account: &str) -> Result<String, SecretError> {
+        let keys = &self.0.parts.keys;
+        if let Some(secret) = keys.get(account)?.filter(|s| !s.is_empty()) {
+            return Ok(secret);
+        }
+        let secret = keyfile::generate();
+        keys.set(account, &secret)?;
+        Ok(secret)
+    }
+
+    fn launch(&self) {
+        if self.state().pid.is_some() {
+            return;
+        }
+        let helpers = &self.0.parts.helpers;
+        let generation = self.change(|s| {
+            s.generation += 1;
+            s.forget_engine(Engine::Starting);
+            s.notice = None;
+            s.settings_pending = false;
+            s.generation
+        });
+        let secret = |account| self.load_or_create(account).map_err(|e| e.to_string());
+        let file = |secret: &str| keyfile::write(secret, &helpers.run_dir).map_err(|e| e.to_string());
+        let prepared = (|| {
+            let (key, identity) = (secret(KEY_ACCOUNT)?, secret(IDENTITY_ACCOUNT)?);
+            Ok::<_, String>((file(&key)?, file(&identity)?, key))
+        })();
+        let (key_file, identity_file, key) = match prepared {
+            Ok(files) => files,
+            Err(e) => {
+                let why = format!("Couldn't prepare the host key: {e}");
+                return self.change(|s| s.engine = Engine::Error(why));
+            }
+        };
+        let limits = self.engine_args();
+        let mut args = args!["--key-file", key_file.display(), "--identity-file", identity_file.display()];
+        args.extend(limits.clone());
+        let mut command = (helpers.command)("postlab.engine", args);
+        command.delete_after_exit.extend([key_file, identity_file]);
+        let mut child = match helpers.runner.start(command) {
+            Ok(child) => child,
+            Err(e) => return self.engine_ended(generation, Err(e)),
+        };
+        self.change(|s| {
+            s.pid = Some(child.pid);
+            s.key = Some(key);
+            s.launched_with = Some(limits);
+        });
+        let sharing = self.clone();
+        thread::spawn(move || {
+            for event in child.by_ref().filter_map(|line| EngineEvent::parse(&line)) {
+                sharing.apply(generation, event);
+            }
+            sharing.engine_ended(generation, child.finish());
+        });
+    }
+
+    /// Ends any session, then stops the engine and waits for it to exit (it holds the port).
+    fn shutdown(&self) {
+        let runner = &self.0.parts.helpers.runner;
+        let (pid, job) = {
+            let state = self.state();
+            (state.pid, state.job.clone())
+        };
+        if let (Some(_), Some(job)) = (pid, job) {
+            self.end_session(&job.session_id, StopReason::StoppedByHost);
+        }
+        self.state().generation += 1; // what it still says no longer counts
+        if let Some(pid) = pid {
+            runner.stop(pid, None);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while runner.pids().contains(&pid) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.change(|s| s.forget_engine(Engine::Off));
+    }
+
+    fn end_session(&self, session: &str, reason: StopReason) {
+        let (port, key) = {
+            let state = self.state();
+            (state.port, state.key.clone())
+        };
+        let (Some(port), Some(key)) = (port, key) else { return };
+        if let Err(e) = self.0.parts.client.delete_session(session, &key, port, reason) {
+            self.change(|s| s.notice = Some(format!("Couldn't stop the job: {e}")));
+        }
+    }
+
+    fn engine_ended(&self, generation: u64, result: Result<(), ProcessFailure>) {
+        let why = match result {
+            Ok(()) => "The engine stopped unexpectedly.".into(),
+            Err(e @ ProcessFailure::LaunchFailed(_)) => format!("The engine couldn't start: {}", e.reason()),
+            // The full stderr is in the engine's log file; its last line says what went wrong.
+            Err(ProcessFailure::Exited { code, ref stderr_tail }) if stderr_tail.trim().is_empty() => {
+                format!("The engine stopped (exit code {code}).")
+            }
+            Err(ref e @ ProcessFailure::Exited { code, .. }) => {
+                let last: String = e.reason().chars().take(200).collect();
+                format!("The engine stopped (exit code {code}): {last}")
+            }
+        };
+        self.change(|s| {
+            if s.generation == generation {
+                s.forget_engine(Engine::Error(why));
+            }
+        });
+    }
+
+    fn apply(&self, generation: u64, event: EngineEvent) {
+        let restart = self.change(|s| {
+            if s.generation != generation {
+                return false;
+            }
+            match event {
+                EngineEvent::Ready { port } => {
+                    s.port = Some(port);
+                    s.engine = Engine::Running;
+                    self.set_online(s, false); // until the engine says otherwise
+                }
+                EngineEvent::Network { endpoint_id, online, relay } => {
+                    s.endpoint_id = Some(endpoint_id);
+                    s.relay = relay;
+                    self.set_online(s, online);
+                }
+                EngineEvent::SessionStarted { session, base_model } => {
+                    s.job = Some(FriendsJob::new(&session, &base_model));
+                    s.notice = None;
+                }
+                EngineEvent::TrainStep { session, step, tokens, loss, memory_gb } => {
+                    let same = s.job.take().filter(|job| job.session_id == session);
+                    let job = same.unwrap_or_else(|| FriendsJob::new(&session, ""));
+                    s.job = Some(FriendsJob { step, tokens, loss, memory_gb, last_activity: now(), ..job });
+                }
+                EngineEvent::SessionEnded { session } => {
+                    if s.job.as_ref().is_some_and(|job| job.session_id == session) {
+                        s.job = None;
+                        s.notice = None; // a "Couldn't stop the job" is moot once it's gone
+                        return std::mem::take(&mut s.settings_pending);
+                    }
+                }
+            }
+            false
+        });
+        if restart {
+            self.enqueue(Transition::Restart);
+        }
+    }
+
+    fn set_online(&self, state: &mut State, online: bool) {
+        if online {
+            state.reach_timer += 1;
+            state.reach = Some(Reach::Reachable);
+            return;
+        }
+        if matches!(state.reach, Some(Reach::Offline | Reach::Connecting)) {
+            return; // the timer is already running, or has run out
+        }
+        state.reach = Some(Reach::Connecting);
+        state.reach_timer += 1;
+        let (weak, timer) = (Arc::downgrade(&self.0), state.reach_timer);
+        let wait = self.0.parts.offline_after;
+        thread::spawn(move || {
+            thread::sleep(wait);
+            let Some(inner) = weak.upgrade() else { return };
+            Self(inner).change(|s| {
+                if s.reach_timer == timer {
+                    s.reach = Some(Reach::Offline);
+                }
+            });
+        });
+    }
+}

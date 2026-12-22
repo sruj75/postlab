@@ -19,7 +19,7 @@
 ### D5: Jobs, Try it, Finish
 - [x] RentJobs and TryIt tests ported
 ### D6: Sharing
-- [ ] Host, Power and Window tests ported; IOKit power and sleep
+- [x] Host, Power and Window tests ported; IOKit power and sleep
 ### D7: Setup, Self-test, carry over
 - [ ] RuntimeSetup, SelfTest and Checklist tests ported; settings and hosts read once from the old preferences
 

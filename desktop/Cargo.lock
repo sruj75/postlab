@@ -2769,6 +2769,7 @@ dependencies = [
 name = "postlab-core"
 version = "0.0.0"
 dependencies = [
+ "core-foundation",
  "getrandom 0.4.4",
  "keyring",
  "libc",

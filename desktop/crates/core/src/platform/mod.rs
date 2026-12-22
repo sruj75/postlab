@@ -6,7 +6,9 @@ use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::*;
+mod macos_power;
+#[cfg(target_os = "macos")]
+pub use {macos::*, macos_power::*};
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]

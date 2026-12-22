@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
 
 use super::Dirs;
+use crate::power::{PowerSource, PowerState, SleepBlocker};
 
 pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -34,4 +35,40 @@ pub fn create_private_file(_path: &Path) -> io::Result<File> {
 
 pub fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+pub fn chip() -> String {
+    "This computer".into()
+}
+
+pub fn memory_gb() -> f64 {
+    0.0
+}
+
+pub struct SystemPower;
+
+impl PowerSource for SystemPower {
+    fn state(&self) -> PowerState {
+        PowerState::Ac
+    }
+    fn has_battery(&self) -> bool {
+        false
+    }
+    fn battery_percent(&self) -> Option<u32> {
+        None
+    }
+    fn watch(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
+}
+
+pub struct SystemSleep;
+
+impl SystemSleep {
+    pub fn new(_name: &str) -> Self {
+        Self
+    }
+}
+
+impl SleepBlocker for SystemSleep {
+    fn begin(&self) {}
+    fn end(&self) {}
 }

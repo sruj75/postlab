@@ -68,3 +68,12 @@ open to the network.
 | 6 No "Tailscale", "LAN" or `--bind-lan` left | ✅ 2026-12-22, `grep` over app, python and scripts |
 | Direct or relay? Local network answer? | |
 | V1's open checks: Finish, unplug, opening the `.dmg` | |
+
+### First run, 2026-12-23 (a check build of 0.4 on the renter's Mac)
+
+Read from the job's own files afterwards; nobody noted the networks or whether it said Direct, so it closes
+none of the rows above. Host: a friend's Mac, Apple M1 Pro, 16 GB.
+
+- Pairing and a Standard job, 100 steps: loss 4.62 → 0.17 in 78 s, no errors, 10 checkpoints.
+- The adapter (65 MB) arrived within 6 s of the last step, and Try it was opened.
+- **Finish** wasn't pressed. Not tried either: a network drop, changing networks, unplugging, a new key.

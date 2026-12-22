@@ -17,7 +17,7 @@
 ### D4: Hosts and the link
 - [x] RentHosts and Link tests ported, including hosts saved by 0.2.1 and 0.3
 ### D5: Jobs, Try it, Finish
-- [ ] RentJobs and TryIt tests ported
+- [x] RentJobs and TryIt tests ported
 ### D6: Sharing
 - [ ] Host, Power and Window tests ported; IOKit power and sleep
 ### D7: Setup, Self-test, carry over

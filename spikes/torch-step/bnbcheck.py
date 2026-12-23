@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 torch.manual_seed(0)
 out = {"torch": torch.__version__, "bitsandbytes": bnb.__version__}
-rel = lambda a, b: ((a - b).norm() / b.norm()).item()  # noqa: E731
+rel = lambda a, b: ((a - b).norm() / b.norm()).item()
 
 for double in (False, True):
     for dtype in (torch.float32, torch.float16, torch.bfloat16):

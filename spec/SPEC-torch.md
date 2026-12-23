@@ -25,8 +25,9 @@ The spike ([results](../spikes/torch-step/RESULTS.md)) shows 4-bit training work
 7. **Training maths:** rank and scale 20 stay (`lora_alpha` = rank × 20). 4-bit layers compute in
    float16 on Macs, LoRA weights are float32, and AdamW uses bias correction. Loss curves will
    fall faster than in 0.4 at the same learning rate.
-8. **Metal kernels are native code from the Hugging Face Hub.** The version is pinned and fetched
-   during setup, not in the middle of a job.
+8. **Metal kernels are native code from the Hugging Face Hub.** The engine pins the exact
+   commit and fetches it (1 MB) with the model, before a job starts. If it can't, or before macOS 26, it
+   trains without them: the same results, up to 1.6 times slower.
 
 ## What changes
 

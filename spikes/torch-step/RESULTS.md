@@ -30,10 +30,16 @@ processes each using a full core, so read the times as a comparison, not as abso
   Correction is the standard algorithm.
 - **Adapters are the same size:** the same number of trainable parameters.
 
+- **Without the Metal kernels** (as on macOS 15; simulated on macOS 26) the losses are identical. A
+  step takes 0.80 s instead of 0.76 on 0.5B, and 3.2 s instead of 2.0 on 1.5B. Answers come 2 to 4
+  times slower.
+- **In the engine itself** (50 steps, the slow tests): PyTorch 45 s of training, loss 4.54 → 0.83; MLX
+  with its cache capped 42 s, 4.62 → 1.02.
+
 ## Not tested
 
 - 7B: needs the friend's 16 GB Mac.
-- macOS 15: bitsandbytes' Metal kernels need macOS 26; older versions use a slower fallback.
+- A real macOS 15 Mac.
 - Windows and Linux.
 
 Reproduce: the commands are at the top of `job.py` and `bnbcheck.py`. Add `--mlx-cache-mb 256`,

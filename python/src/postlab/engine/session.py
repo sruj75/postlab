@@ -7,6 +7,7 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 from __future__ import annotations
 
 import os
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ def load_model(base_model: str) -> tuple[nn.Module, Any]:
     # first time they read, and the job hangs forever (seen once, 2026-12-24).
     os.environ["HF_DEACTIVATE_ASYNC_LOAD"] = "1"
     where = device.pick()
+    if (why := device.prepare_4bit()) is not None:
+        print(f"Training without the fast Metal kernels: {why}", file=sys.stderr, flush=True)
     config = AutoConfig.from_pretrained(path, trust_remote_code=False)
     dtype = torch.bfloat16
     if where.type == "mps":  # the files ask for bfloat16, which is 1.4 times slower on an M2

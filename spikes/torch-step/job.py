@@ -64,6 +64,10 @@ class Torch:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.t = torch
+        if a.no_metal_kernels:
+            import bitsandbytes.backends.mps.ops as mps_ops
+
+            mps_ops._kernel_load_failed = True  # what bitsandbytes does before macOS 26
         torch.manual_seed(0)
         self.tok = AutoTokenizer.from_pretrained(model)
         m = AutoModelForCausalLM.from_pretrained(model, device_map={"": "mps"}, dtype=torch.float16)
@@ -99,7 +103,7 @@ class Torch:
     def step(self, batch, p):
         t = self.t
         n = max(d.model_input.length for d in batch)
-        pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]  # noqa: E731
+        pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]
         ids = t.tensor(pad([d.model_input.to_ints() for d in batch], 0), device="mps")
         tgt = t.tensor(
             pad([d.loss_fn_inputs["target_tokens"].data for d in batch], 0), device="mps"
@@ -153,6 +157,7 @@ ap.add_argument("--batch-size", type=int, default=4)
 ap.add_argument("--mlx-cache-mb", type=int, help="cap MLX's buffer cache (the engine doesn't)")
 ap.add_argument("--mlx-bias-correction", action="store_true", help="AdamW as PyTorch does it")
 ap.add_argument("--torch-fp16", action="store_true", help="4-bit layers compute in float16")
+ap.add_argument("--no-metal-kernels", action="store_true", help="as on macOS 15")
 a = ap.parse_args()
 
 t0 = time.perf_counter()

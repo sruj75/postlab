@@ -3,24 +3,27 @@
 Plan: [plan-torch.md](plan-torch.md)
 
 ### P1: Engine cut-over
-- [ ] Every fast Python test passes on PyTorch; no `mlx` import or dependency is left
-- [ ] Accumulated gradients equal one combined batch; adapter-off sampling equals the base model
-- [ ] A saved adapter loads in stock `peft` and gives the same tokens; so does resuming after a restart
+- [x] Every fast Python test passes on PyTorch; no `mlx` import or dependency is left
+- [x] Accumulated gradients equal one combined batch; adapter-off sampling equals the base model
+- [x] A saved adapter loads in stock `peft` and gives the same tokens; so does resuming after a restart
 ### P2: The real model
-- [ ] The slow tests pass on the 4-bit Qwen 0.5B
-- [ ] 50 pirate steps end at a loss no worse than MLX's, in at most twice its step time
+- [x] The slow tests pass on the 4-bit Qwen 0.5B
+- [x] 50 pirate steps end at a loss no worse than MLX's, in at most twice its step time (0.83 against 1.02, 45 s
+  against 42 s)
 ### P3: Metal kernels
-- [ ] The kernels' exact commit is pinned, and they are fetched before a job needs them
-- [ ] The macOS 15 fallback is measured: supported, or the minimum becomes macOS 26
+- [x] The kernels' exact commit is pinned, and they are fetched before a job needs them
+- [x] The macOS 15 fallback is measured, simulated on macOS 26: same results, up to 1.6 times slower
+- [ ] A job on a real macOS 15 Mac
 
 ### Checkpoint A
-- [ ] SPEC-engine, SPEC-sdk and SPEC-recipes match the code
+- [x] SPEC-engine, SPEC-sdk and SPEC-recipes match the code
 
 ### P4: Desktop app
-- [ ] Models, setup text, download size, version line and file names; Rust and UI tests pass
-- [ ] A 0.4 host or app on the other side gets a message that says to update
+- [x] Models, setup text, download size, version line and file names; Rust and UI tests pass
+- [x] A 0.4 host or app on the other side gets a message that says to update
 ### P5: Build
-- [ ] `build-app.sh` builds it; a fresh install and the Self-test pass
+- [x] A fresh, hash-checked install imports the engine; the Rust core pairs, trains and finishes against it
+- [ ] `build-app.sh` builds it, and the Self-test passes in the app
 
 ### P6: The gate (with the friend)
 - [ ] 7B in 4-bit trains on the 16 GB Mac

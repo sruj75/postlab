@@ -103,7 +103,7 @@ class Torch:
     def step(self, batch, p):
         t = self.t
         n = max(d.model_input.length for d in batch)
-        pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]
+        pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]  # noqa: E731
         ids = t.tensor(pad([d.model_input.to_ints() for d in batch], 0), device="mps")
         tgt = t.tensor(
             pad([d.loss_fn_inputs["target_tokens"].data for d in batch], 0), device="mps"

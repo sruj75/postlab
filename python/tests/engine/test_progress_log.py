@@ -10,7 +10,7 @@ from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 # 2 examples: inputs of 3 + 5 tokens (datum shifts by one), of which 3 + 4 are weighted.
 FB = {
     "data": [

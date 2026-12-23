@@ -3,18 +3,17 @@
 import json
 from pathlib import Path
 
-import mlx.core as mx
 import pytest
 from fastapi.testclient import TestClient
 
-from postlab.engine.app import CACHE_LIMIT_BYTES, create_app
+from postlab.engine.app import create_app
 
 from .conftest import tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
 WIRE = Path(__file__).resolve().parents[3] / "spec" / "fixtures" / "wire"
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 
 
 @pytest.fixture
@@ -100,13 +99,3 @@ def test_forward_adds_no_gradients(client):
     assert client.app.state.engine.session.grads is None
     r = client.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)
     assert r.status_code == 422  # nothing to step on
-
-
-def test_mlx_keeps_little_spare_memory(tmp_path):
-    """Without a limit MLX holds on to every freed buffer, and an 8 GB Mac starts swapping."""
-    before = mx.set_cache_limit(2**33)
-    try:
-        create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
-        assert mx.set_cache_limit(2**33) == CACHE_LIMIT_BYTES <= 2**28
-    finally:
-        mx.set_cache_limit(before)

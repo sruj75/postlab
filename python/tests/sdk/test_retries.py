@@ -7,7 +7,6 @@ import time
 
 import httpx
 import pytest
-from mlx.utils import tree_flatten
 
 import postlab
 from postlab import _client, types
@@ -16,7 +15,7 @@ from postlab.engine.app import create_app
 from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum, tiny_factory
 
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 BATCH = [datum([1, 5, 9, 13, 17], 2)]
 
 
@@ -92,10 +91,6 @@ class Flaky:
         return await self.app(scope, receive, send)
 
 
-def flat(tree):
-    return dict(tree_flatten(tree))
-
-
 def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
     app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s")
     with serve_engine(app=app) as url:
@@ -110,15 +105,16 @@ def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
 
         loss = tc_proxy.forward_backward(BATCH, "cross_entropy").result()
         assert proxy.connections == 3
-        once = flat(engine.session.grads)
+        once = engine.session.grads
         reference = engine.session.forward_backward(BATCH)  # what one call adds
         assert reference.metrics == loss.metrics
-        doubled = flat(engine.session.grads)
-        assert all((doubled[k] == 2 * v).all().item() for k, v in once.items())
+        doubled = engine.session.grads
+        assert all((b == 2 * a).all() for a, b in zip(once, doubled, strict=True))
 
         proxy.drops, proxy.connections = 5, 3  # drop the next 2 connections again
         tc_proxy.optim_step(types.AdamParams(learning_rate=1e-2)).result()
-        assert engine.session.optimizer.state["step"].item() == 1
+        steps = {s["step"].item() for s in engine.session.optimizer.state.values()}
+        assert steps == {1}
 
 
 def test_5xx_is_retried_with_the_same_key(tmp_path):

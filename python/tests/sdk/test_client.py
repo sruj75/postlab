@@ -12,7 +12,7 @@ from postlab import types
 from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum
 
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 
 
 def batch():
@@ -91,10 +91,11 @@ def test_key_never_in_repr(engine_url):
     assert KEY not in repr(postlab.ServiceClient(base_url=engine_url, api_key=KEY))
 
 
-def test_sdk_does_not_import_mlx():
+def test_sdk_does_not_import_the_engine_or_pytorch():
     code = (
         "import sys, postlab; postlab.ServiceClient; "
-        "bad = [m for m in sys.modules if m.split('.')[0] in ('mlx', 'mlx_lm')]; "
+        "engine = ('torch', 'peft', 'postlab.engine'); "
+        "bad = [m for m in sys.modules if (m + '.').startswith(tuple(e + '.' for e in engine))]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-I", "-c", code], check=True)

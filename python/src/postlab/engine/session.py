@@ -6,69 +6,90 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import mlx.core as mx
-import mlx.nn as nn
-import mlx.optimizers as optim
-from mlx.utils import tree_flatten, tree_map, tree_unflatten
-from mlx_lm.tuner.utils import linear_to_lora_layers
+import torch
+import torch.nn.functional as F
+from peft import LoraConfig, PeftModel, get_peft_model
+from torch import Tensor, nn
 
 from postlab import types
+from postlab.engine import device
 from postlab.engine.errors import APIError
 
-LORA_SCALE = 20.0  # mlx-lm default; Tinker exposes no alpha/scale
+LORA_SCALE = (
+    20  # as before PyTorch; Tinker exposes no alpha/scale. PEFT's lora_alpha = scale × rank
+)
 LORA_DROPOUT = 0.0
 MAX_SEQ_LEN = 2048
+# What a model needs from its repository. Weights only as safetensors, and never any code.
+MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.jinja", "tokenizer.model"]
 
 ModelFactory = Callable[[str], tuple[nn.Module, Any]]  # base_model -> (model, tokenizer)
 
 
-def load_mlx_model(base_model: str) -> tuple[nn.Module, Any]:
+def load_model(base_model: str) -> tuple[nn.Module, Any]:
     """Download (Hugging Face cache) and load. Loads from the snapshot's absolute path, so a
     folder that happens to be named like the model in the working directory is never used."""
     from huggingface_hub import snapshot_download
-    from mlx_lm import load
-    from mlx_lm.utils import DEFAULT_ALLOW_PATTERNS
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    return load(snapshot_download(base_model, allow_patterns=DEFAULT_ALLOW_PATTERNS))
+    path = snapshot_download(base_model, allow_patterns=MODEL_FILES)
+    # One thread reads the weights. With several, two can deadlock inside safetensors 0.8.0 the
+    # first time they read, and the job hangs forever (seen once, 2026-12-24).
+    os.environ["HF_DEACTIVATE_ASYNC_LOAD"] = "1"
+    where = device.pick()
+    config = AutoConfig.from_pretrained(path, trust_remote_code=False)
+    dtype = torch.bfloat16
+    if where.type == "mps":  # the files ask for bfloat16, which is 1.4 times slower on an M2
+        dtype = torch.float16
+        config.quantization_config["bnb_4bit_compute_dtype"] = "float16"
+    model = AutoModelForCausalLM.from_pretrained(
+        path,
+        config=config,
+        dtype=dtype,
+        device_map={"": where},
+        use_safetensors=True,
+        trust_remote_code=False,
+    )
+    return model, AutoTokenizer.from_pretrained(path, trust_remote_code=False)
 
 
-def cross_entropy_sum(
-    logits: mx.array, targets: mx.array, weights: mx.array
-) -> tuple[mx.array, mx.array]:
+def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple[Tensor, Tensor]:
     """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
-    logits = logits.astype(mx.float32)
-    logprobs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
-    target_logprobs = mx.take_along_axis(logprobs, targets[..., None], axis=-1).squeeze(-1)
-    return -(target_logprobs * weights).sum(), target_logprobs
+    nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
+    nll = nll.view_as(targets)
+    return (nll * weights).sum(), -nll.detach()
 
 
-def _lora_keys(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[str]:
-    """Linear layers inside each transformer block, split into attention and MLP by path."""
-    keys: set[str] = set()
-    for block in model.layers:
-        for path, module in block.named_modules():
-            if not isinstance(module, (nn.Linear, nn.QuantizedLinear)):
-                continue
+def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[str]:
+    """Names of the linear layers inside the transformer blocks, split into attention and MLP."""
+    names: set[str] = set()
+    for path, module in model.get_decoder().layers.named_modules():
+        if isinstance(module, nn.Linear):  # bitsandbytes' 4-bit layer is one too
             is_attn = "attn" in path or "attention" in path
             if (is_attn and train_attn) or (not is_attn and train_mlp):
-                keys.add(path)
-    return keys
+                names.add(path.rpartition(".")[2])
+    return names
 
 
 @dataclass
 class Batch:
-    inputs: mx.array
-    targets: mx.array
-    weights: mx.array
+    inputs: Tensor
+    targets: Tensor
+    weights: Tensor
     lengths: list[int]
 
 
-def make_batch(data: list[types.Datum], max_seq_len: int = MAX_SEQ_LEN) -> Batch:
+def make_batch(
+    data: list[types.Datum],
+    max_seq_len: int = MAX_SEQ_LEN,
+    where: torch.device | str = "cpu",
+) -> Batch:
     rows = []
     for i, d in enumerate(data):
         tokens = d.model_input.to_ints()
@@ -91,11 +112,12 @@ def make_batch(data: list[types.Datum], max_seq_len: int = MAX_SEQ_LEN) -> Batch
             raise APIError(413, "too_large", f"data[{i}] length {len(tokens)} > {max_seq_len}")
         rows.append((tokens, targets, weights))
     n = max(len(r[0]) for r in rows)
+    # Padding goes on the right: with a causal model, real tokens never see it.
     pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]  # noqa: E731
     return Batch(
-        inputs=mx.array(pad([r[0] for r in rows], 0)),
-        targets=mx.array(pad([r[1] for r in rows], 0)),
-        weights=mx.array(pad([r[2] for r in rows], 0.0)),
+        inputs=torch.tensor(pad([r[0] for r in rows], 0), device=where),
+        targets=torch.tensor(pad([r[1] for r in rows], 0), device=where),
+        weights=torch.tensor(pad([r[2] for r in rows], 0.0), dtype=torch.float32, device=where),
         lengths=[len(r[0]) for r in rows],
     )
 
@@ -104,13 +126,13 @@ def make_batch(data: list[types.Datum], max_seq_len: int = MAX_SEQ_LEN) -> Batch
 class Session:
     session_id: str
     base_model: str
-    model: nn.Module
+    model: PeftModel
     tokenizer: Any
     model_info: dict[str, Any]
     request: types.CreateSessionRequest
-    lora: dict[str, Any]
-    grads: dict | None = None
-    optimizer: optim.AdamW | None = None
+    params: dict[str, nn.Parameter]  # the LoRA weights, by their name in a PEFT adapter file
+    grads: list[Tensor] | None = None  # in the order of ``params``
+    optimizer: torch.optim.AdamW | None = None
     last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
     # Host-side progress (the `train_step` log line): counted here, logged by the app.
     steps_done: int = 0
@@ -124,124 +146,142 @@ class Session:
         cls, session_id: str, req: types.CreateSessionRequest, factory: ModelFactory
     ) -> Session:
         model, tokenizer = factory(req.base_model)
-        model.freeze()
         if req.seed is not None:
-            mx.random.seed(req.seed)
-        keys = _lora_keys(model, req.train_attn, req.train_mlp)
-        unembed = req.train_unembed and isinstance(
-            getattr(model, "lm_head", None), (nn.Linear, nn.QuantizedLinear)
-        )
+            torch.manual_seed(req.seed)
+        targets = _lora_targets(model, req.train_attn, req.train_mlp)
+        head = model.get_output_embeddings()
+        tied = head is None or head.weight is model.get_input_embeddings().weight
+        unembed = req.train_unembed and not tied
         if unembed:
-            keys.add("lm_head")  # top-level key: stock linear_to_lora_layers converts it too
-        lora = {"rank": req.rank, "scale": LORA_SCALE, "dropout": LORA_DROPOUT, "keys": keys}
-        if keys:
-            linear_to_lora_layers(model, num_layers=len(model.layers), config=lora)
-        trainable = sum(v.size for _, v in tree_flatten(model.trainable_parameters()))
-        if trainable == 0:
+            targets.add("lm_head")
+        if not targets:
             raise APIError(422, "invalid_request", "no layers selected for LoRA")
+        config = LoraConfig(
+            r=req.rank,
+            lora_alpha=LORA_SCALE * req.rank,
+            lora_dropout=LORA_DROPOUT,
+            target_modules=targets,
+            task_type="CAUSAL_LM",
+        )
+        # Freezes the base model. LoRA weights are float32 even when the model is float16.
+        model = get_peft_model(model, config)
+        params = {
+            name.replace(".default.", "."): p
+            for name, p in model.named_parameters()
+            if p.requires_grad
+        }
         info = {
             "base_model": req.base_model,
             "rank": req.rank,
-            "scale": LORA_SCALE,
+            "scale": float(LORA_SCALE),
             "dropout": LORA_DROPOUT,
             "train_attn": req.train_attn,
             "train_mlp": req.train_mlp,
             "unembed_lora": unembed,
-            "trainable_params": trainable,
+            "trainable_params": sum(p.numel() for p in params.values()),
         }
-        return cls(session_id, req.base_model, model, tokenizer, info, req, lora)
+        return cls(session_id, req.base_model, model, tokenizer, info, req, params)
 
     def adapter_config(self) -> dict[str, Any]:
-        """``adapter_config.json`` in mlx-lm's format, so ``mlx_lm.load(adapter_path=…)`` works."""
-        lora = {**self.lora, "keys": sorted(self.lora["keys"])}
+        """``adapter_config.json`` in PEFT's format, so ``PeftModel.from_pretrained`` loads it."""
+        config = self.model.peft_config["default"].to_dict()
+        config["target_modules"] = sorted(config["target_modules"])
+        return {**config, "base_model_name_or_path": self.base_model, "inference_mode": True}
+
+    def adapter_weights(self) -> dict[str, Tensor]:
+        return {name: p.detach() for name, p in self.params.items()}
+
+    def load_adapter_weights(self, weights: dict[str, Tensor]) -> None:
+        """Puts these tensors in place of the current ones, which are left as they were."""
+        expected = {k: p.shape for k, p in self.params.items()}
+        if {k: v.shape for k, v in weights.items()} != expected:
+            raise APIError(422, "invalid_request", "checkpoint does not match this model")
+        for name, p in self.params.items():
+            p.data = weights[name].to(p.device, p.dtype)
+
+    def _new_optimizer(self) -> torch.optim.AdamW:
+        return torch.optim.AdamW(self.params.values())  # hyperparameters come with optim_step
+
+    def optimizer_state(self) -> dict[str, Tensor] | None:
+        if self.optimizer is None:
+            return None
         return {
-            "fine_tune_type": "lora",
-            "model": self.base_model,
-            "num_layers": len(self.model.layers),
-            "lora_parameters": lora,
-            "postlab": {"create_request": self.request.model_dump(mode="json")},
+            f"{name}/{key}": value
+            for name, p in self.params.items()
+            for key, value in self.optimizer.state[p].items()
         }
 
-    def adapter_weights(self) -> dict[str, mx.array]:
-        return dict(tree_flatten(self.model.trainable_parameters()))
+    def load_optimizer_state(self, state: dict[str, Tensor]) -> None:
+        self.optimizer = self._new_optimizer()
+        for full, value in state.items():
+            name, _, key = full.rpartition("/")
+            p = self.params[name]
+            self.optimizer.state[p][key] = value if key == "step" else value.to(p.device)
 
-    def load_adapter_weights(self, weights: dict[str, mx.array]) -> None:
-        expected = {k: v.shape for k, v in self.adapter_weights().items()}
-        got = {k: v.shape for k, v in weights.items()}
-        if got != expected:
-            raise APIError(422, "invalid_request", "checkpoint does not match this model")
-        self.model.load_weights(list(weights.items()), strict=False)
-        mx.eval(self.model.trainable_parameters())
+    def _loss(self, batch: Batch) -> tuple[Tensor, Tensor]:
+        logits = self.model(input_ids=batch.inputs, use_cache=False).logits
+        return cross_entropy_sum(logits, batch.targets, batch.weights)
 
-    def optimizer_state(self) -> dict[str, mx.array] | None:
-        return dict(tree_flatten(self.optimizer.state)) if self.optimizer is not None else None
+    def _batch(self, data: list[types.Datum]) -> Batch:
+        self.last_used = time.monotonic()
+        return make_batch(data, where=self.model.device)
 
-    def load_optimizer_state(self, state: dict[str, mx.array]) -> None:
-        self.optimizer = optim.AdamW(learning_rate=0.0)  # hyperparameters come with optim_step
-        self.optimizer.state = tree_unflatten(list(state.items()))
-
-    def _loss(self, model: nn.Module, batch: Batch) -> tuple[mx.array, mx.array]:
-        return cross_entropy_sum(model(batch.inputs), batch.targets, batch.weights)
-
-    def _output(self, loss: mx.array, logprobs: mx.array, batch: Batch):
+    def _output(self, loss: float, logprobs: Tensor, batch: Batch) -> types.ForwardBackwardOutput:
+        rows = logprobs.cpu().numpy()
         outputs = [
-            {"logprobs": types.TensorData.from_numpy(_np(logprobs[i, :n]), dtype="float32")}
+            {"logprobs": types.TensorData.from_numpy(rows[i, :n], dtype="float32")}
             for i, n in enumerate(batch.lengths)
         ]
         return types.ForwardBackwardOutput(
             loss_fn_output_type="ArrayRecord",
             loss_fn_outputs=outputs,
-            metrics={"loss:sum": loss.item()},
+            metrics={"loss:sum": loss},
         )
 
     def forward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
         """Loss and logprobs only: no gradients, nothing in the session changes."""
-        self.last_used = time.monotonic()
-        batch = make_batch(data)
-        loss, logprobs = self._loss(self.model, batch)
-        mx.eval(loss, logprobs)
-        return self._output(loss, logprobs, batch)
+        batch = self._batch(data)
+        with torch.no_grad():
+            loss, logprobs = self._loss(batch)
+        return self._output(loss.item(), logprobs, batch)
 
     def forward_backward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
-        self.last_used = time.monotonic()
-        batch = make_batch(data)
-        (loss, logprobs), grads = nn.value_and_grad(self.model, self._loss)(self.model, batch)
+        batch = self._batch(data)
+        loss, logprobs = self._loss(batch)
+        # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
+        grads = torch.autograd.grad(loss, list(self.params.values()))
         if self.grads is None:
-            self.grads = grads
+            self.grads = list(grads)
         else:
-            self.grads = tree_map(lambda a, b: a + b, self.grads, grads)
-        mx.eval(loss, logprobs, self.grads)
+            self.grads = [a + b for a, b in zip(self.grads, grads, strict=True)]
+        value = loss.item()
         self.tokens_seen += sum(batch.lengths)
-        self._loss_sum += loss.item()
+        self._loss_sum += value
         self._weight_sum += batch.weights.sum().item()
-        return self._output(loss, logprobs, batch)
+        return self._output(value, logprobs, batch)
 
     def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
         self.last_used = time.monotonic()
         if self.grads is None:
             raise APIError(422, "invalid_request", "optim_step called with no gradients")
-        grads = self.grads
         metrics: dict[str, float] = {}
+        for p, grad in zip(self.params.values(), self.grads, strict=True):
+            p.grad = grad
         if params.grad_clip_norm > 0:
-            grads, norm = optim.clip_grad_norm(grads, params.grad_clip_norm)
+            norm = nn.utils.clip_grad_norm_(self.params.values(), params.grad_clip_norm)
             metrics["grad_norm"] = norm.item()
         if self.optimizer is None:
-            self.optimizer = optim.AdamW(learning_rate=params.learning_rate)
-        opt = self.optimizer
-        opt.learning_rate = params.learning_rate
-        opt.betas = [params.beta1, params.beta2]
-        opt.eps = params.eps
-        opt.weight_decay = params.weight_decay
-        opt.update(self.model, grads)
-        mx.eval(self.model.trainable_parameters(), opt.state)
+            self.optimizer = self._new_optimizer()
+        self.optimizer.param_groups[0].update(
+            lr=params.learning_rate,
+            betas=(params.beta1, params.beta2),
+            eps=params.eps,
+            weight_decay=params.weight_decay,
+        )
+        self.optimizer.step()
+        self.optimizer.zero_grad()
         self.grads = None
         self.steps_done += 1
         self.last_loss = self._loss_sum / self._weight_sum if self._weight_sum > 0 else None
         self._loss_sum = self._weight_sum = 0.0
         return types.OptimStepResponse(metrics=metrics or None)
-
-
-def _np(x: mx.array):
-    import numpy as np
-
-    return np.array(x.astype(mx.float32))

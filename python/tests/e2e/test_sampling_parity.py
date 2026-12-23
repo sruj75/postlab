@@ -1,17 +1,19 @@
-"""Real Qwen 0.5B 4-bit: the engine's /sample equals stock mlx-lm with the saved adapter."""
+"""Real Qwen 0.5B 4-bit: the engine's /sample equals stock PEFT and transformers with the saved
+adapter."""
 
 import pytest
 
 pytestmark = pytest.mark.slow
 
 
-def test_engine_sample_equals_stock_mlx_lm(tmp_path):
-    import mlx.core as mx
+def test_engine_sample_equals_stock_peft(tmp_path):
+    import torch
     from fastapi.testclient import TestClient
-    from mlx_lm import load, stream_generate
-    from mlx_lm.sample_utils import make_sampler
+    from peft import PeftModel
 
+    from postlab.engine import device
     from postlab.engine.app import create_app
+    from postlab.engine.session import load_model
     from postlab.recipes.sl_basic import DEFAULT_MODEL, _render, to_datum
 
     key = "e2e-key-0123456789"
@@ -24,7 +26,7 @@ def test_engine_sample_equals_stock_mlx_lm(tmp_path):
 
     body = {"base_model": DEFAULT_MODEL, "rank": 8, "seed": 0}
     sid = ok(c.post("/v1/sessions", json=body, headers=auth))["session_id"]
-    _, tokenizer = load(DEFAULT_MODEL)
+    tokenizer = c.app.state.engine.session.tokenizer
     chat = [
         {"role": "user", "content": "How do I boil an egg?"},
         {"role": "assistant", "content": "Arr matey, drop yer egg in the boilin' brine, savvy?"},
@@ -47,23 +49,23 @@ def test_engine_sample_equals_stock_mlx_lm(tmp_path):
     }
     seq = ok(c.post("/v1/sample", json=req, headers=auth))["sequences"][0]
     engine = seq["tokens"]
-    if seq["stop_reason"] == "stop":
-        assert engine[-1] in tokenizer.eos_token_ids
-        engine = engine[:-1]  # stream_generate drops the EOS token
 
-    mx.clear_cache()
-    before = mx.get_active_memory()
+    before = device.memory_bytes()
     base = dict(req, model_path=None, base_model=DEFAULT_MODEL)
     base_tokens = ok(c.post("/v1/sample", json=base, headers=auth))["sequences"][0]["tokens"]
-    mx.clear_cache()
-    grew_mb = (mx.get_active_memory() - before) / 2**20
+    grew_mb = (device.memory_bytes() - before) / 2**20
     assert grew_mb < 50, f"base sampling grew memory by {grew_mb:.0f} MB (model is ~280 MB)"
     assert base_tokens != seq["tokens"], "4 steps should change the greedy answer"
 
-    model, tok = load(DEFAULT_MODEL, adapter_path=str(tmp_path / sid / "sampler_weights" / "final"))
-    stock = [
-        r.token
-        for r in stream_generate(model, tok, prompt, max_tokens=32, sampler=make_sampler(0.0))
-        if r.finish_reason != "stop"
-    ]
+    model, tok = load_model(DEFAULT_MODEL)
+    model = PeftModel.from_pretrained(model, tmp_path / sid / "sampler_weights" / "final")
+    ids = torch.tensor([prompt], device=model.device)
+    out = model.generate(
+        input_ids=ids,
+        attention_mask=torch.ones_like(ids),
+        max_new_tokens=32,
+        do_sample=False,
+        repetition_penalty=1.0,  # Qwen's own config asks for 1.1; the engine applies none
+    )
+    stock = out[0, len(prompt) :].tolist()
     assert engine == stock, (tok.decode(engine), tok.decode(stock))

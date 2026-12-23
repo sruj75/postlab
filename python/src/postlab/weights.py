@@ -1,7 +1,7 @@
 """Download a checkpoint's LoRA adapter to this Mac, like the cookbook's ``weights.download``.
 
 The archive comes from another person's Mac, so it's treated as untrusted: it must hold
-exactly ``adapters.safetensors`` and ``adapter_config.json`` as plain files, and nothing is
+exactly ``adapter_model.safetensors`` and ``adapter_config.json`` as plain files, and nothing is
 written unless the whole archive passes.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from postlab._client import OnProgress, ServiceClient
 
-ADAPTER_FILES = frozenset({"adapters.safetensors", "adapter_config.json"})
+ADAPTER_FILES = frozenset({"adapter_model.safetensors", "adapter_config.json"})
 MAX_ADAPTER_BYTES = 4 * 2**30
 
 

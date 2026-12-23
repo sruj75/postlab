@@ -1,4 +1,4 @@
-"""Tinker-shaped clients over the engine's HTTP API (SPEC-sdk). Never imports MLX."""
+"""Tinker-shaped clients over the engine's HTTP API (SPEC-sdk). Never imports PyTorch."""
 
 from __future__ import annotations
 

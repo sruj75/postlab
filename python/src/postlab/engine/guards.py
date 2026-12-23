@@ -19,7 +19,7 @@ from postlab.engine.errors import APIError
 
 MEMORY_FACTOR = 1.5  # estimated peak memory = weights size × this
 DEFAULT_CAP_FRACTION = 0.75
-_MODEL = re.compile(r"mlx-community/([\w.-]+)", re.ASCII)
+_MODEL = re.compile(r"unsloth/([\w.-]+)-bnb-4bit", re.ASCII)
 _GIB = 2**30
 # Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. The app
 # stops a running job at 30%, so a new job doesn't start only to stop minutes later.
@@ -157,7 +157,7 @@ def check_model(base_model: str) -> None:
     m = _MODEL.fullmatch(base_model)
     if m is None or not m[1].strip("."):
         raise APIError(
-            422, "invalid_request", "base_model must be an mlx-community/<name> model in V1"
+            422, "invalid_request", "base_model must be an unsloth/<name>-bnb-4bit model"
         )
 
 
@@ -168,12 +168,11 @@ def weights_bytes(folder: Path) -> int:
 def hf_model_bytes(base_model: str) -> int | None:
     """Size of the model's weights: from the local Hugging Face cache, else from the Hub."""
     from huggingface_hub import HfApi, snapshot_download
-    from mlx_lm.utils import DEFAULT_ALLOW_PATTERNS
+
+    from postlab.engine.session import MODEL_FILES
 
     try:
-        path = snapshot_download(
-            base_model, local_files_only=True, allow_patterns=DEFAULT_ALLOW_PATTERNS
-        )
+        path = snapshot_download(base_model, local_files_only=True, allow_patterns=MODEL_FILES)
         return weights_bytes(Path(path)) or None
     except Exception:  # not cached yet: ask the Hub below
         pass

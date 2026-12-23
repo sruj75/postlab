@@ -13,7 +13,7 @@ from postlab.recipes import chat, close, pirate, sl_basic
 
 from .test_sl_basic import FakeTokenizer, write_key
 
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 
 
 def closed_port_url():

@@ -1,7 +1,7 @@
 """Try it: the base and fine-tuned models answer side by side (SPEC-recipes, Amendment A1).
 
     python -m postlab.recipes.chat --host URL --key-file KEY --sampler-path postlab://… \\
-        [--base-model mlx-community/…]
+        [--base-model unsloth/…]
 
 Reads one JSON request per stdin line, ``{"id", "messages", "max_tokens"=256,
 "temperature"=0.7}``, and writes one JSON line per request, ``{"id", "base", "finetuned"}``

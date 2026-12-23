@@ -1,7 +1,7 @@
 [project]
 name = "postlab"
 version = "0.4.0"
-description = "Tinker-style LoRA post-training on Apple Silicon Macs"
+description = "Tinker-style LoRA post-training on your friends' machines"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27,<1",
@@ -13,9 +13,14 @@ dependencies = [
 
 [project.optional-dependencies]
 engine = [
+    "accelerate>=1.16,<2",
+    "bitsandbytes==0.51.0",
     "fastapi>=0.115",
-    "mlx==0.33.0",
-    "mlx-lm==0.32.2",
+    "kernels==0.19.3",  # the Metal 4-bit kernels bitsandbytes uses on macOS 26
+    "peft==0.22.0",
+    "safetensors>=0.8",
+    "torch==2.16.0",
+    "transformers>=5.27,<6",
     "uvicorn>=0.30",
 ]
 dev = [

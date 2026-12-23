@@ -17,19 +17,19 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal
 
-import mlx.core as mx
+import torch
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
+from postlab.engine import device, sampling
 from postlab.engine import guards as host
-from postlab.engine import sampling
 from postlab.engine.checkpoints import Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
-from postlab.engine.session import ModelFactory, Session, load_mlx_model
+from postlab.engine.session import ModelFactory, Session, load_model
 
 
 def log(**fields: Any) -> None:
@@ -47,9 +47,6 @@ IDLE_CHECK_EVERY_S = 60
 ARCHIVE_CHUNK = 256 * 1024
 IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
-# Freed memory MLX may keep for reuse. Its default has no useful limit: on an 8 GB Mac the engine
-# grew to 5.4 GB, swapped, and a typical step took about 5 times longer (spikes/torch-step).
-CACHE_LIMIT_BYTES = 256 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
 StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
@@ -197,7 +194,7 @@ class EngineState:
             step=session.steps_done,
             tokens=session.tokens_seen,
             loss=None if session.last_loss is None else round(session.last_loss, 6),
-            memory_gb=round(mx.get_active_memory() / 2**30, 3),
+            memory_gb=round(device.memory_bytes() / 2**30, 3),
         )
         return out
 
@@ -240,7 +237,7 @@ class EngineState:
                 raise APIError(409, "busy", "This host is already running a session.")
             log(event="session_unloaded", session=ref.session_id, reason="from_state")
             self.session = None  # its files stay: the checkpoint is about to be read
-            mx.clear_cache()
+            device.free_unused()
         self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
         session = self._start(types.CreateSessionRequest.model_validate(saved))
         try:
@@ -264,7 +261,7 @@ class EngineState:
         active = self.session is not None and self.session.session_id == session_id
         if active:
             self.session = None
-            mx.clear_cache()
+            device.free_unused()
         if not self.store.delete(session_id) and not active:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
         if reason is not None:
@@ -287,10 +284,10 @@ class EngineState:
                 raise APIError(
                     422, "invalid_request", f"This host has {session.base_model} loaded."
                 )
-            adapter = sampling.adapter_off(session.model)
+            adapter = session.model.disable_adapter()
         else:
             config, weights = self.store.read_adapter(req.model_path)
-            if config.get("model") != session.base_model:
+            if config.get("base_model_name_or_path") != session.base_model:
                 raise APIError(
                     422, "invalid_request", "checkpoint does not match the loaded base model"
                 )
@@ -307,7 +304,7 @@ class EngineState:
     def info(self) -> types.InfoResponse:
         return types.InfoResponse(
             **host.host_info(),
-            mlx_version=mx.__version__,
+            engine=f"torch {torch.__version__}",
             busy=self.session is not None,
             on_battery=self.guards.on_battery(),
             only_on_power=self.guards.only_on_power,
@@ -328,7 +325,7 @@ class EngineState:
             return False
         log(event="session_unloaded", session=self.session.session_id, reason="idle")
         self.session = None
-        mx.clear_cache()
+        device.free_unused()
         return True
 
     def cleanup(self) -> None:
@@ -348,7 +345,7 @@ def _resume_from(request: Request, etag: str) -> int:
 
 def create_app(
     api_key: str,
-    factory: ModelFactory = load_mlx_model,
+    factory: ModelFactory = load_model,
     *,
     sessions_dir: Path,
     guards: Guards | None = None,
@@ -357,7 +354,6 @@ def create_app(
     ``python -m postlab.engine`` passes the real ones."""
     if not api_key:
         raise ValueError("api_key must not be empty")
-    mx.set_cache_limit(CACHE_LIMIT_BYTES)
     state = EngineState(factory, Store(sessions_dir), guards or Guards())
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 

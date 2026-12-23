@@ -1,1 +1,1 @@
-{"base_model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit", "rank": 32, "seed": null, "train_mlp": true, "train_attn": true, "train_unembed": true}
+{"base_model": "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", "rank": 32, "seed": null, "train_mlp": true, "train_attn": true, "train_unembed": true}

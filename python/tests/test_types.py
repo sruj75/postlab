@@ -100,7 +100,7 @@ def test_v1_accepts_only_cross_entropy():
 
 def test_sample_request_needs_exactly_one_model():
     raw = json.loads((FIXTURES / "wire" / "sample_request.json").read_text())
-    raw["base_model"] = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
+    raw["base_model"] = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"
     with pytest.raises(pydantic.ValidationError):
         types.SampleRequest.model_validate(raw)
     raw["model_path"] = raw["base_model"] = None

@@ -6,10 +6,10 @@ import os
 import tarfile
 import time
 
-import mlx.core as mx
 import pytest
+import torch
 from fastapi.testclient import TestClient
-from mlx_lm.tuner.utils import load_adapters
+from peft import PeftModel
 
 from postlab import types
 from postlab.engine import checkpoints
@@ -21,7 +21,7 @@ from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 BATCH = [datum([1, 5, 9, 13, 17, 21], 2), datum([2, 6, 10, 14], 1)]
 FB = {"data": [d.model_dump(mode="json") for d in BATCH], "loss_fn": "cross_entropy"}
 OPT = {"adam_params": {"learning_rate": 1e-2}}
@@ -190,17 +190,19 @@ def test_save_state_and_sampler_weights_layout(tmp_path):
     sampler = tmp_path / sid / "sampler_weights" / "step-1"
     assert sorted(p.name for p in weights.iterdir()) == [
         "adapter_config.json",
-        "adapters.safetensors",
+        "adapter_model.safetensors",
         "optimizer.safetensors",
+        "postlab.json",
     ]
     assert sorted(p.name for p in sampler.iterdir()) == [
         "adapter_config.json",
-        "adapters.safetensors",
+        "adapter_model.safetensors",
+        "postlab.json",
     ]
     config = json.loads((sampler / "adapter_config.json").read_text())
-    assert config["fine_tune_type"] == "lora"
-    assert config["lora_parameters"]["rank"] == 4
-    assert config["lora_parameters"]["scale"] == 20.0
+    assert config["peft_type"] == "LORA"
+    assert (config["r"], config["lora_alpha"]) == (4, 80)  # scale 20
+    assert config["base_model_name_or_path"] == CREATE["base_model"]
 
 
 def test_saving_the_same_name_again_replaces_it(tmp_path):
@@ -290,11 +292,11 @@ def test_archive_has_exactly_the_two_adapter_files(tmp_path):
             members = tar.getmembers()
             assert sorted(m.name for m in members) == [
                 "adapter_config.json",
-                "adapters.safetensors",
+                "adapter_model.safetensors",
             ]
             assert all(m.isfile() for m in members)
-            on_disk = (tmp_path / sid / kind / "final" / "adapters.safetensors").read_bytes()
-            assert tar.extractfile("adapters.safetensors").read() == on_disk
+            on_disk = (tmp_path / sid / kind / "final" / "adapter_model.safetensors").read_bytes()
+            assert tar.extractfile("adapter_model.safetensors").read() == on_disk
 
 
 def test_archive_errors(tmp_path):
@@ -336,12 +338,12 @@ def test_delete_unknown_or_bad_id_is_404(tmp_path, sid):
     assert (tmp_path / "keep").exists()
 
 
-# --- format: stock mlx-lm can load what we save ---
+# --- format: stock PEFT can load what we save ---
 
 
 @pytest.mark.parametrize("tie", [True, False])
-def test_saved_adapter_loads_in_stock_mlx_lm(tmp_path, tie):
-    req = types.CreateSessionRequest(base_model="mlx-community/tiny", rank=4, seed=1)
+def test_saved_adapter_loads_in_stock_peft(tmp_path, tie):
+    req = types.CreateSessionRequest(base_model="unsloth/tiny-bnb-4bit", rank=4, seed=1)
     s = Session.create("s_abc123", req, tiny_factory(tie))
     assert s.model_info["unembed_lora"] is (not tie)
     s.forward_backward(BATCH)
@@ -349,10 +351,12 @@ def test_saved_adapter_loads_in_stock_mlx_lm(tmp_path, tie):
     store = checkpoints.Store(tmp_path)
     store.open_session("s_abc123")
     path = store.save(s, "sampler_weights", "final")
-    stock, _ = tiny_factory(tie)("mlx-community/tiny")
-    load_adapters(stock, str(store.resolve(path).dir))
-    x = mx.array([[1, 5, 9, 13, 17]])
-    assert mx.allclose(stock(x), s.model(x), atol=1e-6).item()
+    stock, _ = tiny_factory(tie)("unsloth/tiny-bnb-4bit")
+    base = stock(input_ids=torch.tensor([[1, 5, 9, 13, 17]])).logits
+    stock = PeftModel.from_pretrained(stock, store.resolve(path).dir)
+    x = torch.tensor([[1, 5, 9, 13, 17]])
+    torch.testing.assert_close(stock(input_ids=x).logits, s.model(input_ids=x).logits)
+    assert not torch.allclose(stock(input_ids=x).logits, base)
 
 
 def test_from_state_of_the_active_sessions_own_checkpoint_replaces_it(tmp_path):

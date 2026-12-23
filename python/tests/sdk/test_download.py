@@ -14,7 +14,7 @@ from postlab.engine.app import create_app
 from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum, tiny_factory
 
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 AUTH = {"Authorization": f"Bearer {KEY}"}
 
 

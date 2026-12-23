@@ -35,7 +35,7 @@ from postlab._keys import read_key
 from postlab._parent import watch_parent
 from postlab.recipes import pirate
 
-DEFAULT_MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
+DEFAULT_MODEL = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"
 ROLES = {"system", "user", "assistant"}
 MAX_AUTO_RESUMES = 3
 COMPARE_MAX_TOKENS = 64

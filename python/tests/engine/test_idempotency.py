@@ -1,9 +1,8 @@
 """A repeated Idempotency-Key replays the cached response instead of running the call again."""
 
-import mlx.core as mx
 import pytest
+import torch
 from fastapi.testclient import TestClient
-from mlx.utils import tree_flatten
 
 from postlab.engine import app as engine_app
 from postlab.engine.app import create_app
@@ -12,7 +11,7 @@ from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 FB = {
     "data": [datum([1, 5, 9, 13, 17], 2).model_dump(mode="json")],
     "loss_fn": "cross_entropy",
@@ -32,7 +31,8 @@ def setup(tmp_path):
 
 
 def grads(engine):
-    return {k: v for k, v in tree_flatten(engine.session.grads)}
+    session = engine.session
+    return dict(zip(session.params, session.grads, strict=True))
 
 
 def test_repeated_key_applies_gradients_once(setup):
@@ -42,9 +42,9 @@ def test_repeated_key_applies_gradients_once(setup):
     once = grads(engine)
     again = c.post(url, json=FB, headers=h("fb-1"))
     assert again.status_code == 200 and again.json() == first.json()
-    assert all(mx.array_equal(once[k], v).item() for k, v in grads(engine).items())
+    assert all(torch.equal(once[k], v) for k, v in grads(engine).items())
     c.post(url, json=FB, headers=h("fb-2"))  # a new key does accumulate
-    assert not all(mx.array_equal(once[k], v).item() for k, v in grads(engine).items())
+    assert not all(torch.equal(once[k], v) for k, v in grads(engine).items())
 
 
 def test_repeated_optim_step_steps_once(setup):
@@ -53,7 +53,7 @@ def test_repeated_optim_step_steps_once(setup):
     for _ in range(3):
         r = c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=h("opt-1"))
         assert r.status_code == 200
-    assert engine.session.optimizer.state["step"].item() == 1
+    assert {s["step"].item() for s in engine.session.optimizer.state.values()} == {1}
 
 
 def test_repeated_create_returns_the_same_session(setup):
@@ -95,9 +95,9 @@ def test_only_the_last_n_keys_are_kept(setup, monkeypatch):
         c.post(url, json=FB, headers=h(k))
     before = grads(engine)
     c.post(url, json=FB, headers=h("c"))  # still cached: no change
-    assert all(mx.array_equal(before[k], v).item() for k, v in grads(engine).items())
+    assert all(torch.equal(before[k], v) for k, v in grads(engine).items())
     c.post(url, json=FB, headers=h("a"))  # evicted: runs again
-    assert not all(mx.array_equal(before[k], v).item() for k, v in grads(engine).items())
+    assert not all(torch.equal(before[k], v) for k, v in grads(engine).items())
 
 
 def test_no_key_still_works(setup):

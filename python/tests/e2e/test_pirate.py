@@ -107,7 +107,7 @@ def test_fifty_pirate_steps(tmp_path, over):
     adapter = tmp_path / "job" / "adapter"
     assert sorted(p.name for p in adapter.iterdir()) == [
         "adapter_config.json",
-        "adapters.safetensors",
+        "adapter_model.safetensors",
     ]
     assert len(compares) == 5
     assert tuned_pirate >= 4 and base_pirate <= 1

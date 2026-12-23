@@ -34,7 +34,7 @@ def code(tmp_path, monkeypatch, dialer):
 def test_a_pairing_code_is_all_it_takes(code):
     service = postlab.ServiceClient(code.text)
     assert service.get_server_capabilities().chip.startswith("Apple")
-    tc = service.create_lora_training_client(base_model="mlx-community/tiny", rank=4)
+    tc = service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4)
     assert tc.save_weights_for_sampler("x").result().path
 
 

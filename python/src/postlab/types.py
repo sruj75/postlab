@@ -237,7 +237,7 @@ class InfoResponse(_Wire):
     chip: str
     memory_gb: float
     macos: str
-    mlx_version: str
+    engine: str  # what runs the model, for example "torch 2.16.0"
     busy: bool
     on_battery: bool
     only_on_power: bool = True  # new jobs refused while on_battery (older engines: assume so)

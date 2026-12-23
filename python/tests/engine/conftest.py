@@ -1,8 +1,8 @@
 """Tiny randomly initialized Llama, float32, so tests are fast, offline and exact."""
 
-import mlx.core as mx
 import pytest
-from mlx_lm.models import llama
+import torch
+from transformers import AutoModelForCausalLM, LlamaConfig
 
 from postlab import types
 
@@ -11,21 +11,20 @@ VOCAB = 64
 
 def tiny_factory(tie_word_embeddings: bool = True):
     def factory(base_model: str):
-        mx.random.seed(0)
-        args = llama.ModelArgs(
-            model_type="llama",
+        torch.manual_seed(0)
+        config = LlamaConfig(
             hidden_size=32,
             num_hidden_layers=2,
             intermediate_size=64,
             num_attention_heads=4,
             num_key_value_heads=2,
-            rms_norm_eps=1e-5,
             vocab_size=VOCAB,
             tie_word_embeddings=tie_word_embeddings,
+            initializer_range=32**-0.5,  # the default 0.02 leaves logits too small to learn from
+            bos_token_id=None,
+            eos_token_id=None,
         )
-        model = llama.Model(args)
-        mx.eval(model.parameters())
-        return model, None
+        return AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval(), None
 
     return factory
 

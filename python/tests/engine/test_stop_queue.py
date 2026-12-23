@@ -5,7 +5,6 @@ import threading
 import time
 
 import httpx
-from mlx_lm.models import llama
 
 from postlab.engine.app import create_app
 
@@ -31,18 +30,14 @@ class Gate:
 
         def factory(base_model):
             model, tokenizer = inner(base_model)
-            cls = type(model)
 
-            class Gated(cls):
-                def __call__(self, *args, **kwargs):
-                    if gate.armed:
-                        gate.armed = False
-                        gate.entered.set()
-                        gate.open.wait(30)
-                    return super().__call__(*args, **kwargs)
+            def wait(*_):
+                if gate.armed:
+                    gate.armed = False
+                    gate.entered.set()
+                    gate.open.wait(30)
 
-            assert cls is llama.Model
-            model.__class__ = Gated
+            model.register_forward_pre_hook(wait)
             return model, tokenizer
 
         return factory
@@ -65,7 +60,7 @@ def in_thread(fn):
 def start_long_step(url, gate):
     """A session whose forward_backward is running, with an optim_step queued behind it."""
     r = httpx.post(
-        f"{url}/v1/sessions", json={"base_model": "mlx-community/tiny", "rank": 4}, headers=AUTH
+        f"{url}/v1/sessions", json={"base_model": "unsloth/tiny-bnb-4bit", "rank": 4}, headers=AUTH
     )
     assert r.status_code == 200, r.text
     sid = r.json()["session_id"]

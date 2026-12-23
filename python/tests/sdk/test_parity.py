@@ -92,11 +92,11 @@ def test_futures_are_awaitable_in_both():
 
 
 def test_get_info_matches_tinker_fields(service):
-    tc = service.create_lora_training_client(base_model="mlx-community/tiny", rank=4)
+    tc = service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4)
     info = tc.get_info()
     assert isinstance(info, types.GetInfoResponse)
     assert info.model_id == tc.session_id and info.lora_rank == 4 and info.is_lora is True
-    assert info.model_data.model_name == "mlx-community/tiny"
+    assert info.model_data.model_name == "unsloth/tiny-bnb-4bit"
     ours = set(types.GetInfoResponse.model_fields)
     theirs = set(tinker.types.GetInfoResponse.model_fields)
     assert ours <= theirs, ours - theirs

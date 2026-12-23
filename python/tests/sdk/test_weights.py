@@ -11,7 +11,7 @@ from postlab import types, weights
 from ..conftest import KEY
 from ..engine.conftest import datum
 
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 
 
 def make_tar(members):
@@ -31,7 +31,7 @@ def make_tar(members):
     return buf.getvalue()
 
 
-GOOD = [("adapters.safetensors", b"w", "file"), ("adapter_config.json", b"{}", "file")]
+GOOD = [("adapter_model.safetensors", b"w", "file"), ("adapter_config.json", b"{}", "file")]
 
 
 def test_download_unpacks_exactly_the_adapter(service, tmp_path):
@@ -42,8 +42,11 @@ def test_download_unpacks_exactly_the_adapter(service, tmp_path):
     out = tmp_path / "adapter"
     got = weights.download(tinker_path=path, output_dir=str(out), service_client=service)
     assert got == str(out)
-    assert sorted(p.name for p in out.iterdir()) == ["adapter_config.json", "adapters.safetensors"]
-    assert (out / "adapters.safetensors").stat().st_size > 0
+    assert sorted(p.name for p in out.iterdir()) == [
+        "adapter_config.json",
+        "adapter_model.safetensors",
+    ]
+    assert (out / "adapter_model.safetensors").stat().st_size > 0
 
 
 def test_download_reads_config_from_environment(service, engine_url, tmp_path, monkeypatch):
@@ -68,7 +71,7 @@ def test_download_of_a_missing_checkpoint_is_an_api_error(service, tmp_path):
 
 def test_good_archive_is_unpacked(tmp_path):
     weights.unpack_adapter(make_tar(GOOD), tmp_path / "out")
-    assert (tmp_path / "out" / "adapters.safetensors").read_bytes() == b"w"
+    assert (tmp_path / "out" / "adapter_model.safetensors").read_bytes() == b"w"
 
 
 @pytest.mark.parametrize(
@@ -76,9 +79,9 @@ def test_good_archive_is_unpacked(tmp_path):
     [
         [("../evil.txt", b"x", "file"), *GOOD],
         [("/tmp/evil.txt", b"x", "file"), *GOOD],
-        [("sub/adapters.safetensors", b"x", "file"), GOOD[1]],
-        [("adapters.safetensors", "/etc/passwd", "symlink"), GOOD[1]],
-        [("adapters.safetensors", b"", "dir"), GOOD[1]],
+        [("sub/adapter_model.safetensors", b"x", "file"), GOOD[1]],
+        [("adapter_model.safetensors", "/etc/passwd", "symlink"), GOOD[1]],
+        [("adapter_model.safetensors", b"", "dir"), GOOD[1]],
         [*GOOD, ("extra.py", b"print(1)", "file")],
         [GOOD[0]],
         [*GOOD, GOOD[0]],

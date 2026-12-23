@@ -1,19 +1,19 @@
-"""Sampling: adapter on (model_path) or off (base_model), stock mlx-lm parity, stop reasons."""
+"""Sampling: adapter on (model_path) or off (base_model), stock PEFT parity, stop reasons."""
 
-import mlx.core as mx
 import pytest
+import torch
 from fastapi.testclient import TestClient
-from mlx_lm.generate import generate_step
-from mlx_lm.sample_utils import make_sampler
-from mlx_lm.tuner.utils import load_adapters
+from peft import PeftModel
 
+from postlab import types
 from postlab.engine.app import create_app
+from postlab.engine.sampling import _pick
 
 from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-BASE = "mlx-community/tiny"
+BASE = "unsloth/tiny-bnb-4bit"
 BATCH = [datum([1, 5, 9, 13, 17, 21, 25, 29], 2), datum([2, 6, 10, 14, 18, 22], 1)]
 FB = {"data": [d.model_dump(mode="json") for d in BATCH], "loss_fn": "cross_entropy"}
 PROMPT = [1, 5, 9]
@@ -23,7 +23,7 @@ class FakeTokenizer:
     """Just what sampling needs: eos ids and decode. Token i decodes to "<i>"."""
 
     def __init__(self, eos=()):
-        self.eos_token_ids = set(eos)
+        self.eos_token_id = list(eos)
 
     def decode(self, ids):
         return "".join(f"<{i}>" for i in ids)
@@ -68,8 +68,8 @@ def tokens(r):
 
 
 def greedy(model, prompt, n):
-    gen = generate_step(mx.array(prompt), model, max_tokens=n, sampler=make_sampler(0.0))
-    return [t for t, _ in gen]
+    out = model.generate(input_ids=torch.tensor([prompt]), max_new_tokens=n, do_sample=False)
+    return out[0, len(prompt) :].tolist()
 
 
 def save_sampler(c, sid, name="final"):
@@ -78,12 +78,12 @@ def save_sampler(c, sid, name="final"):
 
 
 @pytest.mark.parametrize("tie", [True, False])
-def test_adapter_matches_stock_mlx_lm_at_temperature_0(tmp_path, tie):
+def test_adapter_matches_stock_peft_at_temperature_0(tmp_path, tie):
     c, sid, _ = start(tmp_path, CountingFactory(tie))
     path = save_sampler(c, sid)
     engine = tokens(sample(c, model_path=path))
     stock, _ = tiny_factory(tie)(BASE)
-    load_adapters(stock, str(tmp_path / sid / "sampler_weights" / "final"))
+    stock = PeftModel.from_pretrained(stock, tmp_path / sid / "sampler_weights" / "final")
     assert engine == greedy(stock, PROMPT, 12)
     assert engine != tokens(sample(c, base_model=BASE)), "training should change the output"
 
@@ -120,7 +120,7 @@ def test_checkpoint_from_another_base_model_is_422(tmp_path):
     c, sid, _ = start(tmp_path)
     path = save_sampler(c, sid)
     other = TestClient(create_app(KEY, CountingFactory(), sessions_dir=tmp_path))  # restart
-    body = {"base_model": "mlx-community/tiny-other", "rank": 4, "seed": 1}
+    body = {"base_model": "unsloth/tiny-other-bnb-4bit", "rank": 4, "seed": 1}
     ok(other.post("/v1/sessions", json=body, headers=AUTH))
     r = sample(other, model_path=path)
     assert r.status_code == 422 and "base model" in r.json()["error"]["message"]
@@ -189,7 +189,7 @@ def test_sampling_errors(tmp_path):
     assert r.status_code == 404 and r.json()["error"]["code"] == "session_not_found"
 
     c, sid, _ = start(tmp_path / "s")
-    assert sample(c, base_model="mlx-community/other").status_code == 422
+    assert sample(c, base_model="unsloth/other-bnb-4bit").status_code == 422
     assert sample(c, model_path=f"postlab://{sid}/sampler_weights/nope").status_code == 404
     assert sample(c, model_path=f"postlab://{sid}/sampler_weights/../x").status_code == 422
     assert sample(c, prompt=[], base_model=BASE).status_code == 422
@@ -204,3 +204,18 @@ def test_checkpoint_with_a_different_rank_is_422(tmp_path):
     restarted, _, _ = start(tmp_path, rank=4)  # same folder, new engine, rank-4 session
     r = sample(restarted, model_path=rank8)
     assert r.status_code == 422 and "does not match" in r.json()["error"]["message"]
+
+
+def test_top_k_and_top_p_limit_the_choice():
+    logprobs = torch.tensor([0.1, 0.5, 0.3, 0.1]).log()
+
+    def picks(**kw):
+        rng = torch.Generator().manual_seed(0)
+        params = types.SamplingParams(**kw)
+        return {_pick(logprobs, params, rng) for _ in range(200)}
+
+    assert picks() == {0, 1, 2, 3}
+    assert picks(top_k=2) == {1, 2}
+    assert picks(top_p=0.6) == {1, 2}  # 0.5 isn't enough on its own, so the next one joins
+    assert picks(top_p=0.4) == {1}  # the most likely token always stays
+    assert picks(temperature=0.0) == {1}

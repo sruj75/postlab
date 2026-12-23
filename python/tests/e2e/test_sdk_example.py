@@ -20,7 +20,7 @@ def test_spec_example_runs(tmp_path, monkeypatch):
 
         service = tinker.ServiceClient(base_url=url, api_key=KEY)
         tc = service.create_lora_training_client(
-            base_model="mlx-community/Qwen2.5-0.5B-Instruct-4bit", rank=32
+            base_model="unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", rank=32
         )
         tok = tc.get_tokenizer()
         chat = [
@@ -52,5 +52,5 @@ def test_spec_example_runs(tmp_path, monkeypatch):
         assert out.sequences[0].tokens
         assert sorted(p.name for p in (tmp_path / "adapter").iterdir()) == [
             "adapter_config.json",
-            "adapters.safetensors",
+            "adapter_model.safetensors",
         ]

@@ -1,6 +1,6 @@
 """Generation with the session's one model, adapter on or off (SPEC-engine: Sampling).
 
-``base_model`` sampling sets every LoRA ``scale`` to 0, so each layer returns exactly its base
+``base_model`` sampling turns the LoRA layers off, so each layer returns exactly its base
 output. ``model_path`` sampling swaps the checkpoint's adapter weights in and the session's
 back afterwards. Neither loads a second copy of the model, and the training state (adapter,
 gradient buffer, optimizer) is the same afterwards.
@@ -12,11 +12,8 @@ import contextlib
 from collections.abc import Iterator
 from typing import Any
 
-import mlx.core as mx
-import mlx.nn as nn
-from mlx_lm.generate import generate_step
-from mlx_lm.sample_utils import make_sampler
-from mlx_lm.tuner.lora import LoRALinear
+import torch
+from torch import Tensor, nn
 
 from postlab import types
 from postlab.engine.errors import APIError
@@ -26,26 +23,25 @@ MAX_TOKENS = 1024
 
 
 @contextlib.contextmanager
-def adapter_off(model: nn.Module) -> Iterator[None]:
-    layers = [m for _, m in model.named_modules() if isinstance(m, LoRALinear)]
-    scales = [m.scale for m in layers]
-    for m in layers:
-        m.scale = 0.0
-    try:
-        yield
-    finally:
-        for m, s in zip(layers, scales, strict=True):
-            m.scale = s
-
-
-@contextlib.contextmanager
-def adapter_swapped(session: Session, weights: dict[str, mx.array]) -> Iterator[None]:
-    original = session.adapter_weights()  # mx arrays are immutable: these references suffice
+def adapter_swapped(session: Session, weights: dict[str, Tensor]) -> Iterator[None]:
+    original = session.adapter_weights()
     session.load_adapter_weights(weights)
     try:
         yield
     finally:
-        session.model.load_weights(list(original.items()), strict=False)
+        session.load_adapter_weights(original)
+
+
+def _ids(value: int | list[int] | None) -> set[int]:
+    return set() if value is None else {value} if isinstance(value, int) else set(value)
+
+
+def _eos_ids(model: nn.Module, tokenizer: Any) -> set[int]:
+    """Chat models end a turn with their own token, which only the generation config lists."""
+    config = getattr(model, "generation_config", None)
+    return _ids(getattr(config, "eos_token_id", None)) | _ids(
+        getattr(tokenizer, "eos_token_id", None)
+    )
 
 
 def _stops(stop: Any, tokenizer: Any) -> tuple[set[int], list[str]]:
@@ -59,6 +55,21 @@ def _stops(stop: Any, tokenizer: Any) -> tuple[set[int], list[str]]:
     return ids, strings
 
 
+def _pick(logprobs: Tensor, params: types.SamplingParams, rng: torch.Generator) -> int:
+    """The next token: temperature, then the top_k most likely, then the top_p share of those."""
+    if params.temperature <= 0:
+        return int(logprobs.argmax())
+    probs, order = (logprobs / params.temperature).softmax(-1).sort(descending=True)
+    if params.top_k > 0:
+        probs[params.top_k :] = 0
+        probs /= probs.sum()
+    if 0 < params.top_p < 1:
+        before = probs.cumsum(-1) - probs  # the first token always stays
+        probs[before >= params.top_p] = 0
+    return int(order[torch.multinomial(probs, 1, generator=rng)])
+
+
+@torch.inference_mode()
 def generate(
     model: nn.Module,
     tokenizer: Any,
@@ -74,31 +85,37 @@ def generate(
         raise APIError(413, "too_large", f"max_tokens {params.max_tokens} > {MAX_TOKENS}")
     max_tokens = params.max_tokens if params.max_tokens is not None else MAX_TOKENS
     stop_ids, stop_strings = _stops(params.stop, tokenizer)
-    stop_ids |= set(getattr(tokenizer, "eos_token_ids", None) or ())
-    sampler = make_sampler(
-        temp=params.temperature,
-        top_p=params.top_p if 0 < params.top_p < 1 else 0.0,
-        top_k=max(params.top_k, 0),
-    )
+    stop_ids |= _eos_ids(model, tokenizer)
+    # Tokens are picked on the CPU with a generator of our own: the training state's random
+    # numbers aren't touched, and a seed means the same on every machine.
+    rng = torch.Generator()
     if params.seed is not None:
-        mx.random.seed(params.seed)
+        rng.manual_seed(params.seed)
+    else:
+        rng.seed()
     sequences = []
     for i in range(num_samples):
         tokens: list[int] = []
         logprobs: list[float] = []
         reason: types.StopReason = "length"
-        steps = generate_step(mx.array(prompt), model, max_tokens=max_tokens, sampler=sampler)
-        try:
-            for token, lp in steps:
-                tokens.append(token)
-                logprobs.append(lp[token].item())
-                if token in stop_ids or (
-                    stop_strings and any(s in tokenizer.decode(tokens) for s in stop_strings)
-                ):
-                    reason = "stop"
-                    break
-        finally:
-            steps.close()  # before the caller restores the adapter
+        ids, cache = prompt, None
+        while len(tokens) < max_tokens:
+            out = model(
+                input_ids=torch.tensor([ids], device=model.device),
+                cache=cache,
+                use_cache=True,
+                logits_to_keep=1,
+            )
+            lp = out.logits[0, -1].float().cpu().log_softmax(-1)
+            token = _pick(lp, params, rng)
+            ids, cache = [token], out.cache
+            tokens.append(token)
+            logprobs.append(lp[token].item())
+            if token in stop_ids or (
+                stop_strings and any(s in tokenizer.decode(tokens) for s in stop_strings)
+            ):
+                reason = "stop"
+                break
         sequences.append(
             types.SampledSequence(
                 stop_reason=reason, sequence_id=f"q_{i}", tokens=tokens, logprobs=logprobs

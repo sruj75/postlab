@@ -138,7 +138,7 @@ def recipe(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
         "--host", url,
         "--key-file", str(write_key(tmp_path)),
         "--data", str(pirate.TRAIN_PATH),
-        "--base-model", "mlx-community/tiny",
+        "--base-model", "unsloth/tiny-bnb-4bit",
         "--steps", str(steps),
         "--batch-size", "2",
         "--rank", "4",
@@ -183,7 +183,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     out = tmp_path / "out"
     assert sorted(p.name for p in (out / "adapter").iterdir()) == [
         "adapter_config.json",
-        "adapters.safetensors",
+        "adapter_model.safetensors",
     ]
     logged = (out / "progress.jsonl").read_text().splitlines()
     assert [parse_line(line) for line in logged] == events
@@ -202,7 +202,7 @@ def test_close_at_end_deletes_the_session(engine_url, tmp_path):
     done = events[-1]
     assert done.event == "done" and done.session_id is None and done.sampler_path is None
     service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
-    service.create_lora_training_client(base_model="mlx-community/tiny", rank=4)  # host free
+    service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4)  # host free
 
 
 def sigterm_at(kind, step=None):
@@ -219,7 +219,7 @@ def sigterm_at(kind, step=None):
 
 def assert_host_free(url):
     service = postlab.ServiceClient(base_url=url, api_key=KEY)
-    service.create_lora_training_client(base_model="mlx-community/tiny", rank=4).close()
+    service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4).close()
 
 
 def test_sigterm_mid_job_closes_the_session_and_says_cancelled(engine_url, tmp_path):
@@ -436,7 +436,7 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
             "--data",
             str(data),
             "--base-model",
-            "mlx-community/tiny",
+            "unsloth/tiny-bnb-4bit",
             "--steps",
             "1",
         ],

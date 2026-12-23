@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+import torch
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
@@ -17,7 +18,7 @@ from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 FB = {"data": [datum([1, 5, 9, 13], 1).model_dump(mode="json")], "loss_fn": "cross_entropy"}
 SPEC = Path(__file__).resolve().parents[3] / "spec" / "SPEC-engine.md"
 
@@ -43,7 +44,7 @@ def code(r):
 
 def sample_body(**params):
     return {
-        "base_model": "mlx-community/tiny",
+        "base_model": "unsloth/tiny-bnb-4bit",
         "prompt": {"chunks": [{"type": "encoded_text", "tokens": [1, 2]}]},
         "sampling_params": {"temperature": 0.0, **params},
     }
@@ -170,17 +171,19 @@ def test_sequence_length_limit(tmp_path):
     "name",
     [
         "Qwen/Qwen2.5-0.5B",
-        "mlx-community/../x",
-        "mlx-community/..",
-        "mlx-community/a/b",
-        "mlx-community/",
-        "./mlx-community/x",
-        "/tmp/mlx-community/x",
-        "mlx-community/x\n",
-        "MLX-community/x",
+        "unsloth/Qwen2.5-0.5B-Instruct",
+        "unsloth/../x-bnb-4bit",
+        "unsloth/a/b-bnb-4bit",
+        "unsloth/-bnb-4bit",
+        "unsloth/..-bnb-4bit",
+        "./unsloth/x-bnb-4bit",
+        "/tmp/unsloth/x-bnb-4bit",
+        "unsloth/x-bnb-4bit\n",
+        "Unsloth/x-bnb-4bit",
+        "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
     ],
 )
-def test_models_outside_mlx_community_are_refused(tmp_path, name):
+def test_only_unsloths_4bit_models_are_accepted(tmp_path, name):
     factory = Counting()
     c, _ = client(tmp_path, factory)
     r = c.post("/v1/sessions", json={**CREATE, "base_model": name}, headers=AUTH)
@@ -188,9 +191,9 @@ def test_models_outside_mlx_community_are_refused(tmp_path, name):
     assert factory.calls == 0
 
 
-def test_mlx_community_model_is_allowed(tmp_path):
+def test_a_4bit_model_is_allowed(tmp_path):
     c, _ = client(tmp_path)
-    body = {**CREATE, "base_model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"}
+    body = {**CREATE, "base_model": "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}
     assert c.post("/v1/sessions", json=body, headers=AUTH).status_code == 200
 
 
@@ -201,7 +204,7 @@ def test_load_failure_is_a_clear_422(tmp_path):
     c, _ = client(tmp_path, broken)
     r = c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert code(r) == (422, "invalid_request")
-    assert "mlx-community/tiny" in r.json()["error"]["message"]
+    assert "unsloth/tiny-bnb-4bit" in r.json()["error"]["message"]
 
 
 # --- memory cap ---
@@ -314,7 +317,7 @@ def test_info(tmp_path):
         "chip",
         "memory_gb",
         "macos",
-        "mlx_version",
+        "engine",
         "busy",
         "on_battery",
         "only_on_power",
@@ -322,6 +325,7 @@ def test_info(tmp_path):
         "max_model_gb",
     }
     assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
+    assert info["engine"] == f"torch {torch.__version__}"
     assert info["max_model_gb"] == 6.0 and info["busy"] is False
     assert re.fullmatch(r"\d+\.\d+(\.\d+)?", info["macos"])
     c.post("/v1/sessions", json=CREATE, headers=AUTH)

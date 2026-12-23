@@ -47,6 +47,9 @@ IDLE_CHECK_EVERY_S = 60
 ARCHIVE_CHUNK = 256 * 1024
 IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
+# Freed memory MLX may keep for reuse. Its default has no useful limit: on an 8 GB Mac the engine
+# grew to 5.4 GB, swapped, and a typical step took about 5 times longer (spikes/torch-step).
+CACHE_LIMIT_BYTES = 256 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
 StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
@@ -354,6 +357,7 @@ def create_app(
     ``python -m postlab.engine`` passes the real ones."""
     if not api_key:
         raise ValueError("api_key must not be empty")
+    mx.set_cache_limit(CACHE_LIMIT_BYTES)
     state = EngineState(factory, Store(sessions_dir), guards or Guards())
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 

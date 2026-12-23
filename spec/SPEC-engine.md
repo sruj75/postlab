@@ -123,6 +123,8 @@ detail.
   `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
   its checkpoints are kept (checked every minute; every request to the session counts as
   use). The renter resumes with `from_state`.
+- **Memory:** MLX may keep at most 256 MB of freed memory for reuse. Without a limit, an 8 GB
+  Mac starts swapping (`spikes/torch-step/RESULTS.md`).
 - **Power:** with `--only-on-power`, a Mac on battery refuses new sessions and
   `from_state` with `503 on_battery`. Without the flag, a Mac on battery takes them down
   to 40% charge, and below that refuses them with `503 low_battery` (`/info`

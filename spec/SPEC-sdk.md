@@ -15,7 +15,7 @@ import postlab as tinker
 from postlab import types
 
 service = tinker.ServiceClient("postlab://pair?n=…&k=…")  # a pairing code; or base_url= and api_key=, or POSTLAB_BASE_URL / POSTLAB_API_KEY
-tc = service.create_lora_training_client(base_model="mlx-community/Qwen2.5-0.5B-Instruct-4bit", rank=32)
+tc = service.create_lora_training_client(base_model="unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", rank=32)
 tok = tc.get_tokenizer()
 
 fwd = tc.forward_backward(batch, "cross_entropy")        # returns APIFuture right away
@@ -62,7 +62,7 @@ only when first needed).
 - **Config:** settings come from the constructor arguments first, then `POSTLAB_BASE_URL`
   and `POSTLAB_API_KEY`. The SDK never writes the key to disk or logs.
 - **Dependencies:** `httpx`, `pydantic`, `numpy`, and `transformers` for the tokenizer
-  only. The SDK **does not import MLX**, so it installs on any Mac.
+  only. The SDK **does not import PyTorch**, so it installs on any Mac.
 
 ## Testing strategy
 
@@ -88,7 +88,7 @@ only when first needed).
 ## Boundaries (differences from the engine spec)
 
 - **Ask first:** adding any Tinker API outside the table above.
-- **Never:** import `mlx` in the SDK; silently swallow a failed future, because every
+- **Never:** import `torch` in the SDK; silently swallow a failed future, because every
   failure must surface on `.result()`.
 
 ## Out of scope (deferred)

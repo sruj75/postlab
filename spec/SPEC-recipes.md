@@ -18,7 +18,7 @@ and reports progress as JSON lines on stdout for the app to read.
 uv run --project python python -m postlab.recipes.sl_basic \
   --host http://127.0.0.1:8790 --key-file <path> \
   --data python/src/postlab/recipes/data/pirate_toy.jsonl \
-  --base-model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --base-model unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit \
   --steps 50 --batch-size 4 --lr 1e-4 --rank 32 \
   --save-every 10 --out ~/Library/Application\ Support/PostLab/rent/jobs/<job_id> \
   [--resume] [--eval-prompts <file>] [--close-at-end]
@@ -112,7 +112,7 @@ consistent pirate speak. There are 5 separate held-out eval prompts. **Behavior 
 ## Success criteria (this is the job's pass/fail, used by the app's Self-test)
 
 1. `final_loss < first_loss × 0.6`.
-2. `<out>/adapter/` contains `adapters.safetensors` and `adapter_config.json`.
+2. `<out>/adapter/` contains `adapter_model.safetensors` and `adapter_config.json`.
 3. At least **4 of 5** fine-tuned answers are "pirate", and at most **1 of 5** base
    answers are.
 4. The 50-step run finishes in under 10 minutes on the 8GB dev Mac. This is a guide, not

@@ -133,7 +133,7 @@ python/src/postlab/net/   endpoint.py (bind, identity, relay setting) · tunnel.
 python/src/postlab/link.py            the helper process
 spec/fixtures/pairing_codes.json      good and bad codes, read by Python and Rust
 ```
-`net/` never imports MLX. iroh types never leave `net/`.
+`net/` never imports PyTorch. iroh types never leave `net/`.
 
 ## Testing
 

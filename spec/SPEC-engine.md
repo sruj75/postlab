@@ -1,6 +1,6 @@
 # Spec: engine — V1
 
-Status: **approved** 2026-12-20. Module id: `engine` (see `capability-map.md`).
+Status: **approved** 2026-12-20. Moved from MLX to PyTorch 2026-12-24 ([SPEC-torch](SPEC-torch.md)). Module id: `engine` (see `capability-map.md`).
 
 ## Objective
 
@@ -10,7 +10,7 @@ over HTTP. The weights never leave the host, except the LoRA adapter when the re
 asks to download it.
 
 The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
-MLX. The renter side (`sdk`, `recipes`) talks to it only through the HTTP API below.
+PyTorch. The renter side (`sdk`, `recipes`) talks to it only through the HTTP API below.
 
 **Parity reference:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
 `ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
@@ -21,8 +21,8 @@ sampling_params)`. Field names and defaults on the wire match Tinker's types.
 
 ## Tech stack
 
-- Python 3.11+ (the app-managed env), `mlx` 0.33.x, `mlx-lm` 0.32.x. Both are already
-  verified locally.
+- Python 3.11+ (the app-managed env), `torch` 2.16, `transformers` 5, `peft` 0.22, `bitsandbytes`
+  0.51 for 4-bit layers, and `kernels` for their Metal versions on macOS 26.
 - **New dependencies (need approval):** `fastapi`, `uvicorn`, `pydantic` v2. They give
   request validation and typed models with very little code.
 - Package: `postlab`, with an engine extra: `pip install postlab[engine]`.
@@ -38,7 +38,7 @@ detail.
 | Method + path | Tinker equivalent | Body → Response |
 |---|---|---|
 | `GET /health` | — | → `{ok: true, version}` (no auth) |
-| `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, mlx_version, busy, on_battery, only_on_power, battery_low, max_model_gb}`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too, unless `battery_low` (added after G3: on battery below 40%) |
+| `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, engine, busy, on_battery, only_on_power, battery_low, max_model_gb}`. `engine` is what runs the model, for example `torch 2.16.0`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too, unless `battery_low` (added after G3: on battery below 40%) |
 | `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
 | `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}`. `409` if another session is active; a checkpoint of the active session itself replaces it (the old one is unloaded, its files kept) |
 | `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |
@@ -47,7 +47,7 @@ detail.
 | `POST /sessions/{sid}/save_state` | `save_state` | `{name}` → `{path: "postlab://<sid>/weights/<name>"}` (adapter and optimizer) |
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
-| `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapters.safetensors` and `adapter_config.json` |
+| `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapter_model.safetensors` and `adapter_config.json` |
 | `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` (Host mode's Stop job), `?reason=on_battery` (unplugged mid-job) or `?reason=low_battery` (the battery reached 30% mid-job): afterwards every call for that session, including `from_state` of its checkpoints, gets `410 stopped_by_host`, `503 on_battery` or `503 low_battery` instead of a 404, so the renter is told rather than auto-resuming. The engine remembers the last 64 such sessions, in memory only |
 
 **Wire types**, same field names as Tinker:
@@ -65,15 +65,17 @@ detail.
 
 ## Behavior
 
-- **Loading:** `base_model` must match `^mlx-community/[\w.-]+$`, because V1 allows only
-  MLX-format models. The model is fetched with the Hugging Face cache. The engine never
+- **Loading:** `base_model` must match `^unsloth/[\w.-]+-bnb-4bit$`: models already stored in 4 bits,
+  as safetensors. The model is fetched with the Hugging Face cache. The engine never
   passes `trust_remote_code`. Before loading, it estimates memory as weights size × 1.5.
   If that's above `max_model_gb`, set by the app and by default 75% of physical RAM, it
   returns `507` without loading anything. The size comes from the local Hugging Face cache,
   else from the Hub; if neither knows, the estimate is skipped. The model is loaded from
   the snapshot's absolute path, never from a folder in the working directory. A failed
-  download or load returns `422` naming the model.
-- **LoRA:** `rank` maps to mlx-lm's LoRA `rank`. `scale` uses mlx-lm's default of 20.0,
+  download or load returns `422` naming the model. One thread reads the weights: with several, two can
+  deadlock inside safetensors 0.8.0. 4-bit layers compute in float16 on a Mac, and in the model's own
+  choice elsewhere.
+- **LoRA:** stock PEFT. `rank` is its `r`, and `scale` is 20, so `lora_alpha` is 20 × rank.
   `dropout` is 0.0, and both are reported in `model_info`. Tinker doesn't expose alpha
   or scale, so we don't either. LoRA is applied to every transformer block
   (`num_layers=-1`). `train_attn` and `train_mlp` select which modules get LoRA. `train_unembed` puts
@@ -83,7 +85,7 @@ detail.
   before one `optim_step` accumulate, the same as Tinker. The loss is cross-entropy over
   `target_tokens`, weighted per token by `weights`. `loss:sum` = Σ weight × (−logprob).
   `logprobs` are per target token.
-- **`optim_step`** applies AdamW with the given params. It applies `grad_clip_norm` if
+- **`optim_step`** applies AdamW, with bias correction, with the given params. It applies `grad_clip_norm` if
   it's above 0, then clears the gradient buffer.
 - **Ordering and idempotency:** one worker thread runs requests in the order they
   arrive. Every mutating request carries `Idempotency-Key`. The engine caches the last
@@ -100,31 +102,30 @@ detail.
     delete itself still waits for the call in flight, which can't be interrupted.
 - **Checkpoints:** saved under `~/Library/Application Support/PostLab/host/sessions/<sid>/`.
   `weights/<name>` holds the adapter plus optimizer state. `sampler_weights/<name>`
-  holds the adapter only. The adapter format can be loaded by stock
-  `mlx_lm.load(model, adapter_path=…)`. Checkpoints survive an engine restart, which is
+  holds the adapter only. The adapter can be loaded by stock
+  `PeftModel.from_pretrained(model, folder)`. The create request is kept beside it in `postlab.json`,
+  which isn't part of the download. Checkpoints survive an engine restart, which is
   how the renter resumes. They're deleted on `DELETE /sessions/{sid}`, or 24 hours after
   the session was last used (the mtime of `<sid>/last_used`, refreshed by every request).
   The engine sweeps on startup, every hour, and before each new session; the active
   session is never swept. `from_state` takes only `weights/` paths. Saving a name again
-  replaces that checkpoint atomically. LoRA on `lm_head` is saved as the top-level key
-  `lm_head` in `lora_parameters.keys`, which stock mlx-lm also converts.
+  replaces that checkpoint atomically.
 - **Sampling:** with `model_path`, the engine samples with that adapter. With
   `base_model`, it samples with LoRA turned off. Both use the one copy of the model
   already in memory; no second copy is loaded. Sampling needs an active session (`404
   session_not_found` otherwise). `base_model` must be the loaded model, and a `model_path`
   checkpoint (either kind) must come from the same base model and LoRA shapes (`422`).
   The session's own adapter, gradient buffer and optimizer are unchanged afterwards.
-  Generation is mlx-lm's `generate_step`, so at temperature 0 it gives the same tokens
-  as stock mlx-lm. A sequence stops at `max_tokens` (default 1024, `stop_reason:
-  "length"`), or at an EOS token, a `stop` token id or a `stop` string (`"stop"`); the
+  At temperature 0 it gives the same tokens as stock PEFT and transformers without a repetition
+  penalty. Otherwise it applies the temperature, then `top_k`, then `top_p`. A sequence stops at `max_tokens` (default 1024, `stop_reason:
+  "length"`), or at an EOS token of the tokenizer or the
+  model's generation config, a `stop` token id or a `stop` string (`"stop"`); the
   stop token is included in `tokens`. `seed` seeds the request, so the same request gives
   the same samples. `sequence_id` is `q_<i>`. `logprobs` are those of the sampled tokens.
 - **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
   `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
   its checkpoints are kept (checked every minute; every request to the session counts as
   use). The renter resumes with `from_state`.
-- **Memory:** MLX may keep at most 256 MB of freed memory for reuse. Without a limit, an 8 GB
-  Mac starts swapping (`spikes/torch-step/RESULTS.md`).
 - **Power:** with `--only-on-power`, a Mac on battery refuses new sessions and
   `from_state` with `503 on_battery`. Without the flag, a Mac on battery takes them down
   to 40% charge, and below that refuses them with `503 low_battery` (`/info`
@@ -159,7 +160,7 @@ uv sync --project python --extra engine --extra dev        # set up env
 uv run --project python python -m postlab.engine \
     --key-file <path> --port 8790 [--identity-file <path>] [--max-model-gb 6] [--only-on-power]
 uv run --project python pytest python/tests -q             # fast tests
-uv run --project python pytest python/tests -q -m slow     # real-model e2e (downloads ~300 MB)
+uv run --project python pytest python/tests -q -m slow     # real-model e2e (downloads ~460 MB)
 uv run --project python ruff check python && uv run --project python ruff format --check python
 ```
 
@@ -178,6 +179,7 @@ python/
       checkpoints.py          → save, load, archive, TTL cleanup, path safety
       guards.py               → allowlist, memory estimate, battery, host facts, addresses
       sampling.py             → generation with adapter on or off
+      device.py               → which GPU, its memory: the only file that knows Mac from NVIDIA
     recipes/                  → see SPEC-recipes
   tests/
     engine/                   → unit and API tests (tiny random model, no download)
@@ -190,11 +192,11 @@ Typed, small modules, pydantic at the edges, and plain functions inside. Errors 
 explicit and never swallowed.
 
 ```python
-def cross_entropy_sum(logits: mx.array, targets: mx.array, weights: mx.array) -> tuple[mx.array, mx.array]:
+def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple[Tensor, Tensor]:
     """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
-    logprobs = nn.log_softmax(logits.astype(mx.float32), axis=-1)
-    target_logprobs = mx.take_along_axis(logprobs, targets[..., None], axis=-1).squeeze(-1)
-    return -(target_logprobs * weights).sum(), target_logprobs
+    nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
+    nll = nll.view_as(targets)
+    return (nll * weights).sum(), -nll.detach()
 ```
 
 Ruff handles formatting and linting with a line length of 100. Names follow Tinker where
@@ -208,12 +210,12 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
   the buffer; name and path validation rejects `../x`, `a/b` and names over 64
   characters.
 - **API** (FastAPI `TestClient` with a tiny randomly initialized Llama built from
-  `mlx_lm.models` and injected through a model factory): a missing or wrong key returns
+  `transformers` and injected through a model factory): a missing or wrong key returns
   `401`; a second session returns `409`; a repeated `Idempotency-Key` returns the cached
   response and applies gradients only once; save, then load from state, then
   `forward_backward` gives identical loss; the archive contains exactly the two adapter
   files; `DELETE` removes the session directory.
-- **Parity:** on the tiny model, `loss:sum / Σweights` equals mlx-lm's `default_loss` for
+- **Parity:** on the tiny model, `loss:sum / Σweights` equals transformers' own loss for
   the same batch within 1e-5.
 - **E2E (slow)**, shared with the recipes spec: the real Qwen 0.5B 4-bit model over
   localhost, using the same pipeline the app's Self-test uses.
@@ -224,7 +226,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
 - **Always:** validate every request with pydantic; run the full fast test suite before a
   commit; keep wire field names identical to Tinker's.
 - **Ask first:** adding a dependency beyond fastapi, uvicorn and pydantic; allowing
-  non-`mlx-community` models; changing listening addresses; adding loss functions.
+  other models; changing listening addresses; adding loss functions.
 - **Never:** run renter-supplied code or unpickle renter data; log the key or dataset
   contents; listen on anything but `127.0.0.1`; serve files outside a session
   directory.
@@ -234,7 +236,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
 1. All fast tests pass in under 60 seconds on the 8GB dev Mac.
 2. On the tiny model, 20 steps of `forward_backward` + `optim_step` on one repeated batch
    bring `loss:sum` below 50% of its starting value.
-3. An adapter saved by the engine loads in stock `mlx_lm.load(..., adapter_path=...)`,
+3. An adapter saved by the engine loads in stock `PeftModel.from_pretrained`,
    and stock generation gives the same tokens as the engine's `/sample` with the same
    seed and temperature 0.
 4. Killing the engine mid-run, restarting it, and then calling
@@ -249,8 +251,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
 - Losses other than `cross_entropy`, and `forward_backward_custom`: V1 is supervised
   fine-tuning only.
 - `save_weights_external` and encrypted export: the archive endpoint covers V1.
-- Non-MLX Hugging Face models (automatic conversion): needs memory checks and
-  conversion time.
+- Hugging Face models that aren't already in 4 bits: four times the download, and time to convert.
 - Sessions with several models, or several renters at once.
 
 ## Resolved questions

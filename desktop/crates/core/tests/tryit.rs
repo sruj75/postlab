@@ -15,7 +15,7 @@ fn setup(env: &[(&str, &str)]) -> (TryIt, ProcessRunner, TempDir) {
     let runner = helpers.runner.clone();
     let target = TryItTarget {
         host: HostConnection { endpoint_id: "f".repeat(64), port: 50_001, key: KEY.into() },
-        base_model: "mlx-community/m".into(),
+        base_model: "unsloth/m-bnb-4bit".into(),
         session_id: "s_abc123".into(),
         sampler_path: "postlab://s_abc123/sampler_weights/final".into(),
     };
@@ -62,7 +62,7 @@ fn the_helper_is_asked_and_its_swapped_answers_matched() {
     let answers: Vec<_> = chat.conversation().exchanges.into_iter().map(|e| e.finetuned.unwrap()).collect();
     assert_eq!(answers, ["Arr, answer 1, matey!", "Arr, answer 2, matey!"]);
     let args = recorded(&dir, ".chat");
-    assert!(args.contains("--host http://127.0.0.1:50001") && args.contains("--base-model mlx-community/m"));
+    assert!(args.contains("--host http://127.0.0.1:50001") && args.contains("--base-model unsloth/m-bnb-4bit"));
     assert!(args.contains("--sampler-path postlab://s_abc123/sampler_weights/final") && !args.contains(KEY));
     assert_eq!(recorded(&dir, ".chat-key"), KEY);
     let sent: Vec<Value> = recorded(&dir, ".chat-in").lines().map(|l| serde_json::from_str(l).unwrap()).collect();

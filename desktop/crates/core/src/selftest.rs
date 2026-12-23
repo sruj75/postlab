@@ -21,7 +21,7 @@ use crate::pirate::is_pirate;
 use crate::process::ProcessFailure;
 use crate::sync::LockExt;
 
-const ADAPTER_FILES: [&str; 2] = ["adapters.safetensors", "adapter_config.json"];
+const ADAPTER_FILES: [&str; 2] = ["adapter_model.safetensors", "adapter_config.json"];
 const QUESTIONS: usize = 5;
 
 /// SPEC-recipes success criteria 1 to 3, nothing more and nothing less.

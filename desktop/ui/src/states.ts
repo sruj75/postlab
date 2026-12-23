@@ -20,7 +20,7 @@ const asha: HostView = {
   advice: null,
   canTakeJobs: true,
   needsPairing: false,
-  specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", mlx: "0.31", onBattery: false },
+  specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", engine: "torch 2.16.0", onBattery: false },
   path: { relay: false, rttMs: 18.4 },
   endpointId: "7f3a90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7c91e",
   heldBy: null,
@@ -32,11 +32,11 @@ const holding: HostView = { ...asha, status: "Holding your job", tone: "warn", c
 
 const draft: DraftView = {
   hostId: "h1",
-  baseModel: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+  baseModel: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit",
   models: [
-    { id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true },
-    { id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true },
-    { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", name: "Qwen 2.5 · 7B", aboutGb: 6, fits: false },
+    { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true },
+    { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true },
+    { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", aboutGb: 8, fits: false },
   ],
   dataset: { name: "Pirate sample", checking: false, ok: true, result: "118 examples, all usable" },
   settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
@@ -137,7 +137,7 @@ export const home: View = {
 };
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
-const setup = { titles: ["Python", "MLX and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading mlx (38.2MiB)"], log: "setup.log" };
+const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
 const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true } as const;
 const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1 };
 
@@ -151,7 +151,7 @@ export const states: Record<string, View> = {
   "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, dataset: null, missing: "Add a host to start." } }),
   "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, missing: "No host can take a job right now." } }),
   "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "Can't connect to that host right now. See Hosts for why." } }),
-  "new job, custom": on("newJob", { draft: { ...draft, baseModel: "mlx-community/Other-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
+  "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
   jobs: on("jobs", { jobs: [row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", finalLoss: null, unfinished: false }] }),

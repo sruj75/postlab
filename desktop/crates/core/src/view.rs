@@ -115,7 +115,7 @@ pub struct HostSpecs {
     pub memory_gb: f64,
     pub max_model_gb: f64,
     pub macos: String,
-    pub mlx: String,
+    pub engine: String,
     pub on_battery: bool,
 }
 

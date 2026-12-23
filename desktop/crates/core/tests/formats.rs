@@ -137,14 +137,14 @@ fn the_pirate_rule_matches_the_recipes() {
 fn models_on_offer_and_whether_they_fit() {
     assert_eq!(
         MODELS.map(|m| m.id.rsplit('/').next().unwrap()),
-        ["Qwen2.5-0.5B-Instruct-4bit", "Qwen2.5-1.5B-Instruct-4bit", "Qwen2.5-7B-Instruct-4bit",]
+        ["Qwen2.5-0.5B-Instruct-bnb-4bit", "Qwen2.5-1.5B-Instruct-bnb-4bit", "Qwen2.5-7B-Instruct-bnb-4bit"]
     );
-    assert_eq!(MODELS.map(|m| m.approx_gb()), [1, 2, 6]);
+    assert_eq!(MODELS.map(|m| m.approx_gb()), [1, 2, 8]);
     let host = host_info("info_idle.json");
     for (limit, fits) in [
-        (6.0, [true, true, true]), // an 8 GB Mac at 75%: the engine allows need <= limit
-        (5.9, [true, true, false]),
-        (1.21, [true, true, false]), // exactly the estimate still fits
+        (12.0, [true, true, true]), // a 16 GB Mac at 75%: the engine allows need <= limit
+        (6.0, [true, true, false]), // an 8 GB Mac
+        (1.6, [true, true, false]), // exactly the estimate still fits
         (1.2, [true, false, false]),
         (0.3, [false, false, false]),
     ] {

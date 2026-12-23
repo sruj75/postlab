@@ -3,7 +3,7 @@
 use crate::hosts::HostInfo;
 
 /// `need_gb` is the engine's own estimate (weights × 1.5, `postlab.engine.guards`), measured from
-/// the Hub on 2026-12-21.
+/// the Hub on 2026-12-24.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelSuggestion {
     pub id: &'static str,
@@ -12,9 +12,9 @@ pub struct ModelSuggestion {
 }
 
 pub const MODELS: [ModelSuggestion; 3] = [
-    ModelSuggestion { id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit", name: "Qwen 2.5 · 0.5B", need_gb: 0.39 },
-    ModelSuggestion { id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit", name: "Qwen 2.5 · 1.5B", need_gb: 1.21 },
-    ModelSuggestion { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", name: "Qwen 2.5 · 7B", need_gb: 5.99 },
+    ModelSuggestion { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", need_gb: 0.64 },
+    ModelSuggestion { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", need_gb: 1.6 },
+    ModelSuggestion { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", need_gb: 7.75 },
 ];
 
 impl ModelSuggestion {

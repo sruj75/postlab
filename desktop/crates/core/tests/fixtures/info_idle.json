@@ -1,1 +1,1 @@
-{"chip":"Apple M2","memory_gb":8.0,"macos":"26.5.2","mlx_version":"0.33.0","busy":false,"on_battery":false,"max_model_gb":6.0}
+{"chip":"Apple M2","memory_gb":8.0,"macos":"26.5.2","engine":"torch 2.16.0","busy":false,"on_battery":false,"max_model_gb":6.0}

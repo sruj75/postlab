@@ -791,7 +791,7 @@ impl App {
                 memory_gb: info.memory_gb,
                 max_model_gb: info.max_model_gb,
                 macos: info.macos.clone(),
-                mlx: info.mlx_version.clone(),
+                engine: info.engine.clone(),
                 on_battery: info.on_battery,
             }),
             path: status

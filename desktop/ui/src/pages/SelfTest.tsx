@@ -14,7 +14,7 @@ export function SelfTest({ test, advanced }: { test: SelfTestView; advanced: boo
     <div className="stack wide">
       <Panel title={fresh ? "Can this Mac train?" : undefined}>
         <p className="soft">
-          Trains a small model on this Mac, start to finish, to check that everything works. It takes a few minutes, plus a one-time 300 MB download.
+          Trains a small model on this Mac, start to finish, to check that everything works. It takes a few minutes, plus a one-time 460 MB download.
         </p>
         <div className="row">
           <p role="status" className={`val ${test.tone}`}>

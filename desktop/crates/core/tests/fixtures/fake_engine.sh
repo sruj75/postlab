@@ -9,7 +9,7 @@
 # FAKE_ENGINE_DIE=1 exits with code 3 after becoming ready (a crash).
 if [ "$FAKE_ENGINE_FAIL" = "1" ]; then
   printf 'Traceback (most recent call last):\n  File "/x/postlab/engine/__main__.py", line 9\n' >&2
-  echo "ModuleNotFoundError: No module named 'mlx'" >&2; exit 1
+  echo "ModuleNotFoundError: No module named 'torch'" >&2; exit 1
 fi
 echo "$@" > "$FAKE_ARGS_FILE.engine"
 PORT=4321
@@ -34,7 +34,7 @@ elif [ "$FAKE_ENGINE_OFFLINE" = "1" ]; then network false; else network true; fi
 if [ "$FAKE_ENGINE_DIE" = "1" ]; then sleep 0.2; echo "Segmentation fault" >&2; exit 3; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1
-  echo '{"event":"session_started","session":"s_abc123","base_model":"mlx-community/Qwen2.5-0.5B-Instruct-4bit"}'
+  echo '{"event":"session_started","session":"s_abc123","base_model":"unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}'
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
   if [ "$FAKE_ENGINE_JOB_END" = "1" ]; then sleep "${FAKE_ENGINE_JOB_END_DELAY:-0.2}"; echo '{"event":"session_deleted","session":"s_abc123"}'; fi

@@ -70,11 +70,11 @@ describe("Basic never hides", () => {
     expect(buttons("hosts")).toContain("Open job");
   });
   test("that settings from Advanced are in use", () => {
-    expect(read("new job, custom")).toContain("mlx-community/Other-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
+    expect(read("new job, custom")).toContain("unsloth/Other-bnb-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
     expect(buttons("new job, custom")).toContain("Reset");
   });
   test("the memory slider's effect: bigger models are marked", () => {
-    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 6 GB: too big for this host)");
+    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 8 GB: too big for this host)");
   });
 });
 

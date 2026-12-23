@@ -159,7 +159,7 @@ fn an_engine_that_cannot_start_shows_its_last_line() {
     let mac = Mac::new(&[("FAKE_ENGINE_FAIL", "1")]);
     mac.sharing.set_on(true);
     // Only the last line: a traceback's opening lines mean nothing in a menu.
-    let why = "The engine stopped (exit code 1): ModuleNotFoundError: No module named 'mlx'";
+    let why = "The engine stopped (exit code 1): ModuleNotFoundError: No module named 'torch'";
     mac.wait_for(Status::Error(why.into()));
 }
 
@@ -174,7 +174,7 @@ fn the_current_job_comes_from_engine_lines() {
     let job = now.job.unwrap();
     assert_eq!(now.status, Status::Training);
     assert_eq!(job.session_id, "s_abc123");
-    assert_eq!(job.base_model, "mlx-community/Qwen2.5-0.5B-Instruct-4bit");
+    assert_eq!(job.base_model, "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit");
     assert_eq!((job.tokens, job.loss, job.memory_gb), (1600, Some(3.3), 1.3));
 }
 

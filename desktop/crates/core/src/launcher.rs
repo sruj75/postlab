@@ -51,7 +51,7 @@ impl PythonLauncher {
             .filter_map(|name| Some((name.to_string(), self.base_env.get(name)?.clone())))
             .collect();
         env.insert("PATH".into(), "/usr/bin:/bin".into());
-        // transformers' "PyTorch was not found" advice is noise: PostLab uses MLX on purpose.
+        // transformers' advice is noise in a log a person may read.
         env.insert("TRANSFORMERS_NO_ADVISORY_WARNINGS".into(), "1".into());
 
         let mut all: Vec<String> = Vec::new();

@@ -21,7 +21,7 @@ pub struct HostInfo {
     pub chip: String,
     pub memory_gb: f64,
     pub macos: String,
-    pub mlx_version: String,
+    pub engine: String,
     pub busy: bool,
     pub on_battery: bool,
     /// The host refuses new jobs while on battery. Engines before this field always did.

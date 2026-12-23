@@ -150,7 +150,7 @@ pub fn plan(layout: &Layout, bundle: &Bundle, paths: &AppPaths, wheel_sha256: &s
     vec![
         step("Install Python 3.11", args!["python", "install", "3.11", "--no-bin"], None),
         step("Create the environment", make_venv, None),
-        step("Install PostLab and MLX", install, Some(write_requirements)),
+        step("Install PostLab and PyTorch", install, Some(write_requirements)),
     ]
 }
 

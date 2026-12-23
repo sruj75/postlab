@@ -70,7 +70,7 @@ text: string,
  */
 reachable: boolean, finished: boolean, finishing: boolean, problem: string | null, };
 
-export type HostSpecs = { chip: string, memoryGb: number, maxModelGb: number, macos: string, mlx: string, onBattery: boolean, };
+export type HostSpecs = { chip: string, memoryGb: number, maxModelGb: number, macos: string, engine: string, onBattery: boolean, };
 
 export type HostView = { id: string, name: string, 
 /**

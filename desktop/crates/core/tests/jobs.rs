@@ -13,7 +13,7 @@ use postlab_core::process::ProcessRunner;
 use postlab_core::tryit::TryItTarget;
 use time::OffsetDateTime;
 
-const MODEL: &str = "mlx-community/Qwen2.5-0.5B-Instruct-4bit";
+const MODEL: &str = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit";
 
 fn host() -> HostConnection {
     HostConnection { endpoint_id: "f".repeat(64), port: 50_001, key: "renter-key-0123456789abcdef".into() }
@@ -341,21 +341,21 @@ fn checking_a_dataset() {
     let f = setup(&[]);
     let data = f.dir.join("x.jsonl");
     fs::write(&data, "one").unwrap();
-    let good = f.jobs.check(&data, "mlx-community/m");
+    let good = f.jobs.check(&data, "unsloth/m-bnb-4bit");
     assert_eq!(good, DatasetCheck::Ok { examples: 120, tokens: 31045, truncated: 2 });
     assert_eq!(good.summary(), "120 examples · 31k tokens · 2 truncated");
     let args = recorded(&f.dir, "");
-    assert_eq!(args.trim(), format!("--validate-only --data {} --base-model mlx-community/m", data.display()));
+    assert_eq!(args.trim(), format!("--validate-only --data {} --base-model unsloth/m-bnb-4bit", data.display()));
     // A passed check holds until the file or the model changes.
     let checked_again = |model: &str| {
         let _ = fs::remove_file(f.dir.join("args"));
         assert_eq!(f.jobs.check(&data, model), good);
         !recorded(&f.dir, "").is_empty()
     };
-    assert!(!checked_again("mlx-community/m"));
-    assert!(checked_again("mlx-community/other"));
+    assert!(!checked_again("unsloth/m-bnb-4bit"));
+    assert!(checked_again("unsloth/other-bnb-4bit"));
     fs::write(&data, "changed").unwrap();
-    assert!(checked_again("mlx-community/other"));
+    assert!(checked_again("unsloth/other-bnb-4bit"));
 
     let f = setup(&[("FAKE_VALIDATE_FAIL", "1")]);
     let bad = DatasetCheck::Problem("line 3: not valid JSON".into());
@@ -387,7 +387,7 @@ fn write_job(f: &Fixture, id: &str, host_id: &str, last_line: &str, hours_ago: i
     }
     .write(&folder)
     .unwrap();
-    fs::write(folder.join("adapter/adapters.safetensors"), "weights").unwrap();
+    fs::write(folder.join("adapter/adapter_model.safetensors"), "weights").unwrap();
     fs::write(folder.join("progress.jsonl"), last_line).unwrap();
     f.jobs.reload();
     folder
@@ -457,9 +457,9 @@ fn saving_the_adapter_copies_it() {
     let folder = write_job(&f, "j_open", "a1", DONE, 1, false);
     let target = f.dir.join("saved");
     f.jobs.save_adapter("j_open", &target).unwrap();
-    let file = target.join("adapters.safetensors");
+    let file = target.join("adapter_model.safetensors");
     assert_eq!(fs::read_to_string(&file).unwrap(), "weights");
-    assert!(folder.join("adapter/adapters.safetensors").exists()); // the job keeps its own
+    assert!(folder.join("adapter/adapter_model.safetensors").exists()); // the job keeps its own
     // Saving over an earlier copy (the panel asked) replaces it, also after Finder looked at it.
     fs::write(&file, "old").unwrap();
     fs::write(target.join(".DS_Store"), "").unwrap();

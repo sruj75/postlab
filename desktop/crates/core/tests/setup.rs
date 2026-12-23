@@ -236,7 +236,7 @@ fn the_plan_runs_the_bundled_uv_pinned_and_apart() {
     let paths = AppPaths::new(Path::new("/Users/me"));
     let steps = plan(&layout, &bundle, &paths, "f00d");
     let titles: Vec<_> = steps.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles, ["Install Python 3.11", "Create the environment", "Install PostLab and MLX"]);
+    assert_eq!(titles, ["Install Python 3.11", "Create the environment", "Install PostLab and PyTorch"]);
     let env = [
         ("HOME", "/Users/me".to_string()),
         ("PATH", "/usr/bin:/bin".into()),

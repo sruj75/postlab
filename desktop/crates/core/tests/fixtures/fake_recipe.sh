@@ -42,7 +42,7 @@ emit '{"event":"step","step":3,"loss":1.0,"tokens":200,"lr":0.0001,"elapsed_s":1
 mkdir -p "$out/adapter"
 if [ "$FAKE_NO_ADAPTER" != "1" ]; then
   echo '{}' > "$out/adapter/adapter_config.json"
-  echo 'x' > "$out/adapter/adapters.safetensors"
+  echo 'x' > "$out/adapter/adapter_model.safetensors"
 fi
 emit "{\"event\":\"adapter\",\"dir\":\"$out/adapter\"}"
 for q in 1 2 3 4 5; do

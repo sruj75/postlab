@@ -47,7 +47,7 @@ function Host(props: { host: HostView; advanced: boolean; pairAgain: () => void;
         {!advanced && path?.relay && <p className="cap">Slower: it goes through a relay.</p>}
         {advanced && specs && (
           <p className="cap">
-            {specs.chip}, {gb(specs.memoryGb)} · models up to {gb(specs.maxModelGb)} · macOS {specs.macos} · MLX {specs.mlx}
+            {specs.chip}, {gb(specs.memoryGb)} · models up to {gb(specs.maxModelGb)} · macOS {specs.macos} · {specs.engine}
             {specs.onBattery && " · on battery"}
           </p>
         )}

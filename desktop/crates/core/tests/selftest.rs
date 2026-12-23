@@ -103,7 +103,7 @@ fn an_error_event_fails_the_run() {
 #[test]
 fn an_engine_that_cant_start_says_why() {
     let (_, run) = Fixture::run(&[("FAKE_ENGINE_FAIL", "1")]);
-    let why = "the engine stopped (exit code 1): ModuleNotFoundError: No module named 'mlx'";
+    let why = "the engine stopped (exit code 1): ModuleNotFoundError: No module named 'torch'";
     assert_eq!(run.phase, Phase::Failed(why.into()));
 }
 
@@ -159,7 +159,7 @@ fn adapter(files: &[&str]) -> TempDir {
     dir
 }
 
-const BOTH: [&str; 2] = ["adapters.safetensors", "adapter_config.json"];
+const BOTH: [&str; 2] = ["adapter_model.safetensors", "adapter_config.json"];
 
 #[test]
 fn all_three_checks_pass() {
@@ -171,7 +171,7 @@ fn all_three_checks_pass() {
     assert_eq!(rows.each_ref().map(|r| r.title), titles);
     assert!(rows.iter().all(|r| r.passed));
     assert_eq!(rows[0].detail, "4.62 → 1.01 (78% lower)");
-    assert_eq!(rows[1].detail, "adapters.safetensors and adapter_config.json");
+    assert_eq!(rows[1].detail, "adapter_model.safetensors and adapter_config.json");
     assert_eq!(rows[2].detail, "Fine-tuned 5 of 5 pirate, base 0 of 5");
 }
 

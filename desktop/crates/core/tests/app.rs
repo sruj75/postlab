@@ -290,7 +290,7 @@ fn trying_a_job_and_finishing_it() {
     assert!(!shown!(page, Jobs)[0].unfinished);
     let copy = page.dir.join("copy");
     page.app.save_adapter(&id, &copy).unwrap();
-    assert!(copy.join("adapters.safetensors").is_file());
+    assert!(copy.join("adapter_model.safetensors").is_file());
     assert!(page.app.job_folder(&id).unwrap().ends_with("adapter"));
     assert!(page.app.job_folder("../..").is_none());
 }

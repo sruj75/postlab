@@ -28,7 +28,7 @@ export function Welcome() {
           <span>Let a friend run fine-tune jobs on it while you're not using it.</span>
         </button>
       </div>
-      <p className="cap">You can do both at any time. First, PostLab downloads what it needs (about 400 MB, once).</p>
+      <p className="cap">You can do both at any time. First, PostLab downloads what it needs (about 200 MB, once).</p>
     </Alone>
   );
 }
@@ -37,7 +37,7 @@ export function Setup({ setup }: { setup: SetupView }) {
   const { titles, step, problem, lines } = setup;
   return (
     <Alone title="Setting up PostLab">
-      <p className="soft">A one-time download of Python and MLX, about 400 MB. It takes a few minutes.</p>
+      <p className="soft">A one-time download of Python and PyTorch, about 200 MB. It takes a few minutes.</p>
       <ol className="steps panel">
         {titles.map((title, i) => {
           const state = i < step ? "Done" : i > step ? "Waiting" : problem ? "Failed" : "Running";

@@ -145,8 +145,8 @@ function CustomModel({ model }: { model: string }) {
   const save = () => text.trim() !== model && act({ do: "changeDraft", change: { baseModel: text.trim() } });
   return (
     <label className="field">
-      <span className="cap">Or any MLX model on Hugging Face</span>
-      <input spellCheck={false} placeholder="mlx-community/…" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />
+      <span className="cap">Or any of Unsloth's 4-bit models on Hugging Face</span>
+      <input spellCheck={false} placeholder="unsloth/…-bnb-4bit" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />
     </label>
   );
 }

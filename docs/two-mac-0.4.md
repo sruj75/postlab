@@ -9,8 +9,8 @@ It also closes what V1's run 2 left open ([v1-results.md](v1-results.md)).
 | | |
 |---|---|
 | File | `dist/PostLab-0.4.0.dmg` |
-| SHA-256 | *(at release)* |
-| Commit | *(at release)* |
+| SHA-256 | `c6b0f46cba246df66ef53e90680915b967064af5480822797341135b2bce7e0e` |
+| Commit | `aeef64c` |
 
 ## Before you start
 

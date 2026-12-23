@@ -184,6 +184,9 @@ impl HostProbe for HttpProbe {
             }
             Ok(mut answer) => match answer.body_mut().read_json() {
                 Ok(info) => HostStatus::Online(info),
+                Err(ureq::Error::Json(_)) => {
+                    offline("The host has another version of PostLab. Update PostLab on both computers.".into())
+                }
                 Err(e) => offline(format!("The host stopped answering ({e}).")),
             },
             Err(e) => offline(format!("The host stopped answering ({e}).")),

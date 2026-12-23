@@ -368,6 +368,14 @@ fn no_answer_is_offline_with_a_reason() {
     assert!(why.contains("Share this Mac") && !why.contains("127.0.0.1"));
 }
 
+/// Another version's engine: `/info` has other fields.
+#[test]
+fn a_host_on_another_version_says_to_update() {
+    let (port, _) = serve(&[HEALTHY, ("/v1/info", 200, "health.json")]);
+    let HostStatus::Offline(why) = probe(port) else { panic!() };
+    assert_eq!(why, "The host has another version of PostLab. Update PostLab on both computers.");
+}
+
 #[test]
 fn something_else_on_that_port_is_offline() {
     // It answers 200, but not like PostLab's /health, so it never gets the key.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -44,6 +44,8 @@ use crate::words::{MODELS, model_name};
 
 /// How often hosts are asked while a page shows them.
 const ASK_EVERY: Duration = Duration::from_secs(5);
+/// The list of Macs changes less often than what they're doing, and it's one service for everyone.
+const LIST_EVERY: Duration = Duration::from_secs(15);
 /// Changes this close together are sent as one.
 const SEND_EVERY: Duration = Duration::from_millis(33);
 /// Enough for any screen, and a job can have 10,000 steps.
@@ -346,13 +348,24 @@ impl App {
     fn keep_asking_hosts(&self, asked: mpsc::Receiver<()>) {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
-            while asked.recv_timeout(ASK_EVERY) != Err(RecvTimeoutError::Disconnected) {
+            let mut listed: Option<Instant> = None;
+            loop {
+                let at_once = match asked.recv_timeout(ASK_EVERY) {
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    asked => asked.is_ok(),
+                };
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 let shown = matches!(app.0.settings.get().page, Page::NewJob | Page::Jobs | Page::Hosts);
                 if shown && app.ui().visible && app.is_ready() {
-                    // At once: a list that doesn't answer mustn't keep the known hosts waiting.
+                    let list = at_once || listed.is_none_or(|at| at.elapsed() >= LIST_EVERY);
+                    if list {
+                        listed = Some(Instant::now());
+                    }
+                    // Side by side: a list that doesn't answer mustn't keep the known hosts waiting.
                     thread::scope(|both| {
-                        both.spawn(|| app.follow_list());
+                        if list {
+                            both.spawn(|| app.follow_list());
+                        }
                         app.0.hosts.refresh();
                     });
                 }
@@ -898,8 +911,8 @@ impl App {
         MenuView {
             state: match &sharing.job {
                 _ if !ready => "Finish setup in PostLab".into(),
-                Some(job) => format!("{title}: step {}", job.step),
-                None => title.into(),
+                Some(job) if !job.trained => format!("{title}: step {}", job.step),
+                _ => title.into(),
             },
             own_job: self.0.jobs.current().map(|job| format!("Your fine-tune: {}", job.progress_text().to_lowercase())),
             can_share: ready,
@@ -1075,7 +1088,7 @@ impl App {
     fn job_view(&self) -> Option<JobView> {
         let Inner { jobs, hosts, .. } = &*self.0;
         let live = jobs.current();
-        let (id, job) = {
+        let (id, mut job) = {
             let mut ui = self.ui();
             let id = ui.open_job.clone()?;
             if let Some(job) = live.filter(|job| job.id == id) {
@@ -1094,6 +1107,11 @@ impl App {
             .map(SavedHost::display_name)
             .or_else(|| meta.as_ref().map(|meta| meta.host_name.clone()))
             .unwrap_or_else(|| "the host".into());
+        // The recipe only hears that once its connection breaks, half a minute later.
+        let gone = host.as_ref().is_some_and(|host| matches!(hosts.status(&host.id), Some(HostStatus::Offline(_))));
+        if gone && job.phase == Phase::Running && job.waiting.is_none() {
+            job.waiting = Some("unavailable".into());
+        }
         let through_relay =
             host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
         let mut notes: Vec<_> = job.refusals.iter().map(|refusal| format!("{refusal}. Trying the next Mac.")).collect();
@@ -1101,7 +1119,12 @@ impl App {
             let why = if job.waited { "is taking jobs again" } else { "restarted" };
             notes.push(format!("The host {why}; resumed from step {step}."));
         }
-        if job.is_waiting() {
+        if job.is_waiting() && job.waiting.as_deref() == Some("unavailable") {
+            notes.push(format!(
+                "Can't reach {host_name} right now. This carries on by itself once the connection is back. \
+                 If that takes more than a minute, the job stops."
+            ));
+        } else if job.is_waiting() {
             let why = if job.waiting.as_deref() == Some("low_battery") {
                 "The host Mac's battery got low."
             } else {
@@ -1244,7 +1267,7 @@ impl App {
             detail: now.status.detail().into(),
             tone: match now.status {
                 Status::Off | Status::Starting => Tone::Plain,
-                Status::Available | Status::Training => Tone::Good,
+                Status::Available | Status::Training | Status::Trained => Tone::Good,
                 Status::Paused | Status::LowBattery => Tone::Warn,
                 Status::Error(_) => Tone::Bad,
             },
@@ -1254,6 +1277,7 @@ impl App {
                 session_id: job.session_id,
                 started_at: job.started_at * 1000.0,
                 last_activity: job.last_activity * 1000.0,
+                trained: job.trained,
                 step: job.step,
                 loss: job.loss,
                 memory_gb: job.memory_gb,

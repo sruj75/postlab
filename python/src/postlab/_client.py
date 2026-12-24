@@ -39,13 +39,16 @@ class APIError(Exception):
 
 
 class _Retry:
-    """Waits between tries, and gives up once ``RETRY_BUDGET_S`` has passed since it was made."""
+    """Waits between tries, and gives up ``RETRY_BUDGET_S`` after the first failure. The try before
+    it doesn't count: a step can be slow, and a dead connection takes 30 s to break."""
 
     def __init__(self):
-        self._deadline = time.monotonic() + RETRY_BUDGET_S
+        self._deadline: float | None = None
         self._delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
 
     def wait(self, error: APIError) -> None:
+        if self._deadline is None:
+            self._deadline = time.monotonic() + RETRY_BUDGET_S
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
             raise error

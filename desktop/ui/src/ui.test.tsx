@@ -63,6 +63,14 @@ describe("Basic never hides", () => {
     expect(read("job waiting")).toContain("Once it's plugged in again, this carries on from step 50 by itself.");
     expect(buttons("job waiting")).toContain("Cancel");
   });
+  test("that the job waits for the connection", () => {
+    expect(read("job cut off")).toContain("Can't reach Asha's MacBook right now. This carries on by itself");
+  });
+  test("whether the friend's job is still working", () => {
+    expect(read("share working")).toContain("No new steps for a while?");
+    expect(read("share trained")).toContain("This Mac is free once your friend presses Finish");
+    expect(read("share trained")).not.toContain("No new steps for a while?");
+  });
   test("a way to stop", () => {
     expect(buttons("job running")).toContain("Cancel");
     expect(buttons("share working")).toContain("Stop job…");

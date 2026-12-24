@@ -3,6 +3,9 @@
 # FAKE_ENGINE_FAIL=1 exits before becoming ready.
 # FAKE_ENGINE_JOB=1 then runs a 2-step job: session_started, 2× train_step.
 # FAKE_ENGINE_LOADING=1 gets as far as loading a job's model.
+# FAKE_ENGINE_JOB_AFTER_UNPLUG=1 loads a job's model until the file $FAKE_ARGS_FILE.loaded exists.
+# FAKE_ENGINE_JOB_DONE=1 then saves a checkpoint, the finished adapter, and, once the file
+#   $FAKE_ARGS_FILE.more exists, trains a third step.
 # FAKE_ENGINE_JOB_END=1 also ends that session afterwards (after FAKE_ENGINE_JOB_END_DELAY s, default 0.2).
 # FAKE_ENGINE_JOB_CRASH=1 crashes mid-job instead.
 # FAKE_ENGINE_OFFLINE=1 never gets online; with FAKE_ENGINE_WIFI=1 it follows
@@ -33,12 +36,23 @@ if [ "$FAKE_ENGINE_WIFI" = "1" ]; then
   done
 elif [ "$FAKE_ENGINE_OFFLINE" = "1" ]; then network false; else network true; fi
 if [ "$FAKE_ENGINE_DIE" = "1" ]; then sleep 0.2; echo "Segmentation fault" >&2; exit 3; fi
+if [ "$FAKE_ENGINE_JOB_AFTER_UNPLUG" = "1" ]; then
+  echo '{"event":"session_loading","base_model":"m"}'
+  while [ ! -e "$FAKE_ARGS_FILE.loaded" ]; do sleep 0.05; done
+  echo '{"event":"session_started","session":"s_abc123","base_model":"m"}'
+fi
 if [ "$FAKE_ENGINE_LOADING" = "1" ]; then echo '{"event":"session_loading","base_model":"m"}'; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1
   echo '{"event":"session_started","session":"s_abc123","base_model":"unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}'
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
+  if [ "$FAKE_ENGINE_JOB_DONE" = "1" ]; then
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"weights"}'
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"sampler_weights"}'
+    while [ ! -e "$FAKE_ARGS_FILE.more" ]; do sleep 0.05; done
+    echo '{"event":"train_step","session":"s_abc123","step":3,"tokens":2400,"loss":2.9,"memory_gb":1.3}'
+  fi
   if [ "$FAKE_ENGINE_JOB_END" = "1" ]; then sleep "${FAKE_ENGINE_JOB_END_DELAY:-0.2}"; echo '{"event":"session_deleted","session":"s_abc123"}'; fi
   if [ "$FAKE_ENGINE_JOB_CRASH" = "1" ]; then sleep 0.2; echo "Killed: 9" >&2; exit 137; fi
 fi

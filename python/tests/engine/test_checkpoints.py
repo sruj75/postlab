@@ -440,3 +440,40 @@ def test_a_battery_stop_pauses_the_job_and_keeps_its_saves(tmp_path, reason):
     assert not (tmp_path / sid).exists()
     r = c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH)
     assert r.status_code == 404
+
+
+def test_a_paused_job_comes_back_exactly_and_says_its_loading(tmp_path, capsys):
+    """Weights and optimizer return as they were saved, and meanwhile the host counts as busy: its
+    model loads again, which can take a while."""
+    c = new_app(tmp_path)
+    state = c.app.state.engine
+    sid = create(c)
+    train(c, sid, 2)
+    path = save(c, sid, "a")["path"]
+    train(c, sid, 2)
+    before = loss(c, sid)
+    ok(c.delete(f"/v1/sessions/{sid}", params={"reason": "on_battery"}, headers=AUTH))
+
+    make, busy = state.factory, []
+
+    def slow_factory(*args, **kwargs):
+        busy.append(state.info().busy)
+        if len(busy) == 1:
+            raise OSError("the disk is full")
+        return make(*args, **kwargs)
+
+    state.factory = slow_factory
+    capsys.readouterr()
+    r = from_state(c, path, with_optimizer=True)
+    assert r.status_code == 422 and state.info().busy is False  # it failed, and is still there
+    new = ok(from_state(c, path, with_optimizer=True))["session_id"]
+    assert busy == [True, True] and state.info().busy is True and state.loading is False
+    said = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
+    assert [e for e in said if e.startswith("session_")] == [
+        "session_loading",
+        "session_load_failed",
+        "session_loading",
+        "session_started",
+    ]
+    train(c, new, 2)
+    assert loss(c, new) == before

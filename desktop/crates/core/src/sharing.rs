@@ -84,6 +84,8 @@ pub enum Status {
     Starting,
     Available,
     Training,
+    /// The friend's job is trained; they have yet to finish it.
+    Trained,
     /// On battery with "Only when plugged in" on: the engine refuses jobs.
     Paused,
     /// On battery with it off, but below 40%: the engine refuses jobs.
@@ -99,6 +101,7 @@ impl Status {
             Self::Starting => "Starting…",
             Self::Available => "Ready for a job",
             Self::Training => "Working on a friend's job",
+            Self::Trained => "Done: waiting for your friend to finish",
             Self::Paused => "Paused: on battery",
             Self::LowBattery => "Paused: battery low",
             Self::Error(_) => "Sharing stopped",
@@ -111,6 +114,9 @@ impl Status {
             Self::Starting => "This takes a few seconds.",
             Self::Available => "Someone can start a job here at any time.",
             Self::Training => "This Mac stays awake until the job ends.",
+            Self::Trained => {
+                "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use."
+            }
             Self::Paused => "Plug in to take jobs, or allow jobs on battery under Limits.",
             Self::LowBattery => "Plug in to take jobs.",
             Self::Error(message) => message,
@@ -123,6 +129,7 @@ impl Status {
             Self::Off => None,
             Self::Starting | Self::Available => Some("On"),
             Self::Training => Some("Training"),
+            Self::Trained => Some("Done"),
             Self::Paused | Self::LowBattery => Some("Paused"),
             Self::Error(_) => Some("Error"),
         }
@@ -152,8 +159,10 @@ pub struct FriendsJob {
     pub tokens: u64,
     pub loss: Option<f64>,
     pub memory_gb: f64,
-    /// When the last step finished (or the job started): a quiet job may be done but unfinished.
+    /// When the last step finished (or the job started).
     pub last_activity: f64,
+    /// The finished adapter is saved, and no step came after it.
+    pub trained: bool,
 }
 
 impl FriendsJob {
@@ -167,6 +176,7 @@ impl FriendsJob {
             loss: None,
             memory_gb: 0.0,
             last_activity: now(),
+            trained: false,
         }
     }
 }
@@ -354,6 +364,7 @@ impl Sharing {
                 Engine::Off => Status::Off,
                 Engine::Starting => Status::Starting,
                 Engine::Error(message) => Status::Error(message.clone()),
+                Engine::Running if state.job.as_ref().is_some_and(|job| job.trained) => Status::Trained,
                 Engine::Running if state.job.is_some() => Status::Training,
                 Engine::Running if self.paused_for_battery(&state) => Status::Paused,
                 Engine::Running if self.charge(&state) < START_FROM_PERCENT => Status::LowBattery,
@@ -634,6 +645,7 @@ impl Sharing {
     }
 
     fn apply(&self, generation: u64, event: EngineEvent) {
+        let started = matches!(event, EngineEvent::SessionStarted { .. });
         let restart = self.change(|s| {
             if s.generation != generation {
                 return false;
@@ -662,7 +674,13 @@ impl Sharing {
                 EngineEvent::TrainStep { session, step, tokens, loss, memory_gb } => {
                     let same = s.job.take().filter(|job| job.session_id == session);
                     let job = same.unwrap_or_else(|| FriendsJob::new(&session, ""));
-                    s.job = Some(FriendsJob { step, tokens, loss, memory_gb, last_activity: now(), ..job });
+                    s.job =
+                        Some(FriendsJob { step, tokens, loss, memory_gb, last_activity: now(), trained: false, ..job });
+                }
+                EngineEvent::CheckpointSaved { session, kind } => {
+                    if let Some(job) = s.job.as_mut().filter(|job| job.session_id == session) {
+                        job.trained = kind == "sampler_weights";
+                    }
                 }
                 EngineEvent::SessionEnded { session } => {
                     if s.job.as_ref().is_some_and(|job| job.session_id == session) {
@@ -676,6 +694,9 @@ impl Sharing {
         });
         if restart {
             self.enqueue(Transition::Restart);
+        }
+        if started {
+            self.power_changed(); // unplugged while the model was loading: there was no job to pause yet
         }
     }
 

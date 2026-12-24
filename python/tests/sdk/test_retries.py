@@ -183,6 +183,27 @@ def test_real_4xx_from_the_engine_is_not_retried(tmp_path):
         assert e.value.code == "invalid_request" and len(flaky.keys) == 2
 
 
+def test_a_connection_that_hung_before_it_broke_still_gets_its_retries(tmp_path, monkeypatch):
+    """The network goes quiet mid-step: the connection only breaks once iroh gives up on it, 30 s
+    later. That time mustn't come off the retries."""
+    monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
+    app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
+    with serve_engine(app=app) as url:
+        http = postlab.ServiceClient(base_url=url, api_key=KEY)._http
+        request, calls = http._client.request, []
+
+        def hangs_first(*args, **kwargs):
+            calls.append(kwargs["headers"]["Idempotency-Key"])
+            if len(calls) == 1:
+                time.sleep(0.8)  # longer than the retries last
+                raise httpx.RemoteProtocolError("cut off")
+            return request(*args, **kwargs)
+
+        monkeypatch.setattr(http._client, "request", hangs_first)
+        assert http.get("/v1/info", types.InfoResponse).busy is False
+        assert len(calls) == 2 and calls[0] == calls[1]
+
+
 def test_host_down_too_long_is_unavailable(monkeypatch):
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 1.0)
     dead = socket.socket()

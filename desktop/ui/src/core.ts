@@ -83,7 +83,11 @@ export type Exchange = { id: number, prompt: string, base: string | null, finetu
 
 export type Failure = { code: string, text: string, };
 
-export type FriendsJobView = { model: string, sessionId: string, startedAt: number, lastActivity: number, step: number, loss: number | null, memoryGb: number, };
+export type FriendsJobView = { model: string, sessionId: string, startedAt: number, lastActivity: number, step: number, loss: number | null, memoryGb: number, 
+/**
+ * All that's left is for the friend to finish it.
+ */
+trained: boolean, };
 
 /**
  * A done job's data on its host.

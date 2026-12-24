@@ -186,6 +186,18 @@ fn a_session_ending_goes_back_to_available() {
     assert_eq!(mac.now().job, None);
 }
 
+/// The renter's Finish frees this Mac. Until then the owner should know it isn't working any more.
+#[test]
+fn a_trained_job_only_waits_for_the_friend() {
+    let mac = Mac::new(&[JOB, ("FAKE_ENGINE_JOB_DONE", "1")]);
+    mac.turn_on(Status::Trained);
+    assert!(mac.now().job.is_some_and(|job| job.trained && job.step == 2));
+    assert!(mac.sleep.held()); // the friend may still be downloading it
+    std::fs::write(mac.dir.join("args.more"), "").unwrap(); // a script that trains on
+    mac.wait("step 3", |s| s.job.as_ref().is_some_and(|job| job.step == 3));
+    assert_eq!(mac.now().status, Status::Training);
+}
+
 #[test]
 fn stop_job_ends_the_session_with_the_host_key() {
     let mac = Mac::new(&[JOB]);
@@ -393,6 +405,18 @@ fn unplugging_mid_job_stops_it_once_per_unplug() {
     wait_until("it's stopped again", || mac.client.reasons() == [StopReason::OnBattery; 2]);
 }
 
+/// The engine took the job while plugged in, then the cord went before the model had loaded.
+#[test]
+fn unplugged_while_the_model_loads_pauses_the_job_once_it_starts() {
+    let mac = Mac::new(&[("FAKE_ENGINE_JOB_AFTER_UNPLUG", "1")]);
+    mac.sharing.set_on(true);
+    mac.wait("it's loading", |s| s.loading);
+    mac.power.set(PowerState::Battery, 100);
+    assert_eq!(mac.client.reasons(), []); // there's no job to pause yet
+    std::fs::write(mac.dir.join("args.loaded"), "").unwrap();
+    wait_until("it's paused", || mac.client.reasons() == [StopReason::OnBattery]);
+}
+
 /// Sharing on battery, allowed to.
 fn on_battery(env: &[(&str, &str)], percent: Option<u32>) -> Mac {
     let mac = Mac::with(env, FakePower::new(PowerState::Battery, percent));
@@ -529,16 +553,16 @@ fn changed_settings_while_off_just_wait() {
 #[test]
 fn every_state_reads_in_words() {
     use Status::*;
-    let all = [Off, Starting, Available, Training, Paused, LowBattery, Error("Port in use".into())];
+    let all = [Off, Starting, Available, Training, Trained, Paused, LowBattery, Error("Port in use".into())];
     let titles: std::collections::HashSet<_> = all.iter().map(Status::title).collect();
     assert_eq!(titles.len(), all.len());
     assert!(all.iter().all(|s| !s.title().is_empty() && !s.detail().is_empty()));
-    assert_eq!(all[6].detail(), "Port in use");
+    assert_eq!(all[7].detail(), "Port in use");
     // Beside the menu bar icon, only what the owner should notice.
-    let (on, paused) = (Some("On"), Some("Paused"));
-    assert_eq!(all.each_ref().map(Status::badge), [None, on, on, Some("Training"), paused, paused, Some("Error")]);
+    let (on, paused, busy, done) = (Some("On"), Some("Paused"), Some("Training"), Some("Done"));
+    assert_eq!(all.each_ref().map(Status::badge), [None, on, on, busy, done, paused, paused, Some("Error")]);
     assert_eq!(
         all.each_ref().map(Status::menu_bar_text),
-        [None, None, None, Some("Training"), paused, paused, Some("Error")]
+        [None, None, None, busy, done, paused, paused, Some("Error")]
     );
 }

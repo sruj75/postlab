@@ -175,7 +175,8 @@ pub struct Job {
     pub points: Vec<Point>,
     pub checkpoints: Vec<u32>,
     pub resumed_from: Option<u32>,
-    /// The host is unplugged (`on_battery`) or low (`low_battery`): it carries on by itself later.
+    /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
+    /// reach (`unavailable`): it carries on by itself later.
     pub waiting: Option<String>,
     /// The last resume came after such a wait.
     pub waited: bool,

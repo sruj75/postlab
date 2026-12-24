@@ -59,9 +59,11 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
         {advanced && job.loss != null && <Stat name="Loss" value={loss(job.loss)} />}
         {advanced && <Stat name="Session" value={job.sessionId} />}
       </dl>
-      <p className="cap">
-        No new steps for a while? The job is probably done, and your friend still needs to finish it in PostLab. If they don't, this Mac is freed after 30 minutes.
-      </p>
+      {!job.trained && (
+        <p className="cap">
+          No new steps for a while? The job is probably done, and your friend still needs to finish it in PostLab. If they don't, this Mac is freed after 30 minutes.
+        </p>
+      )}
       <div className="buttons">
         <button type="button" className="danger" onClick={() => setSure(true)}>
           Stop job…

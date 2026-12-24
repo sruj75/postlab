@@ -336,6 +336,8 @@ pub struct FriendsJobView {
     pub step: u32,
     pub loss: Option<f64>,
     pub memory_gb: f64,
+    /// All that's left is for the friend to finish it.
+    pub trained: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

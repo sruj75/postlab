@@ -145,7 +145,7 @@ export const home: View = {
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
 const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true } as const;
-const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1 };
+const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
   welcome: on("newJob", {}, { screen: "welcome" }),
@@ -172,6 +172,7 @@ export const states: Record<string, View> = {
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
   "job downloading": on("jobs", { hosts: [{ ...asha, path: { relay: true, rttMs: 96 } }], job: { ...running, status: "Downloading", progress: "Downloading the adapter: 40%", downloaded: 0.4, notes: ["This goes through a relay, because the two Macs couldn't connect directly. It can take 20 minutes or more.", "The host restarted; resumed from step 25."] } }, { jobRunning: true }),
   "job waiting": on("jobs", { hosts: [{ ...asha, status: "On battery: not taking jobs", tone: "warn", canTakeJobs: false, specs: { ...asha.specs!, onBattery: true } }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["The host Mac was unplugged. Once it's plugged in again, this carries on from step 50 by itself. Keep PostLab open."] } }, { jobRunning: true }),
+  "job cut off": on("jobs", { hosts: [{ ...asha, status: "Offline", tone: "bad", advice: "Can't reach it. Is that Mac awake and online, with Share this Mac on?", canTakeJobs: false, specs: null, path: null }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["Can't reach Asha's MacBook right now. This carries on by itself once the connection is back. If that takes more than a minute, the job stops."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
   "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: can't be reached." } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
@@ -201,6 +202,7 @@ export const states: Record<string, View> = {
   "share working": on("share", { share: { ...share, title: "Working on a friend's job", detail: "This Mac stays awake until the job ends.", job: friendsJob, settingsPending: true } }, { shareBadge: "Training" }),
   "share paused": on("share", { share: { ...share, title: "Paused: battery low", detail: "Plug in to take jobs.", tone: "warn", onlyOnPower: false, onBattery: true, batteryPercent: 28, notice: "The job stopped because the battery got low." } }, { shareBadge: "Paused" }),
   "share failed": on("share", { share: { ...share, title: "Sharing stopped", detail: "The engine stopped: out of disk space.", tone: "bad", reach: null, hasCode: false } }, { shareBadge: "Error" }),
+  "share trained": on("share", { share: { ...share, title: "Done: waiting for your friend to finish", detail: "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use.", job: { ...friendsJob, step: 50, trained: true } } }, { shareBadge: "Done" }),
   "share asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopSharing" }),
   "job asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopJob" }),
 

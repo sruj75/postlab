@@ -335,6 +335,30 @@ fn a_host_is_asked_again_as_soon_as_its_connection_drops() {
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
 }
 
+/// The recipe itself only hears of a dead connection half a minute later.
+#[test]
+fn a_running_job_says_when_its_host_is_out_of_reach() {
+    let page = Window::paired(&[("FAKE_HANG", "1")]);
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    let shows = |status: &str| {
+        wait_until(status, || page.job().is_some_and(|job| job.status == status && job.step == 2));
+        page.job().unwrap()
+    };
+    assert!(shows("Training").notes.is_empty());
+    let gone = HostStatus::Offline("Can't reach it.".into());
+    page.probe.1.lock().unwrap().insert(code('a').endpoint_id, gone);
+    page.app.show_page(Page::Jobs); // asks at once
+    let job = shows("Waiting");
+    assert_eq!((job.progress.as_str(), job.tone, job.running), ("Waiting at step 2 of 3", Tone::Warn, true));
+    assert_eq!((job.seconds_left, job.tokens_per_second), (None, None));
+    assert!(job.notes[0].starts_with("Can't reach Studio right now. This carries on by itself"));
+    page.probe.1.lock().unwrap().clear();
+    page.app.show_page(Page::Jobs);
+    assert!(shows("Training").notes.is_empty());
+}
+
 #[test]
 fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
     let page = Window::paired(&[("FAKE_VALIDATE_FAIL", "1")]);

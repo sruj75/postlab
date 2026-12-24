@@ -123,6 +123,11 @@ pub enum EngineEvent {
         #[serde(default)]
         memory_gb: f64,
     },
+    CheckpointSaved {
+        session: String,
+        /// `weights` to carry on from, or `sampler_weights`: the finished adapter.
+        kind: String,
+    },
     #[serde(rename = "session_deleted", alias = "session_expired", alias = "session_unloaded")]
     SessionEnded {
         session: String,

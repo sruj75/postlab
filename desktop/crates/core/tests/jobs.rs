@@ -12,6 +12,7 @@ use postlab_core::jobs::*;
 use postlab_core::process::ProcessRunner;
 use postlab_core::tryit::TryItTarget;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const MODEL: &str = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit";
 
@@ -137,6 +138,30 @@ fn the_gap_of_a_resume_is_not_counted_in_the_pace() {
     assert_eq!(steps(&job), [1, 2]);
     (3..=5).for_each(|n| job.apply(step(n, 47.0 + f64::from(n), 1.0)));
     assert_eq!((job.seconds_per_step(), job.eta(), job.resumed_from), (Some(1.0), Some(5.0), Some(2)));
+}
+
+#[test]
+fn an_unplugged_host_makes_the_job_wait_then_it_carries_on() {
+    let mut job = started(10);
+    (1..=4).for_each(|n| job.apply(step(n, n.into(), 1.0)));
+    job.apply(event(r#"{"event":"waiting","reason":"on_battery"}"#));
+    assert!(job.phase.is_running());
+    assert_eq!((job.waiting.as_deref(), job.eta(), job.tokens_per_second()), (Some("on_battery"), None, None));
+    assert_eq!(job.progress_text(), "Waiting at step 4 of 10");
+    job.apply(event(r#"{"event":"resumed","from_step":2}"#));
+    assert_eq!((job.waiting.as_deref(), job.resumed_from, job.waited), (None, Some(2), true));
+    assert_eq!(job.progress_text(), "Step 2 of 10");
+}
+
+#[test]
+fn a_download_says_how_long_it_took() {
+    let mut job = started(10);
+    job.apply(event(r#"{"event":"adapter","dir":"/x","bytes":65104742,"seconds":14.8}"#));
+    assert_eq!(job.download_text().as_deref(), Some("65 MB in 15 s"));
+    job.apply(event(r#"{"event":"adapter","dir":"/x","bytes":65104742,"seconds":1204.0}"#));
+    assert_eq!(job.download_text().as_deref(), Some("65 MB in 20 min"));
+    job.apply(event(r#"{"event":"adapter","dir":"/x"}"#)); // 0.4.0 didn't say
+    assert_eq!(job.download_text(), None);
 }
 
 #[test]
@@ -412,6 +437,12 @@ fn past_jobs_are_read_back_from_their_folders() {
     assert_eq!((past[1].host_name.as_str(), past[1].status, past[1].host_id.as_ref()), ("friend", "Done", None));
     assert_eq!(past[1].final_loss, Some(1.5455904555046696));
     assert_eq!(f.jobs.meta("j_old").unwrap().finished_at, None);
+
+    // Done today, but 0.4 can't reach a 0.2 host: there's nothing to open it for.
+    let today = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+    fs::write(old.join("job.json"), meta.replace("2026-12-21T10:00:00Z", &today)).unwrap();
+    f.jobs.reload();
+    assert!(f.jobs.past().iter().any(|j| j.id == "j_old" && !j.data_on_host));
 
     f.jobs.delete("j_old").unwrap();
     assert!(!old.exists());

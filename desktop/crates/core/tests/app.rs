@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use postlab_core::app::{App, Ask, Config, DraftChange, SetupConfig};
@@ -325,6 +325,16 @@ fn from_a_paired_host_to_a_done_job() {
     wait_until("the list shows", || page.job().is_none());
 }
 
+/// Two Macs, 2026-12-24: after New key the renter said "Available" for up to 15 more seconds.
+#[test]
+fn a_host_is_asked_again_as_soon_as_its_connection_drops() {
+    let page = Window::paired(&[("FAKE_LINK_DROP", "1")]);
+    let start = Instant::now();
+    page.probe.0.lock().unwrap().busy = true;
+    wait_until("the page knows", || shown!(page, Hosts)[0].status == "Busy with a job");
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+}
+
 #[test]
 fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
     let page = Window::paired(&[("FAKE_VALIDATE_FAIL", "1")]);
@@ -362,7 +372,8 @@ fn trying_a_job_and_finishing_it() {
     page.probe.0.lock().unwrap().busy = true;
     page.app.show_page(Page::Hosts); // leaving the job closes the chat
     wait_until("Hosts says which job holds it", || shown!(page, Hosts)[0].held_by.as_ref() == Some(&id));
-    assert!(shown!(page, Chat).is_none());
+    assert_eq!(shown!(page, Hosts)[0].status, "Waiting for you to finish");
+    wait_until("the chat is gone", || shown!(page, Chat).is_none()); // sent after Hosts
     page.app.open_job(Some(id.clone()));
     page.app.finish_job(&id);
     wait_until("it's finished", || page.job().and_then(|job| job.result).is_some_and(|r| r.finished && !r.finishing));

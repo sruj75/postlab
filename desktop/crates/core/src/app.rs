@@ -43,7 +43,7 @@ use crate::window::{Screen, quit_warning};
 use crate::words::{MODELS, model_name};
 
 /// How often hosts are asked while a page shows them.
-const ASK_EVERY: Duration = Duration::from_secs(15);
+const ASK_EVERY: Duration = Duration::from_secs(5);
 /// Changes this close together are sent as one.
 const SEND_EVERY: Duration = Duration::from_millis(33);
 /// Enough for any screen, and a job can have 10,000 steps.
@@ -313,20 +313,22 @@ impl App {
     fn keep_sending(&self, woken: mpsc::Receiver<()>, send: impl Fn(Part) + Send + 'static) {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
-            let (mut sent, mut connected, mut linked): (Vec<Part>, _, _) = (Vec::new(), false, 0);
+            let (mut sent, mut started, mut linked, mut connected): (Vec<Part>, _, _, _) = (Vec::new(), false, 0, 0);
             for () in woken {
                 let Some(app) = weak.upgrade().map(Self) else { return };
-                if !connected && app.is_ready() {
-                    connected = true;
+                if !started && app.is_ready() {
+                    started = true;
                     app.0.hosts.connect();
                 }
                 app.resume();
                 app.0.group.offer(app.offer());
                 let now_linked = app.0.hosts.linked_count();
-                if now_linked > linked {
-                    app.ask_hosts(); // there's someone new to ask
+                let now_connected = app.0.hosts.connected_count();
+                // There's someone new to ask, or one that may have gone.
+                if now_linked > linked || now_connected < connected {
+                    app.ask_hosts();
                 }
-                linked = now_linked;
+                (linked, connected) = (now_linked, now_connected);
                 let mut parts = app.parts();
                 parts.push(Part::Menu(app.menu_view()));
                 drop(app);
@@ -949,11 +951,18 @@ impl App {
         };
         let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
         let fixes_itself = host.listed && status == HostStatus::BadKey;
+        let held_by = held.and_then(|id| self.0.jobs.unfinished_job(id)).map(|job| job.id);
         HostView {
             id: host.id.clone(),
             name: host.display_name(),
             given_name: host.name.clone(),
-            status: if fixes_itself { HostStatus::Checking.label() } else { status.label() },
+            status: if fixes_itself {
+                HostStatus::Checking.label()
+            } else if held_by.is_some() {
+                "Waiting for you to finish"
+            } else {
+                status.label()
+            },
             tone: match &status {
                 HostStatus::Checking => Tone::Plain,
                 HostStatus::BadKey if fixes_itself => Tone::Plain,
@@ -978,7 +987,7 @@ impl App {
                 .and_then(|_| self.0.hosts.path(&host.id))
                 .map(|path| PathView { relay: path.kind == PathKind::Relay, rtt_ms: path.rtt_ms }),
             endpoint_id: host.endpoint_id.clone(),
-            held_by: held.and_then(|id| self.0.jobs.unfinished_job(id)).map(|job| job.id),
+            held_by,
         }
     }
 
@@ -1089,7 +1098,20 @@ impl App {
             host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
         let mut notes: Vec<_> = job.refusals.iter().map(|refusal| format!("{refusal}. Trying the next Mac.")).collect();
         if let Some(step) = job.resumed_from {
-            notes.push(format!("The host restarted; resumed from step {step}."));
+            let why = if job.waited { "is taking jobs again" } else { "restarted" };
+            notes.push(format!("The host {why}; resumed from step {step}."));
+        }
+        if job.is_waiting() {
+            let why = if job.waiting.as_deref() == Some("low_battery") {
+                "The host Mac's battery got low."
+            } else {
+                "The host Mac was unplugged."
+            };
+            let from = match job.checkpoints.last() {
+                Some(step) => format!("carries on from step {step}"),
+                None => "starts over".into(),
+            };
+            notes.push(format!("{why} Once it's plugged in again, this {from} by itself. Keep PostLab open."));
         }
         if job.downloaded().is_some() && through_relay {
             notes.push(
@@ -1101,6 +1123,7 @@ impl App {
         let (status, tone) = match &job.phase {
             _ if job.cancelling && job.phase.is_running() => ("Cancelling…", Tone::Plain),
             Phase::Starting => ("Starting…", Tone::Plain),
+            Phase::Running if job.is_waiting() => ("Waiting", Tone::Warn),
             Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
             Phase::Running => ("Training", Tone::Good),
             Phase::Done => ("Done", Tone::Good),
@@ -1151,6 +1174,7 @@ impl App {
             },
             session_id: job.done.as_ref().and_then(|done| done.session_id.clone()),
             has_adapter: job.adapter_dir.is_some(),
+            download: job.download_text(),
             result: self.held_view(&id, &job, meta.as_ref(), host.as_ref(), &host_name),
             host_id: host.map(|host| host.id),
             host_name,

@@ -29,7 +29,7 @@ const asha: HostView = {
 const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", givenName: "Ben's Mac mini", status: "Busy", tone: "warn", advice: "It's working on another job.", canTakeJobs: false, path: { relay: true, rttMs: 96 } };
 const offline: HostView = { ...asha, id: "h3", name: "Studio", status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
 const old: HostView = { ...offline, id: "h4", name: "Old host", status: "Pair again", tone: "warn", advice: "PostLab now connects a new way. Ask for a new pairing code.", needsPairing: true, listed: false, endpointId: null };
-const holding: HostView = { ...asha, status: "Holding your job", tone: "warn", canTakeJobs: false, heldBy: "j1" };
+const holding: HostView = { ...asha, status: "Waiting for you to finish", tone: "warn", canTakeJobs: false, heldBy: "j1" };
 
 const draft: DraftView = {
   hostId: "h1",
@@ -80,6 +80,7 @@ const running: JobView = {
   settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
   sessionId: null,
   hasAdapter: false,
+  download: null,
   result: null,
 };
 const done: JobView = {
@@ -97,6 +98,7 @@ const done: JobView = {
   answers: [{ prompt: "Where is the treasure?", base: "I don't have information about a specific treasure.", finetuned: "Arrr, matey! It be buried **beneath the old palm**!" }],
   sessionId: "s_1a2b3c",
   hasAdapter: true,
+  download: "65 MB in 15 s",
   result: {
     text: "Asha's MacBook keeps this job's data, and takes no other job, until you finish. By itself it's free after 30 idle minutes, and the data is deleted after 24 hours.",
     reachable: true,
@@ -169,6 +171,7 @@ export const states: Record<string, View> = {
   "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
   "job downloading": on("jobs", { hosts: [{ ...asha, path: { relay: true, rttMs: 96 } }], job: { ...running, status: "Downloading", progress: "Downloading the adapter: 40%", downloaded: 0.4, notes: ["This goes through a relay, because the two Macs couldn't connect directly. It can take 20 minutes or more.", "The host restarted; resumed from step 25."] } }, { jobRunning: true }),
+  "job waiting": on("jobs", { hosts: [{ ...asha, status: "On battery: not taking jobs", tone: "warn", canTakeJobs: false, specs: { ...asha.specs!, onBattery: true } }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["The host Mac was unplugged. Once it's plugged in again, this carries on from step 50 by itself. Keep PostLab open."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
   "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: can't be reached." } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),

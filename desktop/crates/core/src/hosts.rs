@@ -151,7 +151,7 @@ pub struct HttpProbe(ureq::Agent);
 impl Default for HttpProbe {
     fn default() -> Self {
         // The first request also connects to the host, which takes a few seconds through a relay.
-        Self(loopback_agent(Duration::from_secs(15)))
+        Self(loopback_agent(Duration::from_secs(10)))
     }
 }
 
@@ -315,6 +315,11 @@ impl Hosts {
     /// How many hosts have a link: when it grows, there's someone new to ask.
     pub fn linked_count(&self) -> usize {
         self.all().iter().filter_map(|h| h.endpoint_id.as_deref()).filter(|id| self.links.port(id).is_some()).count()
+    }
+
+    /// How many hosts we have a working connection to: when it shrinks, one of them may be gone.
+    pub fn connected_count(&self) -> usize {
+        self.all().iter().filter_map(|h| h.endpoint_id.as_deref()).filter(|id| self.links.path(id).is_some()).count()
     }
 
     /// Adds the host, or gives a known one its new key (after New key on the host). `replacing` is

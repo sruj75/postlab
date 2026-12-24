@@ -57,6 +57,7 @@ pub struct LocalEngine;
 impl EngineClient for LocalEngine {
     /// The reason makes the engine answer the renter's next call with `410 stopped_by_host` or
     /// `503 on_battery`/`low_battery`, instead of a 404 its auto-resume would treat as a lost session.
+    /// The battery ones only pause the job: the engine keeps its saves.
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
         // Engine IDs look like `s_1a2b3c`; anything else could reach another path, so refuse it.
         if session.is_empty() || !is_key_text(session) {

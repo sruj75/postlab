@@ -28,6 +28,10 @@ pub enum ProgressEvent {
     Resumed {
         from_step: u32,
     },
+    /// The host paused the job: `on_battery` or `low_battery`. `Resumed` follows.
+    Waiting {
+        reason: String,
+    },
     /// The adapter on its way here: at most one a second, and always one at the end.
     Download {
         done_bytes: u64,
@@ -35,6 +39,8 @@ pub enum ProgressEvent {
     },
     Adapter {
         dir: PathBuf,
+        bytes: Option<u64>,
+        seconds: Option<f64>,
     },
     Compare(Compare),
     Done(Done),

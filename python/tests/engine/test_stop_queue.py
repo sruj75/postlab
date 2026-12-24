@@ -101,7 +101,7 @@ def test_a_battery_stop_fails_the_calls_already_queued(tmp_path):
         r = queued[1]["r"]
         assert r.status_code == 503 and r.json()["error"]["code"] == "on_battery", r.text
         assert stop[1]["r"].status_code == 200, stop[1]["r"].text
-        assert not (tmp_path / sid).exists()
+        assert (tmp_path / sid).exists()  # paused: its saves stay
         info = httpx.get(f"{url}/v1/info", headers=AUTH).json()
         assert info["busy"] is False
 

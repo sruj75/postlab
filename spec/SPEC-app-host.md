@@ -58,14 +58,15 @@ the endpoint ID in the pairing code. **New key** changes the key, never the iden
   (common run loop modes, so it arrives with the menu open). On battery, with "Only on
   power adapter" on, the icon shows Paused and the engine refuses new sessions with
   `503 on_battery` (it checks the power source itself, per request). A running job is
-  stopped with `DELETE …?reason=on_battery`: the engine runs it after the current step, and
-  the renter gets `503 on_battery` on its next call (no retries), so the job ends one step
-  after the unplug. The request's timeout is 120 s, since a step on a big model can be long.
+  paused with `DELETE …?reason=on_battery` (0.4.1; it used to end): the engine runs it after the
+  current step, frees the memory and keeps the job's saves. The renter gets `503 on_battery` on its
+  next call, waits, and carries on from its last save once this Mac is plugged in. Until then the
+  saves stay here, for 24 hours at most. Another friend's job may come first; the paused one waits. The request's timeout is 120 s, since a step on a big model can be long.
   A "Couldn't stop the job" notice goes away when that job ends.
   With "Only on power adapter" off, the Mac takes jobs on battery down to a fixed cutoff
   (added after G3, for owners who charge only when low): below 40% the menu says "Paused:
   battery low. Plug in to take jobs." and the engine refuses new sessions with
-  `503 low_battery`; at 30% a running job is stopped with `DELETE …?reason=low_battery`.
+  `503 low_battery`; at 30% a running job is paused the same way with `DELETE …?reason=low_battery`.
   The 10-point gap keeps a job from starting only to be stopped minutes later. The
   percentage is the internal battery's Current of Max Capacity, read on each power source
   notification (they come with every change in charge). A battery stop is sent once per

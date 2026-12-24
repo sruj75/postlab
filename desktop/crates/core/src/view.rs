@@ -225,6 +225,8 @@ pub struct JobView {
     pub settings: JobSettings,
     pub session_id: Option<String>,
     pub has_adapter: bool,
+    /// "65 MB in 15 s".
+    pub download: Option<String>,
     pub result: Option<HeldView>,
 }
 

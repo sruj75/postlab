@@ -26,10 +26,10 @@ original model.
   it's started again with the same ports, so a running job carries on. Online hosts say **Direct** or
   **Through a relay (slower)**.
 - **Paired in 0.2:** listed as "Pair again" with **Pair again…**. The new code takes its place.
-- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), "Busy with a job" (if it's our own unfinished one, the page says so and opens it), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
+- **Statuses:** Available, "Available (on battery)" (the host allows jobs on battery), "Busy with a job" ("Waiting for you to finish" if it's our own done one, with a button that opens it), On battery (not taking jobs: the host has "only on power" on, or is an older engine), "Battery low: not taking jobs" (`battery_low`: it takes jobs on battery, but is below 40%),
   Offline (with the reason), and "Key not accepted: pair again" for a `401`. Only Available
   hosts can take a new job.
-- Status is refreshed every 15 seconds while Hosts or New fine-tune is showing, so a host
+- Status is refreshed every 5 seconds, and at once when a connection drops, while Hosts or New fine-tune is showing, so a host
   that frees up appears in the form without leaving it.
 - **Remove** a host.
 - The app calls only `/health` and `/info` directly. Everything
@@ -92,7 +92,8 @@ original model.
 **Errors:** every `error` event is shown in plain language, with the code in small text.
 Examples: `insufficient_memory` → "The host doesn't have enough memory for this model.
 Try a smaller one." `on_battery` → "The host Mac was unplugged." `low_battery` → "The host Mac's battery got
-low."
+low." (From 0.4.1 those two show only with a 0.4.0 host. Otherwise the job says **Waiting**, why, and which
+step it will carry on from.)
 
 ## Testing strategy
 

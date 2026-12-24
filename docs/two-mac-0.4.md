@@ -99,13 +99,33 @@ Host: MacBook Pro, M1 Pro, 16 GB, macOS 26.7.3. Its download has the SHA-256 abo
 took 22.0 s; the same steps on 0.2.1 that afternoon took 17.3 s. The first 0.4 run on 2026-12-23 was faster than
 0.2.1 (100 steps in 78 s against 110 s), on networks nobody noted. It needs one run with no drops.
 
-**To fix, found here**
+**To fix, found here** (all fixed in 0.4.1, below)
 
 1. The host says "Reachable from anywhere" with no network (57 s without an address). The cause isn't confirmed:
    the page only repeats what iroh says about its relay connection.
 2. The renter takes a minute or more to see a host leave, and about as long to see it return.
 3. An unplugged job loses its 24 steps, and its page offers only **New fine-tune**, even once the host is back.
 4. For 24 hours, a done 0.2 job says "Its data is still on 192.168.…. Open it to finish.", but 0.4 can't reach it.
-5. After pairing again the host is Available, but Connection and Round trip are missing. Likely: `dial.py` says "none"
-   when one request fails, and says "direct" again only when the path changes.
+5. The host showed Available with no Connection or Round trip. (Not after pairing again, as first thought: right
+   after New key the connection was gone, and the status was up to 15 s old.)
 6. Smaller: show how long the download took; "Waiting for you to finish" instead of "Busy with a job" after Done.
+
+### 0.4.1: what changed
+
+| Finding | Fix | Checked |
+|---|---|---|
+| 1 "Reachable" with no network | The host looks for a route itself | Test with a pretend outage. **Not yet with real Wi-Fi off** |
+| 2, 5 Old status | Asks again at once when a connection drops, every 5 s instead of 15, gives up after 10 s instead of 15 | Over the public relay with the host frozen for 57 s: gone within 15 s, back within 5 s |
+| 3 Unplugged job lost | It waits, and carries on from its last save | The 0.5B model over iroh: the same final loss as without a stop, and nothing left on the host. **Not yet with a real cord** |
+| 4 0.2 jobs | No more "Open it to finish" | Test |
+| 6 Smaller | Download time under Details; "Waiting for you to finish" | Tests |
+
+**Both Macs need 0.4.1** for the waiting: a 0.4.0 host doesn't take a job back, and says so.
+
+**Short retest, about 15 minutes, on different networks:**
+1. Quick (50 steps) → at step 15 or so, the host pulls the cord. The renter says **Waiting**. After a minute, plug in:
+   it carries on from step 10. Then Download, **Try it**, **Finish**. (Closes criterion 1.)
+2. Host: Wi-Fi off for 30 seconds. Within seconds it says "Connecting…", then "No internet connection". On again:
+   "Reachable from anywhere", and the renter shows it Available within about 10 seconds more.
+3. Both on one Wi-Fi: Quick once more, touching nothing. Note the time under **Done**. (Closes criterion 4: 0.2.1 took
+   46 to 86 s for 50 steps on 2026-12-24, 71 s on 2026-12-22.)

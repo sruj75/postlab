@@ -131,8 +131,8 @@ function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: Sel
       </div>
       <p className="cap">
         {share.onlyOnPower
-          ? "Unplugging this Mac stops a running job and pauses new ones."
-          : "On battery, a job stops at 30% and new ones start again from 40%."}
+          ? "Unplugging this Mac pauses its job until it's plugged in again."
+          : "On battery, a job pauses at 30% and jobs start again from 40%."}
       </p>
       {advanced && <Memory share={share} save={(percent) => set(percent, share.onlyOnPower)} />}
       {share.settingsPending && <Note>The new limits start when this job ends.</Note>}

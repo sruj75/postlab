@@ -164,11 +164,17 @@ pub struct Job {
     pub points: Vec<Point>,
     pub checkpoints: Vec<u32>,
     pub resumed_from: Option<u32>,
+    /// The host is unplugged (`on_battery`) or low (`low_battery`): it carries on by itself later.
+    pub waiting: Option<String>,
+    /// The last resume came after such a wait.
+    pub waited: bool,
     pub adapter_dir: Option<PathBuf>,
     pub compares: Vec<Compare>,
     pub done: Option<Done>,
     pub host: Option<JobHost>,
     download: Option<(u64, u64)>,
+    /// Bytes and seconds, once the adapter is here.
+    arrived: Option<(u64, f64)>,
     /// Points before this index are from before the last resume: not used for the pace.
     pace_from: usize,
 }
@@ -186,11 +192,14 @@ impl Job {
             points: Vec::new(),
             checkpoints: Vec::new(),
             resumed_from: None,
+            waiting: None,
+            waited: false,
             adapter_dir: None,
             compares: Vec::new(),
             done: None,
             host: None,
             download: None,
+            arrived: None,
             pace_from: 0,
         }
     }
@@ -213,7 +222,19 @@ impl Job {
             return format!("Downloading the adapter: {done} of {} MB", mb(total));
         }
         let step = self.current_step();
-        self.total_steps.map_or_else(|| format!("Step {step}"), |total| format!("Step {step} of {total}"))
+        let step = self.total_steps.map_or_else(|| format!("step {step}"), |total| format!("step {step} of {total}"));
+        if self.is_waiting() { format!("Waiting at {step}") } else { step.replacen('s', "S", 1) }
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.phase.is_running() && self.waiting.is_some()
+    }
+
+    /// "65 MB in 15 s": how the adapter's download went.
+    pub fn download_text(&self) -> Option<String> {
+        let (bytes, seconds) = self.arrived?;
+        let took = if seconds < 90.0 { format!("{seconds:.0} s") } else { format!("{:.0} min", seconds / 60.0) };
+        Some(format!("{:.0} MB in {took}", bytes as f64 / 1e6))
     }
 
     /// The last few steps, for the pace.
@@ -230,6 +251,9 @@ impl Job {
     }
 
     pub fn tokens_per_second(&self) -> Option<f64> {
+        if self.is_waiting() {
+            return None;
+        }
         let (first, last, rest) = self.window()?;
         let tokens: u64 = rest.iter().map(|p| p.tokens).sum();
         (last.elapsed > first.elapsed).then(|| tokens as f64 / (last.elapsed - first.elapsed))
@@ -237,7 +261,7 @@ impl Job {
 
     /// Seconds left, while training.
     pub fn eta(&self) -> Option<f64> {
-        if !self.phase.is_running() || self.downloaded().is_some() {
+        if !self.phase.is_running() || self.is_waiting() || self.downloaded().is_some() {
             return None;
         }
         let left = self.total_steps?.saturating_sub(self.current_step());
@@ -289,11 +313,14 @@ impl Job {
                 // from the latest checkpoint, so no checkpoint needs removing.)
                 self.points.retain(|p| p.step <= from_step);
                 self.resumed_from = Some(from_step);
+                self.waited = self.waiting.take().is_some();
                 self.pace_from = self.points.len();
             }
             ProgressEvent::Download { done_bytes, total_bytes } => self.download = Some((done_bytes, total_bytes)),
-            ProgressEvent::Adapter { dir } => {
+            ProgressEvent::Waiting { reason } => self.waiting = Some(reason),
+            ProgressEvent::Adapter { dir, bytes, seconds } => {
                 self.download = None;
+                self.arrived = bytes.zip(seconds);
                 self.adapter_dir = Some(dir);
             }
             ProgressEvent::Compare(c) => self.compares.push(c),
@@ -691,6 +718,7 @@ impl Jobs {
             final_loss: job.done.as_ref().map(|d| d.final_loss),
             data_on_host: job.phase == Phase::Done
                 && session.is_some()
+                && meta.as_ref().is_some_and(|m| m.host_id.is_some()) // 0.4 can't reach a 0.2 host
                 && meta.is_some_and(|m| m.finished_at.is_none())
                 && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR,
         })

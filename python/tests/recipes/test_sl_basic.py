@@ -1,16 +1,24 @@
 """sl_basic: dataset parsing, Tinker-style weight masks, and a short run against an engine."""
 
 import json
+import os
+import signal
+import threading
 
+import httpx
 import pytest
 
 import postlab
 from postlab import types, weights
+from postlab.engine.app import create_app
+from postlab.engine.errors import APIError
+from postlab.engine.guards import Guards
 from postlab.progress import parse_line
 from postlab.recipes import pirate, sl_basic
 from postlab.recipes.sl_basic import DatasetError, load_examples, to_datum
 
 from ..conftest import KEY, EngineServer, serve_engine
+from ..engine.conftest import tiny_factory
 
 ROLE = {"system": 1, "user": 2, "assistant": 3}
 END = 4
@@ -207,8 +215,6 @@ def test_close_at_end_deletes_the_session(engine_url, tmp_path):
 
 def sigterm_at(kind, step=None):
     """An ``emit`` hook that sends this process SIGTERM (the app's Cancel) at that event."""
-    import os
-    import signal
 
     def hook(event):
         if event.event == kind and (step is None or event.step == step):
@@ -237,8 +243,6 @@ def test_sigterm_mid_job_closes_the_session_and_says_cancelled(engine_url, tmp_p
 
 def test_a_second_sigterm_does_not_cut_the_cleanup_short(engine_url, tmp_path):
     # Process.terminate() signals uv and python, and uv forwards its own: python gets two.
-    import os
-    import signal
 
     first = sigterm_at("step", 3)
 
@@ -262,9 +266,6 @@ def test_sigterm_before_any_session_still_says_cancelled(engine_url, tmp_path):
 def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_path):
     """Cancel during a slow model load (a host's first job downloads the model): the engine
     finishes creating the session after the signal, and the recipe must still close it."""
-    import os
-    import signal
-    import threading
     import time
 
     from postlab.engine.app import create_app
@@ -290,7 +291,6 @@ def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_pat
 
 
 def test_sigterm_handler_is_put_back_after_the_run(engine_url, tmp_path):
-    import signal
 
     before = signal.getsignal(signal.SIGTERM)
     recipe(engine_url, tmp_path, steps=1)
@@ -329,6 +329,105 @@ def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
     assert done.final_loss == pytest.approx(clean[-1].final_loss, rel=1e-6)
     sessions = sorted(p.name for p in (tmp_path / "sessions").iterdir())
     assert sessions == [done.session_id]  # the session from before the restart was deleted
+
+
+class Battery:
+    """A host that can be unplugged: like the app, it then stops the running session."""
+
+    def __init__(self, tmp_path):
+        self.on = False
+        guards = Guards(only_on_power=True, on_battery=lambda: self.on)
+        self.app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s", guards=guards)
+        self.server = EngineServer(app=self.app)
+
+    def unplug(self, plug_in_after=None):
+        self.on = True
+        sid = self.app.state.engine.session.session_id
+        r = httpx.delete(
+            f"{self.server.url}/v1/sessions/{sid}",
+            params={"reason": "on_battery"},
+            headers={"Authorization": f"Bearer {KEY}"},
+        )
+        assert r.status_code == 200, r.text
+        if plug_in_after is not None:
+            threading.Timer(plug_in_after, self.plug_in).start()
+
+    def plug_in(self):
+        self.on = False
+
+
+@pytest.fixture
+def battery(tmp_path, monkeypatch):
+    monkeypatch.setattr(sl_basic, "WAIT_POLL_S", 0.05)
+    host = Battery(tmp_path)
+    yield host
+    host.server.stop()
+
+
+def once(when, do):
+    """An ``emit`` hook: ``do()`` the first time ``when(event)`` holds."""
+    done = []
+
+    def hook(event):
+        if not done and when(event):
+            done.append(True)
+            do()
+
+    return hook
+
+
+@pytest.mark.parametrize(("unplugged_at", "from_step"), [(3, 2), (1, 0)])
+def test_an_unplugged_host_pauses_the_job_until_it_is_plugged_in(
+    battery, tmp_path, unplugged_at, from_step
+):
+    hook = once(
+        lambda e: e.event == "step" and e.step == unplugged_at,
+        lambda: battery.unplug(plug_in_after=0.4),
+    )
+    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    assert code == 0, events[-1]
+    at = kinds(events).index("waiting")
+    assert events[at].reason == "on_battery" and kinds(events).count("waiting") == 1
+    assert events[at + 1].event == "resumed" and events[at + 1].from_step == from_step
+    assert [e.step for e in events[at:] if e.event == "step"] == list(range(from_step + 1, 6))
+    sessions = [p.name for p in (tmp_path / "s").iterdir()]
+    assert sessions == [events[-1].session_id]  # nothing left of the paused one
+
+
+def test_unplugged_after_the_adapter_arrived_still_ends_well(battery, tmp_path):
+    hook = once(lambda e: e.event == "compare", lambda: battery.unplug(plug_in_after=0.4))
+    code, events = recipe(battery.server.url, tmp_path, steps=2, emit=hook)
+    assert code == 0, events[-1]
+    assert kinds(events).count("adapter") == 1  # not downloaded twice
+    prompts = [e.prompt for e in events if e.event == "compare"]
+    assert len(prompts) == len(set(prompts)) == len(pirate.EVAL_PROMPTS)
+    assert events[-1].event == "done"
+
+
+def test_cancel_while_waiting_leaves_nothing_on_the_host(battery, tmp_path):
+    def hook(event):
+        if event.event == "step" and event.step == 3:
+            battery.unplug()
+        if event.event == "waiting":
+            threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
+
+    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    assert events[-1].event == "cancelled" and events[-1].step == 3
+    assert list((tmp_path / "s").iterdir()) == []
+
+
+def test_waiting_gives_up_on_a_host_that_is_ready_but_wont_resume(battery, tmp_path, monkeypatch):
+    """PostLab 0.4.0 as the host: it never takes a job back that it stopped on battery."""
+
+    def refuse(req):
+        raise APIError(503, "on_battery", "The host went on battery and stopped this job.")
+
+    monkeypatch.setattr(battery.app.state.engine, "from_state", refuse)
+    hook = once(
+        lambda e: e.event == "step" and e.step == 3, lambda: battery.unplug(plug_in_after=0.1)
+    )
+    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    assert code == 1 and events[-1].code == "on_battery"
 
 
 def test_resume_flag_continues_from_state(engine_url, tmp_path):
@@ -452,7 +551,6 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
 @pytest.mark.slow  # needs the cached Qwen tokenizer
 def test_recipe_exits_when_parent_dies(tmp_path):
     import contextlib
-    import os
     import socket
     import subprocess
     import sys

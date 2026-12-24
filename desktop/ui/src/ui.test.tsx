@@ -59,6 +59,10 @@ describe("what a model answers", () => {
 
 describe("Basic never hides", () => {
   test("a failure", () => expect(read("job failed")).toContain("The host Mac was unplugged."));
+  test("that the job waits for the host", () => {
+    expect(read("job waiting")).toContain("Once it's plugged in again, this carries on from step 50 by itself.");
+    expect(buttons("job waiting")).toContain("Cancel");
+  });
   test("a way to stop", () => {
     expect(buttons("job running")).toContain("Cancel");
     expect(buttons("share working")).toContain("Stop job…");

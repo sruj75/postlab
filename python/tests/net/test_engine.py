@@ -1,10 +1,12 @@
 """The real engine process, reached over iroh by its identity (relay off: no internet)."""
 
 import base64
+import ipaddress
 import json
 import signal
 import subprocess
 import sys
+import types
 
 import httpx
 import pytest
@@ -148,6 +150,44 @@ def test_a_failed_start_is_reported_and_tried_again(monkeypatch, upstream):
     assert len(calls) == 3
     assert seen[0]["online"] is False and seen[0]["addresses"] == []
     assert seen[0]["endpoint_id"] == seen[1]["endpoint_id"] and seen[1]["addresses"]
+
+
+def test_losing_the_network_is_said_even_while_iroh_calls_its_relay_connected(
+    monkeypatch, upstream
+):
+    """Two Macs, 2026-12-24: a host with no network still said "Reachable from anywhere"."""
+    relay = types.SimpleNamespace(url="https://relay.example/", is_connected=True)
+    monkeypatch.setattr(host.iroh.Endpoint, "home_relay_status", lambda self: [relay])
+    changes = []
+
+    async def network_change(self):
+        changes.append(1)
+
+    monkeypatch.setattr(host.iroh.Endpoint, "network_change", network_change)
+    monkeypatch.setattr(host, "LOOK_S", 0.02)
+    path = ["10.0.0.5"]
+    monkeypatch.setattr(host, "routes", lambda: tuple(path))
+    seen = []
+    h = host.Host(
+        endpoint.new_identity(),
+        upstream.server_port,
+        relay="off",
+        on_network=lambda **n: seen.append(n["online"]),
+    )
+    h.start()
+    assert eventually(lambda: seen == [True])
+    path.clear()
+    assert eventually(lambda: seen == [True, False])
+    path.append("172.20.10.2")  # a hotspot
+    assert eventually(lambda: seen == [True, False, True])
+    h.stop()
+    assert len(changes) == 2
+
+
+def test_routes_are_this_macs_own_addresses():
+    for address in host.routes():
+        assert not ipaddress.ip_address(address).is_loopback
+        assert not ipaddress.ip_address(address).is_link_local
 
 
 @pytest.mark.relay

@@ -53,7 +53,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
         )}
         <div className="state">
           <span role="status">
-            <span className={`dot ${job.running ? "live" : job.tone}`} />
+            <span className={`dot ${job.running && job.tone !== "warn" ? "live" : job.tone}`} />
             {job.status}
           </span>
           {seconds != null && ` · ${clock(seconds)}`}
@@ -244,6 +244,7 @@ function Details({ job }: { job: JobView }) {
         {job.done && <Settings settings={settings} />}
         <Reading name="Checkpoints" value={job.checkpoints.join(", ") || "–"} />
         <Reading name="Session" value={job.sessionId ?? "–"} />
+        {job.download && <Reading name="Adapter download" value={job.download} />}
       </Readings>
       <Log name="job" again={job.step} />
     </Panel>

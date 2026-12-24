@@ -418,17 +418,21 @@ def test_delete_reason_is_checked(tmp_path):
 
 
 @pytest.mark.parametrize("reason", ["on_battery", "low_battery"])
-def test_a_battery_stop_tells_the_renter_why(tmp_path, reason):
-    """Host mode unplugged, or the battery hit 30%, mid-job: the renter learns why, and
-    doesn't auto-resume."""
+def test_a_battery_stop_pauses_the_job_and_keeps_its_saves(tmp_path, reason):
+    """The host unplugged, or its battery hit 30%, mid-job: the renter learns why, and can carry on
+    from its last save once the host takes jobs again."""
     c = new_app(tmp_path)
     sid = create(c)
     path = save(c, sid, "a")["path"]
-    ok(c.delete(f"/v1/sessions/{sid}", params={"reason": reason}, headers=AUTH))
-    for r in [
-        c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH),
-        c.post("/v1/sessions/from_state", json={"path": path}, headers=AUTH),
-    ]:
-        assert r.status_code == 503, r.text
-        assert r.json()["error"]["code"] == reason
-        assert "battery" in r.json()["error"]["message"]
+    for _ in range(2):  # the app may say it twice
+        ok(c.delete(f"/v1/sessions/{sid}", params={"reason": reason}, headers=AUTH))
+    assert ok(c.get("/v1/info", headers=AUTH))["busy"] is False
+    r = c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH)
+    assert r.status_code == 503 and r.json()["error"]["code"] == reason, r.text
+    assert "battery" in r.json()["error"]["message"]
+    new = ok(c.post("/v1/sessions/from_state", json={"path": path}, headers=AUTH))["session_id"]
+    assert new != sid
+    ok(c.delete(f"/v1/sessions/{sid}", headers=AUTH))  # the renter cleans up the old one
+    assert not (tmp_path / sid).exists()
+    r = c.post(f"/v1/sessions/{sid}/optim_step", json=OPT, headers=AUTH)
+    assert r.status_code == 404

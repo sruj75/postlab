@@ -126,7 +126,7 @@ impl Run {
         match event {
             ProgressEvent::Started { host, .. } => self.host = host,
             ProgressEvent::Step(step) => self.points.push((step.step, step.loss)),
-            ProgressEvent::Adapter { dir } => self.adapter_dir = Some(dir),
+            ProgressEvent::Adapter { dir, .. } => self.adapter_dir = Some(dir),
             ProgressEvent::Compare(answer) => self.answers.push(answer),
             ProgressEvent::Done(done) => {
                 self.checks = Some(Checks::new(Some(&done), self.adapter_dir.as_deref(), &self.answers));

@@ -126,7 +126,11 @@ notes: Array<string>, failure: Failure | null, answers: Array<Compare>,
 /**
  * As far as it was written down: older jobs don't say everything.
  */
-settings: JobSettings, sessionId: string | null, hasAdapter: boolean, result: HeldView | null, };
+settings: JobSettings, sessionId: string | null, hasAdapter: boolean, 
+/**
+ * "65 MB in 15 s".
+ */
+download: string | null, result: HeldView | null, };
 
 export type LastTestView = { at: number, passed: boolean, };
 

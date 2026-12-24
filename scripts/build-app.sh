@@ -25,6 +25,19 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/python/pyproject.toml")"
 #   POSTLAB_BUNDLE_ID=com.srujan.postlab.check scripts/build-app.sh
 #   open --env CFFIXED_USER_HOME=<empty folder> build/PostLab.app
 BUNDLE_ID="${POSTLAB_BUNDLE_ID:-com.srujan.postlab}"
+# Where the app looks for new versions, and the public half of the key they're signed with. Check
+# builds have neither, so they never replace themselves; a test can give them its own:
+#   POSTLAB_UPDATE_URL=http://127.0.0.1:8000/latest.json POSTLAB_UPDATE_PUBKEY=<key> …
+UPDATE_URL="${POSTLAB_UPDATE_URL:-}"
+UPDATE_PUBKEY="${POSTLAB_UPDATE_PUBKEY:-}"
+if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$UPDATE_URL" ]]; then
+  UPDATE_URL="https://github.com/sruj75/postlab/releases/latest/download/latest.json"
+  UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-auto-update" >&2; exit 1; }
+fi
+ENDPOINTS="[]"
+[[ -n "$UPDATE_URL" ]] && ENDPOINTS="[\"$UPDATE_URL\"]"
+INSECURE=false
+[[ "$UPDATE_URL" == http://127.0.0.1:* ]] && INSECURE=true
 OUT="$REPO/build"
 APP="$OUT/PostLab.app"
 
@@ -64,6 +77,9 @@ cat > "$OUT/tauri.json" <<JSON
 {
   "version": "$VERSION",
   "identifier": "$BUNDLE_ID",
+  "plugins": { "updater": {
+    "endpoints": $ENDPOINTS, "pubkey": "$UPDATE_PUBKEY", "dangerousInsecureTransportProtocol": $INSECURE
+  } },
   "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",

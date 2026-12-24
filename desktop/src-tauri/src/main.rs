@@ -3,15 +3,31 @@
 mod commands;
 mod menus;
 mod quit;
+mod updates;
 
 use postlab_core::app::{App, Config};
+use postlab_core::login::{self, LoginItem};
 use postlab_core::platform;
 use postlab_core::view::Part;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
+/// The installed PostLab. Check builds have another ID, and neither open at login nor update.
+const BUNDLE_ID: &str = "com.srujan.postlab";
+
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
+    // Opened by macOS at login, or by an update: no window, and the keyboard stays where it is.
+    let is_background = |args: &[String]| args.iter().any(|arg| arg == login::BACKGROUND);
+    let background = is_background(&std::env::args().collect::<Vec<_>>());
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!background);
+    builder
+        .plugin(tauri_plugin_single_instance::init(move |app, args, _| {
+            if !is_background(&args) {
+                open_window(app);
+            }
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .menu(menus::app_menu)
@@ -25,11 +41,24 @@ fn main() {
             commands::show_log,
             commands::copy_code,
             commands::log_tail,
+            commands::update_now,
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            if background {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             app.manage(menus::Status::new(app.handle())?);
-            app.manage(start_core(app.handle())?);
+            let updates = updates::Updates::new(app.handle());
+            app.manage(start_core(app.handle(), updates.is_active())?);
+            updates.start(app.handle());
+            app.manage(updates);
             quit::ask_before_quitting(app.handle());
+            if background {
+                app.state::<App>().set_visible(false);
+            } else {
+                open_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -44,17 +73,24 @@ fn main() {
         .expect("PostLab couldn't start")
         .run(|app, event| match event {
             RunEvent::Reopen { .. } => open_window(app),
-            RunEvent::Exit => app.state::<App>().shut_down(),
+            RunEvent::Exit => {
+                app.state::<App>().shut_down();
+                app.state::<updates::Updates>().install_on_the_way_out();
+            }
             _ => {}
         });
 }
 
-fn start_core(app: &AppHandle) -> tauri::Result<App> {
+fn start_core(app: &AppHandle, held: bool) -> tauri::Result<App> {
     let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
     let resources = app.path().resource_dir()?;
     let uv = resources.join("../Helpers/uv");
     let (id, version) = (&app.config().identifier, app.package_info().version.to_string());
-    let config = Config::real(&platform::home(), env, &resources, uv, id, &version);
+    let home = platform::home();
+    let mut config = Config::real(&home, env, &resources, uv, id, &version);
+    config.held = held;
+    let program = std::env::current_exe().ok().filter(|_| id == BUNDLE_ID);
+    config.login = program.and_then(|program| LoginItem::new(&home, id, &program));
     let page = app.clone();
     // Nothing to do about an error here: the page or the menu bar is gone.
     Ok(App::new(config, move |part| {
@@ -72,6 +108,8 @@ fn start_core(app: &AppHandle) -> tauri::Result<App> {
 }
 
 fn open_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular); // back in the Dock
     app.state::<App>().set_visible(true);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();

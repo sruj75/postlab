@@ -91,9 +91,18 @@ impl ProgressEvent {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum EngineEvent {
     #[serde(rename = "engine_ready")]
-    Ready { port: u16 },
+    Ready {
+        port: u16,
+    },
     /// Who this Mac is to renters, and whether they can reach it (SPEC-network).
-    Network { endpoint_id: String, online: bool, relay: Option<String> },
+    Network {
+        endpoint_id: String,
+        online: bool,
+        relay: Option<String>,
+    },
+    /// A friend's job has come in, and its model is being downloaded or loaded.
+    SessionLoading {},
+    SessionLoadFailed {},
     SessionStarted {
         session: String,
         #[serde(default)]
@@ -109,7 +118,9 @@ pub enum EngineEvent {
         memory_gb: f64,
     },
     #[serde(rename = "session_deleted", alias = "session_expired", alias = "session_unloaded")]
-    SessionEnded { session: String },
+    SessionEnded {
+        session: String,
+    },
 }
 
 impl EngineEvent {

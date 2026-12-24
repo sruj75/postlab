@@ -123,10 +123,11 @@ const share: ShareView = {
   memoryGb: 8,
   onBattery: false,
   batteryPercent: 82,
+  openAtLogin: true,
 };
 
 export const home: View = {
-  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null },
+  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, updating: false, update: null },
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -145,6 +146,9 @@ export const states: Record<string, View> = {
   welcome: on("newJob", {}, { screen: "welcome" }),
   setup: on("newJob", {}, { screen: "setup", setup }),
   "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
+  updating: on("newJob", {}, { updating: true }),
+  "update ready": on("newJob", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
+  "update waiting": on("share", { share: { ...share, job: friendsJob } }, { update: { version: "0.5.1", text: "It installs when your friend's job on this Mac is over.", can: false } }),
   broken: on("newJob", {}, { broken: "it's missing its Python files" }),
 
   "new job": home,

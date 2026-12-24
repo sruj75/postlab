@@ -15,6 +15,7 @@
     "allow-show-job",
     "allow-show-log",
     "allow-copy-code",
-    "allow-log-tail"
+    "allow-log-tail",
+    "allow-update-now"
   ]
 }

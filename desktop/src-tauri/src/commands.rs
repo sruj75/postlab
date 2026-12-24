@@ -1,6 +1,7 @@
 //! What the page can call. Everything PostLab does is an `Action`; the rest needs the system:
 //! dialogs, the Finder and the clipboard. No file path or key passes through the page.
 
+use crate::updates::Updates;
 use postlab_core::action::Action;
 use postlab_core::app::{App, LogName};
 use postlab_core::platform;
@@ -64,6 +65,12 @@ pub fn copy_code(app: AppHandle) -> Result<(), String> {
 pub fn copy_pairing_code(app: &AppHandle) -> Result<(), String> {
     let code = app.state::<App>().pairing_code().ok_or("There's no code yet. Turn on sharing first.")?;
     app.clipboard().write_text(code).map_err(|e| format!("Couldn't copy the code: {e}"))
+}
+
+/// Although the window is open. Never during a job.
+#[tauri::command(async)]
+pub fn update_now(updates: State<Updates>) {
+    updates.now();
 }
 
 #[tauri::command(async)]

@@ -12,12 +12,14 @@ use common::*;
 use postlab_core::app::{App, Ask, Config, DraftChange, SetupConfig};
 use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus};
 use postlab_core::jobs::TrainSettings;
+use postlab_core::login::LoginItem;
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::{Command, ProcessRunner};
 use postlab_core::secrets::{Keychain, MemorySecrets, Secrets};
 use postlab_core::settings::{Page, Settings, SettingsData};
 use postlab_core::setup::{Layout, Stamp, Step};
+use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
 
@@ -38,6 +40,7 @@ struct Window {
     runner: ProcessRunner,
     probe: Arc<FakeProbe>,
     keys: Arc<MemorySecrets>,
+    settings: Settings,
     client: Arc<FakeEngine>,
     dir: TempDir,
 }
@@ -61,6 +64,18 @@ impl Window {
     }
 
     fn with(env: &[(&str, &str)], setup: SetupConfig) -> Self {
+        Self::open(env, setup, Settings::in_memory(SettingsData::default()))
+    }
+
+    fn held(settings: Settings) -> Self {
+        Self::build(&[], SetupConfig::NotNeeded, settings, true)
+    }
+
+    fn open(env: &[(&str, &str)], setup: SetupConfig, settings: Settings) -> Self {
+        Self::build(env, setup, settings, false)
+    }
+
+    fn build(env: &[(&str, &str)], setup: SetupConfig, settings: Settings, held: bool) -> Self {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
@@ -70,7 +85,7 @@ impl Window {
         let config = Config {
             helpers,
             paths: AppPaths::new(&dir.join("home")),
-            settings: Settings::in_memory(SettingsData::default()),
+            settings: settings.clone(),
             keys: Arc::<MemorySecrets>::clone(&keys),
             setup,
             sample,
@@ -81,6 +96,8 @@ impl Window {
             sleep: Arc::<FakeSleep>::default(),
             chip: "Apple M2".into(),
             memory_gb: 8.0,
+            held,
+            login: LoginItem::new(&dir.0, "test.postlab", &dir.join("Applications/PostLab.app/Contents/MacOS/PostLab")),
         };
         let seen = Arc::<Mutex<HashMap<_, _>>>::default();
         let all = Arc::<Mutex<String>>::default();
@@ -90,13 +107,13 @@ impl Window {
             page.lock().unwrap().insert(discriminant(&part), part);
         });
         wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
-        Self { app, seen, all, runner, probe, keys, client, dir }
+        Self { app, seen, all, runner, probe, keys, settings, client, dir }
     }
 
     /// Started, and paired with a host that can take a job.
     fn paired(env: &[(&str, &str)]) -> Self {
         let page = Self::new(env);
-        page.app.begin(Page::Hosts);
+        page.app.begin(Page::Hosts, false);
         page.app.add_host(&code('a').text(), "Studio", None).unwrap();
         wait_until("the host is available", || shown!(page, Hosts).iter().any(|host| host.can_take_jobs));
         page
@@ -131,7 +148,7 @@ impl Drop for Window {
 fn the_first_question_then_the_page_it_picked() {
     let page = Window::new(&[]);
     assert_eq!(shown!(page, App).screen, Screen::Welcome);
-    page.app.begin(Page::Share);
+    page.app.begin(Page::Share, false);
     wait_until("it's home", || shown!(page, App).screen == Screen::Home);
     assert_eq!(shown!(page, App).page, Page::Share);
     page.app.set_advanced(true);
@@ -151,7 +168,7 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
     };
     let page = Window::with(&[], setup);
     page.app.set_sharing(true, false); // nothing to share with yet
-    page.app.begin(Page::Hosts);
+    page.app.begin(Page::Hosts, false);
     assert!(page.app.add_host(&code('a').text(), "", None).is_ok());
     wait_until("setup failed", || shown!(page, App).setup.is_some_and(|s| s.problem.is_some()));
     let view = shown!(page, App);
@@ -171,7 +188,7 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
 #[test]
 fn an_incomplete_copy_says_so() {
     let page = Window::with(&[], SetupConfig::Impossible("it's missing its Python files".into()));
-    page.app.begin(Page::Hosts);
+    page.app.begin(Page::Hosts, false);
     wait_until("it said so", || shown!(page, App).screen == Screen::Setup);
     assert_eq!(shown!(page, App).broken.as_deref(), Some("it's missing its Python files"));
 }
@@ -199,6 +216,64 @@ fn the_real_parts_come_from_the_app_and_its_home() {
     let command = (dev.helpers.command)("postlab.engine", vec![]);
     assert_eq!(command.env["HOME"], dir.0.display().to_string());
     assert!(command.stderr_log.unwrap().starts_with(dir.join("Library/Logs/PostLab")));
+}
+
+// Updates
+
+fn ready() -> Update {
+    Update::Ready { version: "0.5.1".into(), problem: None }
+}
+
+/// Until it's settled whether there's a new version, nothing starts that it would have to stop.
+#[test]
+fn nothing_starts_before_the_first_look_for_an_update() {
+    let settings = Settings::in_memory(SettingsData { started: true, sharing: true, ..SettingsData::default() });
+    let page = Window::held(settings);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!shown!(page, Share).on);
+    page.app.show_update(Update::Installing);
+    wait_until("it says so", || shown!(page, App).updating);
+    page.app.show_update(Update::None);
+    page.app.release();
+    wait_until("it shares", || shown!(page, Share).has_code);
+}
+
+#[test]
+fn an_update_waits_for_the_window_and_for_jobs() {
+    let page = Window::paired(&[("FAKE_HANG", "1")]);
+    page.app.show_update(ready());
+    wait_until("it shows", || shown!(page, App).update.is_some_and(|u| u.can && u.text.contains("close this window")));
+    page.app.set_visible(false);
+    assert_eq!(page.app.in_the_way(), None);
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    assert_eq!(page.app.in_the_way(), Some(InTheWay::OwnJob));
+    assert!(!page.app.stop_for_update());
+    wait_until("it can't be pressed", || shown!(page, App).update.is_some_and(|u| !u.can));
+}
+
+#[test]
+fn an_update_never_stops_a_friends_job_not_even_one_thats_loading() {
+    for env in [("FAKE_ENGINE_JOB", "1"), ("FAKE_ENGINE_LOADING", "1")] {
+        let page = Window::new(&[env]);
+        page.app.begin(Page::Share, true);
+        page.app.set_visible(false);
+        wait_until("a job is there", || page.app.in_the_way() == Some(InTheWay::FriendsJob));
+        assert!(!page.app.stop_for_update() && page.app.is_sharing());
+        assert!(page.app.quit_warning().is_some());
+    }
+}
+
+#[test]
+fn sharing_stops_for_an_update_and_returns_if_it_fails() {
+    let page = Window::new(&[]);
+    page.app.begin(Page::Share, true);
+    wait_until("it shares", || shown!(page, Share).has_code);
+    assert!(page.app.stop_for_update() && !page.app.is_sharing());
+    assert!(page.settings.get().sharing, "it's still what the user chose");
+    page.app.release();
+    wait_until("it shares again", || shown!(page, Share).has_code);
 }
 
 // Fine-tuning
@@ -338,7 +413,7 @@ fn a_cancelled_job_says_so_and_can_be_deleted() {
 fn the_page_asks_in_json() {
     let page = Window::new(&[]);
     let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
-    act(r#"{"do":"begin","page":"hosts"}"#).unwrap().unwrap();
+    act(r#"{"do":"begin","page":"hosts","share":false}"#).unwrap().unwrap();
     act(r#"{"do":"changeDraft","change":{"baseModel":" me/tiny "}}"#).unwrap().unwrap();
     wait_until("the model changed", || shown!(page, Draft).base_model == "me/tiny");
     let bad_code = act(r#"{"do":"addHost","code":"x","name":"","replacing":null}"#).unwrap();
@@ -355,10 +430,57 @@ fn the_page_asks_in_json() {
 
 // Sharing
 
+/// SPEC-auto-update: on stays on after a restart, and off stays off.
+#[test]
+fn sharing_is_as_it_was_left() {
+    let page = Window::new(&[]);
+    page.app.begin(Page::NewJob, true);
+    wait_until("it shares by itself", || shown!(page, Share).has_code);
+    let again = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
+    wait_until("it shares again", || shown!(again, Share).has_code);
+    assert!(again.app.set_sharing(false, false));
+    let off = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
+    off.app.begin(Page::NewJob, false);
+    wait_until("it's home", || shown!(off, App).screen == Screen::Home);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!shown!(off, Share).on);
+}
+
+#[test]
+fn sharing_waits_for_the_first_page_and_for_setup() {
+    let settings = Settings::in_memory(SettingsData { sharing: true, ..SettingsData::default() });
+    let page = Window::open(&[], SetupConfig::NotNeeded, settings);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!shown!(page, Share).on);
+}
+
+#[test]
+fn opening_at_login_is_turned_on_once() {
+    let page = Window::new(&[]);
+    let agent = page.dir.join("Library/LaunchAgents/test.postlab.plist");
+    assert_eq!(shown!(page, Share).open_at_login, Some(false));
+    page.app.begin(Page::NewJob, false);
+    wait_until("it's on", || shown!(page, Share).open_at_login == Some(true));
+    let written = plist::Value::from_file(&agent).unwrap().into_dictionary().unwrap();
+    let args = written["ProgramArguments"].as_array().unwrap();
+    assert!(args[0].as_string().unwrap().ends_with("Applications/PostLab.app/Contents/MacOS/PostLab"));
+    assert_eq!(args[1].as_string(), Some("--background"));
+    assert_eq!(written["AbandonProcessGroup"].as_boolean(), Some(true));
+    page.app.set_open_at_login(false).unwrap();
+    assert!(!agent.exists());
+    // The next launch leaves it off.
+    let again = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
+    wait_until("it's home", || shown!(again, App).screen == Screen::Home);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(shown!(again, Share).open_at_login, Some(false));
+    // A copy opened from a disk image or Downloads can't be there at the next login.
+    assert!(LoginItem::new(&page.dir.0, "x", "/Volumes/PostLab/PostLab.app/Contents/MacOS/PostLab".as_ref()).is_none());
+}
+
 #[test]
 fn stopping_during_a_friends_job_asks_first() {
     let page = Window::new(&[("FAKE_ENGINE_JOB", "1")]);
-    page.app.begin(Page::Hosts);
+    page.app.begin(Page::Hosts, false);
     wait_until("it's home", || shown!(page, App).screen == Screen::Home);
     page.app.set_sharing(true, false);
     wait_until("a job runs", || shown!(page, Share).job.is_some_and(|job| job.step == 2));
@@ -420,7 +542,7 @@ fn no_key_ever_reaches_the_page() {
 #[test]
 fn the_self_test_is_shown_with_its_checks() {
     let page = Window::new(&[]);
-    page.app.begin(Page::SelfTest);
+    page.app.begin(Page::SelfTest, false);
     page.app.start_self_test(5);
     wait_until("it passed", || shown!(page, SelfTest).last.is_some());
     let test = shown!(page, SelfTest);

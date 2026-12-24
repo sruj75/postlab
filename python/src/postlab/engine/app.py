@@ -156,6 +156,8 @@ class EngineState:
         self.store = store
         self.guards = guards
         self.session: Session | None = None
+        # A session being made: its model may have to download first, which takes minutes.
+        self.loading = False
         self.replays = ReplayCache()
         # Sessions the app stopped, and why, newest last, so the renter is told rather than
         # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
@@ -206,19 +208,28 @@ class EngineState:
         self.guards.check_memory(req.base_model)
         self.cleanup()
         session_id = "s_" + secrets.token_hex(6)
+        self.loading = True
+        log(event="session_loading", base_model=req.base_model)
         try:
             session = Session.create(session_id, req, self.factory)
-        except APIError:
-            raise
-        except Exception as e:  # download or load failed: tell the renter which model and why
+        except BaseException as e:
+            self._not_started()
+            if isinstance(e, APIError) or not isinstance(e, Exception):
+                raise
+            # download or load failed: tell the renter which model and why
             raise APIError(
                 422, "invalid_request", f"Could not load {req.base_model}: {type(e).__name__}: {e}"
             ) from e
         self.store.open_session(session_id)
         return session
 
+    def _not_started(self) -> None:
+        self.loading = False
+        log(event="session_load_failed")
+
     def _started(self, session: Session) -> types.CreateSessionResponse:
         self.session = session
+        self.loading = False
         log(event="session_started", session=session.session_id, base_model=session.base_model)
         return types.CreateSessionResponse(
             session_id=session.session_id, model_info=session.model_info
@@ -243,6 +254,7 @@ class EngineState:
         try:
             self.store.restore(session, ref, req.with_optimizer)
         except BaseException:
+            self._not_started()
             self.store.delete(session.session_id)
             raise
         return self._started(session)
@@ -305,7 +317,7 @@ class EngineState:
         return types.InfoResponse(
             **host.host_info(),
             engine=f"torch {torch.__version__}",
-            busy=self.session is not None,
+            busy=self.loading or self.session is not None,
             on_battery=self.guards.on_battery(),
             only_on_power=self.guards.only_on_power,
             battery_low=self.guards.battery_low(),

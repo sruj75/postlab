@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { act, showLog } from "../api";
 import type { SetupView } from "../core";
-import { Problem } from "../ui";
+import { Problem, Switch } from "../ui";
 
 /** Before the pages: the first question, the one-time download, and a copy that can't work. */
 function Alone({ title, children }: { title: string; children: ReactNode }) {
@@ -15,20 +15,33 @@ function Alone({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Welcome() {
+  const [share, setShare] = useState(true);
   return (
     <Alone title="Welcome to PostLab">
-      <p className="soft">Fine-tune models on a friend's Mac, or lend them yours. Where do you want to start?</p>
-      <div className="choices">
-        <button type="button" onClick={() => act({ do: "begin", page: "hosts" })}>
-          Fine-tune on a friend's Mac
-          <span>Send a job, get the trained adapter back.</span>
-        </button>
-        <button type="button" onClick={() => act({ do: "begin", page: "share" })}>
-          Share this Mac
-          <span>Let a friend run fine-tune jobs on it while you're not using it.</span>
+      <p className="soft">Fine-tune models on other people's Macs, and let them use yours. PostLab finds the Macs by itself.</p>
+      <div className="panel stack">
+        <div className="row">
+          <h2>Share this Mac</h2>
+          <Switch label="Share this Mac" on={share} change={setShare} />
+        </div>
+        <p className="soft">Others who use PostLab can run fine-tune jobs here, one at a time, while it's plugged in. They can't run programs or see your files. You can turn this off at any time.</p>
+      </div>
+      <div className="buttons">
+        <button type="button" className="primary" onClick={() => act({ do: "begin", page: "newJob", share })}>
+          Get started
         </button>
       </div>
-      <p className="cap">You can do both at any time. First, PostLab downloads what it needs (about 200 MB, once).</p>
+      <p className="cap">First, PostLab downloads what it needs (about 200 MB, once). It then opens when you log in and keeps itself up to date.</p>
+    </Alone>
+  );
+}
+
+export function Updating() {
+  return (
+    <Alone title="Updating PostLab…">
+      <p className="soft" role="status">
+        PostLab restarts by itself in a moment.
+      </p>
     </Alone>
   );
 }
@@ -54,7 +67,7 @@ export function Setup({ setup }: { setup: SetupView }) {
           <Problem>
             {titles[step] ?? "Setup"} failed: {problem}
           </Problem>
-          <p className="soft">This is usually the internet connection. Check you're online, then press Retry.</p>
+          <p className="soft">This is usually the internet connection. PostLab tries again by itself, or press Retry once you're online.</p>
         </>
       )}
       <pre tabIndex={0} aria-label="Newest output">

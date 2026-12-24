@@ -264,3 +264,25 @@ fn the_plan_runs_the_bundled_uv_pinned_and_apart() {
     assert_eq!(std::fs::read_to_string(wanted).unwrap(), expected);
     assert!(platform::is_executable(&uv));
 }
+
+/// After an update nobody may be there to press Retry.
+#[test]
+fn a_failed_setup_tries_again_by_itself() {
+    let f = Fixture::new();
+    make_program(&f.layout.venv_python());
+    // The environment is removed first, so the step that works puts an interpreter back.
+    let python = f.layout.venv_python();
+    let script = format!(
+        "echo x >> '{tries}'; [ $(wc -l < '{tries}') -ge 3 ] || exit 2; mkdir -p '{dir}'; cp /bin/sh '{python}'",
+        tries = f.path("tries"),
+        dir = python.parent().unwrap().display(),
+        python = python.display(),
+    );
+    let steps = vec![step("Install", script)];
+    let pace = Duration::from_millis(20);
+    let log = f.dir.join("logs/setup.log");
+    let setup = Setup::with_pace(f.runner.clone(), f.layout.clone(), expected(), steps, log, unwatched(), pace);
+    setup.start();
+    wait_until("the third try worked", || setup.phase() == Phase::Ready);
+    assert_eq!(f.read("tries").lines().count(), 3);
+}

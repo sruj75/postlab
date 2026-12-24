@@ -6,7 +6,8 @@
 #   scripts/release.sh --dry-run     # steps 1-6 and 9, no notarization: safe to run often
 #
 # --notary-profile and --identity can also come from POSTLAB_NOTARY_PROFILE and
-# POSTLAB_SIGN_IDENTITY, e.g. in the git-ignored .env.release. Without an identity, the first
+# POSTLAB_SIGN_IDENTITY, e.g. in the git-ignored .env.release, as can the update key:
+# TAURI_SIGNING_PRIVATE_KEY_PATH and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Without an identity, the first
 # valid "Developer ID Application" one is used. The version comes from python/pyproject.toml;
 # --version only checks it.
 set -euo pipefail
@@ -22,7 +23,7 @@ IDENTITY="${POSTLAB_SIGN_IDENTITY:-}"
 WANT_VERSION=""
 DRY_RUN=0
 
-usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --notary-profile) PROFILE="${2:?--notary-profile needs a value}"; shift 2 ;;
@@ -73,6 +74,9 @@ if (( ! DRY_RUN )); then
   xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null ||
     fail "notary profile '$PROFILE' doesn't work (xcrun notarytool store-credentials $PROFILE)"
   echo "notary profile: $PROFILE"
+  [[ -f "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]] ||
+    fail "no update key: set TAURI_SIGNING_PRIVATE_KEY_PATH (without it, installed apps can't take this version)"
+  export TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 fi
 echo "tests: core, interface and Python…"
 npm --prefix "$REPO/desktop" ci --silent || fail "npm ci failed"
@@ -170,8 +174,16 @@ else
     fail "syspolicy_check distribution found a problem (above)"
 fi
 
-# 10. Output -----------------------------------------------------------------------------
+# 10. What installed apps update from: the stapled app, signed with the update key --------
+if (( ! DRY_RUN )); then
+  step "10. the update"
+  "$REPO/scripts/pack-update.sh" "$APP" "$VERSION" "$DIST" \
+    "https://github.com/sruj75/postlab/releases/download/v$VERSION"
+fi
+
+# 11. Output -----------------------------------------------------------------------------
 (cd "$DIST" && shasum -a 256 "$NAME.dmg" > "$NAME.sha256")
 step "done in $(( (SECONDS - START) / 60 )) min $(( (SECONDS - START) % 60 )) s"
 echo "$DMG"
 cat "$DIST/$NAME.sha256"
+(( DRY_RUN )) || echo "Nobody has it yet: scripts/publish.sh $VERSION sends it to every Mac."

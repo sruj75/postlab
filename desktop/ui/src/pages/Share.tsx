@@ -121,6 +121,7 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
 
 function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: SelfTestView; advanced: boolean }) {
   const { last } = selfTest;
+  const [problem, attempt] = useProblem();
   const set = (memoryCapPercent: number, onlyOnPower: boolean) => void act({ do: "setLimits", memoryCapPercent, onlyOnPower });
   const power = share.onBattery ? "On battery" : "On power adapter";
   return (
@@ -134,6 +135,16 @@ function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: Sel
           ? "Unplugging this Mac stops a running job and pauses new ones."
           : "On battery, a job stops at 30% and new ones start again from 40%."}
       </p>
+      {share.openAtLogin != null && (
+        <>
+          <div className="row">
+            <span>Open at login</span>
+            <Switch label="Open at login" on={share.openAtLogin} change={(on) => attempt(act({ do: "setOpenAtLogin", on }))} />
+          </div>
+          <p className="cap">In the menu bar, without a window. Sharing stays as you left it.</p>
+          <Problem>{problem}</Problem>
+        </>
+      )}
       {advanced && <Memory share={share} save={(percent) => set(percent, share.onlyOnPower)} />}
       {share.settingsPending && <Note>The new limits start when this job ends.</Note>}
       <hr />

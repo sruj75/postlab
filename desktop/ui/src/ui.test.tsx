@@ -107,6 +107,15 @@ describe("what can be pressed", () => {
     expect(buttons("share on")).toContain("Copy pairing code");
     expect(buttons("share off")).not.toContain("Copy pairing code");
   });
+  test("Update now, but never during a job", () => {
+    expect(buttons("update ready")).toContain("Update now");
+    expect(buttons("update waiting")).not.toContain("Update now");
+    expect(read("update waiting")).toContain("when your friend's job on this Mac is over");
+  });
+  test("one button on the first page, and sharing is on where it can be seen", () => {
+    expect(buttons("welcome")).toEqual(["", "Get started"]);
+    expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
+  });
   test("Pair again on a host from before", () => expect(buttons("hosts")).toContain("Pair again…"));
 });
 

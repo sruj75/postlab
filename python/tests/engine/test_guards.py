@@ -372,3 +372,24 @@ def test_every_kind_of_use_counts_as_activity(tmp_path):
     engine.session.last_used -= 3600
     c.post(f"/v1/sessions/{sid}/save_weights_for_sampler", json={"name": "x"}, headers=AUTH)
     assert engine.unload_idle(now=time.monotonic() + 60) is False
+
+
+def test_a_loading_model_already_makes_the_host_busy(tmp_path, capsys):
+    """PostLab reads this before it updates itself, and renters before they pick a host."""
+    seen = []
+
+    def factory(name):
+        seen.append(state.info().busy)
+        if len(seen) == 1:
+            raise OSError("no network")
+        return tiny_factory()(name)
+
+    c, state = client(tmp_path, factory)
+    with c:
+        assert code(c.post("/v1/sessions", json=CREATE, headers=AUTH)) == (422, "invalid_request")
+        assert not state.info().busy
+        assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
+        assert seen == [True, True] and state.info().busy
+    out = capsys.readouterr().out
+    events = [e for e in ("session_loading", "session_load_failed", "session_started") if e in out]
+    assert events == ["session_loading", "session_load_failed", "session_started"]

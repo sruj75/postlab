@@ -11,9 +11,10 @@ use crate::settings::Page;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Action {
-    /// Answers the first question.
+    /// The first page is done; `share` is its switch.
     Begin {
         page: Page,
+        share: bool,
     },
     ShowPage {
         page: Page,
@@ -79,6 +80,10 @@ pub enum Action {
         only_on_power: bool,
     },
 
+    SetOpenAtLogin {
+        on: bool,
+    },
+
     StartSelfTest {
         steps: u32,
     },
@@ -90,7 +95,7 @@ impl App {
     /// problems in the view instead.
     pub fn act(&self, action: Action) -> Result<(), String> {
         match action {
-            Action::Begin { page } => self.begin(page),
+            Action::Begin { page, share } => self.begin(page, share),
             Action::ShowPage { page } => self.show_page(page),
             Action::SetAdvanced { on } => self.set_advanced(on),
             Action::RetrySetup => self.start_setup(),
@@ -121,6 +126,8 @@ impl App {
             Action::SetLimits { memory_cap_percent, only_on_power } => {
                 self.set_limits(memory_cap_percent, only_on_power);
             }
+
+            Action::SetOpenAtLogin { on } => return self.set_open_at_login(on),
 
             Action::StartSelfTest { steps } => self.start_self_test(steps),
             Action::CancelSelfTest => self.cancel_self_test(),

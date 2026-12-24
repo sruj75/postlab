@@ -46,6 +46,14 @@ pub fn is_executable(path: &Path) -> bool {
 
 pub fn show_in_folder(_path: &Path) {}
 
+pub fn can_replace(_bundle: &Path) -> bool {
+    false
+}
+
+pub fn reopen(_bundle: &Path, _args: &[&str]) -> io::Result<()> {
+    Err(io::Error::other("PostLab can't restart itself on this system yet"))
+}
+
 pub fn chip() -> String {
     "This computer".into()
 }

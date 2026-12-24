@@ -6,8 +6,10 @@ use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -180,6 +182,9 @@ struct Inner {
     steps: Vec<Step>,
     log: PathBuf,
     changed: Changed,
+    /// A minute; less in tests.
+    pace: Duration,
+    failures: AtomicU32,
     state: Mutex<(Phase, VecDeque<String>)>,
 }
 
@@ -192,9 +197,31 @@ impl Setup {
         log: PathBuf,
         changed: Changed,
     ) -> Self {
+        Self::with_pace(runner, layout, expected, steps, log, changed, Duration::from_secs(60))
+    }
+
+    pub fn with_pace(
+        runner: ProcessRunner,
+        layout: Layout,
+        expected: Stamp,
+        steps: Vec<Step>,
+        log: PathBuf,
+        changed: Changed,
+        pace: Duration,
+    ) -> Self {
         let phase = if layout.is_ready_for(&expected) { Phase::Ready } else { Phase::Idle };
         let state = Mutex::new((phase, VecDeque::new()));
-        Self(Arc::new(Inner { runner, layout, expected, steps, log, changed, state }))
+        Self(Arc::new(Inner {
+            runner,
+            layout,
+            expected,
+            steps,
+            log,
+            changed,
+            pace,
+            failures: AtomicU32::new(0),
+            state,
+        }))
     }
 
     pub fn phase(&self) -> Phase {
@@ -245,8 +272,27 @@ impl Setup {
             Err((step, message)) => {
                 log.write(&format!("!!! step {} failed: {message}", step + 1));
                 self.set(Phase::Failed { step, message });
+                self.try_again_later();
             }
         }
+    }
+
+    /// After 1 minute, 5, and then every 15: after an update nobody may be there to press Retry.
+    fn try_again_later(&self) {
+        let Inner { pace, failures, runner, .. } = &*self.0;
+        if runner.is_closed() {
+            return;
+        }
+        let failed = failures.fetch_add(1, Ordering::Relaxed) + 1;
+        let wait = *pace * [1, 5, 15][(failed as usize - 1).min(2)];
+        let weak = Arc::downgrade(&self.0);
+        thread::spawn(move || {
+            thread::sleep(wait);
+            // Unless Retry was pressed, and it failed again since.
+            if let Some(inner) = weak.upgrade().filter(|inner| inner.failures.load(Ordering::Relaxed) == failed) {
+                Self(inner).start();
+            }
+        });
     }
 
     fn install(&self, log: &mut Log) -> Result<(), (usize, String)> {

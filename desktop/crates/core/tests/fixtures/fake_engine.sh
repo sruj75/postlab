@@ -2,6 +2,7 @@
 # Fake engine: announces its --port (4321 for --port 0) like `python -m postlab.engine`, then waits to be stopped.
 # FAKE_ENGINE_FAIL=1 exits before becoming ready.
 # FAKE_ENGINE_JOB=1 then runs a 2-step job: session_started, 2× train_step.
+# FAKE_ENGINE_LOADING=1 gets as far as loading a job's model.
 # FAKE_ENGINE_JOB_END=1 also ends that session afterwards (after FAKE_ENGINE_JOB_END_DELAY s, default 0.2).
 # FAKE_ENGINE_JOB_CRASH=1 crashes mid-job instead.
 # FAKE_ENGINE_OFFLINE=1 never gets online; with FAKE_ENGINE_WIFI=1 it follows
@@ -32,6 +33,7 @@ if [ "$FAKE_ENGINE_WIFI" = "1" ]; then
   done
 elif [ "$FAKE_ENGINE_OFFLINE" = "1" ]; then network false; else network true; fi
 if [ "$FAKE_ENGINE_DIE" = "1" ]; then sleep 0.2; echo "Segmentation fault" >&2; exit 3; fi
+if [ "$FAKE_ENGINE_LOADING" = "1" ]; then echo '{"event":"session_loading","base_model":"m"}'; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1
   echo '{"event":"session_started","session":"s_abc123","base_model":"unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}'

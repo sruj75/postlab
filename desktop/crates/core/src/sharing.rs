@@ -177,6 +177,8 @@ pub struct Snapshot {
     /// The switch: on also while it's paused, or still starting.
     pub on: bool,
     pub job: Option<FriendsJob>,
+    /// A friend's job is about to start: its model is loading.
+    pub loading: bool,
     pub reach: Option<Reach>,
     pub endpoint_id: Option<String>,
     pub relay: Option<String>,
@@ -222,6 +224,8 @@ enum Transition {
     /// Applies changed settings, if the engine is up.
     Restart,
     NewKey,
+    /// Only when there's no job, and says whether it did.
+    ShutdownIfIdle(Sender<bool>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,6 +247,7 @@ struct State {
     /// The settings the running engine got, to tell whether a change needs a restart.
     launched_with: Option<Vec<String>>,
     job: Option<FriendsJob>,
+    loading: bool,
     power: PowerState,
     battery_percent: Option<u32>,
     /// The job a battery stop was sent for, so it's sent once per unplug or low battery.
@@ -258,11 +263,16 @@ struct State {
 }
 
 impl State {
+    fn is_working(&self) -> bool {
+        self.job.is_some() || self.loading
+    }
+
     fn forget_engine(&mut self, engine: Engine) {
         self.engine = engine;
         self.pid = None;
         self.launched_with = None;
         self.job = None;
+        self.loading = false;
         self.port = None;
         self.forget_network();
     }
@@ -286,6 +296,7 @@ impl Sharing {
             key: None,
             launched_with: None,
             job: None,
+            loading: false,
             power: parts.power.state(),
             battery_percent: parts.power.battery_percent(),
             battery_stop_sent: None,
@@ -324,7 +335,7 @@ impl Sharing {
             let mut state = self.state();
             let result = change(&mut state);
             // With the lock held, so two changes can't apply theirs in the wrong order.
-            if state.job.is_some() {
+            if state.is_working() {
                 self.0.parts.sleep.begin()
             } else {
                 self.0.parts.sleep.end()
@@ -349,6 +360,7 @@ impl Sharing {
             },
             on: matches!(state.engine, Engine::Starting | Engine::Running),
             job: state.job.clone(),
+            loading: state.loading,
             reach: state.reach,
             endpoint_id: state.endpoint_id.clone(),
             relay: state.relay.clone(),
@@ -377,6 +389,14 @@ impl Sharing {
         self.enqueue(if on { Transition::Launch } else { Transition::Shutdown });
     }
 
+    /// Turns it off for an update, unless a friend's job is there or on its way. Returns when it's
+    /// off, or false.
+    pub fn stop_if_idle(&self) -> bool {
+        let (done, answer) = mpsc::channel();
+        self.enqueue(Transition::ShutdownIfIdle(done));
+        answer.recv().unwrap_or(false)
+    }
+
     /// Changes the key; a running engine restarts with it, and renters must pair again.
     pub fn new_key(&self) {
         self.enqueue(Transition::NewKey);
@@ -394,8 +414,8 @@ impl Sharing {
         let restart = self.change(|s| {
             // Off (the next start reads them), or nothing changed.
             let changed = s.launched_with.as_ref().is_some_and(|args| *args != wanted);
-            s.settings_pending = changed && s.job.is_some();
-            changed && s.job.is_none()
+            s.settings_pending = changed && s.is_working();
+            changed && !s.is_working()
         });
         if restart {
             self.enqueue(Transition::Restart);
@@ -419,6 +439,13 @@ impl Sharing {
         match transition {
             Transition::Launch => self.launch(),
             Transition::Shutdown => self.shutdown(),
+            Transition::ShutdownIfIdle(done) => {
+                let idle = !self.state().is_working();
+                if idle {
+                    self.shutdown();
+                }
+                let _ = done.send(idle);
+            }
             Transition::Restart => {
                 if is_up() {
                     self.shutdown();
@@ -621,7 +648,13 @@ impl Sharing {
                     s.relay = relay;
                     self.set_online(s, online);
                 }
+                EngineEvent::SessionLoading {} => s.loading = true,
+                EngineEvent::SessionLoadFailed {} => {
+                    s.loading = false;
+                    return std::mem::take(&mut s.settings_pending);
+                }
                 EngineEvent::SessionStarted { session, base_model } => {
+                    s.loading = false;
                     s.job = Some(FriendsJob::new(&session, &base_model));
                     s.notice = None;
                 }

@@ -19,6 +19,7 @@ use crate::jobs::{DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs,
 use crate::keyfile;
 use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
+use crate::login::LoginItem;
 use crate::pairing::PairingCode;
 use crate::paths::AppPaths;
 use crate::pirate::is_pirate;
@@ -32,6 +33,7 @@ use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
 use crate::sharing::{EngineClient, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
+use crate::update::{InTheWay, Now, Update};
 use crate::view::*;
 use crate::window::{Screen, quit_warning};
 use crate::words::{MODELS, model_name};
@@ -58,6 +60,10 @@ pub struct Config {
     pub sleep: Arc<dyn SleepBlocker>,
     pub chip: String,
     pub memory_gb: f64,
+    /// None for a copy that shouldn't open at login.
+    pub login: Option<LoginItem>,
+    /// Wait with setup and sharing until `release`: there may be a new version first.
+    pub held: bool,
 }
 
 pub enum SetupConfig {
@@ -109,6 +115,8 @@ impl Config {
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
             chip: platform::chip(),
             memory_gb: platform::memory_gb(),
+            login: None, // main.rs knows where the app is
+            held: false,
             paths,
         }
     }
@@ -173,6 +181,7 @@ struct Inner {
     jobs: Jobs,
     sharing: Sharing,
     self_test: SelfTest,
+    login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
     /// Asks the hosts now rather than in 15 seconds.
@@ -183,6 +192,9 @@ struct Inner {
 #[derive(Default)]
 struct Ui {
     visible: bool,
+    held: bool,
+    resumed: bool,
+    update: Update,
     ask: Option<Ask>,
     draft: Draft,
     open_job: Option<String>,
@@ -261,7 +273,8 @@ impl App {
                 &version,
                 changed.clone(),
             ),
-            ui: Mutex::new(Ui { visible: true, last_test, ..Ui::default() }),
+            login: config.login,
+            ui: Mutex::new(Ui { visible: true, held: config.held, last_test, ..Ui::default() }),
             sample: config.sample,
             chip: config.chip,
             helpers,
@@ -278,10 +291,11 @@ impl App {
         }));
         app.keep_sending(woken, send);
         app.keep_asking_hosts(asked);
-        if app.screen() == Screen::Setup {
-            app.start_setup();
+        if config.held {
+            (app.0.changed)()
+        } else {
+            app.release()
         }
-        (app.0.changed)();
         app
     }
 
@@ -295,6 +309,7 @@ impl App {
                     connected = true;
                     app.0.hosts.connect();
                 }
+                app.resume();
                 let now_linked = app.0.hosts.linked_count();
                 if now_linked > linked {
                     app.ask_hosts(); // there's someone new to ask
@@ -349,7 +364,8 @@ impl App {
 
     /// What quitting now would lose, as a question. None: just quit.
     pub fn quit_warning(&self) -> Option<&'static str> {
-        quit_warning(self.0.sharing.snapshot().job.is_some(), self.0.jobs.current().is_some())
+        let sharing = self.0.sharing.snapshot();
+        quit_warning(sharing.job.is_some() || sharing.loading, self.0.jobs.current().is_some())
     }
 
     // The window
@@ -363,13 +379,75 @@ impl App {
         Screen::new(self.0.settings.get().started, self.is_ready())
     }
 
-    /// The first question is answered: it only picks the first page.
-    pub fn begin(&self, page: Page) {
-        self.0.settings.update(|s| (s.started, s.page) = (true, page));
+    /// The first page is done.
+    pub fn begin(&self, page: Page, share: bool) {
+        self.0.settings.update(|s| (s.started, s.page, s.sharing) = (true, page, share));
         if !self.is_ready() {
             self.start_setup();
         }
         (self.0.changed)();
+    }
+
+    /// It's settled that this version stays for now, also after an update that didn't work out.
+    pub fn release(&self) {
+        self.change(|ui| (ui.held, ui.resumed) = (false, false));
+        if self.screen() == Screen::Setup {
+            self.start_setup();
+        }
+    }
+
+    /// Once, when everything's there: sharing as it was left, and opening at login, turned on the
+    /// first time only.
+    fn resume(&self) {
+        if self.screen() != Screen::Home {
+            return;
+        }
+        {
+            let mut ui = self.ui();
+            if ui.held || std::mem::replace(&mut ui.resumed, true) {
+                return;
+            }
+        }
+        let settings = self.0.settings.get();
+        if settings.sharing {
+            self.0.sharing.set_on(true);
+        }
+        if let Some(login) = self.0.login.as_ref().filter(|_| !settings.login_offered)
+            && login.set(true).is_ok()
+        {
+            self.0.settings.update(|s| s.login_offered = true);
+        }
+    }
+
+    // Updates
+
+    pub fn show_update(&self, update: Update) {
+        self.change(|ui| ui.update = update);
+    }
+
+    pub fn in_the_way(&self) -> Option<InTheWay> {
+        let sharing = self.0.sharing.snapshot();
+        Now {
+            friends_job: sharing.job.is_some() || sharing.loading,
+            own_job: self.0.jobs.current().is_some(),
+            self_test: self.0.self_test.run().is_running(),
+            setup: self.0.setup.as_ref().is_some_and(|s| matches!(s.phase(), setup::Phase::Running { .. })),
+            window: self.ui().visible,
+        }
+        .in_the_way()
+    }
+
+    /// Right before a new version is put in place. False if a job came in meanwhile. If it isn't put
+    /// in place after all, `release` turns sharing on again.
+    pub fn stop_for_update(&self) -> bool {
+        self.0.sharing.stop_if_idle() && self.0.jobs.current().is_none()
+    }
+
+    pub fn set_open_at_login(&self, on: bool) -> Result<(), String> {
+        let Some(login) = &self.0.login else { return Ok(()) };
+        login.set(on).map_err(|e| format!("Couldn't change that: {e}"))?;
+        (self.0.changed)();
+        Ok(())
     }
 
     /// Also again after it failed.
@@ -386,6 +464,10 @@ impl App {
     pub fn set_visible(&self, visible: bool) {
         self.ui().visible = visible;
         self.ask_hosts();
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.ui().visible
     }
 
     /// Jobs opens the running job, or the list.
@@ -664,6 +746,7 @@ impl App {
             return false;
         }
         self.stop_asking();
+        self.0.settings.update(|s| s.sharing = on);
         self.0.sharing.set_on(on);
         true
     }
@@ -748,6 +831,8 @@ impl App {
 
     fn app_view(&self) -> AppView {
         let settings = self.0.settings.get();
+        let update = self.ui().update.clone();
+        let waits_for = self.in_the_way();
         AppView {
             screen: self.screen(),
             page: settings.page,
@@ -759,6 +844,15 @@ impl App {
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
             ask: self.ui().ask,
+            updating: update == Update::Installing,
+            update: match update {
+                Update::Ready { version, problem } => Some(UpdateView {
+                    version,
+                    text: problem.unwrap_or_else(|| waits_for.unwrap_or(InTheWay::Window).words().into()),
+                    can: waits_for.is_none_or(InTheWay::can_be_overruled),
+                }),
+                _ => None,
+            },
         }
     }
 
@@ -1064,6 +1158,7 @@ impl App {
             memory_gb: self.0.memory_gb,
             on_battery: now.power == PowerState::Battery,
             battery_percent: now.battery_percent,
+            open_at_login: self.0.login.as_ref().map(LoginItem::is_on),
         }
     }
 

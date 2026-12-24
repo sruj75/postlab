@@ -84,3 +84,24 @@ pub fn memory_gb() -> f64 {
     }
     bytes as f64 / 1_073_741_824.0
 }
+
+/// Whether the app at `bundle` can be replaced without an administrator's password.
+pub fn can_replace(bundle: &Path) -> bool {
+    let writable = |path: &Path| {
+        let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
+        // SAFETY: a plain check of a path that outlives the call.
+        path.is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
+    };
+    writable(bundle) && bundle.parent().is_some_and(writable)
+}
+
+/// Opens the app again once this process is gone. Not as its child: macOS may kill those with it.
+pub fn reopen(bundle: &Path, args: &[&str]) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let script =
+        r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; app=$2; shift 2; home=$CFFIXED_USER_HOME; exec /usr/bin/open ${home:+--env "CFFIXED_USER_HOME=$home"} "$app" --args "$@""#;
+    // (A check build keeps its own home.)
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell.args(["-c", script, "sh"]).arg(std::process::id().to_string()).arg(bundle).args(args);
+    shell.process_group(0).spawn().map(drop)
+}

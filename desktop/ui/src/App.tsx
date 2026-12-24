@@ -1,4 +1,4 @@
-import { act, type View } from "./api";
+import { act, updateNow, type View } from "./api";
 import type { AppView, Page } from "./core";
 import { Icon } from "./icons";
 import { Hosts } from "./pages/Hosts";
@@ -6,9 +6,9 @@ import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
 import { NewJob } from "./pages/NewJob";
 import { SelfTest } from "./pages/SelfTest";
-import { Broken, Setup, Welcome } from "./pages/Setup";
+import { Broken, Setup, Updating, Welcome } from "./pages/Setup";
 import { Share } from "./pages/Share";
-import { Confirm } from "./ui";
+import { Confirm, Note } from "./ui";
 
 const PAGES: { page: Page; name: string; title: string }[] = [
   { page: "newJob", name: "Fine-tune", title: "New fine-tune" },
@@ -22,6 +22,7 @@ const show = (page: Page) => void act({ do: "showPage", page });
 
 export function App({ view }: { view: View }) {
   const { app } = view;
+  if (app.updating) return <Updating />;
   if (app.broken) return <Broken why={app.broken} />;
   if (app.screen === "welcome") return <Welcome />;
   if (app.screen === "setup" && app.setup) return <Setup setup={app.setup} />;
@@ -50,6 +51,17 @@ function Home({ view }: { view: View }) {
             ))}
           </div>
         </header>
+        {app.update && (
+          <Note
+            action={
+              <button type="button" disabled={!app.update.can} onClick={updateNow}>
+                Update now
+              </button>
+            }
+          >
+            PostLab {app.update.version} is ready. {app.update.text}
+          </Note>
+        )}
         <div className="page" key={open?.id ?? app.page} tabIndex={0} role="region" aria-label="Page">
           <Current view={view} />
         </div>

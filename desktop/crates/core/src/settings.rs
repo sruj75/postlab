@@ -34,6 +34,10 @@ pub struct SettingsData {
     /// As saved; read it with `memory_cap_percent()`, which keeps it in range.
     pub memory_cap_percent: u32,
     pub only_on_power: bool,
+    /// Sharing is left on: it starts again with PostLab.
+    pub sharing: bool,
+    /// Opening at login was turned on once. After that it's the user's to change.
+    pub login_offered: bool,
     pub lid_notice_shown: bool,
     pub hosts: Vec<SavedHost>,
 }
@@ -46,6 +50,8 @@ impl Default for SettingsData {
             advanced: false,
             memory_cap_percent: 75,
             only_on_power: true,
+            sharing: false, // the first launch asks; a Mac from before 0.5 keeps it off
+            login_offered: false,
             lid_notice_shown: false,
             hosts: Vec::new(),
         }

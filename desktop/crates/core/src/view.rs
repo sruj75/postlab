@@ -71,6 +71,21 @@ pub struct AppView {
     pub broken: Option<String>,
     /// A question asked from the menu bar.
     pub ask: Option<Ask>,
+    /// A new version is being put in place, and PostLab restarts in a moment.
+    pub updating: bool,
+    pub update: Option<UpdateView>,
+}
+
+/// A new version that's here and waits.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateView {
+    pub version: String,
+    /// What it waits for, or what went wrong.
+    pub text: String,
+    /// **Update now** works.
+    pub can: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -293,6 +308,8 @@ pub struct ShareView {
     pub memory_gb: f64,
     pub on_battery: bool,
     pub battery_percent: Option<u32>,
+    /// None when this copy can't: it isn't in an Applications folder.
+    pub open_at_login: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

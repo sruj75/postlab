@@ -6,6 +6,7 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -27,6 +28,9 @@ LORA_SCALE = (
 )
 LORA_DROPOUT = 0.0
 MAX_SEQ_LEN = 2048
+# 4-bit layers compute in float16 on a Mac, which ends at 65504. The gradients of a normal job stay
+# far below, but now and then one doesn't. Then they're computed again at the next of these scales.
+GRAD_SCALES = (1.0, 2.0**-6, 2.0**-12)
 # What a model needs from its repository. Weights only as safetensors, and never any code.
 MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.jinja", "tokenizer.model"]
 
@@ -67,6 +71,17 @@ def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple
     nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
     nll = nll.view_as(targets)
     return (nll * weights).sum(), -nll.detach()
+
+
+def _not_finite() -> APIError:
+    message = "The training's numbers got too large to compute with. Try a lower learning rate."
+    return APIError(422, "not_finite", message)
+
+
+def _finite(loss: float) -> float:
+    if not math.isfinite(loss):
+        raise _not_finite()
+    return loss
 
 
 def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[str]:
@@ -241,23 +256,30 @@ class Session:
             metrics={"loss:sum": loss},
         )
 
+    def _loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
+        for scale in GRAD_SCALES:
+            loss, logprobs = self._loss(batch)
+            value = _finite(loss.item())
+            # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
+            grads = torch.autograd.grad(loss * scale, list(self.params.values()))
+            if math.isfinite(nn.utils.get_total_norm(grads).item()):
+                return value, logprobs, [g / scale for g in grads] if scale != 1 else list(grads)
+        raise _not_finite()
+
     def forward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
         """Loss and logprobs only: no gradients, nothing in the session changes."""
         batch = self._batch(data)
         with torch.no_grad():
             loss, logprobs = self._loss(batch)
-        return self._output(loss.item(), logprobs, batch)
+        return self._output(_finite(loss.item()), logprobs, batch)
 
     def forward_backward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
         batch = self._batch(data)
-        loss, logprobs = self._loss(batch)
-        # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
-        grads = torch.autograd.grad(loss, list(self.params.values()))
+        value, logprobs, grads = self._loss_and_grads(batch)
         if self.grads is None:
-            self.grads = list(grads)
+            self.grads = grads
         else:
             self.grads = [a + b for a, b in zip(self.grads, grads, strict=True)]
-        value = loss.item()
         self.tokens_seen += sum(batch.lengths)
         self._loss_sum += value
         self._weight_sum += batch.weights.sum().item()

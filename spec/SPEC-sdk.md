@@ -52,7 +52,7 @@ only when first needed).
   order they were called. Calls return an `APIFuture` right away, so the loop never
   blocks until `.result()`.
 - **Retries:** connection errors, timeouts and `5xx` responses other than `507`,
-  `503 on_battery` and `503 low_battery` (the host refuses on purpose; added at G3, where
+  `503 on_battery`, `503 low_battery` and `500 gpu_failed` (the host says so on purpose; added at G3, where
   retrying it held the renter's error back for the whole minute) are
   retried with exponential backoff (0.5s → 8s) for up to **60 seconds in total**, counted from the first failure (0.5; it
   was from the call's start, but a slow step on a connection that goes quiet used most of that up). Each

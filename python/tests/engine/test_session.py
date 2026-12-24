@@ -116,6 +116,47 @@ def test_a_failed_call_leaves_the_gradient_buffer_alone(batch4, monkeypatch):
     assert s.tokens_seen == sum(d.model_input.length for d in batch4[:2])
 
 
+def in_float16(s: Session, change=lambda g: g) -> None:
+    """Gradients pass through float16 on their way back, as they do in a Mac's 4-bit layers."""
+    layer = s.model.get_decoder().layers[1]
+    back = lambda g: change(g.to(torch.float16)).to(g.dtype)  # noqa: E731
+    layer.mlp.register_forward_hook(lambda _module, _args, out: out.register_hook(back) and None)
+
+
+def test_a_gradient_too_big_for_float16_is_computed_again_scaled_down(batch4):
+    big = [d.model_copy(deep=True) for d in batch4]
+    for d in big:
+        d.loss_fn_inputs["weights"].data = [w * 1e7 for w in d.loss_fn_inputs["weights"].data]
+    exact, s = new_session(), new_session()
+    nudge(exact), nudge(s)
+    in_float16(s)
+    want, got = exact.forward_backward(big), s.forward_backward(big)
+    assert got.metrics == want.metrics
+    a, b = (torch.cat([g.flatten() for g in x.grads]) for x in (s, exact))
+    assert (a - b).norm() < 1e-2 * b.norm()  # 65504 is float16's limit; it was NaN
+    assert s.tokens_seen == exact.tokens_seen  # counted once
+
+
+def test_broken_numbers_are_an_error_and_change_nothing(batch4):
+    s = new_session()
+    s.forward_backward(batch4[:2])
+    before = [g.clone() for g in s.grads]
+    in_float16(s, lambda g: g * math.nan)
+    with pytest.raises(APIError) as e:
+        s.forward_backward(batch4[2:])
+    assert (e.value.status, e.value.code) == (422, "not_finite")
+    assert all(torch.equal(a, b) for a, b in zip(before, s.grads, strict=True))
+
+
+def test_a_loss_that_is_not_a_number_is_an_error(batch4):
+    s = new_session()
+    s.load_adapter_weights({k: v * math.nan for k, v in s.adapter_weights().items()})
+    for call in (s.forward, s.forward_backward):
+        with pytest.raises(APIError) as e:
+            call(batch4)
+        assert e.value.code == "not_finite" and "learning rate" in e.value.message
+
+
 def test_optim_step_clears_grads_and_needs_grads(batch4):
     s = new_session()
     with pytest.raises(APIError):

@@ -60,7 +60,7 @@ detail.
 - `ForwardBackwardOutput` = `{loss_fn_output_type: "ArrayRecord", loss_fn_outputs: [{logprobs: TensorData}], metrics: {"loss:sum": float}}`
 
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
-`404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `507 insufficient_memory`,
+`404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `422 not_finite`, `500 gpu_failed`, `507 insufficient_memory`,
 `503 on_battery` and `503 low_battery`.
 
 ## Behavior
@@ -85,6 +85,9 @@ detail.
   before one `optim_step` accumulate, the same as Tinker. The loss is cross-entropy over
   `target_tokens`, weighted per token by `weights`. `loss:sum` = Σ weight × (−logprob).
   `logprobs` are per target token.
+  On a Mac a gradient can now and then pass float16's limit (65504), which makes it NaN. The call is
+  then computed again with the loss scaled down by 2^6, then 2^12, and the gradients scaled back. If
+  they, or the loss, still aren't finite, the call fails with `422 not_finite` and the buffer stays as it was.
 - **`optim_step`** applies AdamW, with bias correction, with the given params. It applies `grad_clip_norm` if
   it's above 0, then clears the gradient buffer.
 - **Ordering and idempotency:** one worker thread runs requests in the order they
@@ -122,6 +125,8 @@ detail.
   model's generation config, a `stop` token id or a `stop` string (`"stop"`); the
   stop token is included in `tokens`. `seed` seeds the request, so the same request gives
   the same samples. `sequence_id` is `q_<i>`. `logprobs` are those of the sampled tokens.
+- **GPU memory:** once the weights for sampling are saved, the memory PyTorch kept for training (about
+  2 GB for the 0.5B model) goes back to the Mac. If the GPU fails, `500 gpu_failed` says so.
 - **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
   `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
   its checkpoints are kept (checked every minute; every request to the session counts as

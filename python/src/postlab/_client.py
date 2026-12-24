@@ -25,7 +25,7 @@ _TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=10.0)
 RETRY_BUDGET_S = 60.0  # total time a call keeps retrying (SPEC-sdk: Retries)
 RETRY_BACKOFF_S = (0.5, 1.0, 2.0, 4.0, 8.0)  # then the last value again
 # 5xx codes the host sends on purpose: retrying only delays the renter's error.
-_FINAL_5XX = frozenset({"on_battery", "low_battery"})
+_FINAL_5XX = frozenset({"on_battery", "low_battery", "gpu_failed"})
 
 
 class APIError(Exception):

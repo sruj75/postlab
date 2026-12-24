@@ -1,7 +1,9 @@
 """Engine guards: /info, limits, allowlist, memory cap, battery, idle unload, auth, binding."""
 
+import math
 import re
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ import torch
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from postlab._client import _FINAL_5XX
 from postlab.engine import app as engine_app
 from postlab.engine import guards
 from postlab.engine.app import create_app
@@ -50,6 +53,10 @@ def sample_body(**params):
     }
 
 
+def gpu_hangs(*_):
+    raise torch.AcceleratorError("MPS command buffer execution failed: Caused GPU Hang Error")
+
+
 # --- every error code in the spec ---
 
 
@@ -70,6 +77,15 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
     seen.add(code(c.post("/v1/sessions", json=CREATE, headers=AUTH)))
     seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
+    with monkeypatch.context() as m:
+        m.setattr(
+            "postlab.engine.session.cross_entropy_sum",
+            lambda logits, *_: (logits.sum() * math.nan, logits[..., 0]),
+        )
+        seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))
+    with monkeypatch.context() as m:
+        m.setattr("postlab.engine.sampling.generate", gpu_hangs)
+        seen.add(code(c.post("/v1/sample", json=sample_body(), headers=AUTH)))
     big, _ = client(tmp_path / "b", max_model_gb=1.0, model_bytes=lambda m: 2**30)
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
     battery, _ = client(tmp_path / "c", only_on_power=True, on_battery=lambda: True)
@@ -81,6 +97,35 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     missing = spec_error_codes() - seen
     assert not missing, f"no test produces {missing}"
     assert len(spec_error_codes()) >= 9
+
+
+def test_a_gpu_that_gives_up_says_so_once(tmp_path, monkeypatch, capsys):
+    """From the clean VM: its memory was full, the GPU hung, and the Self-test ended with
+    "Internal Server Error"."""
+    c, _ = client(tmp_path)
+    c.post("/v1/sessions", json=CREATE, headers=AUTH)
+    monkeypatch.setattr("postlab.engine.sampling.generate", gpu_hangs)
+    r = c.post("/v1/sample", json=sample_body(), headers=AUTH)
+    assert code(r) == (500, "gpu_failed") and "memory" in r.json()["error"]["message"]
+    assert "Caused GPU Hang" in capsys.readouterr().err  # the log keeps the real reason
+    assert "gpu_failed" in _FINAL_5XX  # trying again for a minute would only delay the news
+
+
+def test_memory_kept_for_training_is_given_back_once_it_is_trained(tmp_path, monkeypatch):
+    c, _ = client(tmp_path)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    freed = []
+    monkeypatch.setattr("postlab.engine.device.free_unused", lambda: freed.append(1))
+    c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    for route, times in [("save_state", 0), ("save_weights_for_sampler", 1)]:
+        r = c.post(f"/v1/sessions/{sid}/{route}", json={"name": "x"}, headers=AUTH)
+        assert r.status_code == 200 and len(freed) == times, route
+
+
+def test_health_says_the_version_it_is(tmp_path):
+    """It said 0.2.1 until 0.5.0: the number was written down twice."""
+    project = tomllib.loads((SPEC.parents[1] / "python" / "pyproject.toml").read_text())["project"]
+    assert client(tmp_path)[0].get("/v1/health").json()["version"] == project["version"]
 
 
 # --- auth ---

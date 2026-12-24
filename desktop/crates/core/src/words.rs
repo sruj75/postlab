@@ -53,6 +53,11 @@ pub fn error_text(code: &str, detail: &str) -> String {
         "session_not_found" => "The host no longer has this job (it may have restarted). Start it again.",
         "checkpoint_not_found" => "The host no longer has that checkpoint. Start the job again.",
         "nothing_to_resume" => "There's no checkpoint to continue from. Start the job again.",
+        "disk_full" => "This Mac's disk is full. Free some space, then try again.",
+        "gpu_failed" => {
+            "The Mac's graphics chip gave up, most likely because its memory was full. Close other apps there and try again."
+        }
+        "not_finite" => "The training's numbers got too large to compute with. Try a lower learning rate.",
         "too_large" => "A request was too big for the host. Try shorter examples.",
         "http_error" => "The host gave an unexpected answer. Check both Macs run the same PostLab version.",
         _ => "",

@@ -11,6 +11,7 @@ import re
 import secrets
 import sys
 import time
+import traceback
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -270,6 +271,8 @@ class EngineState:
     def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
         path = self.store.save(self.get(session_id), kind, name)
         log(event="checkpoint_saved", session=session_id, kind=kind)
+        if kind != "weights":  # it's trained, and may now wait for Finish: training held 2 GB more
+            device.free_unused()
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)
 
@@ -387,7 +390,12 @@ def create_app(
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 
     async def run(fn, *args):
-        return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
+        try:
+            return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
+        except (torch.AcceleratorError, torch.OutOfMemoryError) as e:
+            traceback.print_exception(e)  # to the log: the renter gets it in plain words
+            message = "The host's GPU gave up, most likely because its memory was full."
+            raise APIError(500, "gpu_failed", message) from e
 
     async def once(request: Request, scope: str, fn, *args):
         """Run a mutating call at most once per Idempotency-Key."""

@@ -4,11 +4,13 @@ import postlab as tinker
 service = tinker.ServiceClient(base_url=..., api_key=...)
 """
 
+from importlib.metadata import version as _version
+
 from . import types, weights
 from ._client import APIError, SamplingClient, ServiceClient, TrainingClient
 from ._futures import APIFuture
 
-__version__ = "0.2.1"
+__version__ = _version("postlab")
 __all__ = [
     "APIError",
     "APIFuture",

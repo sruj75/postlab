@@ -12,7 +12,7 @@ mode", "the toggle" and "the menu" below mean sharing, its switch, and that page
 
 ## Behavior
 
-**Menu bar icon states:** Off, Available, Training (animated), Paused (on battery, or
+**Menu bar icon states:** Off, Available, Training (animated), Done (0.5), Paused (on battery, or
 battery low), and Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
 `exclamationmark.triangle` (Error), and Training alternates `bolt.horizontal.circle.fill`
 and `bolt.horizontal.circle` once a second. Not `TimelineView`: inside a status item it
@@ -43,11 +43,15 @@ the endpoint ID in the pairing code. **New key** changes the key, never the iden
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in
   use. These come from the engine's JSON log lines. **Stop job** sends
   `DELETE /sessions/{sid}`, and the renter sees an error.
+  **Once it's trained** (0.5) it says "Done: waiting for your friend to finish" instead of "Working on a friend's job".
+  The sign is the engine's `checkpoint_saved` line for `sampler_weights`, which the recipe saves only at the end; a
+  script that trains on after one is working again at its next step. The Mac stays awake: the friend may still be
+  downloading.
 - **This Mac:** chip, memory, and power source (power source with T20).
 - **Limits and connection** (Settings… before 0.2.0):
   - memory cap slider, 25–90%, default 75%;
   - "Only on power adapter" toggle, on by default. Off, it says "On battery, a job stops at
-    30% and new ones start again from 40%.";
+    30% and jobs start again from 40%.";
   - (0.3 removed "Allow LAN": see SPEC-network.)
 
 **Guardrails:**
@@ -71,7 +75,8 @@ the endpoint ID in the pairing code. **New key** changes the key, never the iden
   percentage is the internal battery's Current of Max Capacity, read on each power source
   notification (they come with every change in charge). A battery stop is sent once per
   unplug or low battery; plugging in resets that. Plugging in lifts both at once.
-  Plugging back in goes back to Available.
+  Plugging back in goes back to Available. A Mac that's unplugged while a job's model is still loading has no
+  session to pause yet: that happens as soon as the session starts (0.5).
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
   external display." It shows on the page, not as an alert, until dismissed. Only on Macs with an internal battery; remembered in

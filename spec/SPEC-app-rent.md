@@ -95,6 +95,11 @@ Try a smaller one." `on_battery` → "The host Mac was unplugged." `low_battery`
 low." (From 0.4.1 those two show only with a 0.4.0 host. Otherwise the job says **Waiting**, why, and which
 step it will carry on from.)
 
+**A host that can't be reached mid-job** (0.5): the job says **Waiting** and "Can't reach …" as soon as the app's own
+question to that host gets no answer, 10 to 15 seconds after the drop. The recipe only hears of it when iroh gives the
+connection up, after 30 seconds. Nothing is resumed: the job goes on where it was. It fails with `unavailable` when
+the SDK's 60 seconds of retries are over (SPEC-sdk).
+
 ## Testing strategy
 
 - **Unit:**

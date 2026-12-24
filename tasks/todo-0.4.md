@@ -52,5 +52,5 @@
 ### D14: The gate (with the friend)
 - [ ] [two-mac-0.4.md](../docs/two-mac-0.4.md), from two networks. Run 2026-12-24: works, with criteria 1 and 4 open and 6 things to fix (listed there)
 - [x] 0.4.1: those six fixed
-- [ ] The short retest: moved to 0.5, steps 1 to 3 under "Retest" in [two-mac-0.5.md](../docs/two-mac-0.5.md)
+- [ ] The short retest: moved to 0.5, [two-mac-0.5.md](../docs/two-mac-0.5.md#retest-what-041-left-open)
 - [x] `app/` is deleted (2026-12-23, at the user's request, before the gate)

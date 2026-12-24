@@ -150,9 +150,9 @@ did recover. **Cancel** worked from the stuck page and freed the host within 5 s
 | # | Now |
 |---|---|
 | 1 | Fixed: 0.4 connects through iroh, and a job carried on after two real drops |
-| 2 | Still open for a network drop. An unplugged host does show, as "Waiting" |
+| 2 | An unplugged host shows as "Waiting" since 0.4.1, and one that can't be reached since 0.5 |
 | 3 | Fixed in 0.4.1: the job waits and carries on from its last save. Not yet tried with a real cord |
-| 4 | Still open on the host. The renter's list of hosts says "Waiting for you to finish" |
+| 4 | The renter's list says "Waiting for you to finish" since 0.4.1, and the host "Done: waiting for your friend to finish" since 0.5 |
 | 5, 6 | The Swift app they were seen in is gone. Neither was reported in the 0.4 runs |
 | 7 | Both seen on two Macs with 0.4 |
 

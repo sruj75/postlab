@@ -54,7 +54,8 @@ only when first needed).
 - **Retries:** connection errors, timeouts and `5xx` responses other than `507`,
   `503 on_battery` and `503 low_battery` (the host refuses on purpose; added at G3, where
   retrying it held the renter's error back for the whole minute) are
-  retried with exponential backoff (0.5s → 8s) for up to **60 seconds in total**. Each
+  retried with exponential backoff (0.5s → 8s) for up to **60 seconds in total**, counted from the first failure (0.5; it
+  was from the call's start, but a slow step on a connection that goes quiet used most of that up). Each
   call gets an `Idempotency-Key` (a UUID) once, and every retry reuses it, so the engine
   never applies a step twice. `4xx` errors are raised at once as `postlab.APIError(code,
   message)`. When the time runs out, the SDK raises the last `5xx` error, or

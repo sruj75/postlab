@@ -45,7 +45,7 @@ your Mac ═════════════════ the job, over iroh 
 
 **Train on** says "Any free Mac", and which one that is now. When you press Train:
 
-1. PostLab knows from the Macs themselves, asked at most 15 seconds ago, which can take the job: shared, not
+1. PostLab knows from the Macs themselves, asked at most 5 seconds ago, which can take the job: shared, not
    busy, not paused for battery, the same PostLab version, and room for the model.
 2. Of those it takes the one with the most memory for jobs. Your own Mac is never chosen.
 3. If that Mac refuses before the first step (someone else was quicker, say), all are asked again and the next one
@@ -88,8 +88,8 @@ A job that fails **after** the first step isn't moved to another Mac, and neithe
 - **Known weakness:** the service believes the first Mac that claims an endpoint ID. Someone who knows an ID that was
   never on the list could claim it, and its owner's Mac then can't be listed. They can't take its place: iroh checks
   who answers. Checking a signature would close this, before the list is opened to strangers.
-- **Made for a group:** every PostLab keeps a connection to every listed Mac and asks each one every 15 seconds while
-  its window shows them. Fine for a few dozen; to be changed before the list is opened to everyone.
+- **Made for a group:** every PostLab keeps a connection to every listed Mac and asks each one every 5 seconds while
+  its window shows them (and the list every 15). Fine for a few dozen; to be changed before the list is opened to everyone.
 
 **Cost:** free. Ten Macs shared all day send about 14,400 requests; Cloudflare's free plan allows 100,000 a day.
 

@@ -40,6 +40,13 @@
   (2026-12-24, `tests/group_real.rs`: both hosts found in 20 s; two people pressed Train at once, one job moved to the
   other Mac, both finished; a new key and the service being down needed nothing from anyone)
 
+### 0.4.1 brought in (2026-12-24)
+- [x] Merged; a job waits for an unplugged host on PyTorch too, also when the cord goes while its model loads
+- [x] The renter's page says when the host can't be reached; the host says when the job is done
+- [x] Real 0.5B job over iroh, frozen for 35 s and "unplugged" at step 12: every loss the same as undisturbed
+  (`tests/unplug_real.rs`)
+- [ ] The same with a real cord and real Wi-Fi: the Retest in [two-mac-0.5.md](../docs/two-mac-0.5.md)
+
 ## Phase 3: Out
 
 ### R1: 0.5.0

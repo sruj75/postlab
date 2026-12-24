@@ -145,7 +145,8 @@ detail.
   loss, memory_gb}`: `step` counts optimizer steps, `tokens` is the running total of model
   inputs, and `loss` is the mean per weighted token since the last step. A replayed step
   isn't logged twice. Host mode reads these, with `session_started` and
-  `session_deleted`/`_expired`/`_unloaded`, for its Current job. `session_loading` comes before the model
+  `session_deleted`/`_expired`/`_unloaded`, for its Current job, and `checkpoint_saved` (`kind`: `weights` or
+  `sampler_weights`) to know when it's trained (SPEC-app-host). `session_loading` comes before the model
   is downloaded and loaded, and `session_load_failed` if that fails; `/info` says `busy` meanwhile.
 - **Errors at start** end with one line a person can act on, because the app shows the last
   stderr line: a taken port gives "Port 8790 is already in use by another app. Quit that

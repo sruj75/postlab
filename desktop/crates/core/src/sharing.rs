@@ -90,6 +90,8 @@ pub enum Status {
     Paused,
     /// On battery with it off, but below 40%: the engine refuses jobs.
     LowBattery,
+    /// It would take jobs, but nobody can reach it.
+    NoInternet,
     Error(String),
 }
 
@@ -104,6 +106,7 @@ impl Status {
             Self::Trained => "Done: waiting for your friend to finish",
             Self::Paused => "Paused: on battery",
             Self::LowBattery => "Paused: battery low",
+            Self::NoInternet => "No internet connection",
             Self::Error(_) => "Sharing stopped",
         }
     }
@@ -119,6 +122,7 @@ impl Status {
             }
             Self::Paused => "Plug in to take jobs, or allow jobs on battery under Limits.",
             Self::LowBattery => "Plug in to take jobs.",
+            Self::NoInternet => "Nobody can reach this Mac right now. It's ready again once the connection is back.",
             Self::Error(message) => message,
         }
     }
@@ -127,7 +131,7 @@ impl Status {
     pub fn badge(&self) -> Option<&'static str> {
         match self {
             Self::Off => None,
-            Self::Starting | Self::Available => Some("On"),
+            Self::Starting | Self::Available | Self::NoInternet => Some("On"),
             Self::Training => Some("Training"),
             Self::Trained => Some("Done"),
             Self::Paused | Self::LowBattery => Some("Paused"),
@@ -137,7 +141,7 @@ impl Status {
 
     /// Beside the menu bar icon: only what the owner should notice at a glance.
     pub fn menu_bar_text(&self) -> Option<&'static str> {
-        self.badge().filter(|_| !matches!(self, Self::Starting | Self::Available))
+        self.badge().filter(|_| !matches!(self, Self::Starting | Self::Available | Self::NoInternet))
     }
 }
 
@@ -368,6 +372,7 @@ impl Sharing {
                 Engine::Running if state.job.is_some() => Status::Training,
                 Engine::Running if self.paused_for_battery(&state) => Status::Paused,
                 Engine::Running if self.charge(&state) < START_FROM_PERCENT => Status::LowBattery,
+                Engine::Running if state.reach == Some(Reach::Offline) => Status::NoInternet,
                 Engine::Running => Status::Available,
             },
             on: matches!(state.engine, Engine::Starting | Engine::Running),

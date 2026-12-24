@@ -26,10 +26,7 @@ pub fn quit_warning(friends_job: bool, own_job: bool) -> Option<&'static str> {
     match (friends_job, own_job) {
         (false, false) => None,
         (true, false) => Some("Your friend's job on this Mac will stop, and they'll see an error."),
-        (false, true) => Some(
-            "Your fine-tune will stop, and its host may stay busy for up to 30 minutes. \
-             To free it right away, cancel the job in Jobs first.",
-        ),
+        (false, true) => Some("Your fine-tune will stop, and it can't be carried on."),
         (true, true) => Some("Your friend's job on this Mac and your own fine-tune will both stop."),
     }
 }

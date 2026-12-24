@@ -35,6 +35,13 @@ class Started(_Event):
     host: HostSummary | None = None  # filled once the engine has /v1/info (T12)
 
 
+class Session(_Event):
+    """Opened on the host, which is busy with it until it's closed. The latest one counts."""
+
+    event: Literal["session"] = "session"
+    session_id: str
+
+
 class Step(_Event):
     event: Literal["step"] = "step"
     step: int
@@ -56,10 +63,11 @@ class Resumed(_Event):
 
 
 class Waiting(_Event):
-    """The host paused the job. ``resumed`` follows once it takes jobs again."""
+    """The host paused the job, and ``resumed`` follows once it takes jobs again; or this Mac's disk
+    is too full for the result, and ``adapter`` follows once there's room."""
 
     event: Literal["waiting"] = "waiting"
-    reason: Literal["on_battery", "low_battery"]
+    reason: Literal["on_battery", "low_battery", "disk_full"]
 
 
 class Download(_Event):
@@ -108,6 +116,7 @@ class Error(_Event):
 AnyEvent = Annotated[
     Validated
     | Started
+    | Session
     | Step
     | Checkpoint
     | Resumed

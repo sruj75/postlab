@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
 import os
 import random
@@ -261,8 +262,32 @@ class State:
 
     def save(self, folder: Path) -> None:
         tmp = folder / "state.json.tmp"
-        tmp.write_text(json.dumps(asdict(self), indent=2))
-        os.replace(tmp, folder / "state.json")
+        with _full_disk_is_fine():  # only --resume reads it, and the next save may fit
+            tmp.write_text(json.dumps(asdict(self), indent=2))
+            os.replace(tmp, folder / "state.json")
+
+
+@contextlib.contextmanager
+def _full_disk_is_fine() -> Iterator[None]:
+    try:
+        yield
+    except OSError as e:
+        if e.errno != errno.ENOSPC:
+            raise
+
+
+class LogFile:
+    """``<out>/progress.jsonl``. What doesn't fit on a full disk is written with a later line."""
+
+    def __init__(self, path: Path):
+        self.file = path.open("ab", buffering=0)
+        self.unsaved = b""
+
+    def add(self, line: str) -> None:
+        self.unsaved += line.encode() + b"\n"
+        with _full_disk_is_fine():
+            while self.unsaved:
+                self.unsaved = self.unsaved[self.file.write(self.unsaved) :]
 
 
 def main(
@@ -309,11 +334,10 @@ def main(
     job_id = args.job_id or "j_" + uuid.uuid4().hex[:10]
     folder = args.out or default_out(job_id)
     folder.mkdir(parents=True, exist_ok=True)
-    log_file = (folder / "progress.jsonl").open("a")
+    log_file = LogFile(folder / "progress.jsonl")
 
     def out(line: str) -> None:
-        log_file.write(line + "\n")
-        log_file.flush()
+        log_file.add(line)
         emit_line(line)
 
     try:
@@ -328,7 +352,7 @@ def main(
     except httpx.HTTPError as e:
         return fail("unavailable", f"cannot reach host {args.host}: {e}", out)
     finally:
-        log_file.close()
+        log_file.file.close()
 
 
 class _Job:
@@ -357,6 +381,7 @@ class _Job:
                     self.state.checkpoint
                 )
             self.session_id = tc.session_id
+            self.out(progress.Session(session_id=tc.session_id).to_line())
         return tc
 
     def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:
@@ -505,12 +530,24 @@ class _Job:
                 last = time.monotonic()
                 self.out(progress.Download(done_bytes=done, total_bytes=total).to_line())
 
-        weights.download(
-            sampler.model_path, str(folder), service_client=self.service, on_progress=report
-        )
+        archive = weights.fetch(sampler.model_path, self.service, report)
+        self._save(archive, folder)
         took = round(time.monotonic() - began, 1)
         self.out(progress.Adapter(dir=str(folder), bytes=size, seconds=took).to_line())
         return folder
+
+    def _save(self, archive: bytes, folder: Path) -> None:
+        """The result, once there's room for it: hours of training may be in it."""
+        until, said = time.monotonic() + WAIT_LIMIT_S, False
+        while time.monotonic() < until:
+            with _full_disk_is_fine():
+                return weights.unpack_adapter(archive, folder)
+            if not said:
+                said = True
+                self.out(progress.Waiting(reason="disk_full").to_line())
+                self.say("waiting for room on this Mac's disk")
+            time.sleep(WAIT_POLL_S)
+        raise postlab.APIError(0, "disk_full", "this Mac's disk stayed full")
 
     def _train(self, tc: postlab.TrainingClient, batch: list[types.Datum]) -> float:
         fwd = tc.forward_backward(batch, "cross_entropy")

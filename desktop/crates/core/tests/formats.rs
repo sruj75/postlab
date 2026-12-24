@@ -14,14 +14,14 @@ use serde_json::Value;
 fn every_line_of_the_shared_progress_fixture_is_read() {
     let text = shared_fixture("progress.jsonl");
     let events: Vec<_> = text.lines().map(|l| ProgressEvent::parse(l).unwrap_or_else(|| panic!("{l}"))).collect();
-    assert_eq!(events.len(), 12);
+    assert_eq!(events.len(), 14);
     let name = |e: &ProgressEvent| format!("{e:?}").split([' ', '(']).next().unwrap().to_lowercase();
     let names: Vec<_> = events.iter().map(name).collect();
     assert_eq!(
         names.join(" "),
-        "validated started step checkpoint waiting resumed download adapter compare done error cancelled"
+        "validated started session step checkpoint waiting waiting resumed download adapter compare done error cancelled"
     );
-    assert_eq!(events[11], ProgressEvent::Cancelled { step: 12 });
+    assert_eq!(events[13], ProgressEvent::Cancelled { step: 12 });
 }
 
 #[test]
@@ -171,6 +171,7 @@ fn every_error_code_has_a_plain_message() {
         "unavailable",
         "http_error",
         "invalid_dataset",
+        "disk_full",
         "invalid_eval_prompts",
         "nothing_to_resume",
     ]);

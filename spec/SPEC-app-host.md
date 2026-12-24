@@ -34,8 +34,8 @@ the endpoint ID in the pairing code. **New key** changes the key, never the iden
   "Only on power adapter" is on. Off stops it, and any running session is ended.
 - **Pairing** (0.3, SPEC-network), which shows:
   - whether a friend can reach this Mac, from the engine's `network` lines: "Reachable from
-    anywhere", "Connecting…", or, after 15 s without a relay, "No internet connection: a friend
-    can't reach this Mac";
+    anywhere", "Connecting…", or, after 15 s without a relay, "No internet connection". Without
+    a job that's also the page's title then, instead of "Ready for a job";
   - the **Copy pairing code** button, which copies `postlab://pair?n=<endpoint id>&k=<key>`. The
     code works from any network and after restarts;
   - **New key**, which rotates the key in the Keychain and restarts the engine. Existing

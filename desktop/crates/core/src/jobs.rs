@@ -176,13 +176,15 @@ pub struct Job {
     pub checkpoints: Vec<u32>,
     pub resumed_from: Option<u32>,
     /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
-    /// reach (`unavailable`): it carries on by itself later.
+    /// reach (`unavailable`), or this Mac's disk is full (`disk_full`): it carries on by itself later.
     pub waiting: Option<String>,
     /// The last resume came after such a wait.
     pub waited: bool,
     pub adapter_dir: Option<PathBuf>,
     pub compares: Vec<Compare>,
     pub done: Option<Done>,
+    /// The latest one it opened on the host.
+    pub session: Option<String>,
     pub host: Option<JobHost>,
     /// The Macs that refused it before this one, in words.
     pub refusals: Vec<String>,
@@ -211,6 +213,7 @@ impl Job {
             adapter_dir: None,
             compares: Vec::new(),
             done: None,
+            session: None,
             host: None,
             refusals: Vec::new(),
             download: None,
@@ -312,6 +315,7 @@ impl Job {
                 self.host = host;
                 self.phase = Phase::Running;
             }
+            ProgressEvent::Session { session_id } => self.session = Some(session_id),
             ProgressEvent::Step(s) => {
                 self.points.push(Point { step: s.step, loss: s.loss, tokens: s.tokens, elapsed: s.elapsed_s });
                 if self.phase == Phase::Starting {
@@ -332,9 +336,9 @@ impl Job {
                 self.pace_from = self.points.len();
             }
             ProgressEvent::Download { done_bytes, total_bytes } => self.download = Some((done_bytes, total_bytes)),
-            ProgressEvent::Waiting { reason } => self.waiting = Some(reason),
+            ProgressEvent::Waiting { reason } => (self.waiting, self.download) = (Some(reason), None),
             ProgressEvent::Adapter { dir, bytes, seconds } => {
-                self.download = None;
+                (self.download, self.waiting) = (None, None);
                 self.arrived = bytes.zip(seconds);
                 self.adapter_dir = Some(dir);
             }
@@ -387,6 +391,9 @@ pub struct JobSummary {
     /// Done, but Finish wasn't pressed: its data is still on the host, which stays busy with it
     /// until 30 idle minutes have passed.
     pub data_on_host: bool,
+    /// It failed or was cut off, so nobody closed this session: the host is as busy with it, for
+    /// nothing. `App` closes it once the host can be reached.
+    pub left_session: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -782,6 +789,9 @@ impl Jobs {
         let created = || fs::metadata(&folder).and_then(|m| m.created()).ok().map(OffsetDateTime::from);
         let created_at = meta.as_ref().map(|m| m.created_at).or_else(created).unwrap_or(OffsetDateTime::UNIX_EPOCH);
         let session = job.done.as_ref().and_then(|d| d.session_id.as_ref());
+        let may_be_there = meta.as_ref().is_some_and(|m| m.host_id.is_some() && m.finished_at.is_none()) // 0.4 can't reach a 0.2 host
+            && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR;
+        let cut_off = running.is_none() && matches!(job.phase, Phase::Stopped | Phase::Failed { .. });
         Some(JobSummary {
             id: id.into(),
             created_at,
@@ -795,18 +805,17 @@ impl Jobs {
             dataset_name: meta.as_ref().map_or_else(|| "?".into(), |m| m.dataset_name.clone()),
             status: if running.is_some() { "Running" } else { job.phase.word() },
             final_loss: job.done.as_ref().map(|d| d.final_loss),
-            data_on_host: job.phase == Phase::Done
-                && session.is_some()
-                && meta.as_ref().is_some_and(|m| m.host_id.is_some()) // 0.4 can't reach a 0.2 host
-                && meta.is_some_and(|m| m.finished_at.is_none())
-                && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR,
+            data_on_host: job.phase == Phase::Done && session.is_some() && may_be_there,
+            left_session: job.session.filter(|_| cut_off && may_be_there),
         })
     }
 
-    /// One of our jobs is there: running, or done but not finished.
+    /// One of our jobs is there: running, or over but not closed.
     pub fn uses(&self, host_id: &str) -> bool {
         let there = |job: &JobSummary| job.host_id.as_deref() == Some(host_id);
-        self.past().iter().any(|job| there(job) && (job.data_on_host || job.status == "Running"))
+        self.past()
+            .iter()
+            .any(|job| there(job) && (job.data_on_host || job.left_session.is_some() || job.status == "Running"))
     }
 
     /// Our latest done but unfinished job there: likely why a busy host is busy.
@@ -861,6 +870,10 @@ impl Jobs {
     /// `postlab.recipes.close` deletes the job's session and files on the host, and `job.json`
     /// remembers that it's done.
     pub fn finish(&self, id: &str, target: &TryItTarget) -> Finished {
+        self.close(id, &target.host, &target.session_id)
+    }
+
+    pub fn close(&self, id: &str, host: &HostConnection, session_id: &str) -> Finished {
         #[derive(Deserialize)]
         struct Reply {
             deleted: Option<bool>,
@@ -872,11 +885,11 @@ impl Jobs {
             message: String,
         }
         let helpers = &self.0.helpers;
-        let (mut args, key_file) = match host_args(helpers, &target.host) {
+        let (mut args, key_file) = match host_args(helpers, host) {
             Ok(made) => made,
             Err(e) => return Finished::Failed(format!("Couldn't write the key file: {e}")),
         };
-        args.extend(args!["--session", target.session_id]);
+        args.extend(args!["--session", session_id]);
         let mut command = (helpers.command)("postlab.recipes.close", args);
         command.delete_after_exit.push(key_file);
         let (mut deleted, mut failure) = (None, None);

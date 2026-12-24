@@ -20,6 +20,10 @@ pub enum ProgressEvent {
         examples: u64,
         host: Option<JobHost>,
     },
+    /// Opened on the host, which is busy with it until it's closed. The latest one counts.
+    Session {
+        session_id: String,
+    },
     Step(Step),
     Checkpoint {
         step: u32,
@@ -28,7 +32,8 @@ pub enum ProgressEvent {
     Resumed {
         from_step: u32,
     },
-    /// The host paused the job: `on_battery` or `low_battery`. `Resumed` follows.
+    /// The host paused the job (`on_battery`, `low_battery`): `Resumed` follows. Or the result doesn't
+    /// fit on this Mac (`disk_full`): `Adapter` follows.
     Waiting {
         reason: String,
     },

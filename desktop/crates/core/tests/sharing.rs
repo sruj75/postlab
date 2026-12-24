@@ -320,7 +320,7 @@ fn sharing_says_whether_a_friend_can_reach_this_mac() {
     std::fs::write(&wifi_off, "").unwrap();
     wait_for(Reach::Connecting); // changing networks takes a moment: not an alarm yet
     wait_for(Reach::Offline);
-    assert!(mac.sharing.pairing_code() == code && mac.now().status == Status::Available); // the code outlives the network
+    assert!(mac.sharing.pairing_code() == code && mac.now().status == Status::NoInternet); // the code outlives the network
     std::fs::remove_file(&wifi_off).unwrap();
     wait_for(Reach::Reachable);
     assert_eq!(mac.sharing.pairing_code(), code);
@@ -331,6 +331,8 @@ fn an_engine_that_never_gets_online_is_offline() {
     let mac = Mac::build(&[("FAKE_ENGINE_OFFLINE", "1")], plugged_in(), Arc::default(), Duration::from_millis(200));
     mac.sharing.set_on(true);
     mac.wait("offline", |s| s.reach == Some(Reach::Offline));
+    // It said "Ready for a job" right above "nobody can reach this Mac".
+    assert_eq!(mac.sharing.snapshot().status.title(), "No internet connection");
     assert!(mac.now().has_code);
 }
 

@@ -61,8 +61,12 @@ def download(
     Without ``service_client``, the host comes from POSTLAB_BASE_URL and POSTLAB_API_KEY.
     """
     client = service_client or ServiceClient()
-    archive = client._http.get_bytes(
+    unpack_adapter(fetch(tinker_path, client, on_progress), Path(output_dir))
+    return output_dir
+
+
+def fetch(tinker_path: str, client: ServiceClient, on_progress: OnProgress | None = None) -> bytes:
+    """The archive ``download`` unpacks."""
+    return client._http.get_bytes(
         "/v1/weights/archive", params={"path": tinker_path}, on_progress=on_progress
     )
-    unpack_adapter(archive, Path(output_dir))
-    return output_dir

@@ -12,6 +12,7 @@ FIXTURE = Path(__file__).resolve().parents[2] / "spec" / "fixtures" / "progress.
 ALL_EVENTS = {
     "validated",
     "started",
+    "session",
     "step",
     "checkpoint",
     "waiting",

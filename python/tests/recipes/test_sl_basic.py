@@ -1,9 +1,12 @@
 """sl_basic: dataset parsing, Tinker-style weight masks, and a short run against an engine."""
 
+import errno
 import json
 import os
 import signal
 import threading
+from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -172,7 +175,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     code, events = recipe(engine_url, tmp_path, "--save-every", "2")
     assert code == 0
     assert kinds(events) == (
-        ["started", "step", "step", "checkpoint", "step", "step", "checkpoint", "step"]
+        ["started", "session", "step", "step", "checkpoint", "step", "step", "checkpoint", "step"]
         + ["checkpoint", "download", "adapter"]
         + ["compare"] * len(pirate.EVAL_PROMPTS)
         + ["done"]
@@ -184,8 +187,8 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     (download,) = [e for e in events if e.event == "download"]
     assert download.done_bytes == download.total_bytes > 0
     assert [e.prompt for e in events if e.event == "compare"] == pirate.EVAL_PROMPTS
-    assert done.first_loss == events[1].loss and done.final_loss == events[7].loss
-    assert done.session_id.startswith("s_")
+    assert done.first_loss == events[2].loss and done.final_loss == events[8].loss
+    assert done.session_id.startswith("s_") and events[1].session_id == done.session_id
     assert done.sampler_path == f"postlab://{done.session_id}/sampler_weights/final"
 
     out = tmp_path / "out"
@@ -233,7 +236,9 @@ def test_sigterm_mid_job_closes_the_session_and_says_cancelled(engine_url, tmp_p
         engine_url, tmp_path, "--save-every", "2", steps=50, emit=sigterm_at("step", 3)
     )
     assert code == 143
-    assert kinds(events) == ["started", "step", "step", "checkpoint", "step", "cancelled"]
+    assert kinds(events) == [
+        "started", "session", "step", "step", "checkpoint", "step", "cancelled",
+    ]  # fmt: skip
     assert events[-1].step == 3
     logged = (tmp_path / "out" / "progress.jsonl").read_text().splitlines()
     assert parse_line(logged[-1]).event == "cancelled"
@@ -285,7 +290,7 @@ def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_pat
     app = create_app(KEY, slow_factory, sessions_dir=tmp_path / "sessions")
     with serve_engine(app=app) as url:
         code, events = recipe(url, tmp_path, emit=cancel_soon)
-        assert code == 143 and kinds(events) == ["started", "cancelled"]
+        assert code == 143 and kinds(events) == ["started", "session", "cancelled"]
         time.sleep(2)  # past the end of the model load
         assert_host_free(url)
 
@@ -313,10 +318,10 @@ def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
     finally:
         server.stop()
     assert code == 0, events[-1]
-    assert kinds(events)[:7] == [
-        "started", "step", "step", "checkpoint", "step", "resumed", "step",
+    assert kinds(events)[:9] == [
+        "started", "session", "step", "step", "checkpoint", "step", "session", "resumed", "step",
     ]  # fmt: skip
-    assert events[5].from_step == 2
+    assert events[7].from_step == 2 and events[6].session_id != events[1].session_id
     assert [e.step for e in events if e.event == "step"] == [1, 2, 3, 3, 4, 5]
     steps = [e for e in events if e.event == "step"]
     assert steps[3].loss == pytest.approx(steps[2].loss, rel=1e-5)  # step 3 again, same result
@@ -388,10 +393,46 @@ def test_an_unplugged_host_pauses_the_job_until_it_is_plugged_in(
     assert code == 0, events[-1]
     at = kinds(events).index("waiting")
     assert events[at].reason == "on_battery" and kinds(events).count("waiting") == 1
-    assert events[at + 1].event == "resumed" and events[at + 1].from_step == from_step
+    assert kinds(events)[at + 1 : at + 3] == ["session", "resumed"]
+    assert events[at + 2].from_step == from_step
     assert [e.step for e in events[at:] if e.event == "step"] == list(range(from_step + 1, 6))
     sessions = [p.name for p in (tmp_path / "s").iterdir()]
     assert sessions == [events[-1].session_id]  # nothing left of the paused one
+
+
+def disk_full(*_):
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_a_full_disk_waits_with_the_result_until_there_is_room(engine_url, tmp_path, monkeypatch):
+    """From the clean VM: the disk filled up during the job, and the finished model was lost."""
+    monkeypatch.setattr(sl_basic, "WAIT_POLL_S", 0.05)
+    unpack, tries = weights.unpack_adapter, []
+
+    def full_twice(*args):
+        tries.append(1)
+        return disk_full() if len(tries) < 3 else unpack(*args)
+
+    monkeypatch.setattr(weights, "unpack_adapter", full_twice)
+    code, events = recipe(engine_url, tmp_path, steps=2)
+    assert code == 0 and events[-1].event == "done"
+    assert [e.reason for e in events if e.event == "waiting"] == ["disk_full"]  # said once
+    at = kinds(events).index("waiting")
+    assert kinds(events)[at - 1] == "download" and kinds(events)[at + 1] == "adapter"
+    assert (tmp_path / "out" / "adapter" / "adapter_model.safetensors").exists()
+
+
+def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path, monkeypatch):
+    log = sl_basic.LogFile(tmp_path / "progress.jsonl")
+    write, full = log.file.write, [True]
+    file = SimpleNamespace(write=lambda d: disk_full() if full[0] else write(d[:3]), close=int)
+    log.file = file
+    log.add("one")
+    full[0] = False
+    log.add("two")
+    assert (tmp_path / "progress.jsonl").read_text() == "one\ntwo\n"  # nothing lost or cut
+    monkeypatch.setattr(Path, "write_text", disk_full)
+    sl_basic.State(job_id="j").save(tmp_path)  # only --resume needs it, and the next one may fit
 
 
 def test_unplugged_after_the_adapter_arrived_still_ends_well(battery, tmp_path):
@@ -437,10 +478,10 @@ def test_resume_flag_continues_from_state(engine_url, tmp_path):
     old_session = first[-1].session_id
     code, events = recipe(engine_url, tmp_path, "--resume", steps=5)
     assert code == 0
-    assert kinds(events)[:4] == ["started", "resumed", "step", "step"]
-    assert events[1].from_step == 3
+    assert kinds(events)[:5] == ["started", "session", "resumed", "step", "step"]
+    assert events[2].from_step == 3
     assert [e.step for e in events if e.event == "step"] == [4, 5]
-    assert events[-1].first_loss == first[1].loss
+    assert events[-1].first_loss == first[2].loss
     log = (tmp_path / "out" / "progress.jsonl").read_text().splitlines()
     assert len(log) == len(first) + len(events)  # appended, not replaced
     assert events[-1].session_id != old_session

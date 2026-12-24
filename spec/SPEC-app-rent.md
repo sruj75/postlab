@@ -56,8 +56,11 @@ original model.
 - A log pane (collapsed by default) and a **Cancel** button. Cancel sends SIGTERM and keeps
   reading: the recipe closes its host session and says `cancelled` (SPEC-recipes A2), and
   the view says "Cancelling…" until then (SIGKILL after 30 s). The host is free right
-  away. Quitting the app mid-job gives the recipe only 2 seconds; if that's not enough,
-  the host's 30-minute idle unload frees it.
+  away. Quitting the app mid-job gives the recipe only 2 seconds.
+- **A job that failed or was cut off** (PostLab crashed, the Mac was turned off) leaves its
+  session open on the host. PostLab closes the last one the job opened (`session`,
+  SPEC-recipes) as soon as that host is online and a page shows hosts. The host's 30-minute
+  idle unload covers a renter who doesn't come back.
 - After `done` the host stays Busy until **Finish** (T23) or its idle unload, because
   Try it samples from the open session (SPEC-recipes A1).
 - **When done:** **Save adapter…** (copies the folder where you choose) and **Show in Finder**, the final vs first loss, and

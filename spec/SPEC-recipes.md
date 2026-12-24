@@ -75,15 +75,20 @@ resumes from the last checkpoint and says `resumed`. A host that's unreachable o
 waited for too, for 24 hours at most, which is how long the host keeps the saves. A job unplugged before
 its first checkpoint starts over. The adapter's download needs no power: it goes on.
 
+**A full disk on the renter's Mac** doesn't end the job: training goes on without its log, whose lines are
+written later. If the result doesn't fit, the recipe says `waiting` with `disk_full` and saves it once there's
+room, without downloading it again.
+
 ## Progress protocol (stdout, one JSON object per line, used by the app)
 
 Progress always goes to stdout; there is no `--json-progress` flag (decided in T6).
 
 ```
 {"event":"started","job_id":"…","steps":50,"examples":120,"host":{"chip":"…","memory_gb":64}}   ← "host" is optional until the engine has /v1/info (T12)
+{"event":"session","session_id":"s_…"}   ← opened on the host; again after a resume, with the new one
 {"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
 {"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
-{"event":"waiting","reason":"on_battery"}   ← or low_battery; `resumed` follows
+{"event":"waiting","reason":"on_battery"}   ← or low_battery: `resumed` follows; or disk_full (this Mac's): `adapter` follows
 {"event":"resumed","from_step":20}
 {"event":"download","done_bytes":35200000,"total_bytes":70400000}
 {"event":"adapter","dir":"…/adapter"}

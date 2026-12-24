@@ -33,6 +33,7 @@ for refusal in $FAKE_REFUSE; do
     emit '{"event":"error","code":"'"${refusal#*:}"'","message":"no"}'; sleep "${FAKE_REFUSE_LINGER:-0}"; exit 1
   fi
 done
+[ "$FAKE_SESSION" = "1" ] && emit '{"event":"session","session_id":"s_abc123"}'
 echo 'this line is not json and must not break the run'
 emit '{"event":"step","step":1,"loss":3.0,"tokens":200,"lr":0.0001,"elapsed_s":0.5}'
 emit '{"event":"step","step":2,"loss":2.0,"tokens":200,"lr":0.0001,"elapsed_s":1.0}'

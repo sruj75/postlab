@@ -575,6 +575,44 @@ fn a_job_whose_folder_was_moved_away_can_still_be_finished() {
     assert!(!folder.exists());
 }
 
+#[test]
+fn a_result_that_doesnt_fit_on_the_disk_is_waited_for() {
+    let mut job = Job::new("j");
+    let event = |line: &str| ProgressEvent::parse(line).unwrap();
+    job.apply(event(r#"{"event":"started","job_id":"j","steps":3,"examples":3}"#));
+    job.apply(event(r#"{"event":"download","done_bytes":65,"total_bytes":65}"#));
+    job.apply(event(r#"{"event":"waiting","reason":"disk_full"}"#));
+    assert!(job.is_waiting() && job.progress_text().starts_with("Waiting at"));
+    job.apply(event(r#"{"event":"adapter","dir":"/x"}"#));
+    assert!(!job.is_waiting() && job.resumed_from.is_none());
+}
+
+/// From the clean VM: PostLab was killed mid-job, and the only host stayed "Busy with a job" for 30
+/// minutes. A failed job did the same: nobody closes its session.
+#[test]
+fn a_job_that_was_cut_off_or_failed_says_which_session_it_left() {
+    let f = setup(&[]);
+    let opened = r#"{"event":"session","session_id":"s_old"}
+{"event":"session","session_id":"s_new"}
+"#;
+    let error = r#"{"event":"error","code":"not_finite","message":"x"}"#;
+    let left = |id: &str| f.jobs.past().into_iter().find(|job| job.id == id).unwrap().left_session;
+    write_job(&f, "j_cut", "a1", opened, 1, false);
+    write_job(&f, "j_failed", "a2", &format!("{opened}{error}"), 1, false);
+    assert_eq!((left("j_cut").as_deref(), left("j_failed").as_deref()), (Some("s_new"), Some("s_new")));
+    assert!(f.jobs.uses("a1") && f.jobs.unfinished_job("a1").is_none()); // nothing there to try or finish
+    write_job(&f, "j_cancelled", "a3", &format!("{opened}{}", r#"{"event":"cancelled","step":1}"#), 1, false);
+    write_job(&f, "j_done", "a4", &format!("{opened}{DONE}"), 1, false);
+    write_job(&f, "j_closed", "a5", opened, 1, true);
+    write_job(&f, "j_long_ago", "a6", opened, 25, false);
+    write_job(&f, "j_refused", "a7", error, 1, false);
+    for id in ["j_cancelled", "j_done", "j_closed", "j_long_ago", "j_refused"] {
+        assert_eq!(left(id), None, "{id}");
+    }
+    assert_eq!(f.jobs.close("j_cut", &host(), "s_new"), Finished::Deleted);
+    assert_eq!(left("j_cut"), None);
+}
+
 // A Mac that refuses
 
 fn other(port: u16, note: &str) -> Result<OtherHost, String> {

@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use crate::applog;
 use crate::carryover;
 use crate::group::{Group, ListError, MacList, Offer};
 use crate::helpers::{Changed, Helpers};
@@ -197,6 +199,8 @@ struct Inner {
     changed: Changed,
     /// Asks the hosts now rather than in 15 seconds.
     ask_hosts: SyncSender<()>,
+    /// Closing what an ended job left on its host: one at a time.
+    freeing: AtomicBool,
 }
 
 /// What only the window needs: what's open, filled in and in progress.
@@ -301,6 +305,7 @@ impl App {
             sharing,
             changed,
             ask_hosts,
+            freeing: AtomicBool::new(false),
         }));
         app.keep_sending(woken, send);
         app.keep_asking_hosts(asked);
@@ -368,7 +373,33 @@ impl App {
                         }
                         app.0.hosts.refresh();
                     });
+                    app.free_hosts();
                 }
+            }
+        });
+    }
+
+    /// Our jobs that failed or were cut off (PostLab crashed, or the Mac was turned off) left their
+    /// host busy for nothing, for up to 30 minutes.
+    fn free_hosts(&self) {
+        let Inner { jobs, hosts, freeing, .. } = &*self.0;
+        let left = jobs.past().into_iter().find_map(|job| {
+            let host = hosts.with_endpoint_id(job.host_id.as_deref()?)?;
+            let is_online = matches!(hosts.status(&host.id), Some(HostStatus::Online(_)));
+            Some((job.id, hosts.connection(&host.id).filter(|_| is_online)?, job.left_session?))
+        });
+        let Some((job, host, session)) = left else { return };
+        if freeing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = self.clone();
+        // Not here: it waits behind a step the host may still be running.
+        thread::spawn(move || {
+            let result = app.0.jobs.close(&job, &host, &session);
+            applog::note(&format!("closed what the ended job {job} left on its host: {result:?}"));
+            app.0.freeing.store(false, Ordering::SeqCst);
+            if !matches!(result, Finished::Failed(_)) {
+                app.ask_hosts(); // and the next one, if there is one
             }
         });
     }
@@ -1124,6 +1155,12 @@ impl App {
                 "Can't reach {host_name} right now. This carries on by itself once the connection is back. \
                  If that takes more than a minute, the job stops."
             ));
+        } else if job.is_waiting() && job.waiting.as_deref() == Some("disk_full") {
+            notes.push(
+                "This Mac's disk is full, so your trained model can't be saved yet. Free some space, and \
+                 it's saved by itself. Keep PostLab open."
+                    .into(),
+            );
         } else if job.is_waiting() {
             let why = if job.waiting.as_deref() == Some("low_battery") {
                 "The host Mac's battery got low."
@@ -1268,7 +1305,7 @@ impl App {
             tone: match now.status {
                 Status::Off | Status::Starting => Tone::Plain,
                 Status::Available | Status::Training | Status::Trained => Tone::Good,
-                Status::Paused | Status::LowBattery => Tone::Warn,
+                Status::Paused | Status::LowBattery | Status::NoInternet => Tone::Warn,
                 Status::Error(_) => Tone::Bad,
             },
             on: now.on,
@@ -1282,7 +1319,8 @@ impl App {
                 loss: job.loss,
                 memory_gb: job.memory_gb,
             }),
-            reach: now.reach.map(|reach| match reach {
+            // The title says it already, unless a job is running.
+            reach: now.reach.filter(|_| now.status != Status::NoInternet).map(|reach| match reach {
                 Reach::Reachable => ReachView { text: "Reachable from anywhere", tone: Tone::Good },
                 Reach::Connecting => ReachView { text: "Connecting…", tone: Tone::Plain },
                 Reach::Offline => {

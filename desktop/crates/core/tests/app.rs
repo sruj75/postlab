@@ -663,6 +663,19 @@ fn a_job_runs_on_a_mac_nobody_picked_or_paired() {
     wait_until("it's gone", || shown!(page, Hosts).is_empty());
 }
 
+/// From the clean VM: a job that ended badly kept the only host "Busy" for 30 minutes.
+#[test]
+fn a_job_that_failed_frees_its_host_by_itself() {
+    let page = Window::paired(&[("FAKE_SESSION", "1"), ("FAKE_RECIPE_FAIL", "1")]);
+    page.app.show_page(Page::NewJob);
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    let job = page.end();
+    assert!(!job.done);
+    wait_until("it's closed on the host", || recorded(&page.dir, ".close").contains("--session s_abc123"));
+}
+
 #[test]
 fn the_biggest_free_mac_gets_it_and_a_refusal_sends_it_to_the_next() {
     let page = Window::finding(&[("FAKE_REFUSE", "45002:busy")], &['a', 'b']);

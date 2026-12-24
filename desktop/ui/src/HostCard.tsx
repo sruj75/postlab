@@ -11,7 +11,7 @@ export function HostCard({ name, host, advanced }: { name: string; host?: HostVi
       <div className="row">
         <div>
           <h2>{name}</h2>
-          <p className="cap">{advanced && specs ? `${specs.chip} · macOS ${specs.macos}` : "Your friend's Mac"}</p>
+          <p className="cap">{advanced && specs ? `${specs.chip} · macOS ${specs.macos}` : "Does the work"}</p>
         </div>
         <Laptop />
       </div>

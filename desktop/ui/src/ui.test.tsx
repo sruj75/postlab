@@ -20,8 +20,8 @@ const words = (html: string) =>
     .replace(/\s+/g, " ");
 const read = (name: string, advanced = false) => words(draw(states[name], advanced));
 /** The buttons that can be pressed. */
-const buttons = (name: string) =>
-  [...draw(states[name]).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)].filter(([, attributes]) => !/ disabled=""/.test(attributes)).map(([, , inside]) => words(inside).trim());
+const buttons = (name: string, advanced = false) =>
+  [...draw(states[name], advanced).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)].filter(([, attributes]) => !/ disabled=""/.test(attributes)).map(([, , inside]) => words(inside).trim());
 
 describe.each(Object.keys(states))("%s", (name) => {
   test.each([false, true])("is drawn, advanced: %s", (advanced) => {
@@ -74,7 +74,7 @@ describe("Basic never hides", () => {
     expect(buttons("new job, custom")).toContain("Reset");
   });
   test("the memory slider's effect: bigger models are marked", () => {
-    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 8 GB: too big for this host)");
+    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 8 GB: too big for every Mac online)");
   });
 });
 
@@ -87,6 +87,9 @@ describe("Advanced adds", () => {
     ["hosts", "18 ms"],
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
+    ["share on", "Copy pairing code"],
+    ["hosts", "Add host…"],
+    ["new job", "Only Asha's MacBook"],
   ])("%s: %s", (name, text) => {
     expect(read(name, true)).toContain(text);
     expect(read(name)).not.toContain(text);
@@ -104,8 +107,8 @@ describe("what can be pressed", () => {
     expect(read("job finished")).not.toContain("Finish and free");
   });
   test("Copy pairing code only when there is one", () => {
-    expect(buttons("share on")).toContain("Copy pairing code");
-    expect(buttons("share off")).not.toContain("Copy pairing code");
+    expect(buttons("share on", true)).toContain("Copy pairing code");
+    expect(buttons("share off", true)).not.toContain("Copy pairing code");
   });
   test("Update now, but never during a job", () => {
     expect(buttons("update ready")).toContain("Update now");
@@ -117,6 +120,33 @@ describe("what can be pressed", () => {
     expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
   });
   test("Pair again on a host from before", () => expect(buttons("hosts")).toContain("Pair again…"));
+});
+
+describe("Macs find each other", () => {
+  test("nothing asks for a code, and it's said who can see what", () => {
+    for (const name of ["new job", "new job, nothing yet", "no hosts", "share on"]) expect(read(name)).not.toMatch(/pair|code|key/i);
+    expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook.");
+    expect(read("new job")).toContain("that Mac's owner could read them");
+    expect(read("share on")).toContain("anyone who uses PostLab can find this Mac");
+  });
+  test("why a Mac can't take the job", () => {
+    expect(read("new job, no host free")).toContain("Studio: can't be reached");
+    expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
+  });
+  test("a problem with the list is shown wherever it matters", () => {
+    expect(read("new job, no list")).toContain("Can't look for other Macs right now");
+    expect(read("no hosts, closed")).toContain("isn't open to new Macs yet");
+  });
+  test("Remove only for a host that wouldn't come right back", () => {
+    expect(buttons("hosts").filter((b) => b === "Remove…")).toHaveLength(1);
+  });
+  test("a pick from Advanced is said in Basic, where Reset undoes it", () => {
+    expect(read("new job, picked by hand")).toContain("only on Asha's MacBook");
+    expect(buttons("new job, picked by hand")).toContain("Reset");
+  });
+  test("a copy without a list still pairs by hand", () => {
+    expect(buttons("new job, paired by hand only")).toContain("Add host…");
+  });
 });
 
 test("the curve says in words what it shows", () => {

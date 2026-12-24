@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { act, copyCode } from "../api";
-import type { FriendsJobView, SelfTestView, ShareView } from "../core";
+import type { AppView, FriendsJobView, SelfTestView, ShareView } from "../core";
 import { ago, date, gb, loss, shortId } from "../format";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-export function Share({ share, selfTest, advanced }: { share: ShareView; selfTest: SelfTestView; advanced: boolean }) {
+export function Share({ share, selfTest, app }: { share: ShareView; selfTest: SelfTestView; app: AppView }) {
+  const { advanced, findsMacs } = app;
   return (
     <div className="grid">
       <div className="stack wide">
@@ -25,7 +26,15 @@ export function Share({ share, selfTest, advanced }: { share: ShareView; selfTes
           </Note>
         )}
         {share.job && <FriendsJob job={share.job} advanced={advanced} />}
-        <Connect share={share} advanced={advanced} />
+        {findsMacs && (
+          <Panel title="Who can use this Mac">
+            <p className="soft">
+              While it's shared, anyone who uses PostLab can find this Mac and send it a fine-tune job, one at a time. A job can't run programs or see your files.
+            </p>
+            {app.listProblem ? <Note>{app.listProblem}</Note> : share.reach && <Reach reach={share.reach} />}
+          </Panel>
+        )}
+        {(advanced || !findsMacs) && <Connect share={share} advanced={advanced} />}
         {advanced && (
           <Panel>
             <Log name="engine" again={share.job?.step ?? 0} />
@@ -67,6 +76,12 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
   );
 }
 
+const Reach = ({ reach }: { reach: NonNullable<ShareView["reach"]> }) => (
+  <p role="status" className={reach.tone}>
+    {reach.text}
+  </p>
+);
+
 function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
@@ -77,8 +92,8 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <Panel title="Connect a friend">
-      <p className="soft">Your friend connects by an encrypted link. If it can't be direct, it passes through a relay that can't read it.</p>
+    <Panel title="Pairing code">
+      <p className="soft">For Python scripts, and for pairing by hand. The link is encrypted. If it can't be direct, it passes through a relay that can't read it.</p>
       <div className="buttons">
         <button type="button" className="primary" disabled={!share.hasCode} onClick={async () => setCopied((await attempt(copyCode().then(() => true))) ?? false)}>
           {copied ? "Copied" : "Copy pairing code"}
@@ -86,11 +101,7 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
         <button type="button" disabled={!share.hasCode} onClick={() => setSure(true)}>
           New key…
         </button>
-        {share.reach && (
-          <p role="status" className={share.reach.tone}>
-            {share.reach.text}
-          </p>
-        )}
+        {share.reach && <Reach reach={share.reach} />}
       </div>
       <span className="unseen" role="status">
         {copied && "Pairing code copied"}
@@ -98,7 +109,7 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
       <Problem>{problem}</Problem>
       <p className="cap">
         {share.hasCode
-          ? "It works on any network until you make a new key. Send it privately, like a password: your friend pastes it in PostLab → Hosts → Add host."
+          ? "It works on any network until you make a new key. Send it privately, like a password. On the other Mac it's pasted in PostLab → Hosts → Add host."
           : share.on
             ? "Starting…"
             : "Turn on sharing to get a code."}
@@ -111,7 +122,7 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
       )}
       {sure && (
         <Confirm title="Make a new key?" yes="Make a new key" close={() => setSure(false)} confirm={() => act({ do: "newKey" })}>
-          Codes you've already sent stop working, and friends must pair again with a new one.
+          Codes you've already sent stop working. Macs that found this one by themselves get the new key by themselves.
           {share.job && " The job running now ends."}
         </Confirm>
       )}

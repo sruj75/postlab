@@ -62,6 +62,7 @@ fn hosts(json: &[u8]) -> Vec<SavedHost> {
         endpoint_id: old.endpoint_id,
         name: old.name,
         added_at: old.added_at + APPLE_EPOCH,
+        ..SavedHost::default()
     })
     .collect()
 }

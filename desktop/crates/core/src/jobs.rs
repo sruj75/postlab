@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -20,10 +20,11 @@ use crate::files::write_atomic;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
 use crate::keyfile;
-use crate::process::{Command, ProcessFailure};
+use crate::pick::Cant;
+use crate::process::{Command, ProcessFailure, Running};
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
-use crate::words::error_text;
+use crate::words::{NO_MAC, error_text};
 
 /// What New fine-tune asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +34,16 @@ pub struct JobRequest {
     pub dataset: PathBuf,
     pub base_model: String,
     pub settings: TrainSettings,
+}
+
+/// Another Mac for a job that one refused with this error code, or why there's none.
+pub type NextHost = Box<dyn FnMut(&str) -> Result<OtherHost, String> + Send>;
+
+pub struct OtherHost {
+    pub host: HostConnection,
+    pub name: String,
+    /// What happened to the last one, in words.
+    pub note: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -168,6 +179,8 @@ pub struct Job {
     pub compares: Vec<Compare>,
     pub done: Option<Done>,
     pub host: Option<JobHost>,
+    /// The Macs that refused it before this one, in words.
+    pub refusals: Vec<String>,
     download: Option<(u64, u64)>,
     /// Points before this index are from before the last resume: not used for the pace.
     pace_from: usize,
@@ -190,6 +203,7 @@ impl Job {
             compares: Vec::new(),
             done: None,
             host: None,
+            refusals: Vec::new(),
             download: None,
             pace_from: 0,
         }
@@ -473,9 +487,13 @@ impl Jobs {
 
     /// Starts the job and returns its ID, or None while another one is running.
     pub fn start(&self, request: &JobRequest) -> io::Result<Option<String>> {
-        let Inner { helpers, jobs_dir, .. } = &*self.0;
+        self.start_with(request, None)
+    }
+
+    /// The same, but a Mac that refuses the job before the first step isn't the end of it: `next`
+    /// says where to try then. The job keeps its ID and its folder.
+    pub fn start_with(&self, request: &JobRequest, mut next: Option<NextHost>) -> io::Result<Option<String>> {
         let id = new_job_id();
-        let folder = jobs_dir.join(&id);
         {
             let mut state = self.0.state.locked();
             if state.current.is_some() {
@@ -483,41 +501,101 @@ impl Jobs {
             }
             state.current = Some(Job::new(&id));
         }
-        let prepared = self.prepare(request, &id, &folder);
-        let started = prepared.map(|command| helpers.runner.start(command));
-        let (child, failure) = match started {
-            Ok(Ok(child)) => (Some(child), None),
-            Ok(Err(e)) => (None, Some(e)),
+        let mut started = match self.launch(request, &id) {
+            Ok(started) => started,
             Err(e) => {
                 self.0.state.locked().current = None;
-                let _ = fs::remove_dir_all(&folder);
+                let _ = fs::remove_dir_all(self.0.jobs_dir.join(&id));
                 return Err(e);
             }
         };
-        let pid = child.as_ref().map(|c| c.pid);
+        self.reload();
+        let (jobs, their_id, mut request) = (self.clone(), id.clone(), request.clone());
+        thread::spawn(move || {
+            let result = loop {
+                let (refusal, result) = match started {
+                    Ok(child) => jobs.follow(child, next.is_some()),
+                    Err(e) => (None, Err(e)),
+                };
+                let Some((code, _)) = refusal else { break result };
+                let Some(next) = next.as_mut().filter(|_| !jobs.is_cancelling()) else { break result };
+                match next(&code) {
+                    Ok(OtherHost { host, name, note }) => {
+                        (request.host, request.host_name) = (host, name);
+                        jobs.change_current(|job| {
+                            let refusals = [std::mem::take(&mut job.refusals), vec![note]].concat();
+                            *job = Job { refusals, cancelling: job.cancelling, ..Job::new(&job.id) };
+                        });
+                    }
+                    Err(why) => {
+                        jobs.nowhere_to_go(&their_id, why);
+                        break Ok(());
+                    }
+                }
+                if jobs.is_cancelling() {
+                    break Ok(());
+                }
+                match jobs.launch(&request, &their_id) {
+                    Ok(again) => started = again,
+                    Err(e) => {
+                        jobs.nowhere_to_go(&their_id, format!("Couldn't start the job again: {e}"));
+                        break Ok(());
+                    }
+                }
+            };
+            jobs.over(&their_id, result);
+        });
+        Ok(Some(id))
+    }
+
+    fn launch(&self, request: &JobRequest, id: &str) -> io::Result<Result<Running, ProcessFailure>> {
+        let Inner { helpers, jobs_dir, cancel_grace, .. } = &*self.0;
+        let started = helpers.runner.start(self.prepare(request, id, &jobs_dir.join(id))?);
+        let pid = started.as_ref().ok().map(|child| child.pid);
         let cancelled = {
             let mut state = self.0.state.locked();
             state.pid = pid;
             state.current.as_ref().is_some_and(|job| job.cancelling)
         };
         if let Some(pid) = pid.filter(|_| cancelled) {
-            helpers.runner.stop(pid, Some(self.0.cancel_grace)); // Cancel came before the child was there
+            helpers.runner.stop(pid, Some(*cancel_grace)); // Cancel came before the child was there
         }
-        self.reload();
-        let (jobs, their_id) = (self.clone(), id.clone());
-        thread::spawn(move || {
-            let result = match child {
-                Some(mut child) => {
-                    for event in child.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
-                        jobs.change_current(|job| job.apply(event));
-                    }
-                    child.finish()
-                }
-                None => failure.map_or(Ok(()), Err),
-            };
-            jobs.over(&their_id, result);
-        });
-        Ok(Some(id))
+        Ok(started)
+    }
+
+    /// Until it exits. A refusal before the first step is returned instead of shown, if there may be
+    /// another Mac.
+    fn follow(&self, mut child: Running, may_move: bool) -> (Option<(String, String)>, Result<(), ProcessFailure>) {
+        let mut refusal = None;
+        for event in child.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
+            let mut refused = false;
+            if let ProgressEvent::Error { code, message } = &event
+                && may_move
+                && Cant::refusal(code).is_some()
+                && self.current().is_some_and(|job| job.points.is_empty())
+            {
+                (refusal, refused) = (Some((code.clone(), message.clone())), true);
+            }
+            if !refused {
+                self.change_current(|job| job.apply(event));
+            }
+        }
+        let result = child.finish();
+        self.0.state.locked().pid = None;
+        (refusal, result)
+    }
+
+    fn is_cancelling(&self) -> bool {
+        self.0.state.locked().current.as_ref().is_some_and(|job| job.cancelling)
+    }
+
+    /// The job ends with this, here and in its folder.
+    fn nowhere_to_go(&self, id: &str, why: String) {
+        let line = serde_json::json!({"event": "error", "code": NO_MAC, "message": why});
+        let file = self.0.jobs_dir.join(id).join("progress.jsonl");
+        let written = fs::OpenOptions::new().append(true).create(true).open(file);
+        let _ = written.and_then(|mut file| writeln!(file, "{line}"));
+        self.change_current(|job| job.apply(ProgressEvent::Error { code: NO_MAC.into(), message: why }));
     }
 
     fn prepare(&self, request: &JobRequest, id: &str, folder: &Path) -> io::Result<Command> {
@@ -694,6 +772,12 @@ impl Jobs {
                 && meta.is_some_and(|m| m.finished_at.is_none())
                 && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR,
         })
+    }
+
+    /// One of our jobs is there: running, or done but not finished.
+    pub fn uses(&self, host_id: &str) -> bool {
+        let there = |job: &JobSummary| job.host_id.as_deref() == Some(host_id);
+        self.past().iter().any(|job| there(job) && (job.data_on_host || job.status == "Running"))
     }
 
     /// Our latest done but unfinished job there: likely why a busy host is busy.

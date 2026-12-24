@@ -14,7 +14,9 @@ keyring = "4.2"
 plist = "1.11"
 sha2 = "0.11"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset", "serde-well-known"] }
-ureq = { version = "3.6", default-features = false, features = ["json"] }
+# The same TLS as the updater: ring, and the certificates the system trusts.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["json", "platform-verifier", "rustls-no-provider"] }
 url = "2.5"
 
 [dev-dependencies]

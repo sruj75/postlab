@@ -1,35 +1,45 @@
 import { useState } from "react";
 import { act } from "../api";
-import type { HostView } from "../core";
+import type { AppView, HostView } from "../core";
 import { gb, shortId } from "../format";
-import { Confirm, Dialog, Panel, Problem, useProblem } from "../ui";
+import { Confirm, Dialog, Note, Panel, Problem, useProblem } from "../ui";
 
-export function Hosts({ hosts, advanced }: { hosts: HostView[]; advanced: boolean }) {
+export function Hosts({ hosts, app }: { hosts: HostView[]; app: AppView }) {
+  const { advanced, findsMacs, listProblem } = app;
   const [adding, setAdding] = useState<HostView | "new" | null>(null);
   const [renaming, setRenaming] = useState<HostView | null>(null);
   const [removing, setRemoving] = useState<HostView | null>(null);
   return (
     <div className="stack wide">
+      {listProblem && <Note>{listProblem}</Note>}
       <ul className="list">
         {hosts.map((host) => (
           <Host key={host.id} host={host} advanced={advanced} pairAgain={() => setAdding(host)} rename={() => setRenaming(host)} remove={() => setRemoving(host)} />
         ))}
       </ul>
-      <Panel title={hosts.length ? "Another Mac?" : "Whose Mac will do the work?"}>
-        <p className="soft">
-          On your friend's Mac, open PostLab → Share this Mac, turn it on and press Copy pairing code. They send you the code, and you paste it here.
-        </p>
-        <div className="buttons">
-          <button type="button" className="primary" onClick={() => setAdding("new")}>
-            Add host…
-          </button>
-        </div>
-      </Panel>
+      {findsMacs && !hosts.length && (
+        <Panel title="No other Mac is online yet">
+          <p className="soft">Macs show up here by themselves while their owners share them in PostLab.</p>
+        </Panel>
+      )}
+      {(advanced || !findsMacs) && (
+        <Panel title="Pair by hand">
+          <p className="soft">
+            {findsMacs && "For a Mac that should stay here also when it's offline. "}
+            On the other Mac, open PostLab → Share this Mac{findsMacs && ", in Advanced,"} and press Copy pairing code. Paste the code here.
+          </p>
+          <div className="buttons">
+            <button type="button" className={findsMacs ? "" : "primary"} onClick={() => setAdding("new")}>
+              Add host…
+            </button>
+          </div>
+        </Panel>
+      )}
       {adding && <AddHost replacing={adding === "new" ? null : adding} close={() => setAdding(null)} />}
       {renaming && <Rename host={renaming} close={() => setRenaming(null)} />}
       {removing && (
         <Confirm title={`Remove ${removing.name}?`} yes="Remove" close={() => setRemoving(null)} confirm={() => act({ do: "removeHost", id: removing.id })}>
-          Its key is deleted from this Mac. To use it again, pair with a new code.
+          Its key is deleted from this Mac. {findsMacs ? "If it's shared and online, it comes back by itself." : "To use it again, pair with a new code."}
         </Confirm>
       )}
     </div>
@@ -73,9 +83,11 @@ function Host(props: { host: HostView; advanced: boolean; pairAgain: () => void;
       <button type="button" aria-label={`Rename ${host.name}`} onClick={props.rename}>
         Rename…
       </button>
-      <button type="button" className="danger" aria-label={`Remove ${host.name}`} onClick={props.remove}>
-        Remove…
-      </button>
+      {!host.listed && (
+        <button type="button" className="danger" aria-label={`Remove ${host.name}`} onClick={props.remove}>
+          Remove…
+        </button>
+      )}
     </li>
   );
 }
@@ -100,7 +112,7 @@ export function AddHost({ replacing, close }: { replacing: HostView | null; clos
         <p className="soft">
           {replacing
             ? "PostLab now connects a new way, from any network. Your friend updates PostLab too, then sends you a new code from Share this Mac."
-            : "Your friend gets the code from Share this Mac in their PostLab."}
+            : "The other Mac shows the code under Share this Mac, in Advanced."}
         </p>
         <label className="field">
           <span>Pairing code</span>

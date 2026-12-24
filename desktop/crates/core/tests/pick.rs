@@ -1,0 +1,81 @@
+//! Which Mac gets the job (SPEC-group: Sending the job).
+
+mod common;
+
+use common::*;
+use postlab_core::hosts::{HostInfo, HostStatus, SavedHost};
+use postlab_core::pick::*;
+use postlab_core::words::MODELS;
+
+fn mac(letter: char, status: HostStatus) -> Candidate {
+    let host = SavedHost {
+        id: letter.into(),
+        name: Some(format!("Mac {letter}")),
+        endpoint_id: Some(code(letter).endpoint_id),
+        version: Some("0.5.0".into()),
+        ..SavedHost::default()
+    };
+    Candidate { host, status, holds_ours: false }
+}
+
+fn online(letter: char, change: impl FnOnce(&mut HostInfo)) -> Candidate {
+    let mut info = host_info("info_idle.json");
+    change(&mut info);
+    mac(letter, HostStatus::Online(info))
+}
+
+const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoint: None };
+
+#[test]
+fn each_reason_a_mac_cant() {
+    let other = |change: fn(&mut Candidate)| {
+        let mut mac = online('a', |_| {});
+        change(&mut mac);
+        mac
+    };
+    for (mac, cant) in [
+        (online('a', |_| {}), None),
+        (other(|c| c.host.version = None), None), // paired by hand: we can't tell
+        (other(|c| c.host.version = Some("0.5.1".into())), Some(Cant::OtherVersion)),
+        (online('a', |i| i.busy = true), Some(Cant::Busy)),
+        (online('a', |i| i.on_battery = true), Some(Cant::OnBattery)),
+        (online('a', |i| (i.on_battery, i.only_on_power) = (true, false)), None),
+        (online('a', |i| i.battery_low = true), Some(Cant::LowBattery)),
+        (online('a', |i| i.max_model_gb = 0.5), Some(Cant::TooSmall)),
+        (mac('a', HostStatus::Checking), Some(Cant::Connecting)),
+        (mac('a', HostStatus::Offline("asleep".into())), Some(Cant::Unreachable)),
+        (mac('a', HostStatus::BadKey), Some(Cant::KeyRefused)),
+        (mac('a', HostStatus::PairAgain), Some(Cant::OldPairing)),
+    ] {
+        assert_eq!(mac.cant(&NEED), cant);
+        assert_eq!(best(&[mac], &NEED).is_some(), cant.is_none());
+    }
+    let ours = Candidate { holds_ours: true, ..online('a', |i| i.busy = true) };
+    assert_eq!(ours.cant(&NEED), Some(Cant::HoldsYourJob));
+    // A model that isn't on offer has no size we know: the Mac itself will say.
+    assert_eq!(online('a', |i| i.max_model_gb = 0.5).cant(&Need { base_model: "unsloth/other", ..NEED }), None);
+}
+
+#[test]
+fn the_most_memory_for_jobs_wins_and_never_this_mac() {
+    let macs = [
+        online('a', |i| i.max_model_gb = 6.0),
+        online('b', |i| i.max_model_gb = 12.0),
+        online('c', |i| i.max_model_gb = 12.0),
+        online('d', |i| (i.max_model_gb, i.busy) = (48.0, true)),
+    ];
+    let picked = |need: &Need| best(&macs, need).map(|c| c.host.id.clone());
+    assert_eq!(picked(&NEED).as_deref(), Some("b"));
+    let own = code('b').endpoint_id;
+    assert_eq!(picked(&Need { own_endpoint: Some(&own), ..NEED }).as_deref(), Some("c"));
+    assert!(best(&[], &NEED).is_none());
+}
+
+#[test]
+fn only_a_macs_own_refusal_sends_a_job_on() {
+    assert_eq!(Cant::refusal("busy"), Some(Cant::Busy));
+    for code in ["invalid_dataset", "invalid_request", "http_error", "crashed", "stopped_by_host"] {
+        assert_eq!(Cant::refusal(code), None, "{code}");
+    }
+    assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Mac a: busy with a job");
+}

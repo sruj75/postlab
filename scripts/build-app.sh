@@ -34,6 +34,16 @@ if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$UPDATE_URL" ]]; then
   UPDATE_URL="https://github.com/sruj75/postlab/releases/latest/download/latest.json"
   UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-auto-update" >&2; exit 1; }
 fi
+# The list of Macs (service/), as an https address. A check build has none unless it's given one, and
+# then finds nobody by itself.
+export POSTLAB_LIST_URL="${POSTLAB_LIST_URL:-}"
+if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$POSTLAB_LIST_URL" ]]; then
+  POSTLAB_LIST_URL="$(cat "$REPO/desktop/list.url")" || { echo "no desktop/list.url: see SPEC-group" >&2; exit 1; }
+fi
+case "$POSTLAB_LIST_URL" in
+  ""|https://*|http://127.0.0.1:*) ;;
+  *) echo "the list of Macs needs https" >&2; exit 1 ;;
+esac
 ENDPOINTS="[]"
 [[ -n "$UPDATE_URL" ]] && ENDPOINTS="[\"$UPDATE_URL\"]"
 INSECURE=false

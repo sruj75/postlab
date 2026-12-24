@@ -219,10 +219,9 @@ const OLD_ID: &str = "0D9C5B52-6B0B-4C0F-9D32-0B9B5B3F2A11";
 fn from_02() -> (Settings, Arc<MemorySecrets>) {
     let old = SavedHost {
         id: OLD_ID.into(),
-        endpoint_id: None,
-        name: None,
         added_at: 1.0,
         old_address: Some("192.168.1.20:8790".into()),
+        ..SavedHost::default()
     };
     let keys = Arc::new(MemorySecrets::default());
     keys.set(&format!("rent-host-{OLD_ID}"), "old-key-0123456789abcdef").unwrap();
@@ -404,4 +403,76 @@ fn settings_that_cant_be_read_are_kept_beside_the_new_ones() {
     std::fs::write(&file, r#"{"started":true,"new":1,"memory_cap_percent":200}"#).unwrap();
     let data = Settings::open(file, || panic!("the file is there")).get();
     assert!(data.started && data.only_on_power && data.memory_cap_percent() == 90);
+}
+
+// Following the list of Macs
+
+fn free(_: &str) -> bool {
+    false
+}
+
+#[test]
+fn listed_macs_become_hosts_with_their_keys_in_the_keychain() {
+    let f = new_fixture();
+    f.probe.set('a', idle());
+    f.hosts.follow(&[listed('a'), listed('b')], free);
+    let ids: Vec<_> = f.hosts.all().iter().map(|h| h.endpoint_id.clone().unwrap()).collect();
+    assert_eq!(ids, [code('a').endpoint_id, code('b').endpoint_id]);
+    assert_eq!(f.links.kept.locked().len(), 2);
+    let a = f.hosts.all()[0].clone();
+    assert_eq!((a.listed, a.version.as_deref()), (true, Some("0.5.0")));
+    assert_eq!(f.hosts.connection(&a.id).unwrap().key, code('a').key);
+    f.hosts.refresh();
+    assert_eq!(names(&f)[0], "Apple M2, 8 GB");
+    assert!(!serde_json::to_string(&f.settings.get()).unwrap().contains("key-a"));
+}
+
+#[test]
+fn a_new_key_is_followed_and_nothing_new_changes_nothing() {
+    let f = new_fixture();
+    f.hosts.follow(&[listed('a')], free);
+    let before = f.settings.get();
+    f.hosts.follow(&[listed('a')], free);
+    assert_eq!(f.settings.get(), before);
+    let mut new = listed('a');
+    new.code.key = "new-key-0123456789abcdef".into();
+    f.hosts.follow(&[new.clone()], free);
+    assert_eq!(f.hosts.connection(&before.hosts[0].id).unwrap().key, new.code.key);
+    assert_eq!(f.hosts.all().len(), 1);
+}
+
+#[test]
+fn a_mac_thats_off_the_list_goes_and_returns_with_its_name() {
+    let f = new_fixture();
+    f.hosts.follow(&[listed('a')], free);
+    let id = f.hosts.all()[0].id.clone();
+    f.hosts.rename(&id, "Attic");
+    f.hosts.follow(&[], |_| true); // one of our jobs is there
+    assert_eq!(names(&f), ["Attic"]);
+    f.hosts.follow(&[], free);
+    assert!(f.hosts.all().is_empty() && f.hosts.connection(&id).is_none() && f.links.kept.locked().is_empty());
+    f.hosts.follow(&[listed('a')], free);
+    assert_eq!((names(&f), &f.hosts.all()[0].id), (vec!["Attic".to_string()], &id));
+    // After a month away it's forgotten, with its key.
+    f.hosts.follow(&[], free);
+    f.settings.update(|s| s.hosts[0].away_since = Some(1.0));
+    f.hosts.follow(&[], free);
+    let account = format!("rent-host-{id}");
+    assert!(f.settings.get().hosts.is_empty() && f.keys.get(&account).unwrap().is_none());
+}
+
+#[test]
+fn a_host_paired_by_hand_stays_whatever_the_list_says() {
+    let f = new_fixture();
+    f.hosts.add(&code('a'), Some("Studio"), None).unwrap();
+    f.hosts.follow(&[], free);
+    f.hosts.follow(&[listed('a')], free);
+    assert_eq!(f.hosts.all()[0].version.as_deref(), Some("0.5.0"));
+    f.hosts.follow(&[], free);
+    assert_eq!(names(&f), ["Studio"]);
+    // And one that came by itself stays once its code was added.
+    f.hosts.follow(&[listed('b')], free);
+    f.hosts.add(&code('b'), Some("Attic"), None).unwrap();
+    f.hosts.follow(&[], free);
+    assert_eq!(names(&f), ["Studio", "Attic"]);
 }

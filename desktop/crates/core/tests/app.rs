@@ -23,11 +23,13 @@ use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
 
-struct FakeProbe(Mutex<HostInfo>);
+/// What every host says, unless one has an answer of its own.
+struct FakeProbe(Mutex<HostInfo>, Mutex<HashMap<String, HostStatus>>);
 
 impl HostProbe for FakeProbe {
-    fn status(&self, _host: &HostConnection) -> HostStatus {
-        HostStatus::Online(self.0.lock().unwrap().clone())
+    fn status(&self, host: &HostConnection) -> HostStatus {
+        let own = self.1.lock().unwrap().get(&host.endpoint_id).cloned();
+        own.unwrap_or_else(|| HostStatus::Online(self.0.lock().unwrap().clone()))
     }
 }
 
@@ -39,6 +41,7 @@ struct Window {
     all: Arc<Mutex<String>>,
     runner: ProcessRunner,
     probe: Arc<FakeProbe>,
+    list: Arc<FakeList>,
     keys: Arc<MemorySecrets>,
     settings: Settings,
     client: Arc<FakeEngine>,
@@ -79,7 +82,8 @@ impl Window {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
-        let probe = Arc::new(FakeProbe(Mutex::new(host_info("info_idle.json"))));
+        let probe = Arc::new(FakeProbe(Mutex::new(host_info("info_idle.json")), Mutex::default()));
+        let list = Arc::<FakeList>::default();
         let sample = dir.join("pirate_toy.jsonl");
         std::fs::write(&sample, "{}").unwrap();
         let config = Config {
@@ -89,8 +93,9 @@ impl Window {
             keys: Arc::<MemorySecrets>::clone(&keys),
             setup,
             sample,
-            version: "0.4.0".into(),
+            version: "0.5.0".into(),
             probe: probe.clone(),
+            list: Some(list.clone()),
             engine: client.clone(),
             power: FakePower::new(PowerState::Ac, Some(80)),
             sleep: Arc::<FakeSleep>::default(),
@@ -107,7 +112,7 @@ impl Window {
             page.lock().unwrap().insert(discriminant(&part), part);
         });
         wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
-        Self { app, seen, all, runner, probe, keys, settings, client, dir }
+        Self { app, seen, all, runner, probe, list, keys, settings, client, dir }
     }
 
     /// Started, and paired with a host that can take a job.
@@ -564,4 +569,152 @@ fn only_what_changed_is_sent() {
     let sent = page.all.lock().unwrap().clone();
     assert_eq!(sent.matches(r#""part":"#).count(), 1, "{sent}");
     assert!(sent.contains(r#""part":"app""#));
+}
+
+// Macs that find each other
+
+impl Window {
+    /// Started, with these Macs on the list and online.
+    fn finding(env: &[(&str, &str)], letters: &[char]) -> Self {
+        let page = Self::new(env);
+        *page.list.others.lock().unwrap() = letters.iter().map(|letter| listed(*letter)).collect();
+        page.app.begin(Page::NewJob, false);
+        page.app.show_page(Page::NewJob);
+        wait_until("they're all available", || {
+            let hosts = shown!(page, Hosts);
+            hosts.len() == letters.len() && hosts.iter().all(|host| host.can_take_jobs)
+        });
+        for (host, letter) in shown!(page, Hosts).iter().zip(letters) {
+            page.app.rename_host(&host.id, &format!("Mac {letter}"));
+        }
+        wait_until("they're named", || shown!(page, Hosts).iter().all(|host| host.name.starts_with("Mac ")));
+        page
+    }
+
+    fn says(&self, letter: char, change: impl FnOnce(&mut HostInfo)) {
+        let mut info = host_info("info_idle.json");
+        change(&mut info);
+        self.probe.1.lock().unwrap().insert(code(letter).endpoint_id, HostStatus::Online(info));
+        self.app.show_page(Page::NewJob); // asks again
+    }
+
+    fn train_on_the_sample(&self) {
+        self.app.use_sample();
+        wait_until("Train is on", || shown!(self, Draft).missing.is_none());
+        self.app.train();
+    }
+
+    fn end(&self) -> JobView {
+        wait_until("the job is over", || self.job().is_some_and(|job| !job.running));
+        self.job().unwrap()
+    }
+}
+
+#[test]
+fn a_job_runs_on_a_mac_nobody_picked_or_paired() {
+    let page = Window::finding(&[("FAKE_SESSION", "1")], &['a']);
+    let host = shown!(page, Hosts)[0].clone();
+    assert!(host.listed && !host.needs_pairing);
+    let draft = shown!(page, Draft);
+    assert!(draft.any && draft.why_not.is_empty() && draft.host_id == Some(host.id));
+    page.train_on_the_sample();
+    assert!(page.end().done);
+    // It's off the list now, but it has the job's data: it stays until that's finished.
+    page.list.others.lock().unwrap().clear();
+    page.app.show_page(Page::Hosts);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(shown!(page, Hosts).len(), 1);
+    page.app.finish_job(&shown!(page, Jobs)[0].id.clone());
+    wait_until("it's gone", || shown!(page, Hosts).is_empty());
+}
+
+#[test]
+fn the_biggest_free_mac_gets_it_and_a_refusal_sends_it_to_the_next() {
+    let page = Window::finding(&[("FAKE_REFUSE", "45002:busy")], &['a', 'b']);
+    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    let biggest = |page: &Window| {
+        let hosts = shown!(page, Hosts);
+        hosts.iter().find(|h| h.specs.as_ref().is_some_and(|s| s.max_model_gb == 12.0)).map(|h| h.id.clone())
+    };
+    wait_until("the big one is next", || {
+        let first = shown!(page, Draft).host_id;
+        first.is_some() && first == biggest(&page)
+    });
+    page.train_on_the_sample();
+    let job = page.end();
+    assert!(job.done);
+    assert_eq!(job.notes, ["Mac b: busy with a job. Trying the next Mac."]);
+    assert_eq!(job.host_name, "Mac a");
+    assert_eq!(shown!(page, Jobs).len(), 1);
+}
+
+#[test]
+fn when_every_mac_refuses_it_says_why_for_each() {
+    let page = Window::finding(&[("FAKE_REFUSE", "45001:busy")], &['a', 'b']);
+    page.says('b', |info| info.on_battery = true);
+    wait_until("it says so", || shown!(page, Draft).why_not == ["Mac b: on battery"]);
+    page.train_on_the_sample();
+    let failure = page.end().failure.unwrap();
+    assert_eq!(
+        (failure.code.as_str(), failure.text.as_str()),
+        ("no_mac", "No Mac could take this job. Mac a: busy with a job. Mac b: on battery.")
+    );
+}
+
+#[test]
+fn a_mac_picked_by_hand_is_the_only_one_tried() {
+    let page = Window::finding(&[("FAKE_REFUSE", "45001:busy")], &['a', 'b']);
+    let ids: Vec<_> = shown!(page, Hosts).iter().map(|host| host.id.clone()).collect();
+    let pick = |id: &str| page.app.change_draft(DraftChange { host_id: Some(id.into()), ..Default::default() });
+    pick(&ids[0]);
+    wait_until("it's picked", || !shown!(page, Draft).any && shown!(page, Draft).custom);
+    page.train_on_the_sample();
+    assert_eq!(page.end().failure.unwrap().code, "busy");
+    page.says('a', |info| info.busy = true);
+    wait_until("it can't", || shown!(page, Draft).missing == Some("The Mac you picked can't take a job right now."));
+    pick("");
+    wait_until("any will do", || shown!(page, Draft).host_id.as_ref() == Some(&ids[1]));
+}
+
+#[test]
+fn sharing_puts_this_mac_on_the_list_and_quitting_takes_it_off() {
+    let page = Window::new(&[]);
+    page.app.begin(Page::Share, true);
+    wait_until("it's on the list", || !page.list.told.lock().unwrap().is_empty());
+    let mac = page.list.told.lock().unwrap()[0].clone().unwrap();
+    assert_eq!(Some(mac.code.text()), page.app.pairing_code());
+    assert_eq!(mac.version, "0.5.0");
+    // Even if the list named this Mac, it wouldn't become a host.
+    page.list.others.lock().unwrap().push(mac.clone());
+    page.app.show_page(Page::Hosts);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(shown!(page, Hosts).is_empty());
+    page.app.new_key();
+    wait_until(
+        "the new key is on the list",
+        || matches!(page.list.told.lock().unwrap().last(), Some(Some(now)) if now.code.key != mac.code.key),
+    );
+    assert!(!page.list.told.lock().unwrap().contains(&None), "it never left");
+    page.app.shut_down();
+    assert_eq!(page.list.told.lock().unwrap().last(), Some(&None));
+}
+
+#[test]
+fn a_mac_that_isnt_reachable_isnt_listed() {
+    let page = Window::new(&[("FAKE_ENGINE_OFFLINE", "1")]);
+    page.app.begin(Page::Share, true);
+    wait_until("it shares", || shown!(page, Share).has_code);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(page.list.told.lock().unwrap().is_empty());
+}
+
+#[test]
+fn without_the_list_the_known_macs_still_work_and_the_page_says_so() {
+    use postlab_core::group::ListError;
+    let page = Window::finding(&[], &['a']);
+    *page.list.problem.lock().unwrap() = Some(ListError::Failed);
+    page.app.show_page(Page::NewJob);
+    wait_until("it says so", || shown!(page, App).list_problem == Some(ListError::Failed.words()));
+    page.train_on_the_sample();
+    assert!(page.end().done);
 }

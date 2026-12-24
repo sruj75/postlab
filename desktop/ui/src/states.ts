@@ -20,6 +20,7 @@ const asha: HostView = {
   advice: null,
   canTakeJobs: true,
   needsPairing: false,
+  listed: true,
   specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", engine: "torch 2.16.0", onBattery: false },
   path: { relay: false, rttMs: 18.4 },
   endpointId: "7f3a90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7c91e",
@@ -27,11 +28,13 @@ const asha: HostView = {
 };
 const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", givenName: "Ben's Mac mini", status: "Busy", tone: "warn", advice: "It's working on another job.", canTakeJobs: false, path: { relay: true, rttMs: 96 } };
 const offline: HostView = { ...asha, id: "h3", name: "Studio", status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
-const old: HostView = { ...offline, id: "h4", name: "Old host", status: "Pair again", tone: "warn", advice: "PostLab now connects a new way. Ask for a new pairing code.", needsPairing: true, endpointId: null };
+const old: HostView = { ...offline, id: "h4", name: "Old host", status: "Pair again", tone: "warn", advice: "PostLab now connects a new way. Ask for a new pairing code.", needsPairing: true, listed: false, endpointId: null };
 const holding: HostView = { ...asha, status: "Holding your job", tone: "warn", canTakeJobs: false, heldBy: "j1" };
 
 const draft: DraftView = {
   hostId: "h1",
+  any: true,
+  whyNot: ["Ben's Mac mini: busy with a job"],
   baseModel: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit",
   models: [
     { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true },
@@ -105,7 +108,7 @@ const done: JobView = {
 
 const share: ShareView = {
   title: "Ready for a job",
-  detail: "A friend with your pairing code can start a job at any time.",
+  detail: "Someone can start a job here at any time.",
   tone: "good",
   on: true,
   job: null,
@@ -127,7 +130,7 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, updating: false, update: null },
+  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, updating: false, update: null },
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -152,9 +155,12 @@ export const states: Record<string, View> = {
   broken: on("newJob", {}, { broken: "it's missing its Python files" }),
 
   "new job": home,
-  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, dataset: null, missing: "Add a host to start." } }),
-  "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, missing: "No host can take a job right now." } }),
-  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "Can't connect to that host right now. See Hosts for why." } }),
+  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }),
+  "new job, paired by hand only": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }, { findsMacs: false }),
+  "new job, no list": on("newJob", {}, { listProblem: "Can't look for other Macs right now. The ones PostLab already knows still work." }),
+  "new job, picked by hand": on("newJob", { draft: { ...draft, any: false, custom: true } }),
+  "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, whyNot: ["Ben's Mac mini: busy with a job", "Studio: can't be reached"], missing: "No Mac can take this job right now." } }),
+  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Hosts for why." } }),
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
@@ -164,6 +170,7 @@ export const states: Record<string, View> = {
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
   "job downloading": on("jobs", { hosts: [{ ...asha, path: { relay: true, rttMs: 96 } }], job: { ...running, status: "Downloading", progress: "Downloading the adapter: 40%", downloaded: 0.4, notes: ["This goes through a relay, because the two Macs couldn't connect directly. It can take 20 minutes or more.", "The host restarted; resumed from step 25."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
+  "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: can't be reached." } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
   "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, finished: true } } }),
   "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),
@@ -183,9 +190,10 @@ export const states: Record<string, View> = {
   "chat ended": on("jobs", { hosts: [holding], job: done, chat: { jobId: "j1", running: false, problem: "The chat ended: the host can't be reached.", exchanges: [{ id: 1, prompt: "Hi", base: null, finetuned: null, problem: "No answer." }] } }),
 
   "no hosts": on("hosts", { hosts: [] }),
+  "no hosts, closed": on("hosts", { hosts: [] }, { listProblem: "PostLab isn't open to new Macs yet, so this one can't see the others." }),
   hosts: on("hosts", { hosts: [holding, busy, offline, old] }),
 
-  "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let a friend run fine-tune jobs on this Mac.", tone: "plain", on: false, reach: null, hasCode: false, endpointId: null, relay: null } }),
+  "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let others run fine-tune jobs on this Mac.", tone: "plain", on: false, reach: null, hasCode: false, endpointId: null, relay: null } }),
   "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),
   "share working": on("share", { share: { ...share, title: "Working on a friend's job", detail: "This Mac stays awake until the job ends.", job: friendsJob, settingsPending: true } }, { shareBadge: "Training" }),
   "share paused": on("share", { share: { ...share, title: "Paused: battery low", detail: "Plug in to take jobs.", tone: "warn", onlyOnPower: false, onBattery: true, batteryPercent: 28, notice: "The job stopped because the battery got low." } }, { shareBadge: "Paused" }),

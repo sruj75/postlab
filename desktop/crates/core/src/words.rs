@@ -34,15 +34,21 @@ pub fn model_name(id: &str) -> &str {
     known.unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id))
 }
 
+/// The app's own error code: each Mac that could have had the job refused it. The message says why.
+pub const NO_MAC: &str = "no_mac";
+
 /// Every `error` code in plain words. The code itself is shown in small text next to it.
 pub fn error_text(code: &str, detail: &str) -> String {
+    if code == NO_MAC {
+        return detail.into();
+    }
     let plain = match code {
         "insufficient_memory" => "The host doesn't have enough memory for this model. Try a smaller one.",
         "on_battery" => "The host Mac was unplugged.",
         "low_battery" => "The host Mac's battery got low.",
         "stopped_by_host" => "The host's owner stopped this job.",
         "busy" => "The host is busy with another job. Try again when it's free.",
-        "unauthorized" => "The host didn't accept the key. Ask for a new pairing code.",
+        "unauthorized" => "The host didn't accept the key: it may have a new one. Try again in a minute.",
         "unavailable" => "Can't reach the host. Check that it's awake, online and sharing.",
         "session_not_found" => "The host no longer has this job (it may have restarted). Start it again.",
         "checkpoint_not_found" => "The host no longer has that checkpoint. Start the job again.",

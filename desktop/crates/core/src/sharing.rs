@@ -106,9 +106,9 @@ impl Status {
 
     pub fn detail(&self) -> &str {
         match self {
-            Self::Off => "Turn this on to let a friend run fine-tune jobs on this Mac.",
+            Self::Off => "Turn this on to let others run fine-tune jobs on this Mac.",
             Self::Starting => "This takes a few seconds.",
-            Self::Available => "A friend with your pairing code can start a job at any time.",
+            Self::Available => "Someone can start a job here at any time.",
             Self::Training => "This Mac stays awake until the job ends.",
             Self::Paused => "Plug in to take jobs, or allow jobs on battery under Limits.",
             Self::LowBattery => "Plug in to take jobs.",

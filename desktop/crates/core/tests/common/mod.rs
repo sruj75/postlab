@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use postlab_core::group::{ListError, ListedMac, MacList};
 use postlab_core::helpers::{Changed, Helpers};
 use postlab_core::hosts::HostInfo;
 use postlab_core::pairing::PairingCode;
@@ -191,5 +192,40 @@ impl EngineClient for FakeEngine {
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
         self.deleted.lock().unwrap().push((session.into(), key.into(), port, reason));
         self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+}
+
+pub fn listed(letter: char) -> ListedMac {
+    ListedMac { code: code(letter), version: "0.5.0".into() }
+}
+
+/// A list of Macs in memory.
+#[derive(Default)]
+pub struct FakeList {
+    pub others: Mutex<Vec<ListedMac>>,
+    /// What it was told, in order: None is "I don't any more".
+    pub told: Mutex<Vec<Option<ListedMac>>>,
+    pub tokens: Mutex<std::collections::BTreeSet<String>>,
+    pub problem: Mutex<Option<ListError>>,
+}
+
+impl FakeList {
+    fn answer<T>(&self, token: &str, answer: T) -> Result<T, ListError> {
+        self.tokens.lock().unwrap().insert(token.into());
+        self.problem.lock().unwrap().map_or(Ok(answer), Err)
+    }
+}
+
+impl MacList for FakeList {
+    fn announce(&self, token: &str, mac: &ListedMac) -> Result<(), ListError> {
+        self.told.lock().unwrap().push(Some(mac.clone()));
+        self.answer(token, ())
+    }
+    fn withdraw(&self, token: &str) -> Result<(), ListError> {
+        self.told.lock().unwrap().push(None);
+        self.answer(token, ())
+    }
+    fn others(&self, token: &str) -> Result<Vec<ListedMac>, ListError> {
+        self.answer(token, self.others.lock().unwrap().clone())
     }
 }

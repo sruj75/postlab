@@ -452,6 +452,10 @@ dl .row dd {
 .list:empty {
   display: none;
 }
+.plain {
+  list-style: none;
+  padding: 0;
+}
 .entry {
   display: flex;
   align-items: center;

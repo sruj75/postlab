@@ -16,6 +16,14 @@ broken: string | null,
  */
 ask: Ask | null, 
 /**
+ * PostLab finds other Macs by itself. Otherwise each is paired by hand.
+ */
+findsMacs: boolean, 
+/**
+ * Why it can't right now.
+ */
+listProblem: string | null, 
+/**
  * A new version is being put in place, and PostLab restarts in a moment.
  */
 updating: boolean, update: UpdateView | null, };
@@ -40,12 +48,28 @@ result: string | null, };
 /**
  * What the page changes on New fine-tune.
  */
-export type DraftChange = { hostId?: string, baseModel?: string, settings?: TrainSettings, };
+export type DraftChange = { 
+/**
+ * Picked by hand; an empty one is any free Mac.
+ */
+hostId?: string, baseModel?: string, settings?: TrainSettings, };
 
 /**
  * New fine-tune, as filled in so far.
  */
-export type DraftView = { hostId: string | null, baseModel: string, models: Array<ModelView>, dataset: DatasetView | null, settings: TrainSettings, 
+export type DraftView = { 
+/**
+ * Where it would go now.
+ */
+hostId: string | null, 
+/**
+ * PostLab picks the Mac; otherwise it was picked by hand.
+ */
+any: boolean, 
+/**
+ * Each Mac that can't take this job, and why.
+ */
+whyNot: Array<string>, baseModel: string, models: Array<ModelView>, dataset: DatasetView | null, settings: TrainSettings, 
 /**
  * Something was changed that Basic doesn't show.
  */
@@ -84,7 +108,11 @@ givenName: string | null, status: string, tone: Tone,
 /**
  * Why it's not available and what to do, in words; None when there's nothing to say.
  */
-advice: string | null, canTakeJobs: boolean, needsPairing: boolean, specs: HostSpecs | null, path: PathView | null, endpointId: string | null, 
+advice: string | null, canTakeJobs: boolean, needsPairing: boolean, 
+/**
+ * It came by itself, and goes when it stops taking jobs.
+ */
+listed: boolean, specs: HostSpecs | null, path: PathView | null, endpointId: string | null, 
 /**
  * Our own done job that still holds it.
  */

@@ -15,7 +15,7 @@ import iroh
 
 from postlab.net.tunnel import CHUNK, ERRORS, cut, pump
 
-MAX_CONNECTIONS = 8
+MAX_CONNECTIONS = 32  # each PostLab that has this Mac on its list keeps one open
 MAX_STREAMS = 32
 MAX_HEADER_BYTES = 64 * 1024
 

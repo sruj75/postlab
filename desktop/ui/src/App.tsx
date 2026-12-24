@@ -76,13 +76,13 @@ function Current({ view }: { view: View }) {
   const { advanced } = app;
   switch (app.page) {
     case "newJob":
-      return <NewJob draft={draft} hosts={hosts} advanced={advanced} />;
+      return <NewJob draft={draft} hosts={hosts} app={app} />;
     case "jobs":
       return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
     case "hosts":
-      return <Hosts hosts={hosts} advanced={advanced} />;
+      return <Hosts hosts={hosts} app={app} />;
     case "share":
-      return <Share share={share} selfTest={selfTest} advanced={advanced} />;
+      return <Share share={share} selfTest={selfTest} app={app} />;
     case "selfTest":
       return <SelfTest test={selfTest} advanced={advanced} />;
   }

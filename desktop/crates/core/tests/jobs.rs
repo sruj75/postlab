@@ -543,3 +543,72 @@ fn a_job_whose_folder_was_moved_away_can_still_be_finished() {
     assert!(f.jobs.meta("j_open").unwrap().finished_at.is_some());
     assert!(!folder.exists());
 }
+
+// A Mac that refuses
+
+fn other(port: u16, note: &str) -> Result<OtherHost, String> {
+    let host = HostConnection { endpoint_id: port.to_string(), port, ..host() };
+    Ok(OtherHost { host, name: format!("Mac {port}"), note: note.into() })
+}
+
+#[test]
+fn a_refused_job_goes_to_the_next_mac_under_the_same_id() {
+    let f = setup(&[("FAKE_REFUSE", "50001:busy 50002:on_battery")]);
+    let codes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, mut port) = (codes.clone(), 50_001);
+    let next: NextHost = Box::new(move |code| {
+        seen.lock().unwrap().push(code.to_string());
+        port += 1;
+        other(port, &format!("Mac {}: {code}", port - 1))
+    });
+    let id = f.jobs.start_with(&request(), Some(next)).unwrap().unwrap();
+    f.wait_for_end();
+    assert_eq!(*codes.lock().unwrap(), ["busy", "on_battery"]);
+    let job = f.jobs.job(&id).unwrap();
+    assert_eq!((job.phase, job.points.len()), (Phase::Done, 3));
+    assert_eq!(job.refusals, ["Mac 50001: busy", "Mac 50002: on_battery"]);
+    let meta = f.jobs.meta(&id).unwrap();
+    assert_eq!((meta.host_name.as_str(), meta.host_id.as_deref()), ("Mac 50003", Some("50003")));
+    // One job, not three, and it reads the same after a restart.
+    assert_eq!(f.statuses(), [(id.clone(), "Done")]);
+    assert_eq!(Job::replay(&f.jobs.folder(&id).unwrap()).unwrap().phase, Phase::Done);
+}
+
+#[test]
+fn with_no_mac_left_it_says_why_for_each() {
+    let f = setup(&[("FAKE_REFUSE", "50001:busy")]);
+    let next: NextHost = Box::new(|_| Err("No Mac could take this job. Mac a: busy with a job.".into()));
+    let id = f.jobs.start_with(&request(), Some(next)).unwrap().unwrap();
+    f.wait_for_end();
+    let replayed = Job::replay(&f.jobs.folder(&id).unwrap()).unwrap();
+    for job in [f.jobs.job(&id).unwrap(), replayed] {
+        assert_eq!(job.failure_text().unwrap(), "No Mac could take this job. Mac a: busy with a job.");
+    }
+}
+
+#[test]
+fn a_job_that_got_going_or_was_picked_by_hand_stays_where_it_is() {
+    // This one fails with insufficient_memory, but after two steps.
+    let f = setup(&[("FAKE_RECIPE_FAIL", "1")]);
+    let id = f.jobs.start_with(&request(), Some(Box::new(|_| panic!("it had started")))).unwrap().unwrap();
+    f.wait_for_end();
+    assert!(matches!(f.phase(&id), Phase::Failed { code, .. } if code == "insufficient_memory"));
+    let f = setup(&[("FAKE_REFUSE", "50001:busy")]);
+    let id = f.start();
+    f.wait_for_end();
+    assert!(matches!(f.phase(&id), Phase::Failed { code, .. } if code == "busy"));
+}
+
+#[test]
+fn cancel_while_moving_on_starts_nothing_more() {
+    let f = setup(&[("FAKE_REFUSE", "50001:busy")]);
+    let jobs = f.jobs.clone();
+    let next: NextHost = Box::new(move |_| {
+        jobs.cancel();
+        other(50_002, "Mac 50001: busy")
+    });
+    let id = f.jobs.start_with(&request(), Some(next)).unwrap().unwrap();
+    f.wait_for_end();
+    assert_eq!(f.phase(&id), Phase::Cancelled);
+    assert!(recorded(&f.dir, "").contains(":50001 "), "the second Mac was never asked");
+}

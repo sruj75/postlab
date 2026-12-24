@@ -6,6 +6,7 @@ mod quit;
 mod updates;
 
 use postlab_core::app::{App, Config};
+use postlab_core::group::HttpList;
 use postlab_core::login::{self, LoginItem};
 use postlab_core::platform;
 use postlab_core::view::Part;
@@ -90,6 +91,13 @@ fn start_core(app: &AppHandle, held: bool) -> tauri::Result<App> {
     let mut config = Config::real(&home, env, &resources, uv, id, &version);
     config.held = held;
     let program = std::env::current_exe().ok().filter(|_| id == BUNDLE_ID);
+    // The list of Macs this build was made for (`scripts/build-app.sh`). Only a check build can be
+    // sent to another one.
+    let list = option_env!("POSTLAB_LIST_URL").filter(|url| !url.is_empty()).map(str::to_string);
+    let other = std::env::var("POSTLAB_LIST_URL").ok().filter(|_| id != BUNDLE_ID);
+    if let Some(url) = other.or(list) {
+        config.list = Some(std::sync::Arc::new(HttpList::new(&url)));
+    }
     config.login = program.and_then(|program| LoginItem::new(&home, id, &program));
     let page = app.clone();
     // Nothing to do about an error here: the page or the menu bar is gone.

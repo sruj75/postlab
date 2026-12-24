@@ -13,15 +13,19 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::carryover;
+use crate::group::{Group, ListError, MacList, Offer};
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost};
-use crate::jobs::{DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, Phase, TrainSettings, Trend};
+use crate::jobs::{
+    DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
+};
 use crate::keyfile;
 use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
 use crate::login::LoginItem;
 use crate::pairing::PairingCode;
 use crate::paths::AppPaths;
+use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
@@ -55,6 +59,8 @@ pub struct Config {
     pub sample: PathBuf,
     pub version: String,
     pub probe: Arc<dyn HostProbe>,
+    /// None: Macs are only paired by hand.
+    pub list: Option<Arc<dyn MacList>>,
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
@@ -110,6 +116,7 @@ impl Config {
             sample,
             version: version.into(),
             probe: Arc::new(HttpProbe::default()),
+            list: None, // main.rs knows where it is
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
@@ -141,6 +148,7 @@ fn setup_config(layout: &Layout, uv: PathBuf, resources: &Path, paths: &AppPaths
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts", optional_fields))]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct DraftChange {
+    /// Picked by hand; an empty one is any free Mac.
     pub host_id: Option<String>,
     pub base_model: Option<String>,
     pub settings: Option<TrainSettings>,
@@ -178,6 +186,7 @@ struct Inner {
     broken: Option<String>,
     links: Arc<Links>,
     hosts: Hosts,
+    group: Group,
     jobs: Jobs,
     sharing: Sharing,
     self_test: SelfTest,
@@ -208,6 +217,7 @@ struct Ui {
 }
 
 struct Draft {
+    /// None: any free Mac.
     host_id: Option<String>,
     base_model: String,
     dataset: Option<PathBuf>,
@@ -264,6 +274,7 @@ impl App {
         });
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
+            group: Group::new(config.list, keys.clone(), &version, changed.clone()),
             hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             self_test: SelfTest::new(
@@ -310,6 +321,7 @@ impl App {
                     app.0.hosts.connect();
                 }
                 app.resume();
+                app.0.group.offer(app.offer());
                 let now_linked = app.0.hosts.linked_count();
                 if now_linked > linked {
                     app.ask_hosts(); // there's someone new to ask
@@ -336,10 +348,32 @@ impl App {
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 let shown = matches!(app.0.settings.get().page, Page::NewJob | Page::Jobs | Page::Hosts);
                 if shown && app.ui().visible && app.is_ready() {
-                    app.0.hosts.refresh();
+                    // At once: a list that doesn't answer mustn't keep the known hosts waiting.
+                    thread::scope(|both| {
+                        both.spawn(|| app.follow_list());
+                        app.0.hosts.refresh();
+                    });
                 }
             }
         });
+    }
+
+    /// Whoever is on the list is a host, without anyone pairing anything.
+    fn follow_list(&self) {
+        let Some(others) = self.0.group.others() else { return };
+        let own = self.0.sharing.snapshot().endpoint_id;
+        let others: Vec<_> = others.into_iter().filter(|mac| Some(&mac.code.endpoint_id) != own.as_ref()).collect();
+        self.0.hosts.follow(&others, |endpoint_id| self.0.jobs.uses(endpoint_id));
+    }
+
+    /// What the list should say about this Mac.
+    fn offer(&self) -> Offer {
+        let sharing = self.0.sharing.snapshot();
+        match self.0.sharing.pairing_code() {
+            _ if !sharing.on => Offer::Nothing,
+            Some(code) if sharing.reach == Some(Reach::Reachable) => Offer::Jobs(code),
+            _ => Offer::Unsettled,
+        }
     }
 
     fn ask_hosts(&self) {
@@ -358,6 +392,7 @@ impl App {
 
     /// Before the app exits: nothing it started stays behind.
     pub fn shut_down(&self) {
+        self.0.group.leave();
         self.0.hosts.disconnect();
         self.0.helpers.runner.stop_all(Duration::from_secs(2));
     }
@@ -557,7 +592,7 @@ impl App {
             let draft = &mut ui.draft;
             draft.problem = None;
             if let Some(host_id) = change.host_id {
-                draft.host_id = Some(host_id);
+                draft.host_id = Some(host_id).filter(|id| !id.is_empty());
             }
             if let Some(new) = change.settings {
                 draft.settings = TrainSettings {
@@ -608,12 +643,28 @@ impl App {
         });
     }
 
-    /// The chosen host if it can take a job, otherwise the first that can.
-    fn draft_host(&self, wanted: Option<&str>) -> Option<SavedHost> {
-        let can = |host: &SavedHost| self.0.hosts.status(&host.id).is_some_and(|status| status.can_take_jobs());
-        let mut able: Vec<_> = self.0.hosts.all().into_iter().filter(can).collect();
-        let chosen = able.iter().position(|host| Some(host.id.as_str()) == wanted).unwrap_or(0);
-        (chosen < able.len()).then(|| able.swap_remove(chosen))
+    fn candidates(&self) -> Vec<Candidate> {
+        let candidate = |host: SavedHost| Candidate {
+            status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Checking),
+            holds_ours: host.endpoint_id.as_deref().is_some_and(|id| self.0.jobs.unfinished_job(id).is_some()),
+            host,
+        };
+        self.0.hosts.all().into_iter().map(candidate).collect()
+    }
+
+    /// The Mac that was picked by hand, if it can take a job, or else the best of those that can.
+    fn draft_host(&self, picked: Option<&str>, base_model: &str) -> (Option<SavedHost>, Vec<Candidate>) {
+        let candidates = self.candidates();
+        let host = match picked {
+            Some(id) => candidates.iter().find(|c| c.host.id == id && c.status.can_take_jobs()),
+            None => self.with_need(base_model, |need| pick::best(&candidates, need)),
+        };
+        (host.map(|c| c.host.clone()), candidates)
+    }
+
+    fn with_need<T>(&self, base_model: &str, then: impl FnOnce(&Need) -> T) -> T {
+        let own = self.0.sharing.snapshot().endpoint_id;
+        then(&Need { base_model, version: &self.0.version, own_endpoint: own.as_deref() })
     }
 
     /// Starts the job and opens it. What went wrong shows on the page.
@@ -626,19 +677,47 @@ impl App {
     }
 
     fn try_to_train(&self) -> Result<String, String> {
-        let (wanted, base_model, dataset, settings) = {
+        let (picked, base_model, dataset, settings) = {
             let draft = &self.ui().draft;
             (draft.host_id.clone(), draft.base_model.clone(), draft.dataset.clone(), draft.settings)
         };
         let dataset = dataset.ok_or("Choose a dataset.")?;
-        let host = self.draft_host(wanted.as_deref());
+        let (host, _) = self.draft_host(picked.as_deref(), &base_model);
         let connection = host.as_ref().and_then(|host| self.0.hosts.connection(&host.id));
         let (Some(host), Some(connection)) = (host, connection) else {
-            return Err("Can't connect to that host right now. See Hosts for why.".into());
+            return Err("No Mac can take this job right now. See Hosts for why.".into());
         };
         let host_name = host.display_name();
-        let started = self.0.jobs.start(&JobRequest { host: connection, host_name, dataset, base_model, settings });
+        let next = picked.is_none().then(|| self.next_hosts(host, base_model.clone()));
+        let request = JobRequest { host: connection, host_name, dataset, base_model, settings };
+        let started = self.0.jobs.start_with(&request, next);
         started.map_err(|e| format!("Couldn't start the job: {e}"))?.ok_or_else(|| "A job is already running.".into())
+    }
+
+    /// Where the job goes when `first` refuses it, and when the next one does.
+    fn next_hosts(&self, first: SavedHost, base_model: String) -> NextHost {
+        let app = self.clone();
+        let (mut now, mut refused) = (first, Vec::<(String, String)>::new());
+        Box::new(move |code| {
+            let why = Cant::refusal(code).unwrap_or(Cant::Unreachable).words();
+            let note = format!("{}: {why}", now.display_name());
+            refused.push((now.id.clone(), note.clone()));
+            app.0.hosts.refresh(); // someone may have been quicker elsewhere too
+            let mut left = app.candidates();
+            left.retain(|c| refused.iter().all(|(id, _)| *id != c.host.id));
+            loop {
+                let best = app.with_need(&base_model, |need| pick::best(&left, need).map(|c| c.host.clone()));
+                let Some(host) = best else { break };
+                if let Some(connection) = app.0.hosts.connection(&host.id) {
+                    now = host.clone();
+                    return Ok(OtherHost { host: connection, name: host.display_name(), note });
+                }
+                left.retain(|c| c.host.id != host.id); // its link has just gone
+            }
+            let others = app.with_need(&base_model, |need| why_not(&left, need));
+            let all: Vec<_> = refused.iter().map(|(_, note)| note.clone()).chain(others).collect();
+            Err(format!("No Mac could take this job. {}.", all.join(". ")))
+        })
     }
 
     // Jobs
@@ -844,6 +923,8 @@ impl App {
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
             ask: self.ui().ask,
+            list_problem: self.0.group.problem().map(ListError::words),
+            finds_macs: self.0.group.is_active(),
             updating: update == Update::Installing,
             update: match update {
                 Update::Ready { version, problem } => Some(UpdateView {
@@ -860,26 +941,30 @@ impl App {
         let status = self.0.hosts.status(&host.id).unwrap_or(HostStatus::Checking);
         let advice = match &status {
             HostStatus::Offline(why) => Some(why.clone()),
+            HostStatus::BadKey if host.listed => Some("It has a new key, which PostLab is getting.".into()),
             HostStatus::BadKey => Some("The host made a new key. Ask for a new pairing code and add it again.".into()),
             HostStatus::PairAgain => Some("PostLab now connects a new way. Ask for a new pairing code.".into()),
             HostStatus::Checking => self.0.links.problem(),
             HostStatus::Online(_) => None,
         };
         let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
+        let fixes_itself = host.listed && status == HostStatus::BadKey;
         HostView {
             id: host.id.clone(),
             name: host.display_name(),
             given_name: host.name.clone(),
-            status: status.label(),
+            status: if fixes_itself { HostStatus::Checking.label() } else { status.label() },
             tone: match &status {
                 HostStatus::Checking => Tone::Plain,
+                HostStatus::BadKey if fixes_itself => Tone::Plain,
                 HostStatus::Online(_) if status.can_take_jobs() => Tone::Good,
                 HostStatus::Online(_) | HostStatus::PairAgain => Tone::Warn,
                 HostStatus::Offline(_) | HostStatus::BadKey => Tone::Bad,
             },
             advice,
             can_take_jobs: status.can_take_jobs(),
-            needs_pairing: matches!(status, HostStatus::PairAgain | HostStatus::BadKey),
+            needs_pairing: !host.listed && matches!(status, HostStatus::PairAgain | HostStatus::BadKey),
+            listed: host.listed,
             specs: status.info().map(|info| HostSpecs {
                 chip: info.chip.clone(),
                 memory_gb: info.memory_gb,
@@ -900,15 +985,23 @@ impl App {
     fn draft_view(&self) -> DraftView {
         let ui = self.ui();
         let draft = &ui.draft;
-        let host = self.draft_host(draft.host_id.as_deref());
-        let status = host.as_ref().and_then(|host| self.0.hosts.status(&host.id));
-        let info = status.as_ref().and_then(HostStatus::info);
+        let any = draft.host_id.is_none();
+        let (host, candidates) = self.draft_host(draft.host_id.as_deref(), &draft.base_model);
+        let why_not = self.with_need(&draft.base_model, |need| why_not(&candidates, need));
+        // Where the job could go, whatever the model: to say which models are too big for all.
+        let infos: Vec<_> = candidates
+            .iter()
+            .filter(|c| any || Some(&c.host.id) == draft.host_id.as_ref())
+            .filter_map(|c| c.status.info())
+            .collect();
         let missing = if self.0.jobs.current().is_some() {
             Some("Your other fine-tune is still running.")
-        } else if host.is_none() && self.0.hosts.all().is_empty() {
-            Some("Add a host to start.")
+        } else if host.is_none() && !any {
+            Some("The Mac you picked can't take a job right now.")
+        } else if host.is_none() && candidates.is_empty() {
+            Some("No other Mac is online yet.")
         } else if host.is_none() {
-            Some("No host can take a job right now.")
+            Some("No Mac can take this job right now.")
         } else if draft.base_model.is_empty() {
             Some("Choose a base model.")
         } else if draft.dataset.is_none() {
@@ -923,6 +1016,8 @@ impl App {
         let standard = TrainSettings { steps: draft.settings.steps, ..TrainSettings::default() };
         DraftView {
             host_id: host.map(|host| host.id),
+            any,
+            why_not,
             base_model: draft.base_model.clone(),
             models: MODELS
                 .iter()
@@ -930,7 +1025,7 @@ impl App {
                     id: model.id,
                     name: model.name,
                     about_gb: model.approx_gb(),
-                    fits: info.is_none_or(|info| model.fits(info)),
+                    fits: infos.is_empty() || infos.iter().any(|info| model.fits(info)),
                 })
                 .collect(),
             dataset: draft.dataset.as_ref().map(|file| DatasetView {
@@ -940,7 +1035,8 @@ impl App {
                 result: draft.check.as_ref().map(DatasetCheck::summary),
             }),
             settings: draft.settings,
-            custom: draft.settings != standard
+            custom: !any
+                || draft.settings != standard
                 || ![50, 100, 300].contains(&draft.settings.steps)
                 || !MODELS.iter().any(|model| model.id == draft.base_model),
             missing,
@@ -991,7 +1087,7 @@ impl App {
             .unwrap_or_else(|| "the host".into());
         let through_relay =
             host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
-        let mut notes = Vec::new();
+        let mut notes: Vec<_> = job.refusals.iter().map(|refusal| format!("{refusal}. Trying the next Mac.")).collect();
         if let Some(step) = job.resumed_from {
             notes.push(format!("The host restarted; resumed from step {step}."));
         }
@@ -1142,7 +1238,7 @@ impl App {
                 Reach::Reachable => ReachView { text: "Reachable from anywhere", tone: Tone::Good },
                 Reach::Connecting => ReachView { text: "Connecting…", tone: Tone::Plain },
                 Reach::Offline => {
-                    ReachView { text: "No internet connection: a friend can't reach this Mac", tone: Tone::Warn }
+                    ReachView { text: "No internet connection: nobody can reach this Mac", tone: Tone::Warn }
                 }
             }),
             has_code: now.has_code,
@@ -1207,6 +1303,11 @@ impl App {
             last,
         }
     }
+}
+
+/// For each that can't take the job.
+fn why_not(candidates: &[Candidate], need: &Need) -> Vec<String> {
+    candidates.iter().filter_map(|c| Some(c.why_not(c.cant(need).filter(|cant| *cant != Cant::ThisMac)?))).collect()
 }
 
 fn setup_view(setup: &Setup) -> SetupView {

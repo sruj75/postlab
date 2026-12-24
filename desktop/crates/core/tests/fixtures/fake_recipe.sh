@@ -6,6 +6,7 @@
 # FAKE_HANG=1 stops after step 2 and waits (to be cancelled). On SIGTERM it takes
 #   FAKE_CANCEL_DELAY seconds (closing the host session), says `cancelled` and exits 143,
 #   like the real recipe; with FAKE_IGNORE_TERM=1 it ignores SIGTERM (only SIGKILL stops it).
+# FAKE_REFUSE="<port>:<code> …" ends with that error before the first step, on those hosts.
 # FAKE_SESSION=1 says which host session it used, for Try it and Finish.
 # With --validate-only: prints `validated`, or with FAKE_VALIDATE_FAIL=1 an invalid_dataset error.
 # Like the real recipe, events also go to <out>/progress.jsonl.
@@ -13,6 +14,7 @@ echo "$@" > "$FAKE_ARGS_FILE"
 for a in "$@"; do
   [ "$prev" = "--key-file" ] && cat "$a" > "$FAKE_ARGS_FILE.recipe-key"
   [ "$prev" = "--out" ] && out="$a"
+  [ "$prev" = "--host" ] && port="${a##*:}"
   [ "$a" = "--validate-only" ] && validate=1
   prev="$a"
 done
@@ -25,6 +27,12 @@ fi
 [ -n "$out" ] && mkdir -p "$out"
 emit() { echo "$1"; [ -n "$out" ] && echo "$1" >> "$out/progress.jsonl"; }
 emit '{"event":"started","job_id":"j_1","steps":3,"examples":118,"host":{"chip":"Apple M2","memory_gb":8.0}}'
+for refusal in $FAKE_REFUSE; do
+  if [ "${refusal%%:*}" = "$port" ]; then
+    echo "$port" >> "$FAKE_ARGS_FILE.refused"
+    emit '{"event":"error","code":"'"${refusal#*:}"'","message":"no"}'; sleep "${FAKE_REFUSE_LINGER:-0}"; exit 1
+  fi
+done
 echo 'this line is not json and must not break the run'
 emit '{"event":"step","step":1,"loss":3.0,"tokens":200,"lr":0.0001,"elapsed_s":0.5}'
 emit '{"event":"step","step":2,"loss":2.0,"tokens":200,"lr":0.0001,"elapsed_s":1.0}'

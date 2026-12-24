@@ -98,8 +98,7 @@ pub fn can_replace(bundle: &Path) -> bool {
 /// Opens the app again once this process is gone. Not as its child: macOS may kill those with it.
 pub fn reopen(bundle: &Path, args: &[&str]) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    let script =
-        r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; app=$2; shift 2; home=$CFFIXED_USER_HOME; exec /usr/bin/open ${home:+--env "CFFIXED_USER_HOME=$home"} "$app" --args "$@""#;
+    let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; app=$2; shift 2; home=$CFFIXED_USER_HOME; exec /usr/bin/open ${home:+--env "CFFIXED_USER_HOME=$home"} "$app" --args "$@""#;
     // (A check build keeps its own home.)
     let mut shell = std::process::Command::new("/bin/sh");
     shell.args(["-c", script, "sh"]).arg(std::process::id().to_string()).arg(bundle).args(args);

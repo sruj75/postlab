@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=POSTLAB_LIST_URL");
     // Only these exist for the page, and each needs its line in capabilities/default.json.
     let commands = &[
         "view",

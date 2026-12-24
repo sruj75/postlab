@@ -71,6 +71,10 @@ pub struct AppView {
     pub broken: Option<String>,
     /// A question asked from the menu bar.
     pub ask: Option<Ask>,
+    /// PostLab finds other Macs by itself. Otherwise each is paired by hand.
+    pub finds_macs: bool,
+    /// Why it can't right now.
+    pub list_problem: Option<&'static str>,
     /// A new version is being put in place, and PostLab restarts in a moment.
     pub updating: bool,
     pub update: Option<UpdateView>,
@@ -115,6 +119,8 @@ pub struct HostView {
     pub advice: Option<String>,
     pub can_take_jobs: bool,
     pub needs_pairing: bool,
+    /// It came by itself, and goes when it stops taking jobs.
+    pub listed: bool,
     pub specs: Option<HostSpecs>,
     pub path: Option<PathView>,
     pub endpoint_id: Option<String>,
@@ -148,7 +154,12 @@ pub struct PathView {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct DraftView {
+    /// Where it would go now.
     pub host_id: Option<String>,
+    /// PostLab picks the Mac; otherwise it was picked by hand.
+    pub any: bool,
+    /// Each Mac that can't take this job, and why.
+    pub why_not: Vec<String>,
     pub base_model: String,
     pub models: Vec<ModelView>,
     pub dataset: Option<DatasetView>,

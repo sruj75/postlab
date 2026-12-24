@@ -10,7 +10,7 @@ import httpx
 import iroh
 import pytest
 
-from postlab.net import endpoint
+from postlab.net import accept, endpoint
 from postlab.net.dial import Dialer
 
 from .conftest import eventually
@@ -201,7 +201,8 @@ def test_a_33rd_stream_is_refused(make_host, upstream):
     endpoint.run(go()).result(30)
 
 
-def test_a_ninth_connection_replaces_the_idlest_but_never_a_busy_one(make_host, upstream):
+def test_one_too_many_replaces_the_idlest_but_never_a_busy_one(make_host, upstream, monkeypatch):
+    monkeypatch.setattr(accept, "MAX_CONNECTIONS", 8)
     host = make_host()
 
     async def go():

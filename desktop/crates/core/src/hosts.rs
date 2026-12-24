@@ -8,12 +8,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::group::ListedMac;
 use crate::helpers::Changed;
 use crate::keyfile;
 use crate::pairing::PairingCode;
 use crate::secrets::{SecretError, Secrets};
 use crate::settings::Settings;
 use crate::sync::LockExt;
+
+/// A Mac that was on the list is remembered this long, in seconds: its name, and its key.
+const FORGOTTEN_AFTER: f64 = 30.0 * 24.0 * 3600.0;
 
 /// `GET /info` (SPEC-engine).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -38,7 +42,7 @@ fn yes() -> bool {
 }
 
 impl HostInfo {
-    fn paused_for_battery(&self) -> bool {
+    pub(crate) fn paused_for_battery(&self) -> bool {
         self.on_battery && self.only_on_power
     }
 }
@@ -195,7 +199,7 @@ impl HostProbe for HttpProbe {
 }
 
 /// A paired host. The key isn't here: it's in the Keychain, under `key_account`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
     /// An upper case UUID, as 0.2 made them: it names the key in the Keychain.
     pub id: String,
@@ -208,9 +212,22 @@ pub struct SavedHost {
     /// What 0.2 saved instead of an endpoint ID, and the only name such a host has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_address: Option<String>,
+    /// It came from the list of Macs, not from a pairing code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
+    /// It's off the list since then (seconds since 1970). It isn't shown, but keeps its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away_since: Option<f64>,
+    /// The PostLab it runs, as the list says; None for one that isn't on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 impl SavedHost {
+    fn new(id: String, endpoint_id: &str) -> Self {
+        Self { id, endpoint_id: Some(endpoint_id.into()), added_at: now(), ..Self::default() }
+    }
+
     fn key_account(&self) -> String {
         format!("rent-host-{}", self.id)
     }
@@ -233,6 +250,8 @@ pub struct Hosts {
 struct State {
     statuses: HashMap<String, HostStatus>,
     connected: bool,
+    /// Keys as the list last said them, by endpoint ID: those in the Keychain already.
+    followed: HashMap<String, String>,
 }
 
 impl Hosts {
@@ -246,8 +265,9 @@ impl Hosts {
         Self { settings, keys, links, probe, changed, state: Mutex::default() }
     }
 
+    /// Without the ones that are off the list.
     pub fn all(&self) -> Vec<SavedHost> {
-        self.settings.get().hosts
+        self.settings.get().hosts.into_iter().filter(|h| h.away_since.is_none()).collect()
     }
 
     pub fn get(&self, id: &str) -> Option<SavedHost> {
@@ -305,13 +325,10 @@ impl Hosts {
         name: Option<&str>,
         replacing: Option<&str>,
     ) -> Result<SavedHost, SecretError> {
-        let mut host = self.with_endpoint_id(&code.endpoint_id).unwrap_or_else(|| SavedHost {
-            id: replacing.map_or_else(keyfile::uuid, str::to_string),
-            endpoint_id: Some(code.endpoint_id.clone()),
-            name: None,
-            added_at: now(),
-            old_address: None,
-        });
+        let known = self.settings.get().hosts.into_iter().find(|h| h.endpoint_id.as_ref() == Some(&code.endpoint_id));
+        let mut host = known
+            .unwrap_or_else(|| SavedHost::new(replacing.map_or_else(keyfile::uuid, str::to_string), &code.endpoint_id));
+        (host.listed, host.away_since) = (false, None); // from now on it stays, whatever the list says
         if let Some(name) = name.and_then(cleaned) {
             host.name = Some(name);
         }
@@ -329,6 +346,56 @@ impl Hosts {
         Ok(host)
     }
 
+    /// Makes the hosts those on the list, plus the ones paired by hand. A Mac that's off the list
+    /// stays while `in_use` says one of our jobs is there.
+    pub fn follow(&self, listed: &[ListedMac], in_use: impl Fn(&str) -> bool) {
+        let before = self.settings.get().hosts;
+        let mut ids = HashMap::new();
+        for ListedMac { code, .. } in listed {
+            let known = before.iter().find(|h| h.endpoint_id.as_ref() == Some(&code.endpoint_id));
+            let host = known.cloned().unwrap_or_else(|| SavedHost::new(keyfile::uuid(), &code.endpoint_id));
+            // The key first, so nobody asks a host without one. A Mac whose key can't be saved is
+            // left as it was.
+            if self.state.locked().followed.get(&code.endpoint_id) != Some(&code.key) {
+                if self.keys.set(&host.key_account(), &code.key).is_err() {
+                    continue;
+                }
+                let mut state = self.state.locked();
+                state.followed.insert(code.endpoint_id.clone(), code.key.clone());
+                state.statuses.insert(host.id.clone(), HostStatus::Checking);
+            }
+            ids.insert(code.endpoint_id.as_str(), host.id);
+        }
+        let update = |hosts: &mut Vec<SavedHost>| {
+            for ListedMac { code, version } in listed {
+                let Some(id) = ids.get(code.endpoint_id.as_str()) else { continue };
+                let known = hosts.iter().position(|h| h.endpoint_id.as_ref() == Some(&code.endpoint_id));
+                let place = known.unwrap_or_else(|| {
+                    hosts.push(SavedHost { listed: true, ..SavedHost::new(id.clone(), &code.endpoint_id) });
+                    hosts.len() - 1
+                });
+                (hosts[place].away_since, hosts[place].version) = (None, Some(version.clone()));
+            }
+            for host in hosts.iter_mut().filter(|h| h.listed && h.away_since.is_none()) {
+                let endpoint_id = host.endpoint_id.as_deref().unwrap_or_default();
+                if !listed.iter().any(|mac| mac.code.endpoint_id == endpoint_id) && !in_use(endpoint_id) {
+                    host.away_since = Some(now());
+                }
+            }
+        };
+        let mut after = before.clone();
+        update(&mut after);
+        if after != before {
+            self.settings.update(|s| update(&mut s.hosts));
+            self.update_links();
+            (self.changed)();
+        }
+        let long_gone = |h: &&SavedHost| h.away_since.is_some_and(|since| now() - since > FORGOTTEN_AFTER);
+        for host in after.iter().filter(long_gone) {
+            self.remove(&host.id);
+        }
+    }
+
     /// An empty name goes back to the chip and memory.
     pub fn rename(&self, id: &str, name: &str) {
         self.settings.update(|s| {
@@ -344,10 +411,14 @@ impl Hosts {
     }
 
     pub fn remove(&self, id: &str) {
-        let Some(host) = self.get(id) else { return };
+        let Some(host) = self.settings.get().hosts.into_iter().find(|h| h.id == id) else { return };
         let _ = self.keys.delete(&host.key_account());
         self.settings.update(|s| s.hosts.retain(|h| h.id != id));
-        self.state.locked().statuses.remove(id);
+        {
+            let mut state = self.state.locked();
+            state.statuses.remove(id);
+            state.followed.remove(host.endpoint_id.as_deref().unwrap_or_default());
+        }
         self.update_links();
         (self.changed)();
     }

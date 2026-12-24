@@ -29,8 +29,8 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 ### N4: The engine over iroh
 `--identity-file`, and the `network` event (endpoint ID, online, relay).
 - [x] The same identity file gives the same endpoint ID after a restart
-- [ ] No internet: the engine still starts, says `online: false`, and recovers when it returns. (Tested with a
-  failing start only; real Wi-Fi off and on is Retest 2 in [two-mac-0.5.md](../docs/two-mac-0.5.md))
+- [x] No internet: the engine still starts, says `online: false`, and recovers when it returns. (2026-12-25, in a macOS
+  15 VM with its internet cut, [vm-findings.md](vm-findings.md); real Wi-Fi is still Retest 2 in [two-mac-0.5.md](../docs/two-mac-0.5.md))
 - [x] Wrong or missing key through the tunnel gives `401`; keys and identities are never logged
 **Verify:** `pytest python/tests/engine python/tests/net`. **Deps:** N3. **Files:** 3. **Size:** S
 
@@ -66,7 +66,7 @@ New `PairingCode`; hosts saved by endpoint ID with a name; jobs remember the end
 Identity in the Keychain, passed as a key file. **Connect a friend** without the network picker.
 - [x] The copied code works after a restart (Checkpoint B) and after changing networks; New key… ends it (both on two
   Macs, 2026-12-24, [two-mac-0.4.md](../docs/two-mac-0.4.md))
-- [ ] (Unit-tested; "No internet connection" not yet seen with real Wi-Fi off: Retest 2) "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
+- [x] (All three seen in a macOS 15 VM, 2026-12-25; real Wi-Fi off: Retest 2) "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
 - [x] `allowLAN`, `Network.swift`, `--bind-lan` and Tailscale detection are deleted
 **Verify:** `swift test`, then by hand. **Deps:** N4, N7. **Files:** 6. **Size:** M
 
@@ -74,8 +74,8 @@ Identity in the Keychain, passed as a key file. **Connect a friend** without the
 The app runs the link helper; status, jobs, Try it and Finish go through it.
 - [x] The link killed mid-job: the app restarts it on the same port and the job carries on
 - [x] Hosts shows Direct or Through a relay (slower); a job shows its download progress
-- [ ] The local network prompt: what it says, and that everything works when it's denied (0.4: no prompt on the host;
-  the renter's answer wasn't noted)
+- [x] The local network prompt: what it says, and that everything works when it's denied (2026-12-24, macOS 15 VM:
+  Don't Allow and Allow both work, [vm-findings.md](vm-findings.md))
 **Verify:** `swift test`, then by hand. **Deps:** N6, N7. **Files:** 6. **Size:** M
 
 ### Checkpoint B: this Mac paired with itself over iroh does the whole flow in the app

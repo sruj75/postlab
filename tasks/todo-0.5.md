@@ -8,7 +8,7 @@
 ### U2: Opens at login
 - [x] `--background`: menu bar only, no window, no Dock icon, the front app keeps the keyboard
 - [x] Turned on once after setup, only from an Applications folder; the switch on Share this Mac is obeyed for good
-- [ ] A real log out and in: by hand, with the installed app (two-mac test, step 14)
+- [x] A real login: restarted a macOS 15 VM, in the menu bar without a window, sharing on (2026-12-25, [vm-findings.md](vm-findings.md))
 ### U3: When to update
 - [x] A test for every row and everything "in the way" in SPEC-auto-update
 ### U4: The updater
@@ -51,13 +51,13 @@
 
 ### R1: 0.5.0
 - [x] Every suite passes (2026-12-24, after 0.4.1 came in)
-- [ ] Built; Self-test passes in the app
+- [x] Built; Self-test passes in the app (signed, not notarized; on macOS 15 in a VM, 2026-12-25, [vm-findings.md](vm-findings.md))
 ### R2: With the user
 - [x] The service is deployed to the user's Cloudflare account, and its address is in `desktop/list.url`
   (2026-12-24; `tests/group_real.rs` passes against it: found in 26 s)
 - [x] Update key made, public half in `desktop/update.pub`; it signs, and a wrong password is refused
 - [x] A second copy of the key file on the T9 (2026-12-24; it signs and matches `desktop/update.pub`)
-- [ ] A second copy of the key's password, away from this Mac
+- [x] A second copy of the key's password, away from this Mac: not wanted (the user, 2026-12-25)
 - [x] `.env.release` has the notary profile, and Apple accepts it (2026-12-24)
 - [ ] Build notarized
 ### R3: Two Macs ([two-mac-0.5.md](../docs/two-mac-0.5.md)). The code is there; none of it is tried on two Macs

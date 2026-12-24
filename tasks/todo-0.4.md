@@ -42,8 +42,9 @@
 - [x] As SPEC-app-window says
 
 ### Checkpoint D: the user sees it running
-- [ ] The whole flow by hand; accessibility check clean; HTML in a dataset or answer shows as text
-  (the last one: yes, tested for answers)
+- [x] The whole flow by hand; accessibility check clean; HTML in a dataset or answer shows as text
+  (2026-12-25. The flow and the HTML: in the VM, `tasks/vm-findings.md`. axe-core on every state in `states.ts`, in
+  Basic and Advanced, at 1120 and 900 px: no problems. Text over the gradients, which it can't judge, is at least 5.2:1)
 
 ## Phase 3: Switch over
 

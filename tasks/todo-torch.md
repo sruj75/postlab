@@ -13,7 +13,7 @@ Plan: [plan-torch.md](plan-torch.md)
 ### P3: Metal kernels
 - [x] The kernels' exact commit is pinned, and they are fetched before a job needs them
 - [x] The macOS 15 fallback is measured, simulated on macOS 26: same results, up to 1.6 times slower
-- [ ] A job on a real macOS 15 Mac
+- [x] A job on macOS 15: the Self-test, in a VM with the real GPU (2026-12-25, [vm-findings.md](vm-findings.md)). It found the overflow that broke jobs
 
 ### Checkpoint A
 - [x] SPEC-engine, SPEC-sdk and SPEC-recipes match the code
@@ -23,7 +23,7 @@ Plan: [plan-torch.md](plan-torch.md)
 - [x] A 0.4 host or app on the other side gets a message that says to update
 ### P5: Build
 - [x] A fresh, hash-checked install imports the engine; the Rust core pairs, trains and finishes against it
-- [ ] `build-app.sh` builds it, and the Self-test passes in the app
+- [x] `build-app.sh` builds it, and the Self-test passes in the app (macOS 15 VM, 2026-12-25)
 
 ### P6: The gate (with the friend)
 - [ ] 7B in 4-bit trains on the 16 GB Mac

@@ -284,7 +284,8 @@ app-rent success criterion 1 with your friend. Results recorded in `docs/v1-resu
     friend's Mac during the two-Mac test (row 1 in `docs/v1-results.md`).
 - [x] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
 - [ ] A 30-second network drop mid-job doesn't fail it, and Finish cleans up the host. (0.4: Finish did, and two 10 s
-  drops were fine. A 35 s one passes on one Mac; two Macs: step 4 in `docs/two-mac-0.5.md`)
+  drops were fine. A 35 s one passes on one Mac, and a 31 s one between this Mac and a VM, 2026-12-25; two real
+  networks: step 4 in `docs/two-mac-0.5.md`)
 **Verify:** the release script's output, plus the manual test results. **Deps:** T20, T23, T1. **Files:** 3. **Size:** M
   - 2026-12-22, two-Mac run 1 (`docs/v1-results.md`): the job ran end to end over the LAN and
     the adapter came back. Open: the network drop, Finish on the host, the unplug check, and
@@ -316,6 +317,7 @@ item as a remote for it, and the pairing code on the page with the switch.
 - [x] A memory limit changed within a second of leaving the page didn't reach the engine
 - [x] Checked, no change needed: Stop job and Share off from the menu ask first with the window closed
 - Later: a job that *failed* (not done) can keep its host busy for 30 minutes with nothing to press;
+  (fixed in 0.5: PostLab closes it by itself, finding 5 in `tasks/vm-findings.md`)
   with several hosts, one that drops out is replaced by the next one in the Train on picker.
 - Done 2026-12-22: 180 Swift and 418 Python tests; 5 of 5 mutations caught.
 

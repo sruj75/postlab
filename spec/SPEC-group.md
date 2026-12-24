@@ -38,22 +38,26 @@ your Mac ═════════════════ the job, over iroh 
 - Pairing still happens underneath: PostLab adds each listed Mac to Hosts by itself, with its key in the
   Keychain, and follows **New key…**. The engine still checks the key on every request.
 - If the list can't be reached, Macs you already know keep working, since iroh doesn't need it.
+- A Mac that leaves the list leaves Hosts, unless one of your jobs is still there. Its name and key are kept for 30
+  days, so it comes back as it was. One paired by hand always stays.
 
 ### Sending the job
 
 **Train on** says "Any free Mac", and which one that is now. When you press Train:
 
-1. PostLab asks the online Macs directly. One can take the job if it's shared, not busy, not paused for
-   battery, runs the same PostLab version, and has room for the model.
+1. PostLab knows from the Macs themselves, asked at most 15 seconds ago, which can take the job: shared, not
+   busy, not paused for battery, the same PostLab version, and room for the model.
 2. Of those it takes the one with the most memory for jobs. Your own Mac is never chosen.
-3. If that Mac refuses before training starts (someone else was quicker, say), the next one is tried.
+3. If that Mac refuses before the first step (someone else was quicker, say), all are asked again and the next one
+   is tried. It stays the same job, with the same page, which says who refused.
 4. If none is left, it says why for each: "Apple M1 Pro, 16 GB: busy with a job". There's no queue.
 
-A job that fails **after** training started isn't moved to another Mac.
+A job that fails **after** the first step isn't moved to another Mac, and neither is one whose Mac was picked by hand.
 
 ### What changes on the pages
 
-- **Hosts** lists the online Macs with their state. **Add host…** moves to Advanced.
+- **Hosts** lists the online Macs with their state. **Add host…** moves to Advanced. **Remove…** is only there for
+  Macs paired by hand: a listed one would come right back.
 - **New fine-tune:** picking a Mac by hand moves to Advanced.
 - **Share this Mac:** **Connect a friend** becomes one line: whether others can reach this Mac. The pairing code
   moves to Advanced, for the SDK.
@@ -77,8 +81,15 @@ A job that fails **after** training started isn't moved to another Mac.
   stores only a hash), so nobody can change or remove another Mac's entry. Known Macs are recognised by it too.
 - Entries up to 1 KB, at most 200 Macs, checked field by field.
 - **Rust core:** `group.rs` (announce, list) and `pick.rs` (which Mac), over the existing `Hosts` and `Links`.
+- **Its address** is built into the app: `desktop/list.url`, written once the service is deployed. A build without
+  one (dev mode, check builds) finds nobody by itself and shows pairing by hand everywhere.
 - **`net/accept.py`:** the limit of 8 connections becomes 32, so the Macs don't push each other out.
-- **New dependency:** TLS for `ureq`. Nothing else.
+- **New dependency:** TLS for `ureq`: `rustls` with `ring` and the system's certificates, as the updater has it.
+- **Known weakness:** the service believes the first Mac that claims an endpoint ID. Someone who knows an ID that was
+  never on the list could claim it, and its owner's Mac then can't be listed. They can't take its place: iroh checks
+  who answers. Checking a signature would close this, before the list is opened to strangers.
+- **Made for a group:** every PostLab keeps a connection to every listed Mac and asks each one every 15 seconds while
+  its window shows them. Fine for a few dozen; to be changed before the list is opened to everyone.
 
 **Cost:** free. Ten Macs shared all day send about 14,400 requests; Cloudflare's free plan allows 100,000 a day.
 
@@ -96,7 +107,7 @@ A job that fails **after** training started isn't moved to another Mac.
 - **Core:** picking (each reason a Mac can't take a job, none left, own Mac, refusal then the next one); a fake list
   with a Mac that vanishes, changes its key, or sends nonsense.
 - **Service:** wrong token, bad fields, too many, expiry, closed to new Macs; run locally.
-- **Together:** two engines and a local service on this Mac: train, turn sharing off, see it go.
+- **Together:** four PostLabs, two real engines, iroh and a local service on this Mac (`tests/group_real.rs`).
 - **By hand:** the user and two friends, on different networks.
 
 ## Success criteria

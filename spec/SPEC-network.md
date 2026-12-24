@@ -35,7 +35,8 @@ keys don't change, and the HTTP API gains only resumable downloads (below).
   **endpoint ID**.
 - `engine_ready` keeps its fields and still comes as soon as loopback accepts. A new event
   `network` (`endpoint_id`, `online`, `relay`) follows, and again on each change.
-- Limits on strangers, who can dial an ID but have no key: 8 connections, 32 streams each. When a ninth
+- Limits on strangers, who can dial an ID but have no key: 32 connections (each PostLab that has this Mac on its
+  list keeps one open, SPEC-group), 32 streams each. When one more
   arrives, the connection idle longest gives way; if all are busy, it's refused. A stream that hasn't sent a
   whole request header in 10 s is closed, and nothing reaches the engine before that.
 
@@ -157,5 +158,5 @@ spec/fixtures/pairing_codes.json      good and bad codes, read by Python and Rus
 
 - **Always:** keep the engine's HTTP on loopback; check the pairing key on every request, however it arrived.
 - **Ask first:** a different relay or lookup provider; publishing IP addresses to the lookup server.
-- **Never:** put the pairing key or identity in arguments, logs or lookup records; accept a request
-  because of who dialed.
+- **Never:** put the pairing key or identity in arguments, logs or lookup records (PostLab's own list has the key
+  since 0.5: SPEC-group); accept a request because of who dialed.

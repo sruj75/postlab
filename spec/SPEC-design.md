@@ -41,10 +41,10 @@ One switch at the top of every page, remembered. Basic is the default.
 
 | Page | Basic | Advanced adds |
 |---|---|---|
-| New fine-tune | Host, model, dataset, length (Quick 50, Standard 100, Thorough 300 steps) | Exact steps, batch size, learning rate, LoRA rank, the same job as SDK code |
+| New fine-tune | Model, dataset, length (Quick 50, Standard 100, Thorough 300 steps), which Mac gets it and why others can't | Picking the Mac, exact steps, batch size, learning rate, LoRA rank, the same job as SDK code |
 | Job | Curve, step, time left, "Learning well" in words, result, Try it, Finish | Tokens/s, checkpoints on the curve, raw loss, settings used, log, session ID |
-| Hosts | Name, available or why not | Chip, memory limit, versions, direct or relay, round-trip time, endpoint ID |
-| Share this Mac | Switch, pairing code, current job, plugged-in only | Memory limit slider, loss, relay, session ID, log |
+| Hosts | Name, available or why not | Chip, memory limit, versions, direct or relay, round-trip time, endpoint ID, Add host |
+| Share this Mac | Switch, who can use it, current job, plugged-in only, open at login | Pairing code, memory limit slider, loss, relay, session ID, log |
 
 - **The switch changes what you see, never what runs.** Values set in Advanced stay in force in Basic,
   which then shows "Custom settings" with a **Reset**.

@@ -50,5 +50,5 @@
 - [x] `build-app.sh` and `release.sh` build the Tauri app; Self-test passes on it; memory measured
 - [x] Updating from 0.2.1 keeps jobs, settings and keys; old hosts say "Pair again"
 ### D14: The gate (with the friend)
-- [ ] [two-mac-0.4.md](../docs/two-mac-0.4.md), from two networks
+- [ ] [two-mac-0.5.md](../docs/two-mac-0.5.md), from two networks: moved to 0.5
 - [x] `app/` is deleted (2026-12-23, at the user's request, before the gate)

@@ -31,8 +31,8 @@ friend, or one of yours.
 - *Fine-tune*: New fine-tune · Jobs (badge while one runs) · Hosts
 - *This Mac*: Share this Mac (badge: On, Training or Paused) · Self-test
 
-**First launch:** "Where do you want to start?" only picks the first page. Then runtime setup, then
-that page. There's no "done" screen; Share this Mac has a Self-test row instead. Macs that chose
+**First launch** (0.5): one page with **Share this Mac**, already on, and one button. Then runtime setup, then
+New fine-tune. There's no "done" screen; Share this Mac has a Self-test row instead. Macs that chose
 a mode before 0.2.0 skip the question: Host opens Share this Mac, Rent opens Hosts.
 
 **Share this Mac**, top to bottom:
@@ -40,8 +40,8 @@ a mode before 0.2.0 skip the question: Host opens Share this Mac, Rent opens Hos
    only) and "couldn't stop the job" show here, not in alerts.
 2. **Current job**, only while there is one: model, step, how long ago the last step was, memory,
    **Stop job…** (asks first). It says what to do if the job looks finished.
-3. **Connect a friend** (0.3): whether a friend can reach this Mac, one line on how they connect,
-   then **Copy pairing code**. There's no network to pick. **New key…** asks first.
+3. **Who can use this Mac** (0.5): anyone who uses PostLab, what a job can't do, and whether others can reach this
+   Mac. **Copy pairing code** and **New key…** (asks first) are in Advanced, for the SDK and for pairing by hand.
 4. **Limits:** memory for jobs, only on power adapter (with the 30%/40% rule when off).
 5. **This Mac:** chip, memory, power, and the last Self-test.
 
@@ -55,8 +55,8 @@ Quit. While training, paused or stopped by an error the item shows that word bes
 
 **Fine-tune side:**
 - New fine-tune keeps what you filled in until PostLab quits, offers **Use sample** for the bundled
-  dataset, says what's missing while Train is off, and lists paired hosts that can't take a job with
-  the reason. **Add host…** works from here.
+  dataset, says what's missing while Train is off, and lists the Macs that can't take the job with the reason.
+  **Train on** is "Any free Mac"; one can be picked in Advanced (0.5, SPEC-group).
 - A done job still holding its host says so in Jobs, in Hosts and in New fine-tune, with a way to it.
   The button is **Finish and free the host…**.
 - **Save adapter…** copies the adapter where you like, so nobody drags it out of PostLab's storage.
@@ -66,7 +66,7 @@ Quit. While training, paused or stopped by an error the item shows that word bes
 
 ## Success criteria
 
-1. Fresh setup to a copied pairing code on one page, without the menu bar: 2 clicks.
+1. Fresh setup to a shared Mac that others find: 1 click (0.5; before, a copied pairing code in 2).
 2. No control needs both the menu bar and the window.
 3. Every state of sharing (off, starting, ready, training, paused, battery low, error) reads in words
    in the window and the menu.

@@ -103,17 +103,20 @@ changes); five checkpoints with optimizer states take 1.0 GB until Finish; the e
 its memory and the model-download connection after the job (expected while the session is
 open; to re-check after Finish).
 
-### Run 2, with 0.2.1
+### Run 2, 2026-12-24, with 0.2.1
+
+Read afterwards from the three jobs' files on the renter's Mac and from the host's 0.4 report; nobody filled this in
+during the run. 0.4 replaced 0.2.1 the same afternoon, so what is open here moves to [two-mac-0.4.md](two-mac-0.4.md).
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Both `.dmg`s, by browser or AirDrop: open with no terminal | | |
-| 2 | Host: from opening Share this Mac to a copied code, nothing unclear | | what was confusing? |
-| 3 | Renter: from Add host to Train, no file path typed | | what was confusing? |
-| 4 | The host's step count matches the renter's | | |
-| 5 | 30 s network drop: the job carries on | | |
-| 6 | Try it: pirate only under Fine-tuned | | the answers |
-| 7 | Finish: the host is "Ready for a job", its sessions folder empty | | |
-| 8 | Unplug: Paused, the job ends with "unplugged" | | |
+| 1 | Both `.dmg`s, by browser or AirDrop: open with no terminal | Not noted | ✅ on the host with 0.4 |
+| 2 | Host: from opening Share this Mac to a copied code, nothing unclear | Not noted | |
+| 3 | Renter: from Add host to Train, no file path typed | Not noted | |
+| 4 | The host's step count matches the renter's | Not noted | |
+| 5 | 30 s network drop: the job carries on | ❌ | `j_20261224-144121_1e87` stopped after step 22 at 14:41 and was cancelled at 14:45; the host reports that 0.2.1 never reconnected. 0.4 does |
+| 6 | Try it: pirate only under Fine-tuned | Partly | The job's own comparison: yes. Try it was opened at 14:51; its answers weren't noted |
+| 7 | Finish: the host is "Ready for a job", its sessions folder empty | Not done | `j_20261224-144914_21af` finished training (100 steps in 110 s, 4.62 → 0.17) but not with Finish: the host's New key deleted its data. ✅ with 0.4 |
+| 8 | Unplug: Paused, the job ends with "unplugged" | ✅ on the renter | `j_20261224-143453_cca4` ended at step 56 with `on_battery`. 0.2.1 has no Paused state, says the host |
 
-Date and anything odd:
+**V1 is closed by 0.4,** where the drop, Finish and the unplug all work.

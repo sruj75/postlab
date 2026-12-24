@@ -60,14 +60,14 @@ open to the network.
 
 | Criterion (SPEC-network) | Result |
 |---|---|
-| 1 Different networks, whole flow | |
-| 2 Host changes network, same code works | |
-| 3 A 30 s drop mid-job | |
-| 4 Same Wi-Fi: at most 10% slower than 0.2.1 | |
-| 5 No PostLab port open to the network | |
+| 1 Different networks, whole flow | **Open.** Trained across networks twice, but no single job did download, Try it and Finish that way |
+| 2 Host changes network, same code works | ✅ the code; ⚠️ slow: about 2 minutes, and the host still said "Reachable from anywhere" with no network |
+| 3 A 30 s drop mid-job | ✅ for two 10 s drops, one ending on another network (training paused 14 s and 21 s). 30 s not run |
+| 4 Same Wi-Fi: at most 10% slower than 0.2.1 | **Open.** No clean run; the hint we have is slower (below) |
+| 5 No PostLab port open to the network | ✅ on the host (`lsof`: none listening). `nc` from the renter not run |
 | 6 No "Tailscale", "LAN" or `--bind-lan` left | ✅ 2026-12-22, `grep` over app, python and scripts |
-| Direct or relay? Local network answer? | |
-| V1's open checks: Finish, unplug, opening the `.dmg` | |
+| Direct or relay? Local network answer? | Direct both times: 74 ms on one Wi-Fi, 103 ms with the host on a hotspot. No prompt on the host; the renter's answer not noted |
+| V1's open checks: Finish, unplug, opening the `.dmg` | Finish ✅, unplug ✅, `.dmg` on the host ✅ (Safari), on the renter not noted |
 
 ### First run, 2026-12-23 (a check build of 0.4 on the renter's Mac)
 
@@ -77,3 +77,35 @@ none of the rows above. Host: a friend's Mac, Apple M1 Pro, 16 GB.
 - Pairing and a Standard job, 100 steps: loss 4.62 → 0.17 in 78 s, no errors, 10 checkpoints.
 - The adapter (65 MB) arrived within 6 s of the last step, and Try it was opened.
 - **Finish** wasn't pressed. Not tried either: a network drop, changing networks, unplugging, a new key.
+
+### Second run, 2026-12-24: the release build on both Macs
+
+Sources: the host's report, its 5-second log and 35 screenshots, and the jobs' own files on the renter's Mac.
+Host: MacBook Pro, M1 Pro, 16 GB, macOS 26.7.3. Its download has the SHA-256 above.
+
+| Step | Result |
+|---|---|
+| 1–3 Share, code, Add host | ✅ Reachable in about 10 s; Available; Direct |
+| 4 Train (job `j_20261224-150042_46eb`, Standard: 100 steps) | ✅ loss 4.62 → 0.17 in 164 s, drops included |
+| 5 Network drop | ✅ twice, about 10 s each: 14.0 s before step 23, 20.6 s before step 36, no error |
+| 6 Download | ✅ 65 MB in at most 15 s (last step 15:03:30, file complete 15:03:45). The app doesn't show it |
+| 7–8 Done, Try it | ✅ the job's own comparison talks pirate only under Fine-tuned. The treasure answer wasn't noted |
+| 9 Finish | ✅ 2.0 GB → 0 on the host at 15:05:49, "Ready for a job" |
+| 10 Host changes network | ⚠️ see criterion 2 |
+| 11 Unplug (job `j_20261224-151055_e2dd`, on different networks) | ✅ ended at step 24, "The host Mac was unplugged."; host Paused, then ready again seconds after plugging in |
+| 12 New key | ✅ "Key not accepted: pair again" |
+
+**Speed, criterion 4.** Not a clean comparison: job 1 changed networks on the way. Its last 20 steps, on one Wi-Fi,
+took 22.0 s; the same steps on 0.2.1 that afternoon took 17.3 s. The first 0.4 run on 2026-12-23 was faster than
+0.2.1 (100 steps in 78 s against 110 s), on networks nobody noted. It needs one run with no drops.
+
+**To fix, found here**
+
+1. The host says "Reachable from anywhere" with no network (57 s without an address). The cause isn't confirmed:
+   the page only repeats what iroh says about its relay connection.
+2. The renter takes a minute or more to see a host leave, and about as long to see it return.
+3. An unplugged job loses its 24 steps, and its page offers only **New fine-tune**, even once the host is back.
+4. For 24 hours, a done 0.2 job says "Its data is still on 192.168.…. Open it to finish.", but 0.4 can't reach it.
+5. After pairing again the host is Available, but Connection and Round trip are missing. Likely: `dial.py` says "none"
+   when one request fails, and says "direct" again only when the path changes.
+6. Smaller: show how long the download took; "Waiting for you to finish" instead of "Busy with a job" after Done.

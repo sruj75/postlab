@@ -1,0 +1,11 @@
+// The list of Macs that take jobs (spec/SPEC-group.md). Deploying it needs the user's yes.
+{
+  "name": "postlab-list",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "LIST", "class_name": "MacList" }] },
+  "exports": { "MacList": { "type": "durable-object", "storage": "sqlite" } },
+  // "closed": Macs it knows carry on, new ones are turned away. Closed on the day the repository goes public.
+  "vars": { "NEW_MACS": "open" },
+  "observability": { "enabled": false }
+}

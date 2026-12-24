@@ -6,8 +6,10 @@ mod quit;
 mod updates;
 
 use postlab_core::app::{App, Config};
+use postlab_core::applog;
 use postlab_core::group::HttpList;
 use postlab_core::login::{self, LoginItem};
+use postlab_core::paths::AppPaths;
 use postlab_core::platform;
 use postlab_core::view::Part;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -45,6 +47,8 @@ fn main() {
             commands::update_now,
         ])
         .setup(move |app| {
+            let how = if background { "in the background" } else { "by hand" };
+            applog::start(&AppPaths::new(&platform::home()), &app.package_info().version.to_string(), how);
             #[cfg(target_os = "macos")]
             if background {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -77,6 +81,7 @@ fn main() {
             RunEvent::Exit => {
                 app.state::<App>().shut_down();
                 app.state::<updates::Updates>().install_on_the_way_out();
+                applog::end();
             }
             _ => {}
         });

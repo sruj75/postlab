@@ -58,6 +58,14 @@ pub fn chip() -> String {
     "This computer".into()
 }
 
+pub fn os_version() -> String {
+    std::env::consts::OS.into()
+}
+
+pub fn crash_reports(home: &Path) -> PathBuf {
+    home.join("crash-reports")
+}
+
 pub fn memory_gb() -> f64 {
     0.0
 }

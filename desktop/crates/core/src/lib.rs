@@ -4,6 +4,7 @@
 
 pub mod action;
 pub mod app;
+pub mod applog;
 pub mod carryover;
 pub mod events;
 pub mod files;

@@ -112,7 +112,7 @@ impl Settings {
             && let Ok(json) = serde_json::to_vec_pretty(&*data)
             && let Err(e) = write_atomic(path, &json)
         {
-            eprintln!("couldn't save {}: {e}", path.display());
+            crate::applog::note(&format!("couldn't save {}: {e}", path.display()));
         }
         result
     }

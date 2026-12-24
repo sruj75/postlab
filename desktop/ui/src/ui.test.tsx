@@ -37,6 +37,13 @@ describe.each(Object.keys(states))("%s", (name) => {
   });
 });
 
+// Screen readers skip the name of an element that has no role of its own.
+test("everything with a name has a role", () => {
+  for (const name of Object.keys(states)) {
+    expect(draw(states[name], true)).not.toMatch(/<(?:pre|div|span|p)\b(?![^>]* role=)[^>]* aria-label/);
+  }
+});
+
 describe("what a model answers", () => {
   const answer = (text: string) => renderToStaticMarkup(<ModelText text={text} />);
 

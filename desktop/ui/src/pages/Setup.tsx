@@ -65,12 +65,12 @@ export function Setup({ setup }: { setup: SetupView }) {
       {problem && (
         <>
           <Problem>
-            {titles[step] ?? "Setup"} failed: {problem}
+            {titles[step] ?? "Setup"} failed: {problem}.
           </Problem>
-          <p className="soft">This is usually the internet connection. PostLab tries again by itself, or press Retry once you're online.</p>
+          <p className="soft">PostLab tries again by itself, or press Retry.</p>
         </>
       )}
-      <pre tabIndex={0} aria-label="Newest output">
+      <pre tabIndex={0} role="region" aria-label="Newest output">
         {lines.join("\n") || (problem ? "(no output)" : "Starting…")}
       </pre>
       {problem && (

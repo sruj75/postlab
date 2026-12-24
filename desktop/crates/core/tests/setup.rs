@@ -170,6 +170,18 @@ fn a_failing_step_shows_itself_and_the_last_50_lines() {
     }
 }
 
+/// What uv 0.14.0 printed on a clean Mac, first without internet and then with a full disk.
+#[test]
+fn no_internet_and_a_full_disk_are_said_in_plain_words() {
+    let offline = "error: Failed to install cpython-3.11.18-macos-aarch64-none\n  cause: error sending request for url (https://github.com/x)\n  cause: operation timed out";
+    let full = "error: Failed to write to the client cache\n  cause: failed to write to file `/x/.tmp`: No space left on device (os error 28)";
+    for (output, words) in [(offline, "internet"), (full, "disk is full")] {
+        let (_, phase) = Fixture::new().run(vec![step("one", format!("echo '{output}'; exit 2"))]);
+        let Phase::Failed { step: 0, message } = phase else { panic!("{phase:?}") };
+        assert!(message.contains(words) && !message.contains("exited"), "{message}");
+    }
+}
+
 #[test]
 fn trying_again_starts_from_the_first_step() {
     let f = Fixture::new();

@@ -302,7 +302,7 @@ impl SelfTest {
         if let Some(run) = ended {
             let saved = save_report(&run, &self.0.app_version, OffsetDateTime::now_utc(), &self.0.reports);
             if let Err(e) = &saved {
-                eprintln!("couldn't save the Self-test's report: {e}");
+                crate::applog::note(&format!("couldn't save the Self-test's report: {e}"));
             }
             let mut state = self.0.state.locked();
             if number == state.number {

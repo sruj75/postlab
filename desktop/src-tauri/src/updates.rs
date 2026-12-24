@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use postlab_core::app::App;
+use postlab_core::applog::note;
 use postlab_core::login::BACKGROUND;
 use postlab_core::platform;
 use postlab_core::update::{InTheWay, Update};
@@ -79,7 +80,7 @@ impl Updates {
             && let Some(package) = self.take()
             && let Err(e) = package.update.install(&package.bytes)
         {
-            eprintln!("couldn't install the update: {e}");
+            note(&format!("couldn't install the update: {e}"));
         }
     }
 
@@ -182,6 +183,7 @@ impl Updates {
         }
         let Some(package) = self.take() else { return false };
         let version = package.update.version.clone();
+        note(&format!("updating to {version}"));
         let args: &[&str] = if visible { &[] } else { &[BACKGROUND] };
         let bundle = self.0.bundle.clone().unwrap_or_default();
         let done = package.update.install(&package.bytes).map_err(|e| e.to_string());
@@ -191,7 +193,7 @@ impl Updates {
                 true
             }
             Err(e) => {
-                eprintln!("couldn't install {version}: {e}");
+                note(&format!("couldn't install {version}: {e}"));
                 let problem = Some(format!("It couldn't be installed ({e}). PostLab tries again within the hour."));
                 core.show_update(Update::Ready { version, problem });
                 core.release();
@@ -205,7 +207,7 @@ impl Updates {
 fn look(app: &AppHandle, timeout: Duration) -> Option<tauri_plugin_updater::Update> {
     let updater = app.updater_builder().timeout(timeout).build().ok()?;
     let found = tauri::async_runtime::block_on(async move { updater.check().await });
-    found.inspect_err(|e| eprintln!("no answer about updates: {e}")).ok()?
+    found.inspect_err(|e| note(&format!("no answer about updates: {e}"))).ok()?
 }
 
 /// The channel closes without a package when it fails.
@@ -214,7 +216,7 @@ fn download(update: tauri_plugin_updater::Update) -> Receiver<Package> {
     tauri::async_runtime::spawn(async move {
         match update.download(|_, _| {}, || {}).await {
             Ok(bytes) => drop(done.send(Package { update, bytes })),
-            Err(e) => eprintln!("couldn't download the update: {e}"),
+            Err(e) => note(&format!("couldn't download the update: {e}")),
         }
     });
     package

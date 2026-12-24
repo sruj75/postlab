@@ -53,7 +53,7 @@ takes about 400 MB and a few minutes (1.5 minutes on the 8 GB dev Mac with a col
    reproducibly, so rebuilding the same source keeps the stamp valid.
 
 If a step fails, the screen shows the step, the last 50 lines of uv output (stdout and stderr
-together), a hint to check the connection, and a **Retry** button. Every attempt is appended to
+together), the cause in plain words when it's the internet or a full disk, and a **Retry** button. Every attempt is appended to
 `~/Library/Logs/PostLab/setup.log`.
 
 **Dev mode:** when `POSTLAB_DEV_PYTHON_PROJECT=<repo>/python` is set, setup is skipped

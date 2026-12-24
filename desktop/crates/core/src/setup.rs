@@ -337,7 +337,10 @@ impl Setup {
             // Quitting stops the step, and a stopped child isn't an error: don't take it for done.
             Ok(()) if self.0.runner.is_closed() => Err("PostLab was quit".into()),
             Ok(()) => Ok(()),
-            Err(ProcessFailure::Exited { code, .. }) => Err(format!("{name} exited with code {code}")),
+            Err(ProcessFailure::Exited { code, .. }) => {
+                Err(in_words(&self.recent_lines())
+                    .map_or_else(|| format!("{name} exited with code {code}"), String::from))
+            }
             Err(ProcessFailure::LaunchFailed(why)) => {
                 Err(format!("could not start {}: {why}", step.command.program.display()))
             }
@@ -354,6 +357,16 @@ impl Setup {
         }
         (self.0.changed)();
     }
+}
+
+/// Why uv failed, when a person can do something about it. All of its output is on the page too.
+fn in_words(output: &[String]) -> Option<&'static str> {
+    let says = |texts: &[&str]| output.iter().any(|line| texts.iter().any(|text| line.contains(text)));
+    if says(&["No space left on device"]) {
+        return Some("this Mac's disk is full. Free at least 2 GB");
+    }
+    let offline = ["error sending request", "error decoding response body", "operation timed out", "dns error"];
+    says(&offline).then_some("there's no internet connection, or it's too slow")
 }
 
 /// Failing to log never stops setup.

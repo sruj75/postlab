@@ -354,6 +354,28 @@ fn an_idle_host_is_online_and_the_key_goes_only_to_info() {
     assert!(asked[1].starts_with("GET /v1/info ") && asked[1].contains(&format!("Bearer {}", code('a').key)));
 }
 
+/// The engine closes a connection that's idle for 5 s, and we ask every 5 s: a question on the last
+/// one's connection met it closing, and a healthy host was "Offline" (seen 2026-12-24).
+#[test]
+fn a_host_that_closes_used_connections_is_online() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            thread::spawn(move || {
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let head: Vec<String> = lines.by_ref().take_while(|l| !l.is_empty()).collect();
+                let file = if head[0].contains("health") { "health.json" } else { "info_idle.json" };
+                let body = std::fs::read_to_string(fixture(file)).unwrap();
+                let _ = write!(stream, "HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                lines.next(); // a second question: gone without an answer
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            });
+        }
+    });
+    assert_eq!(probe(port), idle());
+}
+
 #[test]
 fn a_wrong_key_is_bad_key() {
     let (port, _) = serve(&[HEALTHY, ("/v1/info", 401, "error_unauthorized.json")]);

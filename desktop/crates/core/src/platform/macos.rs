@@ -63,15 +63,28 @@ pub fn show_in_folder(path: &Path) {
 
 /// e.g. "Apple M2".
 pub fn chip() -> String {
+    system_text(c"machdep.cpu.brand_string").unwrap_or_else(|| "Mac".into())
+}
+
+/// e.g. "macOS 15.6 (24G84)".
+pub fn os_version() -> String {
+    let [version, build] = [c"kern.osproductversion", c"kern.osversion"].map(system_text);
+    format!("macOS {} ({})", version.unwrap_or_else(|| "?".into()), build.unwrap_or_else(|| "?".into()))
+}
+
+fn system_text(name: &std::ffi::CStr) -> Option<String> {
     let mut buffer = [0u8; 128];
     let mut size = buffer.len();
     // SAFETY: the buffer outlives the call, and `size` is its length.
-    let result = unsafe {
-        let name = c"machdep.cpu.brand_string".as_ptr();
-        libc::sysctlbyname(name, buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0)
-    };
-    let text = std::ffi::CStr::from_bytes_until_nul(&buffer).ok().filter(|_| result == 0);
-    text.and_then(|t| t.to_str().ok()).filter(|t| !t.is_empty()).unwrap_or("Mac").into()
+    let result =
+        unsafe { libc::sysctlbyname(name.as_ptr(), buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    let text = std::ffi::CStr::from_bytes_until_nul(&buffer).ok().filter(|_| result == 0)?;
+    text.to_str().ok().filter(|text| !text.is_empty()).map(Into::into)
+}
+
+/// Where macOS keeps its reports of apps that crashed.
+pub fn crash_reports(home: &Path) -> PathBuf {
+    home.join("Library/Logs/DiagnosticReports")
 }
 
 pub fn memory_gb() -> f64 {

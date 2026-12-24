@@ -155,13 +155,15 @@ impl Default for HttpProbe {
     }
 }
 
-/// For servers on this Mac only: no proxy, and error answers are answers.
+/// For servers on this Mac only: no proxy, and error answers are answers. A new connection for each
+/// question: the engine closes idle ones after 5 s, just when we'd ask the next.
 pub(crate) fn loopback_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .proxy(None)
         .max_redirects(0)
+        .max_idle_connections(0)
         .build()
         .into()
 }

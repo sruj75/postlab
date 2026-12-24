@@ -1,0 +1,11 @@
+{
+  "data": [{
+    "model_input": {"chunks": [{"tokens": [1, 2, 3, 4], "type": "encoded_text"}]},
+    "loss_fn_inputs": {
+      "target_tokens": {"data": [2, 3, 4, 5], "dtype": "int64", "shape": [4]},
+      "weights": {"data": [0.0, 0.0, 1.0, 1.0], "dtype": "float32", "shape": [4]}
+    }
+  }],
+  "loss_fn": "cross_entropy",
+  "loss_fn_config": null
+}

@@ -1,0 +1,81 @@
+"""Shared fixture: a real engine (tiny model) on a random localhost port, in a thread."""
+
+import contextlib
+import os
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+
+import postlab
+from postlab.engine.app import create_app
+
+from .engine.conftest import tiny_factory
+
+KEY = "sdk-test-key-0123456789"
+
+
+@pytest.fixture(autouse=True)
+def private_home(tmp_path_factory, monkeypatch):
+    """Tests (and engines they spawn) never write to the real ~/Library. HF cache stays shared."""
+    real_hf = os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
+    monkeypatch.setenv("HF_HOME", real_hf)
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
+class EngineServer:
+    """An engine (or any ASGI app) in a thread. ``restart()`` keeps the port and the folder."""
+
+    def __init__(self, sessions_dir=None, app=None, port=0):
+        self.sessions_dir, self.app, self.port = sessions_dir, app, port
+        self.start()
+
+    def start(self):
+        sock = socket.socket()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", self.port))
+        self.port = sock.getsockname()[1]
+        app = self.app or create_app(KEY, tiny_factory(), sessions_dir=self.sessions_dir)
+        self.engine = getattr(app, "state", None) and app.state.engine
+        self.server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        self.thread = threading.Thread(
+            target=self.server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
+        self.thread.start()
+        while not self.server.started:
+            time.sleep(0.01)
+
+    def stop(self):
+        self.server.should_exit = True
+        self.thread.join(5)
+
+    def restart(self):
+        self.stop()
+        self.start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}"
+
+
+@contextlib.contextmanager
+def serve_engine(sessions_dir=None, app=None):
+    """Run an engine until the block exits; a second call on the same folder is a restart."""
+    server = EngineServer(sessions_dir, app)
+    try:
+        yield server.url
+    finally:
+        server.stop()
+
+
+@pytest.fixture
+def engine_url(tmp_path):
+    with serve_engine(tmp_path / "sessions") as url:
+        yield url
+
+
+@pytest.fixture
+def service(engine_url):
+    return postlab.ServiceClient(base_url=engine_url, api_key=KEY)

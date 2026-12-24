@@ -1,0 +1,7 @@
+.venv/
+build/
+dist/
+.env.release
+.build/
+.DS_Store
+__pycache__/

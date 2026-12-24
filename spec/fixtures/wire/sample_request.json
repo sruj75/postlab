@@ -1,0 +1,7 @@
+{
+  "model_path": "postlab://s_3f9a2c/sampler_weights/final",
+  "base_model": null,
+  "prompt": {"chunks": [{"tokens": [151644, 872, 198], "type": "encoded_text"}]},
+  "num_samples": 1,
+  "sampling_params": {"max_tokens": 64, "seed": null, "stop": null, "temperature": 0.0, "top_k": -1, "top_p": 1.0}
+}

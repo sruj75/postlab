@@ -1,0 +1,108 @@
+"""Progress protocol: one JSON object per stdout line, read by the macOS app (SPEC-recipes)."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+
+class _Event(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    def to_line(self) -> str:
+        return self.model_dump_json(exclude_none=True)
+
+
+class HostSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    chip: str
+    memory_gb: float
+
+
+class Validated(_Event):
+    event: Literal["validated"] = "validated"
+    examples: int
+    tokens: int
+    truncated: int
+
+
+class Started(_Event):
+    event: Literal["started"] = "started"
+    job_id: str
+    steps: int
+    examples: int
+    host: HostSummary | None = None  # filled once the engine has /v1/info (T12)
+
+
+class Step(_Event):
+    event: Literal["step"] = "step"
+    step: int
+    loss: float
+    tokens: int
+    lr: float
+    elapsed_s: float
+
+
+class Checkpoint(_Event):
+    event: Literal["checkpoint"] = "checkpoint"
+    step: int
+    path: str
+
+
+class Resumed(_Event):
+    event: Literal["resumed"] = "resumed"
+    from_step: int
+
+
+class Adapter(_Event):
+    event: Literal["adapter"] = "adapter"
+    dir: str
+
+
+class Compare(_Event):
+    event: Literal["compare"] = "compare"
+    prompt: str
+    base: str
+    finetuned: str
+
+
+class Done(_Event):
+    event: Literal["done"] = "done"
+    first_loss: float
+    final_loss: float
+    session_id: str | None = None  # None when run with --close-at-end
+    sampler_path: str | None = None
+
+
+class Cancelled(_Event):
+    """The job was stopped on the renter's side (the app's Cancel, SIGTERM, or Ctrl-C)."""
+
+    event: Literal["cancelled"] = "cancelled"
+    step: int  # the last step reported before stopping
+
+
+class Error(_Event):
+    event: Literal["error"] = "error"
+    code: str
+    message: str
+
+
+AnyEvent = Annotated[
+    Validated
+    | Started
+    | Step
+    | Checkpoint
+    | Resumed
+    | Adapter
+    | Compare
+    | Done
+    | Error
+    | Cancelled,
+    Field(discriminator="event"),
+]
+ProgressEvent: TypeAdapter[AnyEvent] = TypeAdapter(AnyEvent)
+
+
+def parse_line(line: str) -> AnyEvent:
+    return ProgressEvent.validate_json(line)

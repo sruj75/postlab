@@ -1,0 +1,131 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, test } from "vitest";
+import { App } from "./App";
+import type { View } from "./api";
+import { ticks } from "./Curve";
+import { clock, roughly, shortId } from "./format";
+import { ModelText } from "./ModelText";
+import { HTML, states } from "./states";
+
+const draw = (view: View, advanced = false) => renderToStaticMarkup(<App view={{ ...view, app: { ...view.app, advanced } }} />);
+/** The words on the page, as a reader sees them. */
+const words = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .replace(/\s+/g, " ");
+const read = (name: string, advanced = false) => words(draw(states[name], advanced));
+/** The buttons that can be pressed. */
+const buttons = (name: string) =>
+  [...draw(states[name]).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)].filter(([, attributes]) => !/ disabled=""/.test(attributes)).map(([, , inside]) => words(inside).trim());
+
+describe.each(Object.keys(states))("%s", (name) => {
+  test.each([false, true])("is drawn, advanced: %s", (advanced) => {
+    const html = draw(states[name], advanced);
+    expect(words(html)).not.toMatch(/undefined|NaN|\[object|null/);
+    expect(html.match(/<h1/g)).toHaveLength(1);
+  });
+
+  test("shows text from files, hosts and models as text", () => {
+    for (const html of [draw(states[name]), draw(states[name], true)]) {
+      expect(html).not.toMatch(/<img|<script|<a |<iframe/i);
+    }
+  });
+});
+
+describe("what a model answers", () => {
+  const answer = (text: string) => renderToStaticMarkup(<ModelText text={text} />);
+
+  test("bold is drawn bold, without the asterisks", () => {
+    expect(answer("1. **Choose a Cup:** any")).toBe('<p class="answer">1. <strong>Choose a Cup:</strong> any</p>');
+  });
+  test("line breaks stay", () => {
+    expect(answer("To make tea:\n\n1. Boil\n   - water")).toBe('<p class="answer">To make tea:\n\n1. Boil\n   - water</p>');
+  });
+  test("links can't be clicked", () => {
+    expect(answer("See [the map](https://example.com) and <https://example.org>")).toBe('<p class="answer">See the map and https://example.org</p>');
+  });
+  test("HTML shows as it was typed", () => {
+    expect(words(answer(HTML)).trim()).toBe(HTML);
+  });
+  test("lone asterisks and unfinished marks stay", () => {
+    expect(answer("2 * 3 * 4 and **so")).toBe('<p class="answer">2 * 3 * 4 and **so</p>');
+  });
+});
+
+describe("Basic never hides", () => {
+  test("a failure", () => expect(read("job failed")).toContain("The host Mac was unplugged."));
+  test("that the job waits for the host", () => {
+    expect(read("job waiting")).toContain("Once it's plugged in again, this carries on from step 50 by itself.");
+    expect(buttons("job waiting")).toContain("Cancel");
+  });
+  test("a way to stop", () => {
+    expect(buttons("job running")).toContain("Cancel");
+    expect(buttons("share working")).toContain("Stop job…");
+    expect(buttons("self-test running")).toContain("Cancel");
+  });
+  test("that a host is still held", () => {
+    expect(read("job done")).toContain("takes no other job, until you finish");
+    expect(read("jobs")).toContain("Its data is still on Asha's MacBook");
+    expect(buttons("hosts")).toContain("Open job");
+  });
+  test("that settings from Advanced are in use", () => {
+    expect(read("new job, custom")).toContain("mlx-community/Other-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
+    expect(buttons("new job, custom")).toContain("Reset");
+  });
+  test("the memory slider's effect: bigger models are marked", () => {
+    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 6 GB: too big for this host)");
+  });
+});
+
+describe("Advanced adds", () => {
+  test.each([
+    ["job running", "412 tok/s"],
+    ["job running", "Checkpoint at step 25"],
+    ["job done", "s_1a2b3c"],
+    ["new job", "client.create_lora_training_client("],
+    ["hosts", "18 ms"],
+    ["share working", "s_9f8e7d"],
+    ["share on", "Memory for jobs: 75%"],
+  ])("%s: %s", (name, text) => {
+    expect(read(name, true)).toContain(text);
+    expect(read(name)).not.toContain(text);
+  });
+});
+
+describe("what can be pressed", () => {
+  test("Train only when nothing is missing", () => {
+    expect(buttons("new job")).toContain("Train");
+    expect(buttons("new job, bad dataset")).not.toContain("Train");
+  });
+  test("Try it and Finish only while the host has the job", () => {
+    expect(buttons("job done")).toEqual(expect.arrayContaining(["Try it", "Finish and free the host…", "Save adapter…"]));
+    expect(buttons("job can't finish")).not.toContain("Try it");
+    expect(read("job finished")).not.toContain("Finish and free");
+  });
+  test("Copy pairing code only when there is one", () => {
+    expect(buttons("share on")).toContain("Copy pairing code");
+    expect(buttons("share off")).not.toContain("Copy pairing code");
+  });
+  test("Pair again on a host from before", () => expect(buttons("hosts")).toContain("Pair again…"));
+});
+
+test("the curve says in words what it shows", () => {
+  expect(draw(states["job running"])).toMatch(/aria-label="Loss \d\.\d\d at step 1, \d\.\d\d at step 62 of 100"/);
+});
+
+test("the numbers beside the curve are round", () => {
+  expect(ticks(0, 100, 5)).toEqual([0, 20, 40, 60, 80, 100]);
+  expect(ticks(0, 1, 5).filter(Number.isInteger)).toEqual([0, 1]);
+  expect(ticks(3, 3, 4)).toEqual([3]);
+});
+
+test("times and ids", () => {
+  expect([clock(88), clock(3729)]).toEqual(["1:28", "1:02:09"]);
+  expect([roughly(54.4), roughly(130), roughly(9000)]).toEqual(["54 s", "2 min", "2.5 h"]);
+  expect([shortId("7f3a90b1c2d3c91e"), shortId("s_1")]).toEqual(["7f3a…c91e", "s_1"]);
+});

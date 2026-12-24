@@ -1,6 +1,7 @@
 """The job's pass/fail (SPEC-recipes: Success criteria) on the real model, as the Self-test runs it.
 
-Engine and recipe are separate processes on localhost, like in the app. Prints the runtime
+Engine and recipe are separate processes, like in the app: on localhost (the Self-test), and over
+iroh, with the engine found by its ID alone and ``postlab.link`` in between. Prints the runtime
 and the per-step times so they can be recorded in SPEC-recipes.
 """
 
@@ -10,6 +11,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -31,18 +33,45 @@ def python(*args, **kw):
     )
 
 
-def test_fifty_pirate_steps(tmp_path):
+def secret(path):
+    path.write_text(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))
+    path.chmod(0o600)
+    return str(path)
+
+
+def wait_for(proc, name, **fields):
+    for line in proc.stdout:
+        event = json.loads(line)
+        if event["event"] == name and fields.items() <= event.items():
+            return event
+    raise AssertionError(f"no {name}: {proc.stderr.read()[-2000:]}")
+
+
+def drain(proc):
+    threading.Thread(target=lambda: [None for _ in proc.stdout], daemon=True).start()
+
+
+@pytest.mark.parametrize("over", ["localhost", "iroh"])
+def test_fifty_pirate_steps(tmp_path, over):
     key = tmp_path / "key"
-    key.write_text(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
-    key.chmod(0o600)
-    engine = python("postlab.engine", "--key-file", str(key), "--port", "0")
+    secret(key)
+    extra = ["--identity-file", secret(tmp_path / "identity")] if over == "iroh" else []
+    engine = python("postlab.engine", "--key-file", str(key), "--port", "0", *extra)
+    link = None
     try:
-        ready = json.loads(engine.stdout.readline())
-        assert ready["event"] == "engine_ready", ready
+        port = wait_for(engine, "engine_ready")["port"]
+        if over == "iroh":
+            host_id = wait_for(engine, "network", online=True)["endpoint_id"]
+            link = python("postlab.link", stdin=subprocess.PIPE)
+            link.stdin.write(json.dumps({"cmd": "open", "id": host_id}) + "\n")
+            link.stdin.flush()
+            port = wait_for(link, "link_open")["port"]
+            drain(link)
+        drain(engine)
         began = time.monotonic()
         recipe = python(
             "postlab.recipes.sl_basic",
-            "--host", f"http://127.0.0.1:{ready['port']}",
+            "--host", f"http://127.0.0.1:{port}",
             "--key-file", str(key),
             "--data", str(pirate.TRAIN_PATH),
             "--steps", str(STEPS),
@@ -58,8 +87,9 @@ def test_fifty_pirate_steps(tmp_path):
         code = recipe.wait(60)
         runtime = time.monotonic() - began
     finally:
-        engine.terminate()
-        engine.wait(10)
+        for proc in filter(None, (link, engine)):
+            proc.terminate()
+            proc.wait(10)
     assert code == 0, (events[-1:], recipe.stderr.read()[-2000:])
 
     done = events[-1]

@@ -1,5 +1,8 @@
 # Manual test checklist (SPEC-app-shell)
 
+**Everything below was run on the Swift app (0.1 to 0.3), which was deleted on 2026-12-23.** It stays as a
+record of what was checked; its commands and control names are from then. For 0.4: [two-mac-0.4.md](two-mac-0.4.md).
+
 Run on a release build (`scripts/build-app.sh`, no `POSTLAB_DEV_PYTHON_PROJECT`). Record the
 date, Mac and result for each run. "No processes" means `pgrep -fl "postlab|Helpers/uv"` prints
 nothing.

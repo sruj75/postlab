@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- icon.svg drawn larger, for 64 px and under. -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#0a0a0b"/>
+  <rect x="104" y="104" width="816" height="816" rx="182" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="8"/>
+  <g fill="#f5f5f7">
+    <path transform="translate(238 480) scale(0.3528 -0.3528) translate(-76 0)" d="M76 0V686H433Q507 686 556.5 658.5Q606 631 631.5 581.5793991416309Q657 532.1587982832618 657 463.57510729613733Q657 396 630.5 345.5Q604 295 553.0 267.0Q502 239 428 239H225V0ZM225 361H408Q454.6666666666667 361 480.33333333333337 388.0Q506 415 506 463.12422360248445Q506 495.51552795031057 494.8 517.7267080745341Q483.6 539.9378881987577 462.1333333333333 551.9689440993789Q440.6666666666667 564 408 564H225Z"/>
+    <path transform="translate(238 786) scale(0.3528 -0.3528) translate(-76 0)" d="M76 0V686H225V127H571V0Z"/>
+  </g>
+  <g fill="#ffd84d">
+    <path transform="translate(786 238) scale(-0.3528 0.3528) translate(-76 0)" d="M76 0V686H225V127H571V0Z"/>
+    <path transform="translate(786 786) scale(-0.3528 -0.3528) translate(-76 0)" d="M76 0V686H225V127H571V0Z"/>
+  </g>
+</svg>

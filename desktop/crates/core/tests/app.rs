@@ -1,0 +1,456 @@
+//! PostLab put together, driven as the page and the menu bar drive it.
+
+mod common;
+
+use std::collections::HashMap;
+use std::mem::{Discriminant, discriminant};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::*;
+use postlab_core::app::{App, Ask, Config, DraftChange, SetupConfig};
+use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus};
+use postlab_core::jobs::TrainSettings;
+use postlab_core::paths::AppPaths;
+use postlab_core::power::PowerState;
+use postlab_core::process::{Command, ProcessRunner};
+use postlab_core::secrets::{Keychain, MemorySecrets, Secrets};
+use postlab_core::settings::{Page, Settings, SettingsData};
+use postlab_core::setup::{Layout, Stamp, Step};
+use postlab_core::view::*;
+use postlab_core::window::Screen;
+
+struct FakeProbe(Mutex<HostInfo>);
+
+impl HostProbe for FakeProbe {
+    fn status(&self, _host: &HostConnection) -> HostStatus {
+        HostStatus::Online(self.0.lock().unwrap().clone())
+    }
+}
+
+/// The app, and the page as the parts it was sent left it.
+struct Window {
+    app: App,
+    seen: Arc<Mutex<HashMap<Discriminant<Part>, Part>>>,
+    /// Every part it was ever sent, as JSON.
+    all: Arc<Mutex<String>>,
+    runner: ProcessRunner,
+    probe: Arc<FakeProbe>,
+    keys: Arc<MemorySecrets>,
+    client: Arc<FakeEngine>,
+    dir: TempDir,
+}
+
+/// One part of the page as it is now.
+macro_rules! shown {
+    ($page:expr, $part:ident) => {
+        $page
+            .seen
+            .lock()
+            .unwrap()
+            .values()
+            .find_map(|part| if let Part::$part(view) = part { Some(view.clone()) } else { None })
+            .expect("the page was sent everything")
+    };
+}
+
+impl Window {
+    fn new(env: &[(&str, &str)]) -> Self {
+        Self::with(env, SetupConfig::NotNeeded)
+    }
+
+    fn with(env: &[(&str, &str)], setup: SetupConfig) -> Self {
+        let dir = TempDir::new();
+        let helpers = fake_helpers(&dir, env);
+        let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
+        let probe = Arc::new(FakeProbe(Mutex::new(host_info("info_idle.json"))));
+        let sample = dir.join("pirate_toy.jsonl");
+        std::fs::write(&sample, "{}").unwrap();
+        let config = Config {
+            helpers,
+            paths: AppPaths::new(&dir.join("home")),
+            settings: Settings::in_memory(SettingsData::default()),
+            keys: Arc::<MemorySecrets>::clone(&keys),
+            setup,
+            sample,
+            version: "0.4.0".into(),
+            probe: probe.clone(),
+            engine: client.clone(),
+            power: FakePower::new(PowerState::Ac, Some(80)),
+            sleep: Arc::<FakeSleep>::default(),
+            chip: "Apple M2".into(),
+            memory_gb: 8.0,
+        };
+        let seen = Arc::<Mutex<HashMap<_, _>>>::default();
+        let all = Arc::<Mutex<String>>::default();
+        let (page, log) = (seen.clone(), all.clone());
+        let app = App::new(config, move |part| {
+            log.lock().unwrap().push_str(&serde_json::to_string(&part).unwrap());
+            page.lock().unwrap().insert(discriminant(&part), part);
+        });
+        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
+        Self { app, seen, all, runner, probe, keys, client, dir }
+    }
+
+    /// Started, and paired with a host that can take a job.
+    fn paired(env: &[(&str, &str)]) -> Self {
+        let page = Self::new(env);
+        page.app.begin(Page::Hosts);
+        page.app.add_host(&code('a').text(), "Studio", None).unwrap();
+        wait_until("the host is available", || shown!(page, Hosts).iter().any(|host| host.can_take_jobs));
+        page
+    }
+
+    /// And its job is done.
+    fn done(env: &[(&str, &str)]) -> (Self, String) {
+        let page = Self::paired(&[env, &[("FAKE_SESSION", "1")]].concat());
+        page.app.show_page(Page::NewJob);
+        page.app.use_sample();
+        wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+        page.app.train();
+        wait_until("the job is done", || page.job().is_some_and(|job| job.done));
+        let id = page.job().unwrap().id;
+        (page, id)
+    }
+
+    fn job(&self) -> Option<JobView> {
+        shown!(self, Job).map(|job| *job)
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.app.shut_down();
+    }
+}
+
+// First launch
+
+#[test]
+fn the_first_question_then_the_page_it_picked() {
+    let page = Window::new(&[]);
+    assert_eq!(shown!(page, App).screen, Screen::Welcome);
+    page.app.begin(Page::Share);
+    wait_until("it's home", || shown!(page, App).screen == Screen::Home);
+    assert_eq!(shown!(page, App).page, Page::Share);
+    page.app.set_advanced(true);
+    wait_until("it's advanced", || shown!(page, App).advanced);
+}
+
+#[test]
+fn setup_shows_its_failure_and_can_be_tried_again() {
+    let dir = TempDir::new();
+    let online = dir.join("online");
+    let script = format!("echo asking; test -e '{}' || {{ echo no network; exit 2; }}", online.display());
+    let command = Command { merge_stderr: true, ..sh(&script) };
+    let setup = SetupConfig::Needed {
+        layout: Layout { root: dir.join("runtime") },
+        expected: Stamp { app_version: "0.4.0".into(), wheel_sha256: "abc".into() },
+        steps: vec![Step { title: "Install Python 3.11".into(), command, prepare: None }],
+    };
+    let page = Window::with(&[], setup);
+    page.app.set_sharing(true, false); // nothing to share with yet
+    page.app.begin(Page::Hosts);
+    assert!(page.app.add_host(&code('a').text(), "", None).is_ok());
+    wait_until("setup failed", || shown!(page, App).setup.is_some_and(|s| s.problem.is_some()));
+    let view = shown!(page, App);
+    let setup = view.setup.unwrap();
+    assert_eq!((view.screen, setup.step), (Screen::Setup, 0));
+    assert_eq!(setup.problem.as_deref(), Some("sh exited with code 2"));
+    assert_eq!(setup.lines, ["asking", "no network"]);
+    assert!(page.runner.pids().is_empty()); // no engine, no link: there's no Python to run them
+    std::fs::write(online, "").unwrap();
+    page.app.start_setup();
+    // The interpreter isn't really there, but the steps all ran.
+    wait_until("it's home, and linked", || {
+        shown!(page, App).screen == Screen::Home && shown!(page, Hosts)[0].can_take_jobs
+    });
+}
+
+#[test]
+fn an_incomplete_copy_says_so() {
+    let page = Window::with(&[], SetupConfig::Impossible("it's missing its Python files".into()));
+    page.app.begin(Page::Hosts);
+    wait_until("it said so", || shown!(page, App).screen == Screen::Setup);
+    assert_eq!(shown!(page, App).broken.as_deref(), Some("it's missing its Python files"));
+}
+
+#[test]
+fn the_real_parts_come_from_the_app_and_its_home() {
+    let dir = TempDir::new();
+    let bundle_id = format!("com.srujan.postlab.test-{}", postlab_core::keyfile::uuid());
+    let uv = dir.join("Helpers/uv");
+    let real = |env: &[(&str, String)]| {
+        let env = env.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        Config::real(&dir.0, env, &dir.join("Resources"), uv.clone(), &bundle_id, "0.4.0")
+    };
+    let config = real(&[]);
+    assert!(matches!(config.setup, SetupConfig::Impossible(_))); // nothing's in this "app"
+    // The Keychain service is the bundle ID, so a check build never sees the installed one's keys.
+    config.keys.set("host-key", "k").unwrap();
+    let same = Keychain::new(&bundle_id);
+    assert_eq!(same.get("host-key").unwrap().as_deref(), Some("k"));
+    same.delete("host-key").unwrap();
+    // Python's home is the app's too, whatever the environment says.
+    let dev = real(&[("POSTLAB_DEV_PYTHON_PROJECT", "/repo/python".into()), ("HOME", "/Users/me".into())]);
+    assert!(matches!(dev.setup, SetupConfig::NotNeeded));
+    assert_eq!(dev.sample, PathBuf::from("/repo/python/src/postlab/recipes/data/pirate_toy.jsonl"));
+    let command = (dev.helpers.command)("postlab.engine", vec![]);
+    assert_eq!(command.env["HOME"], dir.0.display().to_string());
+    assert!(command.stderr_log.unwrap().starts_with(dir.join("Library/Logs/PostLab")));
+}
+
+// Fine-tuning
+
+#[test]
+fn a_code_that_isnt_one_says_what_is_wrong() {
+    let page = Window::new(&[]);
+    assert!(page.app.add_host("hello", "", None).unwrap_err().contains("isn't a PostLab pairing code"));
+    assert!(shown!(page, Hosts).is_empty());
+}
+
+#[test]
+fn from_a_paired_host_to_a_done_job() {
+    let page = Window::paired(&[("FAKE_SESSION", "1")]);
+    let host = shown!(page, Hosts)[0].clone();
+    assert_eq!((host.name.as_str(), host.status, host.tone), ("Studio", "Available", Tone::Good));
+    assert_eq!(host.path, Some(PathView { relay: false, rtt_ms: Some(3.0) }));
+    // SPEC-design: 4 clicks or fewer. New fine-tune, Use sample, Train.
+    page.app.show_page(Page::NewJob);
+    wait_until("it asks for a dataset", || shown!(page, Draft).missing == Some("Choose a dataset."));
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    let draft = shown!(page, Draft);
+    assert_eq!(draft.host_id.as_ref(), Some(&host.id)); // picked by itself
+    let dataset = draft.dataset.unwrap();
+    assert!(dataset.ok && dataset.name == "Pirate sample");
+    assert_eq!(dataset.result.as_deref(), Some("120 examples · 31k tokens · 2 truncated"));
+    page.app.train();
+    wait_until("the job is open and done", || page.job().is_some_and(|job| job.done));
+    assert_eq!(shown!(page, App).page, Page::Jobs);
+    let job = page.job().unwrap();
+    assert_eq!((job.model.as_str(), job.dataset.as_str()), ("Qwen 2.5 · 0.5B", "Pirate sample"));
+    assert_eq!((job.status, job.progress.as_str()), ("Done", "Step 3 of 3"));
+    assert_eq!(job.points, [(1, 3.0), (2, 2.0), (3, 1.0)]);
+    assert_eq!((job.first_loss, job.loss, job.trend), (Some(3.0), Some(1.0), "Too early to tell"));
+    assert_eq!(job.settings.rank, Some(32));
+    assert_eq!(job.answers.len(), 5);
+    assert!(job.has_adapter);
+    let result = job.result.unwrap();
+    assert!(result.reachable && result.text.starts_with("Studio keeps this job's data"));
+    wait_until("the list has it", || shown!(page, Jobs).first().is_some_and(|row| row.unfinished));
+    // Jobs goes to the list when nothing runs.
+    page.app.show_page(Page::Jobs);
+    wait_until("the list shows", || page.job().is_none());
+}
+
+/// Two Macs, 2026-12-24: after New key the renter said "Available" for up to 15 more seconds.
+#[test]
+fn a_host_is_asked_again_as_soon_as_its_connection_drops() {
+    let page = Window::paired(&[("FAKE_LINK_DROP", "1")]);
+    let start = Instant::now();
+    page.probe.0.lock().unwrap().busy = true;
+    wait_until("the page knows", || shown!(page, Hosts)[0].status == "Busy with a job");
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
+    let page = Window::paired(&[("FAKE_VALIDATE_FAIL", "1")]);
+    let change = |settings| page.app.change_draft(DraftChange { settings: Some(settings), ..Default::default() });
+    let usual = TrainSettings::default();
+    change(TrainSettings { steps: 300, ..usual });
+    wait_until("300 steps", || shown!(page, Draft).settings.steps == 300);
+    assert!(!shown!(page, Draft).custom); // Basic has that one
+    change(TrainSettings { steps: 0, batch_size: 1000, learning_rate: f64::NAN, rank: 8 });
+    wait_until("it's custom", || shown!(page, Draft).custom);
+    assert_eq!(shown!(page, Draft).settings, TrainSettings { steps: 1, batch_size: 64, rank: 8, ..usual });
+    page.app.use_dataset("/data/mine.jsonl".into());
+    wait_until("the problem shows", || shown!(page, Draft).missing == Some("The dataset has a problem."));
+    let dataset = shown!(page, Draft).dataset.unwrap();
+    assert_eq!((dataset.name.as_str(), dataset.ok), ("mine.jsonl", false));
+    assert_eq!(dataset.result.as_deref(), Some("line 3: not valid JSON"));
+    // A model too big for the host is offered, but marked.
+    page.probe.0.lock().unwrap().max_model_gb = 1.0;
+    page.app.show_page(Page::Hosts);
+    wait_until("only the small one fits", || {
+        shown!(page, Draft).models.iter().map(|m| m.fits).collect::<Vec<_>>() == [true, false, false]
+    });
+}
+
+#[test]
+fn trying_a_job_and_finishing_it() {
+    let (page, id) = Window::done(&[]);
+    page.app.open_chat(&id).unwrap();
+    page.app.ask_both("  ");
+    page.app.ask_both("Where be the treasure?");
+    wait_until("both answered", || {
+        shown!(page, Chat)
+            .is_some_and(|chat| chat.exchanges.len() == 1 && chat.exchanges[0].base.is_some() && chat.running)
+    });
+    page.probe.0.lock().unwrap().busy = true;
+    page.app.show_page(Page::Hosts); // leaving the job closes the chat
+    wait_until("Hosts says which job holds it", || shown!(page, Hosts)[0].held_by.as_ref() == Some(&id));
+    assert_eq!(shown!(page, Hosts)[0].status, "Waiting for you to finish");
+    wait_until("the chat is gone", || shown!(page, Chat).is_none()); // sent after Hosts
+    page.app.open_job(Some(id.clone()));
+    page.app.finish_job(&id);
+    wait_until("it's finished", || page.job().and_then(|job| job.result).is_some_and(|r| r.finished && !r.finishing));
+    assert!(page.job().unwrap().result.unwrap().text.starts_with("Studio is free"));
+    assert!(!shown!(page, Jobs)[0].unfinished);
+    let copy = page.dir.join("copy");
+    page.app.save_adapter(&id, &copy).unwrap();
+    assert!(copy.join("adapters.safetensors").is_file());
+    assert!(page.app.job_folder(&id).unwrap().ends_with("adapter"));
+    assert!(page.app.job_folder("../..").is_none());
+}
+
+#[test]
+fn finishing_needs_the_host() {
+    let (page, id) = Window::done(&[]);
+    let host = shown!(page, Hosts)[0].id.clone();
+    page.app.remove_host(&host);
+    wait_until("it says to pair again", || {
+        page.job().and_then(|job| job.result).is_some_and(|r| !r.reachable && r.text.contains("pair with Studio again"))
+    });
+    assert!(page.app.open_chat(&id).is_err());
+    page.app.finish_job(&id);
+    wait_until("it says why not", || {
+        page.job().and_then(|job| job.result?.problem).is_some_and(|p| p.contains("can't be reached"))
+    });
+}
+
+#[test]
+fn a_cancelled_job_says_so_and_can_be_deleted() {
+    let page = Window::paired(&[("FAKE_HANG", "1")]);
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    wait_until("it trains", || page.job().is_some_and(|job| job.step == 2));
+    assert!(shown!(page, App).job_running && page.app.quit_warning().is_some());
+    page.app.show_page(Page::NewJob);
+    wait_until("one at a time", || shown!(page, Draft).missing == Some("Your other fine-tune is still running."));
+    page.app.show_page(Page::Jobs); // opens the running one
+    wait_until("it's open again", || page.job().is_some_and(|job| job.running));
+    page.app.cancel_job();
+    wait_until("it's cancelled", || page.job().is_some_and(|job| job.status == "Cancelled"));
+    let id = page.job().unwrap().id;
+    page.app.open_job(None);
+    // It's "Cancelled" as soon as the recipe says so; the list waits for the process to be gone.
+    wait_until("it can be deleted", || shown!(page, Jobs)[0].status == "Cancelled");
+    page.app.delete_job(&id).unwrap();
+    wait_until("it's gone", || shown!(page, Jobs).is_empty());
+    assert_eq!(page.app.quit_warning(), None);
+}
+
+/// What the page sends is JSON, and only these actions exist.
+#[test]
+fn the_page_asks_in_json() {
+    let page = Window::new(&[]);
+    let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
+    act(r#"{"do":"begin","page":"hosts"}"#).unwrap().unwrap();
+    act(r#"{"do":"changeDraft","change":{"baseModel":" me/tiny "}}"#).unwrap().unwrap();
+    wait_until("the model changed", || shown!(page, Draft).base_model == "me/tiny");
+    let bad_code = act(r#"{"do":"addHost","code":"x","name":"","replacing":null}"#).unwrap();
+    assert!(bad_code.unwrap_err().starts_with("That isn't"));
+    let code = code('a').text();
+    act(&format!(r#"{{"do":"addHost","code":"{code}","name":"","replacing":null}}"#)).unwrap().unwrap();
+    wait_until("it's named after its chip", || shown!(page, Hosts).iter().any(|host| host.name == "Apple M2, 8 GB"));
+    for json in
+        [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"changeDraft","change":{"dataset":"/etc/passwd"}}"#]
+    {
+        assert!(act(json).is_err(), "{json}");
+    }
+}
+
+// Sharing
+
+#[test]
+fn stopping_during_a_friends_job_asks_first() {
+    let page = Window::new(&[("FAKE_ENGINE_JOB", "1")]);
+    page.app.begin(Page::Hosts);
+    wait_until("it's home", || shown!(page, App).screen == Screen::Home);
+    page.app.set_sharing(true, false);
+    wait_until("a job runs", || shown!(page, Share).job.is_some_and(|job| job.step == 2));
+    let share = shown!(page, Share);
+    assert_eq!((share.title, share.job.unwrap().model.as_str()), ("Working on a friend's job", "Qwen 2.5 · 0.5B"));
+    assert_eq!((share.memory_cap_gb, share.battery_percent), (6.0, Some(80)));
+    assert!(share.lid_notice);
+    page.app.set_sharing(false, false); // from the menu bar, on any page
+    wait_until("it asks", || shown!(page, App).ask == Some(Ask::StopSharing));
+    assert!(shown!(page, App).page == Page::Share && shown!(page, Share).on);
+    page.app.stop_friends_job();
+    wait_until("the engine was told", || !page.client.reasons().is_empty());
+    page.app.set_sharing(false, true);
+    wait_until("it's off", || !shown!(page, Share).on && shown!(page, App).ask.is_none());
+}
+
+/// SPEC-desktop: a key is never sent to the page.
+#[test]
+fn the_menu_bar_says_whats_going_on() {
+    let page = Window::paired(&[("FAKE_HANG", "1"), ("FAKE_ENGINE_JOB", "1")]);
+    let menu = shown!(page, Menu);
+    assert_eq!((menu.state.as_str(), menu.own_job, menu.beside_icon), ("Not sharing", None, None));
+    assert!(menu.can_share && !menu.sharing && !menu.has_code && !menu.friends_job);
+
+    page.app.use_sample();
+    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
+    page.app.train();
+    wait_until("the menu shows the job", || {
+        shown!(page, Menu).own_job.is_some_and(|job| job.starts_with("Your fine-tune: step "))
+    });
+
+    assert!(page.app.set_sharing(true, false));
+    wait_until("the menu shows the friend's job", || shown!(page, Menu).friends_job);
+    let menu = shown!(page, Menu);
+    assert!(menu.state.starts_with("Working on a friend's job: step ") && menu.sharing && menu.has_code);
+    assert_eq!(menu.beside_icon, Some("Training"));
+    assert!(!page.app.set_sharing(false, false), "it asks first");
+}
+
+#[test]
+fn no_key_ever_reaches_the_page() {
+    let (page, id) = Window::done(&[]);
+    page.app.open_chat(&id).unwrap();
+    page.app.set_sharing(true, false);
+    wait_until("there's a code", || shown!(page, Share).has_code);
+    let code_text = page.app.pairing_code().unwrap();
+    page.app.start_self_test(5);
+    wait_until("the Self-test is over", || shown!(page, SelfTest).passed == Some(true));
+    page.app.shut_down();
+    let secret = |account: &str| page.keys.get(account).unwrap().unwrap();
+    let all = page.all.lock().unwrap();
+    assert!(all.contains("Studio") && all.contains(&code('a').endpoint_id)); // it did see the rest
+    for secret in [&secret("host-key"), &secret("host-identity"), &code('a').key, &code_text] {
+        assert!(!all.contains(secret.as_str()));
+    }
+    assert!(!all.contains("postlab://pair"));
+}
+
+#[test]
+fn the_self_test_is_shown_with_its_checks() {
+    let page = Window::new(&[]);
+    page.app.begin(Page::SelfTest);
+    page.app.start_self_test(5);
+    wait_until("it passed", || shown!(page, SelfTest).last.is_some());
+    let test = shown!(page, SelfTest);
+    assert_eq!((test.status.as_str(), test.passed, test.running), ("Self-test passed", Some(true), false));
+    assert!(test.checks.len() == 3 && test.last.unwrap().passed && test.report.is_some());
+    assert!(test.answers.iter().all(|a| a.finetuned_pirate && !a.base_pirate));
+}
+
+/// Changes are sent together, and nothing is sent when nothing changed.
+#[test]
+fn only_what_changed_is_sent() {
+    let page = Window::new(&[]);
+    std::thread::sleep(Duration::from_millis(100));
+    page.all.lock().unwrap().clear();
+    page.app.set_advanced(true);
+    page.app.set_advanced(true);
+    wait_until("it was sent", || !page.all.lock().unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(100));
+    let sent = page.all.lock().unwrap().clone();
+    assert_eq!(sent.matches(r#""part":"#).count(), 1, "{sent}");
+    assert!(sent.contains(r#""part":"app""#));
+}

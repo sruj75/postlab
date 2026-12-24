@@ -38,6 +38,10 @@ from postlab.recipes import pirate
 DEFAULT_MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 ROLES = {"system", "user", "assistant"}
 MAX_AUTO_RESUMES = 3
+# A host paused for its battery: ask every few seconds, for as long as it keeps the job's files.
+WAIT_POLL_S = 5.0
+WAIT_LIMIT_S = 24 * 3600.0
+_PAUSED = frozenset({"on_battery", "low_battery"})
 COMPARE_MAX_TOKENS = 64
 
 
@@ -337,6 +341,7 @@ class _Job:
         self.session_id: str | None = None  # the open host session, closed on cancel
         self.cancel = _CancelOnSigterm()
         self.last_step = 0
+        self.resumes = 0
 
     # --- sessions ---
 
@@ -356,11 +361,51 @@ class _Job:
 
     def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:
         """The host forgot the session: continue from the last checkpoint in a new one."""
-        self.stale_sessions.append(lost.session_id)
+        if lost.session_id not in self.stale_sessions:
+            self.stale_sessions.append(lost.session_id)
         tc = self._open()
         self.out(progress.Resumed(from_step=self.state.checkpoint_step).to_line())
-        self.say(f"host lost the session; resumed from step {self.state.checkpoint_step}")
+        self.say(f"back on the host; resumed from step {self.state.checkpoint_step}")
         return tc
+
+    def _carry_on(self, tc: postlab.TrainingClient, e: postlab.APIError) -> postlab.TrainingClient:
+        """A new session at the last checkpoint, if that's what ``e`` calls for."""
+        if e.code in _PAUSED:
+            return self._wait(tc, e)
+        if e.code != "session_not_found" or self.resumes >= MAX_AUTO_RESUMES:
+            raise e
+        self.resumes += 1
+        try:
+            return self._reopen(tc)
+        except postlab.APIError as refused:
+            if refused.code not in _PAUSED:
+                raise
+            return self._wait(tc, refused)
+
+    def _wait(self, tc: postlab.TrainingClient, why: postlab.APIError) -> postlab.TrainingClient:
+        """The host was unplugged: carry on when it takes jobs again. It may well be carried
+        around until then, so not reaching it, or finding it busy, is no reason to give up."""
+        self.out(progress.Waiting(reason=why.code).to_line())
+        self.say(f"waiting for the host: {why.message}")
+        until, refused = time.monotonic() + WAIT_LIMIT_S, 0
+        while time.monotonic() < until:
+            time.sleep(WAIT_POLL_S)
+            ready = False
+            try:
+                info = self.service.get_server_capabilities()
+                ready = not (
+                    info.busy or info.battery_low or (info.on_battery and info.only_on_power)
+                )
+                if ready:
+                    return self._reopen(tc)
+            except postlab.APIError as e:
+                if e.code not in _PAUSED | {"busy", "unavailable"}:
+                    raise
+                # Ready, yet it says no: a host on 0.4.0 never takes a paused job back.
+                refused += ready and e.code in _PAUSED
+                if refused >= 3:
+                    raise
+        raise why
 
     def _forget_stale_sessions(self) -> None:
         """Once a newer checkpoint exists, older sessions' files on the host aren't needed."""
@@ -381,10 +426,6 @@ class _Job:
         self.out(progress.Cancelled(step=self.last_step).to_line())
         self.say(f"cancelled at step {self.last_step}; the host session was closed")
         return 128 + signal.SIGTERM
-
-    @staticmethod
-    def _lost(e: postlab.APIError) -> bool:
-        return e.code == "session_not_found"
 
     # --- the job ---
 
@@ -410,7 +451,6 @@ class _Job:
         began = time.monotonic()
         step = self.state.checkpoint_step
         batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
-        resumes = 0
         while step < a.steps:
             batch = [self.data[i] for i in next(batches)]
             try:
@@ -420,27 +460,24 @@ class _Job:
                 else:
                     self._report(step + 1, loss, batch, began)
             except postlab.APIError as e:
-                if not self._lost(e) or resumes >= MAX_AUTO_RESUMES:
-                    raise
-                resumes += 1
-                tc = self._reopen(tc)
+                tc = self._carry_on(tc, e)
                 step = self.state.checkpoint_step
                 batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
                 continue
             step += 1
 
-        try:
-            sampler = tc.save_weights_and_get_sampling_client("final")
-        except postlab.APIError as e:
-            if not self._lost(e):
-                raise
-            tc = self._reopen(tc)  # the last checkpoint is the final step
-            sampler = tc.save_weights_and_get_sampling_client("final")
-            self._forget_stale_sessions()
-        adapter_dir = self.folder / "adapter"
-        weights.download(sampler.model_path, str(adapter_dir), service_client=self.service)
-        self.out(progress.Adapter(dir=str(adapter_dir)).to_line())
-        self._compare(sampler)
+        adapter_dir, prompts = None, list(self.prompts)
+        while True:
+            try:
+                sampler = tc.save_weights_and_get_sampling_client("final")
+                self._forget_stale_sessions()
+                adapter_dir = adapter_dir or self._download(sampler)
+                while prompts:
+                    self._compare(sampler, prompts[0])
+                    prompts.pop(0)
+                break
+            except postlab.APIError as e:
+                tc = self._carry_on(tc, e)  # the last checkpoint is the final step
 
         first, final = self.state.first_loss or 0.0, self.state.last_loss or 0.0
         if a.close_at_end:
@@ -456,6 +493,24 @@ class _Job:
             self.out(done.to_line())
         self.say(f"done: loss {first:.4f} -> {final:.4f}")
         return 0
+
+    def _download(self, sampler: postlab.SamplingClient) -> Path:
+        folder = self.folder / "adapter"
+        size, began, last = 0, time.monotonic(), time.monotonic()
+
+        def report(done: int, total: int) -> None:
+            nonlocal size, last
+            size = total
+            if done == total or time.monotonic() - last >= 1.0:
+                last = time.monotonic()
+                self.out(progress.Download(done_bytes=done, total_bytes=total).to_line())
+
+        weights.download(
+            sampler.model_path, str(folder), service_client=self.service, on_progress=report
+        )
+        took = round(time.monotonic() - began, 1)
+        self.out(progress.Adapter(dir=str(folder), bytes=size, seconds=took).to_line())
+        return folder
 
     def _train(self, tc: postlab.TrainingClient, batch: list[types.Datum]) -> float:
         fwd = tc.forward_backward(batch, "cross_entropy")
@@ -487,19 +542,18 @@ class _Job:
         self.out(progress.Checkpoint(step=step, path=path).to_line())
         self._forget_stale_sessions()
 
-    def _compare(self, sampler: postlab.SamplingClient) -> None:
+    def _compare(self, sampler: postlab.SamplingClient, prompt: str) -> None:
         base = self.service.create_sampling_client(base_model=self.args.base_model)
         params = types.SamplingParams(max_tokens=COMPARE_MAX_TOKENS, temperature=0.0)
-        for prompt in self.prompts:
-            ids = _render(self.tok, [{"role": "user", "content": prompt}], True)
-            model_input = types.ModelInput.from_ints(ids)
-            b = base.sample(model_input, 1, params)
-            f = sampler.sample(model_input, 1, params)
-            self.out(
-                progress.Compare(
-                    prompt=prompt, base=self._text(b.result()), finetuned=self._text(f.result())
-                ).to_line()
-            )
+        ids = _render(self.tok, [{"role": "user", "content": prompt}], True)
+        model_input = types.ModelInput.from_ints(ids)
+        b = base.sample(model_input, 1, params)
+        f = sampler.sample(model_input, 1, params)
+        self.out(
+            progress.Compare(
+                prompt=prompt, base=self._text(b.result()), finetuned=self._text(f.result())
+            ).to_line()
+        )
 
     def _text(self, response: types.SampleResponse) -> str:
         return self.tok.decode(response.sequences[0].tokens, skip_special_tokens=True).strip()

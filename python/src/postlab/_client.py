@@ -6,6 +6,7 @@ import itertools
 import os
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
@@ -14,8 +15,10 @@ from pydantic import BaseModel
 
 from postlab import types
 from postlab._futures import APIFuture
+from postlab.net.code import PairingCode, is_pairing_code
 
 M = TypeVar("M", bound=BaseModel)
+OnProgress = Callable[[int, int], None]  # on_progress(done_bytes, total_bytes)
 
 # Model loads can take minutes on first use (download), so reads get a long timeout.
 _TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=10.0)
@@ -33,6 +36,24 @@ class APIError(Exception):
         self.status = status
         self.code = code
         self.message = message
+
+
+class _Retry:
+    """Waits between tries, and gives up once ``RETRY_BUDGET_S`` has passed since it was made."""
+
+    def __init__(self):
+        self._deadline = time.monotonic() + RETRY_BUDGET_S
+        self._delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
+
+    def wait(self, error: APIError) -> None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise error
+        time.sleep(min(next(self._delays), remaining))
+
+
+def _unreachable(e: httpx.TransportError) -> APIError:
+    return APIError(503, "unavailable", f"host unreachable ({type(e).__name__})")
 
 
 class _Http:
@@ -53,32 +74,54 @@ class _Http:
     def get(self, path: str, response_model: type[M], params: dict | None = None) -> M:
         return response_model.model_validate(self._send("GET", path, params=params).json())
 
-    def get_bytes(self, path: str, params: dict | None = None) -> bytes:
-        return self._send("GET", path, params=params).content
+    def get_bytes(
+        self, path: str, params: dict | None = None, on_progress: OnProgress | None = None
+    ) -> bytes:
+        """Download, continuing after a dropped connection from the last byte received."""
+        got, etag = bytearray(), ""
+        retry = _Retry()
+        while True:
+            headers = {"Range": f"bytes={len(got)}-", "If-Range": etag} if got and etag else {}
+            try:
+                with self._client.stream("GET", path, params=params, headers=headers) as r:
+                    if r.status_code >= 400:
+                        r.read()
+                        retry.wait(self._retryable(r))
+                        continue
+                    if not r.headers.get("content-range", "").startswith(f"bytes {len(got)}-"):
+                        got.clear()  # the whole file, from the start
+                    etag = r.headers.get("etag", "")
+                    total = len(got) + int(r.headers.get("content-length", 0))
+                    for chunk in r.iter_raw():
+                        got += chunk
+                        retry = _Retry()  # it's moving, so the budget starts again
+                        if on_progress:
+                            on_progress(len(got), total)
+                return bytes(got)
+            except httpx.TransportError as e:
+                retry.wait(_unreachable(e))
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """Send once, retrying network errors and 5xx (not 507, not 503 on_battery or
         low_battery) with one Idempotency-Key."""
         headers = {"Idempotency-Key": str(uuid.uuid4())}
-        deadline = time.monotonic() + RETRY_BUDGET_S
-        delays = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
+        retry = _Retry()
         while True:
             try:
                 r = self._client.request(method, path, headers=headers, **kwargs)
             except httpx.TransportError as e:
-                last = APIError(503, "unavailable", f"host unreachable ({type(e).__name__})")
+                retry.wait(_unreachable(e))
             else:
                 if r.status_code < 400:
                     return r
-                if r.status_code < 500 or r.status_code == 507:
-                    raise self._error(r)
-                last = self._error(r)
-                if last.code in _FINAL_5XX:
-                    raise last
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise last
-            time.sleep(min(next(delays), remaining))
+                retry.wait(self._retryable(r))
+
+    def _retryable(self, r: httpx.Response) -> APIError:
+        """The response's error if trying again could help; otherwise raises it."""
+        error = self._error(r)
+        if r.status_code < 500 or r.status_code == 507 or error.code in _FINAL_5XX:
+            raise error
+        return error
 
     @staticmethod
     def _error(r: httpx.Response) -> APIError:
@@ -90,10 +133,18 @@ class _Http:
 
 
 class ServiceClient:
-    """Entry point, like ``tinker.ServiceClient``. Reads POSTLAB_BASE_URL / POSTLAB_API_KEY."""
+    """Entry point, like ``tinker.ServiceClient``. Reads POSTLAB_BASE_URL / POSTLAB_API_KEY.
+
+    ``base_url`` is a pairing code (``postlab://pair?…``), which carries the key and reaches the
+    host over iroh, or an ``http://`` address, which needs ``api_key``."""
 
     def __init__(self, base_url: str | None = None, api_key: str | None = None):
         base_url = base_url or os.environ.get("POSTLAB_BASE_URL")
+        if base_url and is_pairing_code(base_url):
+            from postlab.net import dial  # imports iroh
+
+            code = PairingCode.parse(base_url)
+            base_url, api_key = dial.local_url(code.endpoint_id), api_key or code.key
         api_key = api_key or os.environ.get("POSTLAB_API_KEY")
         if not base_url:
             raise ValueError("No host: pass base_url= or set POSTLAB_BASE_URL")

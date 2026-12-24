@@ -22,15 +22,15 @@ one it used. The Keychain has 3 identical identities.
 
 1. **Preflight:**
    - the git tree is clean;
-   - `swift test` and the Python fast tests pass;
+   - the core's tests (`cargo test`), the interface's (`npm test`) and the Python fast tests pass;
    - the signing identity and the notary profile exist (`xcrun notarytool history
      --keychain-profile …`).
 2. **Build:**
    - `uv build` creates the `postlab` wheel;
    - `uv export --frozen --no-dev --extra engine` creates `requirements.lock`, with hashes;
-   - `swift build -c release --arch arm64` builds the app.
+   - `tauri build` builds the app.
 3. **Bundle:** assemble `build/PostLab.app`:
-   - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=14.0`,
+   - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=15.0`,
      and the version and build number;
    - `uv` (pinned version, SHA-256 checked), the wheel, the lock file, and the pirate
      dataset.

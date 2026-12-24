@@ -1,0 +1,103 @@
+"""The host's side: streams from renters go to the engine's own HTTP port on localhost.
+
+Anyone who learns a host's ID can dial it. The engine checks the pairing key on every request;
+this file only limits how much a stranger without one can hold open.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from dataclasses import dataclass, field
+
+import iroh
+
+from postlab.net.tunnel import CHUNK, ERRORS, cut, pump
+
+MAX_CONNECTIONS = 8
+MAX_STREAMS = 32
+MAX_HEADER_BYTES = 64 * 1024
+
+
+@dataclass(eq=False)
+class _Peer:
+    conn: iroh.Connection | None = None  # None while it's still connecting
+    streams: set[asyncio.Task] = field(default_factory=set)
+    last_used: float = field(default_factory=time.monotonic)
+
+
+class Acceptor:
+    def __init__(self, endpoint: iroh.Endpoint, port: int, header_s: float = 10.0):
+        self._endpoint, self._port, self._header_s = endpoint, port, header_s
+        self._peers: dict[_Peer, asyncio.Task] = {}
+
+    async def run(self) -> None:
+        while (incoming := await self._endpoint.accept_next()) is not None:
+            if len(self._peers) >= MAX_CONNECTIONS and not self._drop_idlest():
+                with contextlib.suppress(iroh.IrohError):
+                    await incoming.refuse()
+                continue
+            peer = _Peer()
+            self._peers[peer] = asyncio.create_task(self._serve(peer, incoming))
+
+    async def close(self) -> None:
+        tasks = list(self._peers.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await self._endpoint.close()
+
+    def _drop_idlest(self) -> bool:
+        idle = [p for p in self._peers if p.conn is not None and not p.streams]
+        if not idle:
+            return False
+        self._peers.pop(min(idle, key=lambda p: p.last_used)).cancel()
+        return True
+
+    async def _serve(self, peer: _Peer, incoming: iroh.Incoming) -> None:
+        try:
+            async with asyncio.timeout(10):
+                peer.conn = await (await incoming.accept()).connect()
+            while True:
+                bi = await peer.conn.accept_bi()
+                if len(peer.streams) >= MAX_STREAMS:
+                    await cut(bi)
+                    continue
+                task = asyncio.create_task(self._stream(bi))
+                peer.streams.add(task)
+                task.add_done_callback(lambda t: self._stream_done(peer, t))
+        except ERRORS:
+            pass  # they left, or never finished connecting
+        finally:
+            self._peers.pop(peer, None)
+            for task in peer.streams:
+                task.cancel()
+            if peer.conn is not None:
+                peer.conn.close(0, b"")
+
+    @staticmethod
+    def _stream_done(peer: _Peer, task: asyncio.Task) -> None:
+        peer.streams.discard(task)
+        peer.last_used = time.monotonic()
+
+    async def _stream(self, bi: iroh.BiStream) -> None:
+        try:
+            async with asyncio.timeout(self._header_s):
+                head = await self._header(bi.recv())
+            reader, writer = await asyncio.open_connection("127.0.0.1", self._port)
+        except ERRORS:
+            await cut(bi)
+            return
+        await pump(reader, writer, bi, answers="local", head=head)
+
+    @staticmethod
+    async def _header(recv: iroh.RecvStream) -> bytes:
+        """Everything up to at least the end of the first request's header."""
+        head = b""
+        while b"\r\n\r\n" not in head:
+            data = await recv.read(CHUNK)
+            if not data or len(head) > MAX_HEADER_BYTES:
+                raise ConnectionError("not a request")
+            head += data
+        return head

@@ -55,9 +55,26 @@ class Resumed(_Event):
     from_step: int
 
 
+class Waiting(_Event):
+    """The host paused the job. ``resumed`` follows once it takes jobs again."""
+
+    event: Literal["waiting"] = "waiting"
+    reason: Literal["on_battery", "low_battery"]
+
+
+class Download(_Event):
+    """The adapter is on its way here: at most one a second, and always one at the end."""
+
+    event: Literal["download"] = "download"
+    done_bytes: int
+    total_bytes: int
+
+
 class Adapter(_Event):
     event: Literal["adapter"] = "adapter"
     dir: str
+    bytes: int | None = None  # what was downloaded, and how long it took
+    seconds: float | None = None
 
 
 class Compare(_Event):
@@ -94,6 +111,8 @@ AnyEvent = Annotated[
     | Step
     | Checkpoint
     | Resumed
+    | Waiting
+    | Download
     | Adapter
     | Compare
     | Done

@@ -2,6 +2,8 @@
 build/
 dist/
 .env.release
-.build/
 .DS_Store
 __pycache__/
+node_modules/
+desktop/target
+desktop/src-tauri/gen/

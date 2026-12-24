@@ -1,0 +1,31 @@
+//! PostLab without a window: processes, hosts, jobs, sharing (SPEC-desktop).
+//!
+//! Nothing here knows about Tauri. OS-specific code lives in `platform` only.
+
+pub mod action;
+pub mod app;
+pub mod carryover;
+pub mod events;
+pub mod files;
+pub mod helpers;
+pub mod hosts;
+pub mod jobs;
+pub mod keyfile;
+pub mod launcher;
+pub mod link;
+pub mod pairing;
+pub mod paths;
+pub mod pirate;
+pub mod platform;
+pub mod power;
+pub mod process;
+pub mod secrets;
+pub mod selftest;
+pub mod settings;
+pub mod setup;
+pub mod sharing;
+pub mod sync;
+pub mod tryit;
+pub mod view;
+pub mod window;
+pub mod words;

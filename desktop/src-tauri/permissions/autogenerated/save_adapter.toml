@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-adapter"
+description = "Enables the save_adapter command without any pre-configured scope."
+commands.allow = ["save_adapter"]
+
+[[permission]]
+identifier = "deny-save-adapter"
+description = "Denies the save_adapter command without any pre-configured scope."
+commands.deny = ["save_adapter"]

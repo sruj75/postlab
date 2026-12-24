@@ -66,9 +66,14 @@ optimizer state and the same batch order, so the losses match a run that was nev
 interrupted. The app doesn't have to do anything. Once the resumed session has a newer
 checkpoint, the recipe deletes the older session on the host. With `--resume`, the old
 session may still be open on the host; `from_state` of its own checkpoint replaces it.
-`410 stopped_by_host` (the host owner pressed Stop job, or turned hosting off) and
-`503 on_battery` (the host was unplugged) and `503 low_battery` (its battery reached 30%)
-are never resumed: the recipe ends with that error.
+`410 stopped_by_host` (the host owner pressed Stop job, or turned hosting off)
+is never resumed: the recipe ends with that error.
+
+`503 on_battery` (the host was unplugged) and `503 low_battery` (its battery reached 30%) pause the
+job (0.4.1). The recipe says `waiting`, asks `/info` every 5 seconds, and once the host takes jobs it
+resumes from the last checkpoint and says `resumed`. A host that's unreachable or busy meanwhile is
+waited for too, for 24 hours at most, which is how long the host keeps the saves. A job unplugged before
+its first checkpoint starts over. The adapter's download needs no power: it goes on.
 
 ## Progress protocol (stdout, one JSON object per line, used by the app)
 
@@ -78,7 +83,9 @@ Progress always goes to stdout; there is no `--json-progress` flag (decided in T
 {"event":"started","job_id":"…","steps":50,"examples":120,"host":{"chip":"…","memory_gb":64}}   ← "host" is optional until the engine has /v1/info (T12)
 {"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
 {"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
+{"event":"waiting","reason":"on_battery"}   ← or low_battery; `resumed` follows
 {"event":"resumed","from_step":20}
+{"event":"download","done_bytes":35200000,"total_bytes":70400000}
 {"event":"adapter","dir":"…/adapter"}
 {"event":"compare","prompt":"…","base":"…","finetuned":"…"}
 {"event":"done","final_loss":0.41,"first_loss":2.37}

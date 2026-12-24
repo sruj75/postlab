@@ -28,6 +28,9 @@ def private_home(tmp_path_factory, monkeypatch):
 class EngineServer:
     """An engine (or any ASGI app) in a thread. ``restart()`` keeps the port and the folder."""
 
+    through_iroh = False  # sdk/conftest.py: ``url`` then leads through an iroh tunnel
+    tunnel = None
+
     def __init__(self, sessions_dir=None, app=None, port=0):
         self.sessions_dir, self.app, self.port = sessions_dir, app, port
         self.start()
@@ -46,6 +49,8 @@ class EngineServer:
         self.thread.start()
         while not self.server.started:
             time.sleep(0.01)
+        if self.through_iroh and self.tunnel is None:
+            self.tunnel = Tunnel(self.port)
 
     def stop(self):
         self.server.should_exit = True
@@ -57,7 +62,25 @@ class EngineServer:
 
     @property
     def url(self):
-        return f"http://127.0.0.1:{self.port}"
+        return f"http://127.0.0.1:{self.tunnel.port if self.tunnel else self.port}"
+
+
+class Tunnel:
+    """A host endpoint in front of ``port`` and a renter's localhost port that leads to it."""
+
+    def __init__(self, port):
+        from postlab.net import dial, endpoint
+
+        from .net.conftest import Host
+
+        self.run, self.host, self.dialer = endpoint.run, Host(port), dial.Dialer(relay="off")
+        self.port = self.run(self.dialer.open(self.host.id, addresses=self.host.addresses)).result(
+            5
+        )
+
+    def close(self):
+        self.run(self.dialer.shutdown()).result(10)
+        self.host.stop()
 
 
 @contextlib.contextmanager
@@ -67,6 +90,8 @@ def serve_engine(sessions_dir=None, app=None):
     try:
         yield server.url
     finally:
+        if server.tunnel:
+            server.tunnel.close()
         server.stop()
 
 

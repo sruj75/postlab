@@ -145,5 +145,16 @@ did recover. **Cancel** worked from the stuck page and freed the host within 5 s
 6. On Share this Mac, content scrolls under the page title.
 7. Finish and the Paused state haven't been seen on two Macs.
 
+**Since then** (0.4.1, [two-mac-0.4.md](two-mac-0.4.md)):
+
+| # | Now |
+|---|---|
+| 1 | Fixed: 0.4 connects through iroh, and a job carried on after two real drops |
+| 2 | Still open for a network drop. An unplugged host does show, as "Waiting" |
+| 3 | Fixed in 0.4.1: the job waits and carries on from its last save. Not yet tried with a real cord |
+| 4 | Still open on the host. The renter's list of hosts says "Waiting for you to finish" |
+| 5, 6 | The Swift app they were seen in is gone. Neither was reported in the 0.4 runs |
+| 7 | Both seen on two Macs with 0.4 |
+
 The host's report says "Only on power adapter" is off by default. It's on by default; that Mac kept
 its setting from run 1.

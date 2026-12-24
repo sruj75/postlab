@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import re
@@ -19,7 +20,7 @@ from typing import Any, Literal
 import mlx.core as mx
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__, types
@@ -43,11 +44,13 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 CLEANUP_EVERY_S = 3600
 IDLE_CHECK_EVERY_S = 60
+ARCHIVE_CHUNK = 256 * 1024
 IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
 MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
 StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
+_PAUSES = ("on_battery", "low_battery")  # these keep the session's files, to carry on from later
 MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
 _GLOBAL = "_"
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
@@ -156,7 +159,8 @@ class EngineState:
         self.session: Session | None = None
         self.replays = ReplayCache()
         # Sessions the app stopped, and why, newest last, so the renter is told rather than
-        # auto-resuming. Kept in memory only: a restarted engine forgets (then it's a 404).
+        # auto-resuming. Those stopped for the battery can be resumed once jobs are taken
+        # again. Kept in memory only: a restarted engine forgets (then it's a 404).
         self.stopped: OrderedDict[str, StopReason] = OrderedDict()
         # Stops the app asked for that the worker hasn't run yet. Marked as soon as the
         # request arrives, so calls already queued behind a long step fail instead of running.
@@ -168,11 +172,15 @@ class EngineState:
             raise APIError(410, "stopped_by_host", "The host stopped this job.")
         if reason == "on_battery":
             raise APIError(
-                503, "on_battery", "The host went on battery and stopped this job. Try later."
+                503,
+                "on_battery",
+                "The host is on battery; the job is paused until it's plugged in.",
             )
         if reason == "low_battery":
             raise APIError(
-                503, "low_battery", "The host's battery got low and it stopped this job. Try later."
+                503,
+                "low_battery",
+                "The host's battery is low; the job is paused until it's charged.",
             )
 
     def get(self, session_id: str) -> Session:
@@ -228,7 +236,9 @@ class EngineState:
     def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
         """Resume from a checkpoint. The active session may rewind to one of its own."""
         self.guards.check_power()
-        self._check_not_stopped(self.store.resolve(req.path).session_id)
+        owner = self.store.resolve(req.path).session_id
+        if self.stopped.get(owner) not in _PAUSES:
+            self._check_not_stopped(owner)
         ref, saved = self.store.read_request(req.path)
         if self.session is not None:
             if self.session.session_id != ref.session_id:
@@ -254,22 +264,31 @@ class EngineState:
     def delete(
         self, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
-        if session_id in self.stopped:  # not ``stopping``: that may be this very call
+        paused = self.stopped.get(session_id) in _PAUSES
+        if session_id in self.stopped and not paused:  # not ``stopping``: that may be this call
             self._check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
             self.session = None
             mx.clear_cache()
+        if reason in _PAUSES and (active or paused):
+            self._remember_stopped(session_id, reason)
+            log(event="session_unloaded", session=session_id, reason=reason)
+            return types.DeleteSessionResponse(session_id=session_id)
+        self.stopped.pop(session_id, None)
         if not self.store.delete(session_id) and not active:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
         if reason is not None:
-            self.stopped[session_id] = reason
-            while len(self.stopped) > MAX_STOPPED_REMEMBERED:
-                self.stopped.popitem(last=False)
+            self._remember_stopped(session_id, reason)
             log(event="session_deleted", session=session_id, reason=reason)
         else:
             log(event="session_deleted", session=session_id)
         return types.DeleteSessionResponse(session_id=session_id)
+
+    def _remember_stopped(self, session_id: str, reason: StopReason) -> None:
+        self.stopped[session_id] = reason
+        while len(self.stopped) > MAX_STOPPED_REMEMBERED:
+            self.stopped.popitem(last=False)
 
     def sample(self, req: types.SampleRequest) -> types.SampleResponse:
         if self.session is None:
@@ -310,6 +329,12 @@ class EngineState:
             max_model_gb=self.guards.max_model_gb,
         )
 
+    def keep_alive(self, path: str) -> None:
+        """The checkpoint's session is in use, if it's the loaded one."""
+        session = self.session
+        if session is not None and path.startswith(f"postlab://{session.session_id}/"):
+            session.last_used = time.monotonic()
+
     def unload_idle(self, now: float | None = None) -> bool:
         """Drop a session unused for 30 minutes from memory; its files stay for from_state."""
         now = time.monotonic() if now is None else now
@@ -324,6 +349,15 @@ class EngineState:
         keep = {self.session.session_id} if self.session is not None else set()
         for sid in self.store.cleanup(keep=keep):
             log(event="session_expired", session=sid)
+
+
+def _resume_from(request: Request, etag: str) -> int:
+    """The first byte wanted, for ``Range: bytes=N-`` (the only form supported) when the file is
+    still the one the client has the start of. Anything else gets the whole file, as HTTP allows."""
+    wanted = re.fullmatch(r"bytes=(\d{1,15})-", request.headers.get("range", ""))
+    if not wanted or request.headers.get("if-range", etag) != etag:
+        return 0
+    return int(wanted[1])
 
 
 def create_app(
@@ -427,7 +461,8 @@ def create_app(
         request: Request, session_id: str, reason: StopReason | None = None
     ) -> types.DeleteSessionResponse:
         """``reason``: The app stopping a job (Stop job, unplugged, or battery at 30%). The
-        renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery."""
+        renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery.
+        The battery ones only pause it: its files stay for from_state."""
         if reason is None:
             return await once(request, session_id, state.delete, session_id)
         # Marked now, on the event loop, so calls already queued behind a long step fail
@@ -451,12 +486,35 @@ def create_app(
         return await once(request, session_id, state.save, session_id, "sampler_weights", req.name)
 
     @api.get("/weights/archive")
-    async def archive(path: str) -> Response:
-        filename, data = await run(state.store.archive, path)
-        return Response(
-            data,
+    async def archive(path: str, request: Request) -> Response:
+        def build() -> tuple[str, bytes, str]:
+            filename, data = state.store.archive(path)
+            return filename, data, f'"{hashlib.sha256(data).hexdigest()}"'
+
+        filename, data, etag = await run(build)
+        start, total = _resume_from(request, etag), len(data)
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "ETag": etag,
+        }
+        if start >= total:
+            headers["Content-Range"] = f"bytes */{total}"
+            return Response(status_code=416, headers=headers)
+        headers["Content-Length"] = str(total - start)
+        if start:
+            headers["Content-Range"] = f"bytes {start}-{total - 1}/{total}"
+
+        async def body():
+            for at in range(start, total, ARCHIVE_CHUNK):
+                state.keep_alive(path)  # a slow download mustn't look idle
+                yield data[at : at + ARCHIVE_CHUNK]
+
+        return StreamingResponse(
+            body(),
+            status_code=206 if start else 200,
             media_type="application/gzip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers=headers,
         )
 
     @api.post("/sample")

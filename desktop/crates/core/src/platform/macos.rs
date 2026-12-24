@@ -1,0 +1,86 @@
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus};
+
+use super::Dirs;
+
+/// Where a venv keeps its interpreter.
+pub const VENV_PYTHON: &str = "bin/python";
+
+/// The user's home folder. `CFFIXED_USER_HOME` moves it, as it does for Apple's own frameworks:
+/// check builds use that to stay apart from the installed PostLab.
+pub fn home() -> PathBuf {
+    std::env::var_os("CFFIXED_USER_HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(std::env::home_dir)
+        .unwrap_or_else(|| "/".into())
+}
+
+pub fn dirs(home: &Path) -> Dirs {
+    let library = home.join("Library");
+    Dirs { support: library.join("Application Support"), caches: library.join("Caches"), logs: library.join("Logs") }
+}
+
+/// Where 0.2 kept its settings.
+pub fn old_preferences(home: &Path, bundle_id: &str) -> Option<PathBuf> {
+    Some(home.join(format!("Library/Preferences/{bundle_id}.plist")))
+}
+
+/// Asks a child that hasn't been reaped yet to exit.
+pub fn terminate(child: &mut Child) {
+    // SAFETY: plain syscall; the caller holds the child unreaped, so the pid is still its own.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+}
+
+/// The exit code, or minus the signal's number.
+pub fn exit_code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or_else(|| -status.signal().unwrap_or(1))
+}
+
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    fs::set_permissions(dir, Permissions::from_mode(0o700))
+}
+
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)
+}
+
+pub fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Selects a file in the Finder.
+pub fn show_in_folder(path: &Path) {
+    if let Ok(mut open) = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn() {
+        std::thread::spawn(move || open.wait());
+    }
+}
+
+/// e.g. "Apple M2".
+pub fn chip() -> String {
+    let mut buffer = [0u8; 128];
+    let mut size = buffer.len();
+    // SAFETY: the buffer outlives the call, and `size` is its length.
+    let result = unsafe {
+        let name = c"machdep.cpu.brand_string".as_ptr();
+        libc::sysctlbyname(name, buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    let text = std::ffi::CStr::from_bytes_until_nul(&buffer).ok().filter(|_| result == 0);
+    text.and_then(|t| t.to_str().ok()).filter(|t| !t.is_empty()).unwrap_or("Mac").into()
+}
+
+pub fn memory_gb() -> f64 {
+    let mut bytes = 0u64;
+    let mut size = size_of::<u64>();
+    // SAFETY: hw.memsize is a 64-bit number, and `size` says that's the room there is.
+    unsafe {
+        let value = (&raw mut bytes).cast();
+        libc::sysctlbyname(c"hw.memsize".as_ptr(), value, &mut size, std::ptr::null_mut(), 0);
+    }
+    bytes as f64 / 1_073_741_824.0
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="conductor-theme" content="none">
+<meta name="conductor-embed-aspect" content="16:9">
+<title>PostLab 0.4 mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,400..700&display=swap" rel="stylesheet">
+<style>
+:root{--win:#000;--panel:#1c1c1e;--raised:#2c2c2e;--text:#f5f5f7;--dim:#a1a1a6;--line:#343437;--yellow:#ffd84d;--blue:#5aa9dc;--green:#4cc38a;--red:#ff5a4f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#77788a;overflow:hidden}
+body{font:400 13px/1.45 Archivo,-apple-system,system-ui,sans-serif;font-stretch:125%;color:var(--text);font-variant-numeric:tabular-nums}
+#stage{position:absolute;left:50%;top:50%;width:1180px;height:700px;transform-origin:0 0;background:var(--win);border-radius:30px;display:grid;grid-template-columns:78px 1fr;overflow:hidden;box-shadow:0 30px 80px #0006}
+button,input,select{font:inherit;color:inherit;font-stretch:inherit}
+button{cursor:pointer;border:0;background:var(--raised);border-radius:10px;padding:9px 15px;font-weight:600}
+button:hover{background:#3a3a3d}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.primary{background:var(--text);color:#000}.primary:hover{background:#d9d9de}
+.danger{color:#ff8a82}
+nav{background:var(--panel);display:flex;flex-direction:column;align-items:center;padding:22px 0;gap:8px}
+nav .logo{font-weight:700;font-size:12px;background:#000;padding:6px 8px;border-radius:7px;margin-bottom:22px}
+nav button{width:68px;white-space:nowrap;padding:8px 0 6px;background:none;color:var(--dim);font-size:12px;font-weight:500;display:grid;justify-items:center;gap:3px;font-stretch:100%;font-variation-settings:'wdth' 100}
+nav button svg{width:20px;height:20px}
+nav button[aria-current=page]{background:#000;color:var(--text)}
+nav hr{width:38px;border:0;border-top:1px solid var(--line);margin:8px 0}
+main{padding:16px 18px 18px;display:grid;grid-template-rows:38px 1fr;gap:14px;min-height:0}
+header{display:flex;align-items:center;gap:14px}h1{font-size:18px;font-weight:600;flex:1}
+.seg{display:flex;background:#111113;border-radius:11px;padding:3px}
+.seg button{background:none;color:var(--dim);padding:6px 16px;border-radius:8px}
+.seg button[aria-pressed=true]{background:#3a3a3d;color:var(--text)}
+.panel{background:var(--panel);border-radius:22px;padding:20px;min-width:0;min-height:0;overflow:hidden}
+.grid{display:grid;grid-template-columns:1fr 268px;gap:16px;min-height:0}
+.job{grid-template-rows:1fr 206px}
+.cap{font-size:12px;color:var(--dim)}
+.val{font-size:15px;font-weight:600}
+h2{font-size:16px;font-weight:600}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sep{border-top:1px solid var(--line);margin:14px 0}
+.stack{display:grid;gap:12px;align-content:start}
+.hero{position:relative;padding:0;background:linear-gradient(165deg,#23303b,#17191d 60%)}
+.hero svg.curve{position:absolute;inset:0;width:100%;height:100%}
+.side{position:absolute;inset:0 auto 0 0;width:158px;padding:20px 18px;background:#ffffff14;display:grid;align-content:start;gap:16px}
+.pill{border:1.5px solid var(--text);border-radius:8px;padding:5px 11px;font-weight:600;width:max-content}
+.big{font-size:30px;font-weight:600;line-height:1.1}
+.tr{position:absolute;right:16px;top:16px;display:flex;gap:10px}
+.tr>*{background:#0c0c0ed9;border-radius:10px;padding:9px 14px;font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:currentColor}
+.y{color:var(--yellow)}.g{color:var(--green)}.b{color:var(--blue)}.r{color:#ff8a82}
+.tele{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 0}
+.tele>div{border-left:1px solid var(--line);padding-left:16px}
+.dial{display:grid;place-items:center;padding:10px}
+.badge{background:var(--blue);color:#000;border-radius:7px;padding:2px 11px;font-weight:700;font-size:15px}
+.field{display:grid;gap:7px}
+input,select{background:#111113;border:1px solid #4a4a4e;border-radius:10px;padding:9px 12px;width:100%}
+input[type=range]{padding:0;border:0;accent-color:var(--text);background:none}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.opts button{text-align:left;padding:12px 14px;border:1.5px solid transparent;display:grid;gap:2px}
+.opts button[aria-pressed=true]{border-color:var(--text);background:#343437}
+.opts span{font-weight:400;font-size:12px;color:#b8b8bd}
+pre{font:12px/1.55 ui-monospace,Menlo,monospace;background:#111113;border-radius:12px;padding:14px;color:#d6d6da;white-space:pre-wrap;overflow:auto}
+.sw{width:58px;height:32px;border-radius:20px;padding:3px;background:#55555a}
+.sw::after{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw[aria-checked=true]{background:#2f9e69}.sw[aria-checked=true]::after{transform:translateX(26px)}
+.chat{display:grid;grid-template-columns:1fr 1fr;gap:12px}.chat>div{background:#111113;border-radius:14px;padding:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><div id="stage"></div>
+<script>
+const I={tune:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',jobs:'<path d="M4 5v15h16M7 9c3 0 3 7 6 7s3-2 6-2"/>',hosts:'<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/>',share:'<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',test:'<circle cx="12" cy="12" r="8"/><path d="m9 12 2 2 4-4"/>'};
+const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+const NAV=[['tune','Fine-tune'],['jobs','Jobs'],['hosts','Hosts'],0,['share','Share'],['test','Self-test']];
+const S={page:'jobs',adv:false,step:62,total:100,status:'run',data:false,share:true,cap:75,power:true,copied:false,batch:4,lr:'1e-4',rank:32,tryit:false,freed:false,tested:false};
+const loss=i=>.92+3.7*Math.exp(-i/(S.total*.24))+.16*Math.sin(i*2.1)*Math.exp(-i/90)+.07*Math.sin(i*5.3);
+const fmt=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const custom=()=>S.batch!=4||S.lr!='1e-4'||S.rank!=32||![50,100,300].includes(S.total);
+const tele=(k,v,c='')=>`<div><div class="cap">${k}</div><div class="val ${c}">${v}</div></div>`;
+const stat=(k,v,c='')=>`<div class="row"><span>${k}</span><b class="${c}">${v}</b></div>`;
+
+function curve(){
+  const W=812,H=380,l=190,r=30,t=84,b=46,x=i=>l+(W-l-r)*i/S.total,y=v=>t+(H-t-b)*(1-(v-.5)/4.3);
+  let p='';for(let i=1;i<=S.step;i++)p+=`${i>1?'L':'M'}${x(i).toFixed(1)} ${y(loss(i)).toFixed(1)}`;
+  let g='';for(let k=0;k<=4;k++){const s=Math.round(S.total*k/4);g+=`<path d="M${x(s)} ${t}V${H-b}" stroke="#ffffff1f"/><text x="${x(s)}" y="${H-20}" fill="#c4c4c9" font-size="12" text-anchor="middle">${s}</text>`}
+  if(S.adv)for(let s=25;s<=S.step;s+=25)g+=`<path d="M${x(s)} ${t}V${H-b}" stroke="#5aa9dc" stroke-dasharray="4 4"/><text x="${x(s)+6}" y="${t+12}" fill="#8cc6ea" font-size="12">saved</text>`;
+  const cx=x(S.step),cy=y(loss(Math.max(1,S.step)));
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Loss from ${loss(1).toFixed(2)} at step 1 to ${loss(S.step).toFixed(2)} at step ${S.step}"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f5f5f7" stop-opacity=".28"/><stop offset="1" stop-color="#f5f5f7" stop-opacity="0"/></linearGradient></defs>${g}<path d="${p}L${cx} ${H-b}L${x(1)} ${H-b}Z" fill="url(#f)"/><path d="${p}" fill="none" stroke="#f5f5f7" stroke-width="2.5"/><path d="M${cx-15} ${cy-7}v-8h8M${cx+15} ${cy-7}v-8h-8M${cx-15} ${cy+7}v8h8M${cx+15} ${cy+7}v8h-8" fill="none" stroke="#ffd84d" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="#ffd84d"/></svg>`}
+function dial(){const f=S.step/S.total;let t='';for(let i=0;i<72;i++){const on=i/72<f;t+=`<path d="M70 ${i%6?10:6}V18" transform="rotate(${i*5} 70 70)" stroke="${on?'#f5f5f7':'#55555a'}" stroke-width="${on?2.4:1.4}"/>`}
+  return `<section class="panel dial" aria-label="Progress"><span class="badge">${Math.round(f*100)}%</span><svg width="142" height="142" viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="68" fill="#0a0a0b"/>${t}<text x="70" y="75" text-anchor="middle" fill="#f5f5f7" font-size="27" font-weight="600">${S.step}</text><text x="70" y="93" text-anchor="middle" fill="#a1a1a6" font-size="12">of ${S.total}</text></svg></section>`}
+function hostCard(){return `<section class="panel stack"><div class="row"><div><h2>Asha's MacBook</h2><div class="cap">${S.adv?'M1 Pro · macOS 26.7':'Your friend’s Mac'}</div></div><svg width="58" height="40" viewBox="0 0 58 40" aria-hidden="true"><rect x="9" y="3" width="40" height="27" rx="3" fill="#0a0a0b" stroke="#a1a1a6"/><path d="M2 33h54l-4 4H6z" fill="#a1a1a6"/></svg></div><div class="sep" style="margin:2px 0"></div>${stat('Power','Plugged in','g')}${stat('Connection','Direct','g')}${S.adv?stat('Round trip','18 ms')+stat('Memory used','2.1 of 12 GB')+`<div style="height:4px;border-radius:3px;background:#444"><div style="width:17%;height:4px;border-radius:3px;background:var(--text)"></div></div><div class="cap">Endpoint 7f3a…c91e</div>`:`<div class="cap">Encrypted, straight between your Macs.</div>`}</section>`}
+function jobs(){
+  const done=S.status=='done',can=S.status=='cancel',l=loss(Math.max(1,S.step)).toFixed(2),mood=S.step<S.total*.15?'Too early to tell':'Learning well';
+  const hero=S.tryit?`<section class="panel stack"><div class="row"><h2>Try it</h2><button data-a="tryit">Back to the curve</button></div><div class="cap">You asked: “Where is the treasure buried?”</div><div class="chat"><div><div class="cap">Original</div><p>I don't have information about a specific treasure. Could you give me more context?</p></div><div><div class="cap y">Fine-tuned</div><p>Arrr, matey! The treasure be buried beneath the old palm, ten paces from the shore!</p></div></div><input aria-label="Ask both models" placeholder="Ask both models something…"></section>`
+  :`<section class="panel hero">${curve()}<div class="side"><span class="pill">Qwen 0.5B</span><div><div class="cap" style="color:#d6d6da">Loss now</div><div class="big y">${l}</div></div><div><div class="cap" style="color:#d6d6da">Started at</div><div class="val">${loss(1).toFixed(2)}</div></div><div class="val ${can?'':'g'}">${can?'Stopped early':done?'Finished':mood}</div><div class="cap" style="color:#d6d6da">${S.adv?'Mean loss per weighted token':'Lower means fewer mistakes on your examples.'}</div></div><div class="tr">${S.status=='run'?`<button class="danger" data-a="cancel">Cancel</button>`:''}<div role="status">${S.status=='run'?'<span class="dot r"></span>Training':done?'<span class="dot g"></span>Done':'Cancelled'} · ${fmt(S.step*1.42)}</div></div></section>`;
+  const bottom=done?`<section class="panel stack"><div class="row"><div><h2>Your model is ready: loss ${loss(1).toFixed(2)} → ${l}</h2><div class="cap">${S.freed?'Asha’s MacBook is free, and your data on it is deleted.':'Asha’s MacBook is still held for this job, so you can try the result.'}</div></div></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" data-a="tryit" ${S.freed?'disabled':''}>Try it</button><button>Save adapter…</button><button data-a="free" ${S.freed?'disabled':''}>${S.freed?'Host freed':'Finish and free the host…'}</button></div>${S.adv?`<div class="cap">s_1a2b3c · batch ${S.batch} · rate ${S.lr} · rank ${S.rank} · 4 checkpoints</div>`:''}</section>`
+  :`<section class="panel"><div class="tele">${tele('Step',`${S.step} of ${S.total}`)}${tele('Time left',can?'–':fmt((S.total-S.step)*1.42))}${tele('Examples','118')}${tele('Dataset','Pirate sample')}${S.adv?tele('Speed',can?'–':'412 tok/s')+tele('Batch size',S.batch)+tele('Learning rate',S.lr)+tele('LoRA rank',S.rank):''}</div>${S.adv?`<pre style="margin-top:14px;padding:9px 14px">step ${S.step}  loss ${l}  412 tok/s  mem 2.1 GB</pre>`:`<div class="sep"></div><div class="row"><span class="cap">You can close this window. Training carries on while PostLab is open.</span>${can?'<button data-go="tune">New fine-tune</button>':''}</div>`}</section>`;
+  return `<div class="grid job">${hero}${hostCard()}${bottom}${dial()}</div>`}
+function tune(){const L=[[50,'Quick','50 steps'],[100,'Standard','100 steps'],[300,'Thorough','300 steps']];
+  return `<div class="grid"><section class="panel stack" style="gap:18px;overflow:auto"><div class="field"><label for="m">Model to teach</label><select id="m"><option>Qwen 2.5 · 0.5B (fastest, needs about 1 GB)</option><option>Qwen 2.5 · 1.5B (needs about 2 GB)</option><option>Qwen 2.5 · 7B (needs about 6 GB)</option></select></div>
+  <div class="field"><span>Examples to learn from</span><div class="row" style="justify-content:start"><button>Choose a file…</button><button data-a="sample">Use sample</button><span class="${S.data?'g':'cap'}">${S.data?'✓ Pirate sample: 118 examples, all usable':'A .jsonl file, one example per line'}</span></div></div>
+  <div class="field"><span>How long to train</span><div class="opts">${L.map(([n,a,b])=>`<button aria-pressed="${S.total==n}" data-len="${n}">${a}<span>${b}</span></button>`).join('')}</div></div>
+  ${S.adv?`<div class="tele" style="gap:12px">${[['total','Steps',S.total],['batch','Batch size',S.batch],['lr','Learning rate',S.lr],['rank','LoRA rank',S.rank]].map(([k,n,v])=>`<label class="field"><span class="cap">${n}</span><input data-set="${k}" value="${v}"></label>`).join('')}</div><pre>client = postlab.ServiceClient("postlab://pair?…")
+trainer = client.create_lora_training_client(
+    base_model="mlx-community/Qwen2.5-0.5B-Instruct-4bit", rank=${S.rank})</pre>`:custom()?`<div class="row" style="background:#2c2c2e;border-radius:12px;padding:10px 14px"><span>Custom settings from Advanced are in use.</span><button data-a="reset" style="background:#444">Reset</button></div>`:''}
+  <div class="row"><span class="cap">${S.data?'About 2 minutes on this host.':'Choose examples to turn on Train.'}</span><button class="primary" data-a="train" ${S.data?'':'disabled'}>Train</button></div></section>
+  <div class="stack" style="gap:16px">${hostCard()}<section class="panel stack"><span>Train on</span><select aria-label="Train on"><option>Asha's MacBook</option></select><div class="cap">Ben's Mac mini can't take a job: it's busy.</div></section></div></div>`}
+function hosts(){const H=[["Asha's MacBook",'Available','g','M1 Pro · 16 GB · up to 12 GB per job','Direct · 18 ms'],["Ben's Mac mini",'Busy with a job','y','M4 · 24 GB · up to 18 GB per job','Through a relay · 96 ms'],['Studio','Offline','','M2 Max · 64 GB · up to 48 GB per job','']];
+  return `<div class="stack" style="gap:16px">${H.map(h=>`<section class="panel row" style="padding:18px 22px"><div><h2>${h[0]}</h2><div class="cap">${S.adv?h[3]:h[1]=='Offline'?'Is it awake, with Share this Mac on?':'Paired with you'}</div></div><div style="text-align:right"><b class="${h[2]}">${h[1]}</b>${S.adv?`<div class="cap">${h[4]}</div>`:h[4][0]=='T'?'<div class="cap">Slower: through a relay</div>':''}</div></section>`).join('')}<div><button class="primary">Add host…</button></div></div>`}
+function share(){return `<div class="grid"><div class="stack" style="gap:16px"><section class="panel hero" style="padding:24px"><div class="row"><div><div class="big" id="sh">${S.share?'Ready for a job':'Not sharing'}</div><p style="margin-top:6px;color:#d6d6da">${S.share?'A friend with your pairing code can start a job at any time.':'Turn this on to let a friend run fine-tune jobs on this Mac.'}</p></div><button class="sw" role="switch" aria-checked="${S.share}" aria-label="Share this Mac" data-a="share"></button></div></section>
+  <section class="panel stack"><h2>Connect a friend</h2><p class="cap">Your friend connects by an encrypted link. If it can't be direct, it passes through a relay that can't read it.</p><div class="row" style="justify-content:start"><button class="primary" data-a="copy" ${S.share?'':'disabled'}>${S.copied?'Copied':'Copy pairing code'}</button><button>New key…</button><span class="${S.share?'g':'cap'}">${S.share?'Reachable from anywhere':'Turn on sharing first'}</span></div>${S.adv?'<div class="cap">Endpoint 91bd…07fa · home relay in Europe</div>':''}</section></div>
+  <section class="panel stack"><h2>Limits</h2><div class="row"><span>Only when plugged in</span><button class="sw" role="switch" aria-checked="${S.power}" aria-label="Only when plugged in" data-a="power"></button></div><div class="cap">${S.power?'Unplugging stops a running job.':'On battery, a job stops at 30%.'}</div>${S.adv?`<div class="sep"></div><label class="field">Memory for jobs<input type="range" min="25" max="90" step="5" value="${S.cap}" data-set="cap"></label><div class="cap">Up to ${(8*S.cap/100).toFixed(1)} GB of this Mac's 8 GB</div>`:''}<div class="sep"></div>${stat('This Mac','M2 · 8 GB')}${stat('Battery','75%','y')}</section></div>`}
+function test(){return `<section class="panel stack" style="align-content:center;justify-items:center;text-align:center"><div class="big">${S.tested?'This Mac can train':'Can this Mac train?'}</div><p style="max-width:430px;color:var(--dim)">${S.tested?'Loss dropped, the adapter was saved, and the model learned to talk like a pirate.':'Self-test runs a small job from start to finish on this Mac. It takes about two minutes.'}</p><button class="primary" data-a="test">${S.tested?'Run again':'Run Self-test'}</button></section>`}
+const P={tune:['New fine-tune',tune],jobs:['Pirate sample',jobs],hosts:['Hosts',hosts],share:['Share this Mac',share],test:['Self-test',test]};
+const stage=document.getElementById('stage');
+function draw(){const a=document.activeElement,key=a&&a!==document.body?['data-go','data-a','data-adv','data-len'].map(k=>a.getAttribute(k)!=null?`[${k}="${a.getAttribute(k)}"]`:'').join(''):'';
+  stage.innerHTML=`<nav aria-label="Pages"><div class="logo">PL</div>${NAV.map(n=>n?`<button data-go="${n[0]}" ${S.page==n[0]?'aria-current="page"':''}>${icon(n[0])}${n[1]}</button>`:'<hr>').join('')}</nav><main><header><h1>${P[S.page][0]}</h1><div class="seg" role="group" aria-label="Detail"><button data-adv="0" aria-pressed="${!S.adv}">Basic</button><button data-adv="1" aria-pressed="${S.adv}">Advanced</button></div></header>${P[S.page][1]()}</main>`;
+  if(key)stage.querySelector(key)?.focus()}
+const A={cancel(){S.status='cancel'},tryit(){S.tryit=!S.tryit},free(){S.freed=true;S.tryit=false},sample(){S.data=true},reset(){Object.assign(S,{batch:4,lr:'1e-4',rank:32,total:100})},train(){Object.assign(S,{step:1,status:'run',page:'jobs',freed:false,tryit:false})},share(){S.share=!S.share;S.copied=false},power(){S.power=!S.power},copy(){S.copied=true},test(){S.tested=true}};
+stage.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.go)S.page=d.go;else if(d.adv)S.adv=d.adv=='1';else if(d.len)S.total=+d.len;else if(d.a)A[d.a]();else return;draw()};
+stage.onchange=e=>{const k=e.target.dataset.set;if(!k)return;const v=e.target.value.trim();if(k=='lr')S.lr=v||'1e-4';else S[k]=Math.min(k=='total'?10000:k=='cap'?90:64,Math.max(1,parseInt(v)||1));draw()};
+const fit=()=>{const k=Math.min(innerWidth/1230,innerHeight/740);stage.style.transform=`scale(${k}) translate(-50%,-50%)`};
+addEventListener('resize',fit);fit();
+const q=new URLSearchParams(location.search);if(q.get('page') in P)S.page=q.get('page');S.adv=q.has('adv');if(q.has('done')){S.step=S.total;S.status='done'}if(q.has('data'))S.data=true;if(q.has('try'))S.tryit=true;
+draw();
+if(!q.has('still'))setInterval(()=>{if(S.status!='run')return;S.step++;if(S.step>=S.total){S.step=S.total;S.status='done'}if(S.page=='jobs')draw()},900);
+</script></body></html>

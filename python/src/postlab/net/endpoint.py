@@ -1,0 +1,50 @@
+"""iroh endpoints, and the one event loop they all run on."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import threading
+from collections.abc import Coroutine
+from concurrent.futures import Future
+from typing import Any
+
+import iroh
+from iroh import iroh_ffi
+
+ALPN = b"postlab/http/1"
+IDENTITY_BYTES = 32
+
+
+@functools.cache
+def _loop() -> asyncio.AbstractEventLoop:
+    """iroh calls back into one loop per process, so the package keeps its own, on a thread."""
+    loop = asyncio.new_event_loop()
+    iroh_ffi.uniffi_set_default_event_loop(loop)
+    threading.Thread(target=loop.run_forever, daemon=True, name="postlab-net").start()
+    return loop
+
+
+def run(coro: Coroutine[Any, Any, Any]) -> Future:
+    """Run on the network loop from any other thread."""
+    return asyncio.run_coroutine_threadsafe(coro, _loop())
+
+
+def new_identity() -> bytes:
+    return iroh.SecretKey.generate().to_bytes()
+
+
+async def bind(
+    identity: bytes | None = None, relay: str = "public", accept: bool = False
+) -> iroh.Endpoint:
+    """``relay``: "public" (iroh's), "off" (no relay and no lookup: direct addresses only), or
+    comma-separated relay URLs. Without ``identity``, a new one is made."""
+    options: dict[str, Any] = {
+        "preset": iroh.preset_minimal() if relay == "off" else iroh.preset_n0(),
+        "alpns": [ALPN] if accept else [],
+    }
+    if identity is not None:
+        options["secret_key"] = identity
+    if relay not in ("public", "off"):
+        options["relay_mode"] = iroh.RelayMode.custom_from_urls(relay.split(","))
+    return await iroh.Endpoint.bind(iroh.EndpointOptions(**options))

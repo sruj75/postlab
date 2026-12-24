@@ -14,7 +14,7 @@ PostLab host by changing only the import and the client constructor:
 import postlab as tinker
 from postlab import types
 
-service = tinker.ServiceClient(base_url="http://100.101.2.3:8790", api_key=KEY)  # or POSTLAB_BASE_URL / POSTLAB_API_KEY
+service = tinker.ServiceClient("postlab://pair?n=…&k=…")  # a pairing code; or base_url= and api_key=, or POSTLAB_BASE_URL / POSTLAB_API_KEY
 tc = service.create_lora_training_client(base_model="mlx-community/Qwen2.5-0.5B-Instruct-4bit", rank=32)
 tok = tc.get_tokenizer()
 

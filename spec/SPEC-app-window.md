@@ -40,22 +40,16 @@ a mode before 0.2.0 skip the question: Host opens Share this Mac, Rent opens Hos
    only) and "couldn't stop the job" show here, not in alerts.
 2. **Current job**, only while there is one: model, step, how long ago the last step was, memory,
    **Stop job…** (asks first). It says what to do if the job looks finished.
-3. **Connect a friend:** *Tailscale* or *This Wi-Fi network*, then **Copy pairing code**. The choice
-   is the old "Allow LAN" (`host.allowLAN`), and now decides the address in the code: Wi-Fi uses the
-   LAN address (Tailscale's if there's none). The Wi-Fi choice says the key travels unencrypted.
-   If the chosen network isn't there, the page says so and what to do. Changed during a job, it says
-   which network is still open until the job ends. **New key…** asks first.
+3. **Connect a friend** (0.3): whether a friend can reach this Mac, one line on how they connect,
+   then **Copy pairing code**. There's no network to pick. **New key…** asks first.
 4. **Limits:** memory for jobs, only on power adapter (with the 30%/40% rule when off).
 5. **This Mac:** chip, memory, power, and the last Self-test.
-
-While the page shows, the network is re-checked every 5 s. If the Tailscale address changed and no
-job is running, the engine restarts to listen on it (it binds at start).
 
 Turning sharing off during a job asks first.
 
 **Menu bar item**, the same whatever page is open: the state; your own running job; **Share this
-Mac**; **Copy pairing code** (or "Set up a connection…"); **Stop job…** during one; Open PostLab;
-Quit. While training or paused the item shows that word beside the icon.
+Mac**; **Copy pairing code** (off until there is one); **Stop job…** during one; Open PostLab;
+Quit. While training, paused or stopped by an error the item shows that word beside the icon.
 
 **Settings… (⌘,)** opens Share this Mac.
 
@@ -72,8 +66,7 @@ Quit. While training or paused the item shows that word beside the icon.
 
 ## Success criteria
 
-1. Fresh setup to a copied pairing code on one page, without the menu bar: 2 clicks with Tailscale, 3
-   over Wi-Fi.
+1. Fresh setup to a copied pairing code on one page, without the menu bar: 2 clicks.
 2. No control needs both the menu bar and the window.
 3. Every state of sharing (off, starting, ready, training, paused, battery low, error) reads in words
    in the window and the menu.

@@ -321,4 +321,5 @@ item as a remote for it, and the pairing code on the page with the switch.
 ### Checkpoint V1: every capability-map success criterion is checked off
 - [ ] Criteria 1, 3, 4 and 6 are met. Criterion 2 is met except that nobody noted how the renter's
   `.dmg` was opened. **Criterion 5 (a network drop under 60 s) isn't met.** V1 ends here with that open;
-  the fix has to go into the next version.
+  the fix has to go into the next version. **It did:** with 0.4 a job carried on after two real drops
+  (`docs/two-mac-0.4.md`).

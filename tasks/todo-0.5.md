@@ -56,8 +56,10 @@
 - [x] The service is deployed to the user's Cloudflare account, and its address is in `desktop/list.url`
   (2026-12-24; `tests/group_real.rs` passes against it: found in 26 s)
 - [x] Update key made, public half in `desktop/update.pub`; it signs, and a wrong password is refused
-- [ ] The user keeps a second copy of the key and its password
-- [ ] `.env.release` has the notary profile; build notarized
+- [x] A second copy of the key file on the T9 (2026-12-24; it signs and matches `desktop/update.pub`)
+- [ ] A second copy of the key's password, away from this Mac
+- [x] `.env.release` has the notary profile, and Apple accepts it (2026-12-24)
+- [ ] Build notarized
 ### R3: Two Macs ([two-mac-0.5.md](../docs/two-mac-0.5.md)). The code is there; none of it is tried on two Macs
 - [ ] Steps 1–7: they find each other, and a whole job on different networks, with a 30 s drop
 - [ ] Step 8: 7B on the friend's 16 GB Mac

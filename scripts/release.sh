@@ -80,6 +80,8 @@ if (( ! DRY_RUN )); then
 fi
 echo "tests: core, interface and Python…"
 npm --prefix "$REPO/desktop" ci --silent || fail "npm ci failed"
+# Everything the tests need (PyTorch, pytest), once, before two test runs share it.
+uv sync --quiet --project "$REPO/python" --locked --all-extras || fail "the Python environment failed"
 LOGS="$(mktemp -d)"
 PIDS=() NAMES=()
 check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=("$name"); }
@@ -87,8 +89,8 @@ check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=
 check core env -C "$REPO/desktop" cargo test --workspace
 check interface npm --prefix "$REPO/desktop" test
 PYTESTS="$REPO/python/tests"
-check engine uv run --project "$REPO/python" pytest -q "$PYTESTS/engine"
-check python uv run --project "$REPO/python" pytest -q "$PYTESTS" --ignore "$PYTESTS/engine"
+check engine uv run --no-sync --project "$REPO/python" pytest -q "$PYTESTS/engine"
+check python uv run --no-sync --project "$REPO/python" pytest -q "$PYTESTS" --ignore "$PYTESTS/engine"
 FAILED=""
 for i in "${!PIDS[@]}"; do wait "${PIDS[$i]}" || FAILED+=" ${NAMES[$i]}"; done
 [[ -z "$FAILED" ]] || fail "these tests failed:$FAILED (see $LOGS)"

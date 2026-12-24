@@ -27,4 +27,4 @@ Plan: [plan-torch.md](plan-torch.md)
 
 ### P6: The gate (with the friend)
 - [ ] 7B in 4-bit trains on the 16 GB Mac
-- [ ] A two-Mac job from the notarized app
+- [ ] A two-Mac job from the notarized app (both: `docs/two-mac-0.5.md`)

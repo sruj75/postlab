@@ -80,7 +80,7 @@ is the two-Mac test in the app (Task 24).
 - [x] Passed 2026-12-22
 
 ### Phase 5: Release and the V1 gate
-- [ ] T24 `scripts/release.sh` (full pipeline plus `--dry-run`), then the two-Mac V1 test from a notarized `.dmg`, with results recorded
+- [x] T24 `scripts/release.sh` (full pipeline plus `--dry-run`), then the two-Mac V1 test from a notarized `.dmg`, with results recorded
 - [x] T25 One window, no modes (0.2.0, `spec/SPEC-app-window.md`), after two-Mac run 1
 - [x] T26 Code review of 0.2.0; fixes shipped as 0.2.1
 

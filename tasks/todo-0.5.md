@@ -50,9 +50,18 @@
 ## Phase 3: Out
 
 ### R1: 0.5.0
-- [ ] Every suite passes; built; Self-test passes in the app
+- [x] Every suite passes (2026-12-24, after 0.4.1 came in)
+- [ ] Built; Self-test passes in the app
 ### R2: With the user
-- [ ] The service is deployed to the user's Cloudflare account, and its address is in `desktop/list.url`
-- [ ] Update key made, public half in `desktop/update.pub`, second copy kept; build notarized
-- [ ] 7B on the friend's 16 GB Mac; two networks ([two-mac-0.5.md](../docs/two-mac-0.5.md))
+- [x] The service is deployed to the user's Cloudflare account, and its address is in `desktop/list.url`
+  (2026-12-24; `tests/group_real.rs` passes against it: found in 26 s)
+- [x] Update key made, public half in `desktop/update.pub`; it signs, and a wrong password is refused
+- [ ] The user keeps a second copy of the key and its password
+- [ ] `.env.release` has the notary profile; build notarized
+### R3: Two Macs ([two-mac-0.5.md](../docs/two-mac-0.5.md)). The code is there; none of it is tried on two Macs
+- [ ] Steps 1–7: they find each other, and a whole job on different networks, with a 30 s drop
+- [ ] Step 8: 7B on the friend's 16 GB Mac
+- [ ] Steps 9 and 11–13: the host changes networks, key, sharing and lid
+- [ ] Retest 1–3: a real unplug, Wi-Fi off for 30 s, speed on one Wi-Fi
+### R4: Public
 - [ ] History searched for secrets, licence chosen, repository public, service closed to new Macs, 0.5.1 arrives by itself

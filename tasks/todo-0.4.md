@@ -43,6 +43,7 @@
 
 ### Checkpoint D: the user sees it running
 - [ ] The whole flow by hand; accessibility check clean; HTML in a dataset or answer shows as text
+  (the last one: yes, tested for answers)
 
 ## Phase 3: Switch over
 

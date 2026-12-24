@@ -30,7 +30,7 @@ Throwaway code in `spikes/iroh-tunnel/`, results in its `RESULTS.md`.
 `--identity-file`, and the `network` event (endpoint ID, online, relay).
 - [x] The same identity file gives the same endpoint ID after a restart
 - [ ] No internet: the engine still starts, says `online: false`, and recovers when it returns. (Tested with a
-  failing start only; turning real Wi-Fi off and on is part of N8's check by hand)
+  failing start only; real Wi-Fi off and on is Retest 2 in [two-mac-0.5.md](../docs/two-mac-0.5.md))
 - [x] Wrong or missing key through the tunnel gives `401`; keys and identities are never logged
 **Verify:** `pytest python/tests/engine python/tests/net`. **Deps:** N3. **Files:** 3. **Size:** S
 
@@ -64,8 +64,9 @@ New `PairingCode`; hosts saved by endpoint ID with a name; jobs remember the end
 
 ### N8: Sharing over iroh
 Identity in the Keychain, passed as a key file. **Connect a friend** without the network picker.
-- [ ] The copied code works after a restart and after changing networks; New key… ends it
-- [ ] (Unit-tested; by hand only the first) "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
+- [x] The copied code works after a restart (Checkpoint B) and after changing networks; New key… ends it (both on two
+  Macs, 2026-12-24, [two-mac-0.4.md](../docs/two-mac-0.4.md))
+- [ ] (Unit-tested; "No internet connection" not yet seen with real Wi-Fi off: Retest 2) "Reachable from anywhere", "Connecting…" and "No internet connection" each show when true
 - [x] `allowLAN`, `Network.swift`, `--bind-lan` and Tailscale detection are deleted
 **Verify:** `swift test`, then by hand. **Deps:** N4, N7. **Files:** 6. **Size:** M
 
@@ -73,7 +74,8 @@ Identity in the Keychain, passed as a key file. **Connect a friend** without the
 The app runs the link helper; status, jobs, Try it and Finish go through it.
 - [x] The link killed mid-job: the app restarts it on the same port and the job carries on
 - [x] Hosts shows Direct or Through a relay (slower); a job shows its download progress
-- [ ] The local network prompt: what it says, and that everything works when it's denied
+- [ ] The local network prompt: what it says, and that everything works when it's denied (0.4: no prompt on the host;
+  the renter's answer wasn't noted)
 **Verify:** `swift test`, then by hand. **Deps:** N6, N7. **Files:** 6. **Size:** M
 
 ### Checkpoint B: this Mac paired with itself over iroh does the whole flow in the app
@@ -93,7 +95,8 @@ The app runs the link helper; status, jobs, Try it and Finish go through it.
 
 ### N11: Release 0.3.0 and the two-network test (with the friend)
 **Moved to 0.4 (D14)**, 2026-12-22: 0.3 isn't released on its own; its network code ships in the Tauri app.
-- [ ] First, on a release candidate: pair from different networks. Direct or relay? Record it
-- [ ] SPEC-network success criteria 1–6
-- [ ] The checks left open in V1's run 2: network drop, Finish, unplug, opening the `.dmg`
+- [x] First, from different networks: Direct or relay? Direct, 103 ms with the host on a hotspot (0.4.0, 2026-12-24)
+- [ ] SPEC-network success criteria 1–6: 2 and 6 met, 5 on the host; 1, 3 (30 s) and 4 are in the 0.5 test
+- [x] The checks left open in V1's run 2: network drop, Finish, unplug (0.4.0, 2026-12-24); the `.dmg` opened without
+  a warning on the host, not noted on the renter
 **Verify:** `scripts/release.sh`, then the sheet. **Deps:** N10. **Size:** M

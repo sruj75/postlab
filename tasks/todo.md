@@ -282,13 +282,16 @@ app-rent success criterion 1 with your friend. Results recorded in `docs/v1-resu
     notarizations accepted, every step 9 check passes, including `syspolicy_check`, which
     caught an unstapled app on the first run. The fresh-install open happens on the
     friend's Mac during the two-Mac test (row 1 in `docs/v1-results.md`).
-- [ ] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
+- [x] Two-Mac test passes: loss goes down, adapter downloaded, pirate answers only in the Fine-tuned column, no terminal used
 - [ ] A 30-second network drop mid-job doesn't fail it, and Finish cleans up the host
 **Verify:** the release script's output, plus the manual test results. **Deps:** T20, T23, T1. **Files:** 3. **Size:** M
   - 2026-12-22, two-Mac run 1 (`docs/v1-results.md`): the job ran end to end over the LAN and
     the adapter came back. Open: the network drop, Finish on the host, the unplug check, and
     opening the renter's `.dmg` without a terminal (WhatsApp's quarantine blocked it).
   - Run 2 uses 0.2.0: the low-battery cutoff, the Finish fix and T25.
+  - 2026-12-24, two-Mac run 2 with 0.2.1: trained, downloaded, and pirate only under Fine-tuned.
+    The network drop **failed** (the SDK hangs on a connection that goes quiet) and Finish wasn't
+    checked. See "Open after V1" in `docs/v1-results.md`.
 
 ### T25: One window, no modes (0.2.0)
 **Description:** After run 1, replace Host and Rent modes with one window
@@ -316,3 +319,6 @@ item as a remote for it, and the pairing code on the page with the switch.
 - Done 2026-12-22: 180 Swift and 418 Python tests; 5 of 5 mutations caught.
 
 ### Checkpoint V1: every capability-map success criterion is checked off
+- [ ] Criteria 1, 3, 4 and 6 are met. Criterion 2 is met except that nobody noted how the renter's
+  `.dmg` was opened. **Criterion 5 (a network drop under 60 s) isn't met.** V1 ends here with that open;
+  the fix has to go into the next version.

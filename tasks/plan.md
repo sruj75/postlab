@@ -85,6 +85,7 @@ is the two-Mac test in the app (Task 24).
 - [x] T26 Code review of 0.2.0; fixes shipped as 0.2.1
 
 ### Checkpoint V1: every success criterion in the capability map is met
+- [ ] All but criterion 5: a network drop hangs the job (`docs/v1-results.md`, run 2)
 
 ## Parallelization
 

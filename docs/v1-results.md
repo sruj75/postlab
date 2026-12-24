@@ -103,17 +103,47 @@ changes); five checkpoints with optimizer states take 1.0 GB until Finish; the e
 its memory and the model-download connection after the job (expected while the session is
 open; to re-check after Finish).
 
-### Run 2, with 0.2.1
+### Run 2, with 0.2.1, 2026-12-24: training, Try it and the unplug stop work; a network drop doesn't
+
+Renter: this Mac. Host: the friend's MacBook Pro (M1 Pro, 16 GB), the same as in run 1. Same Wi-Fi.
+Sources: the host's report, screenshots and 5-second log, and the renter's job folders.
+
+| Job | Steps | Loss | How it ended |
+|---|---|---|---|
+| 1, `j_20261224-143453_cca4` | 56 of 100 | 4.62 → 0.77 | The host was unplugged on purpose: `on_battery` |
+| 2, `j_20261224-144121_1e87` | 22 of 100 | 4.62 → 2.22 | Stuck after the renter's Wi-Fi drop, then cancelled |
+| 3, `j_20261224-144914_21af` | 100 of 100 | 4.62 → 0.17 | Done in under 2 minutes, adapter downloaded |
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Both `.dmg`s, by browser or AirDrop: open with no terminal | | |
-| 2 | Host: from opening Share this Mac to a copied code, nothing unclear | | what was confusing? |
-| 3 | Renter: from Add host to Train, no file path typed | | what was confusing? |
-| 4 | The host's step count matches the renter's | | |
-| 5 | 30 s network drop: the job carries on | | |
-| 6 | Try it: pirate only under Fine-tuned | | the answers |
-| 7 | Finish: the host is "Ready for a job", its sessions folder empty | | |
-| 8 | Unplug: Paused, the job ends with "unplugged" | | |
+| 1 | Both `.dmg`s, by browser or AirDrop: open with no terminal | Host ✅, renter not noted | Host: downloaded with Safari, SHA-256 matches, no warning |
+| 2 | Host: from opening Share this Mac to a copied code, nothing unclear | ✅ | "Ready for a job" about 10 s after the switch |
+| 3 | Renter: from Add host to Train, no file path typed | ✅ | Use sample |
+| 4 | The host's step count matches the renter's | Partly | It followed the job live; not compared side by side |
+| 5 | 30 s network drop: the job carries on | ❌ | Never reconnected in 3 minutes; the page still said "Training" (below) |
+| 6 | Try it: pirate only under Fine-tuned | ✅ | "hey": "Hello! How can I assist you today?" against "Aye, aye, matey, …" |
+| 7 | Finish: the host is "Ready for a job", its sessions folder empty | Not checked | New key was pressed on the host first, which ended the session and deleted its data |
+| 8 | Unplug: Paused, the job ends with "unplugged" | ✅ job, Paused not seen | Stopped and its data deleted within 7 s; the Mac was only unplugged for 13 s |
 
-Date and anything odd:
+**Check 5, the network drop.** The SDK waits up to 15 minutes for a reply (`_TIMEOUT` in
+`python/src/postlab/_client.py`), because a step on a big model can be slow, but it stops retrying 60 s
+after the first try. When the Wi-Fi drops without closing the connection, the reply never comes: the call
+hangs for 15 minutes, and by then no time is left to retry, so the job fails. Reproduced with shorter
+times: one attempt, no retry. The tests only cover connections that close. Shorter gaps in job 1 (6 to 10 s)
+did recover. **Cancel** worked from the stuck page and freed the host within 5 s.
+
+### Open after V1
+
+1. **A silent network drop hangs the job** (check 5). The SDK has to notice a dead connection within
+   seconds, for example with TCP keepalive, and start its 60 s of retries then. It needs a test with a
+   connection that goes quiet instead of closing.
+2. The renter's page doesn't say that it's waiting for the host.
+3. After the host stops a job, the renter's page is a dead end: no way to start again, and it shows the raw
+   code (`on_battery`). The host deletes the checkpoints with the session, so nothing can be resumed.
+4. The host can't tell that a job is done: it says "Working on a friend's job" until Finish.
+5. On the host's first launch no window appeared until Window → PostLab. Not reproduced; cause unknown.
+6. On Share this Mac, content scrolls under the page title.
+7. Finish and the Paused state haven't been seen on two Macs.
+
+The host's report says "Only on power adapter" is off by default. It's on by default; that Mac kept
+its setting from run 1.

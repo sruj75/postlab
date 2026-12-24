@@ -34,7 +34,7 @@ export function Share({ share, selfTest, app }: { share: ShareView; selfTest: Se
             {app.listProblem ? <Note>{app.listProblem}</Note> : share.reach && <Reach reach={share.reach} />}
           </Panel>
         )}
-        {(advanced || !findsMacs) && <Connect share={share} advanced={advanced} />}
+        {(advanced || !findsMacs) && <Connect share={share} advanced={advanced} showReach={!findsMacs} />}
         {advanced && (
           <Panel>
             <Log name="engine" again={share.job?.step ?? 0} />
@@ -82,7 +82,7 @@ const Reach = ({ reach }: { reach: NonNullable<ShareView["reach"]> }) => (
   </p>
 );
 
-function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
+function Connect({ share, advanced, showReach }: { share: ShareView; advanced: boolean; showReach: boolean }) {
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
   const [problem, attempt] = useProblem();
@@ -101,7 +101,7 @@ function Connect({ share, advanced }: { share: ShareView; advanced: boolean }) {
         <button type="button" disabled={!share.hasCode} onClick={() => setSure(true)}>
           New key…
         </button>
-        {share.reach && <Reach reach={share.reach} />}
+        {showReach && share.reach && <Reach reach={share.reach} />}
       </div>
       <span className="unseen" role="status">
         {copied && "Pairing code copied"}

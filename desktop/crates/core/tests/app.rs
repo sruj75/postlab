@@ -293,7 +293,7 @@ fn trying_a_job_and_finishing_it() {
     page.app.show_page(Page::Hosts); // leaving the job closes the chat
     wait_until("Hosts says which job holds it", || shown!(page, Hosts)[0].held_by.as_ref() == Some(&id));
     assert_eq!(shown!(page, Hosts)[0].status, "Waiting for you to finish");
-    assert!(shown!(page, Chat).is_none());
+    wait_until("the chat is gone", || shown!(page, Chat).is_none()); // sent after Hosts
     page.app.open_job(Some(id.clone()));
     page.app.finish_job(&id);
     wait_until("it's finished", || page.job().and_then(|job| job.result).is_some_and(|r| r.finished && !r.finishing));

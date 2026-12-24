@@ -27,8 +27,8 @@ Needs an Apple Silicon Mac with macOS 15 or later, Xcode's command line tools, R
 npm --prefix desktop ci
 npm --prefix desktop run build                               # the pages; the Rust build needs them
 
-(cd python && uv run pytest tests -q)                        # Python tests
-cargo test --manifest-path desktop/Cargo.toml --workspace    # Rust tests
+(cd python && uv run --all-extras pytest tests -q)           # Python tests
+(cd desktop && cargo test --workspace)                       # Rust tests
 npm --prefix desktop test                                    # interface tests
 
 POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev   # run it on this checkout's Python

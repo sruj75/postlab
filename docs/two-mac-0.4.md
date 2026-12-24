@@ -122,6 +122,9 @@ took 22.0 s; the same steps on 0.2.1 that afternoon took 17.3 s. The first 0.4 r
 
 **Both Macs need 0.4.1** for the waiting: a 0.4.0 host doesn't take a job back, and says so.
 
+**Build:** `dist/PostLab-0.4.1.dmg`, notarized, from `1b12ea7`. SHA-256
+`6e88d747aced24a80fa4b51d6d05e6155fdbbde7ec07f7075d7a69c96b98665d`.
+
 **Short retest, about 15 minutes, on different networks:**
 1. Quick (50 steps) → at step 15 or so, the host pulls the cord. The renter says **Waiting**. After a minute, plug in:
    it carries on from step 10. Then Download, **Try it**, **Finish**. (Closes criterion 1.)

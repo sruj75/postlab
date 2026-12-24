@@ -11,8 +11,8 @@ It also closes what V1 ([v1-results.md](v1-results.md)) and 0.4 ([two-mac-0.4.md
 | | |
 |---|---|
 | File | `dist/PostLab-0.5.0.dmg` |
-| SHA-256 | |
-| Commit | |
+| SHA-256 | `a601767ad8b660e334e404dcd3d943815510cb2de65d9e9e546c34513843450a` |
+| Commit | `a49cee2` |
 
 ## Before you start
 

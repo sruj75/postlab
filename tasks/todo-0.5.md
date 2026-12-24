@@ -19,7 +19,8 @@
 
 ### U6: Release files
 - [x] `pack-update.sh` makes the signed archive and `latest.json`: used for U7's test
-- [ ] `release.sh` as a whole, and `publish.sh`, which is separate and asks: written, not run yet (they need R2's keys)
+- [x] `release.sh` as a whole (2026-12-25)
+- [ ] `publish.sh`, which is separate and asks: written, not run yet (it needs the repository public)
 ### U7: An old signed build replaces itself with a new one
 - [x] Two signed debug builds, 2026-12-24: 0.5.1 → 0.5.2 in the background in 33 s, same Keychain items with no prompt,
   sharing back on and on the list, the front app stayed in front
@@ -59,7 +60,8 @@
 - [x] A second copy of the key file on the T9 (2026-12-24; it signs and matches `desktop/update.pub`)
 - [x] A second copy of the key's password, away from this Mac: not wanted (the user, 2026-12-25)
 - [x] `.env.release` has the notary profile, and Apple accepts it (2026-12-24)
-- [ ] Build notarized
+- [x] Build notarized (2026-12-25, `a49cee2`, 4 min: Apple accepted the app and the `.dmg`. On a clean macOS 15 VM with
+  Gatekeeper on and no internet it opens after the usual "downloaded from the Internet" question)
 ### R3: Two Macs ([two-mac-0.5.md](../docs/two-mac-0.5.md)). The code is there; none of it is tried on two Macs
 - [ ] Steps 1–7: they find each other, and a whole job on different networks, with a 30 s drop
 - [ ] Step 8: 7B on the friend's 16 GB Mac

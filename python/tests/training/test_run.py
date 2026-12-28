@@ -24,7 +24,6 @@ from postlab.training.settings import Recipe, plan
 from ..conftest import KEY
 from .conftest import DATA, HELD_OUT, Chats, adapter, config, go, trained
 
-REAL_START = run_module.start
 STATUS = run_module.TrainingRunStatus
 
 
@@ -229,21 +228,6 @@ def test_no_mac_at_the_start_is_the_answer(here):
 
 
 # Its own process
-
-
-@pytest.fixture
-def process(here, tmp_path, monkeypatch):
-    """The real ``start``. The process has no made-up chat format, so it's given one."""
-    monkeypatch.setattr(run_module, "start", REAL_START)
-    (tmp_path / "sitecustomize.py").write_text(
-        "import postlab._client as c\n"
-        "from tests.recipes.test_sl_basic import FakeTokenizer\n"
-        "c.load_tokenizer = lambda *_: FakeTokenizer()\n"
-    )
-    monkeypatch.setenv("PYTHONPATH", f"{tmp_path}:{os.getcwd()}")
-    yield here
-    for folder in run_module.runs_dir().glob("*"):  # also after a test that failed
-        TrainingRun.from_id(folder.name).close()
 
 
 def until_over(gateway):

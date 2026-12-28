@@ -127,7 +127,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 ### K1: Our names
 - [x] `postlab/dojo` is `postlab/training`; everything is imported from `postlab`; errors and messages have our names
 - [ ] A test finds outside brands in public names, messages, the command's output, the agent's instructions and the app's texts
-  - Done for names, messages and the command. Open: the instructions (K4) and the app's texts (T8)
+  - Done for names, messages, the command and the agent's instructions. Open: the app's texts (T8)
 - [x] A `modal-dojo` script still runs with only its import changed
 - Files: `training/`, `postlab/__init__.py`, `tests/training/`. Needs: R4. Size: L, mostly moving
 ### K2: Own code
@@ -137,12 +137,12 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] `postlab start my_script.py` runs an unchanged `import tinker` script, passes on its arguments and its exit code
 - Files: `postlab/__init__.py`, `training/{connect,cli}.py`, `core/src/{gateway,app}.rs`, tests. Needs: K1. Size: M
 ### K3: Your data
-- [ ] `dataset="file.jsonl"`: the same examples as the form makes of it; a bad line is named by number before anything starts
-- [ ] A tenth is held back, at most 100, unless `eval_dataset` or `hold_back=0`; same weights as with those rows left out by hand
+- [x] `dataset="file.jsonl"`: the same examples as the form makes of it; a bad line is named by number before anything starts
+- [x] A tenth is held back, at most 100, unless `eval_dataset` or `hold_back=0`; same weights as with those rows left out by hand
 - Files: `training/{data,config}.py`, tests. Needs: K1. Size: M
 ### K4: Chat, and from a recipe to code
-- [ ] `recipes.Chat()` with settings for each model; `postlab recipes list` and `copy`
-- [ ] The copied file is under 150 lines, and unchanged gives the same weights, carried on included
+- [x] `recipes.Chat()` with settings for each model; `postlab recipes list` and `copy`
+- [x] The copied file is under 150 lines, and unchanged gives the same weights, carried on included
 - Files: `postlab/recipes/__init__.py`, `training/recipes/chat.py`, `training/cli.py`, tests. Needs: K2, K3. Size: L
 ### K5: Preferences
 - [ ] Trains on pairs; the loss matches the published formula worked out on its own; the share of held-back pairs ranked right is shown

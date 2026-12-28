@@ -1,6 +1,7 @@
 """PostLab's own recipes: your file in, and a loop that you can read and change."""
 
 import json
+import subprocess
 import sys
 
 import pytest
@@ -173,3 +174,27 @@ def test_a_recipe_that_isnt_in_a_file_is_refused(here):
     with pytest.raises(ConfigError, match="has to be at the top of its file"):
         started(DATA, Inside())
     assert cli.every_run() == []
+
+
+@pytest.mark.parametrize("name", recipes.RECIPES)
+def test_the_copy_is_short_and_works(name, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["recipes", "copy", name.lower()]) == 0
+    text = (tmp_path / f"my_{name.lower()}.py").read_text()
+    assert len(text.splitlines()) < 150
+    compile(text, "copy", "exec")
+    assert cli.main(["recipes", "copy", name]) == 1  # never over a file that's there
+    assert "is already there" in capsys.readouterr().err
+    assert cli.main(["recipes", "list"]) == 0 and f"{name}()" in capsys.readouterr().out
+
+
+def test_the_copy_unchanged_gives_the_same_weights(process, chats_file, tmp_path):
+    code = cli.recipe_code("Chat", Tiny.model_name, str(chats_file))
+    script = tmp_path / "my_chat.py"
+    script.write_text(code.replace("Chat()", f"Chat(**{QUICK!r})"))
+    assert subprocess.run([sys.executable, script], timeout=60).returncode == 0
+    (copied,) = cli.every_run()
+    assert copied.status is STATUS.COMPLETED, copied.error
+    again = started(chats_file).wait(timeout=60)
+    a, b = adapter(process, copied), adapter(process, again)
+    assert all((a[k] == b[k]).all() for k in a)

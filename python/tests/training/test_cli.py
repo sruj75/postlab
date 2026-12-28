@@ -1,8 +1,7 @@
 import json
 import os
+import re
 import time
-
-import pytest
 
 from postlab import TrainingRun
 from postlab.training import cli
@@ -85,8 +84,11 @@ def test_the_skill_goes_where_agents_look(tmp_path, monkeypatch, capsys):
     assert cli.main(["skills", "install", "--force"]) == 0
 
 
-@pytest.mark.parametrize("name", ["TrainConfig", "Endpoint", "HuggingFaceDataset"])
-def test_the_skill_only_names_what_exists(name):
+def test_the_skill_only_names_what_exists():
     import postlab
+    from postlab import recipes
 
-    assert name in cli.SKILL.read_text() and hasattr(postlab, name)
+    code = "\n".join(re.findall(r"```python\n(.*?)```", cli.SKILL.read_text(), re.S))
+    imported = re.findall(r"^from postlab import (.*)$", code, re.M)
+    assert imported and all(hasattr(postlab, n) for line in imported for n in line.split(", "))
+    assert (used := re.findall(r"recipes\.(\w+)", code)) and all(n in dir(recipes) for n in used)

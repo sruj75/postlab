@@ -12,7 +12,7 @@ from postlab.training.endpoint import endpoints_dir
 from ..gateway.conftest import BASE, TOKEN
 from ..recipes.test_sl_basic import FakeTokenizer
 from .conftest import trained
-from .test_run import process, until_over  # noqa: F401
+from .test_run import until_over
 
 ASK = [{"role": "user", "content": "one"}]
 

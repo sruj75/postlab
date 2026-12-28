@@ -65,3 +65,7 @@ def test_the_command(capsys):
 
     said = "\n".join(every(cli.parser()))
     assert "postlab run list" in said.replace("usage: ", "") and not BRANDS.search(said)
+
+
+def test_the_skill():
+    assert not [w for w in BRANDS.findall(cli.SKILL.read_text())]

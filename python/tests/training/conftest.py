@@ -1,5 +1,7 @@
 """Recipes, trained for real: a tiny model behind the gateway, and chats in a made-up format."""
 
+import os
+
 import pytest
 
 from postlab import DatasetConfig, HFModelConfiguration, TrainConfig, TrainingRun
@@ -9,6 +11,8 @@ from postlab.training.settings import Recipe
 
 from ..gateway.conftest import BASE, TOKEN, gateway  # noqa: F401
 from ..recipes.test_sl_basic import FakeTokenizer
+
+REAL_START = run_module.start
 
 
 class Tiny(HFModelConfiguration):
@@ -52,6 +56,21 @@ def here(gateway, monkeypatch):  # noqa: F811
     monkeypatch.setenv("TINKER_API_KEY", TOKEN)
     monkeypatch.setattr(run_module, "start", lambda run, _env=None: run.write())
     return gateway
+
+
+@pytest.fixture
+def process(here, tmp_path, monkeypatch):
+    """The real ``start``. The process has no made-up chat format, so it's given one."""
+    monkeypatch.setattr(run_module, "start", REAL_START)
+    (tmp_path / "sitecustomize.py").write_text(
+        "import postlab._client as c\n"
+        "from tests.recipes.test_sl_basic import FakeTokenizer\n"
+        "c.load_tokenizer = lambda *_: FakeTokenizer()\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", f"{tmp_path}:{os.getcwd()}")
+    yield here
+    for folder in run_module.runs_dir().glob("*"):  # also after a test that failed
+        TrainingRun.from_id(folder.name).close()
 
 
 def go(run):

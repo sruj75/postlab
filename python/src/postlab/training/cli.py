@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import importlib
+import inspect
 import json
 import os
 import shutil
@@ -14,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from postlab import _connect
+from postlab import _connect, recipes
 from postlab._connect import PostLabError
 from postlab.training.run import TrainingRun, TrainingRunStatus, postlab_is_there, runs_dir, start
 
@@ -165,6 +167,37 @@ def skills_install(args: argparse.Namespace) -> None:
         print(f"Installed {path}")
 
 
+def recipes_list(_: argparse.Namespace) -> None:
+    rows = [["RECIPE", "WHAT IT DOES", "YOU BRING"]]
+    for name in recipes.RECIPES:
+        recipe = getattr(recipes, name)
+        rows.append([f"{name}()", inspect.getdoc(recipe), recipe.brings])
+    show(rows)
+
+
+def recipe_code(name: str, model: str, data: str) -> str:
+    """The recipe's own file, and the lines that start it."""
+    code = Path(importlib.import_module(f"postlab.training.recipes.{name.lower()}").__file__)
+    first = "from postlab.recipes import"
+    return code.read_text().replace(first, f"from postlab import TrainConfig\n{first}", 1) + (
+        '\n\nif __name__ == "__main__":\n'
+        f"    TrainConfig(model={json.dumps(model)}, dataset={json.dumps(data)}, "
+        f"recipe={name}()).train()\n"
+    )
+
+
+def recipes_copy(args: argparse.Namespace) -> None:
+    known = {name.lower(): name for name in recipes.RECIPES}
+    name = known.get(args.recipe.lower())
+    if name is None:
+        raise PostLabError(f"There's no recipe {args.recipe}. There's {', '.join(known)}.")
+    file = args.file or Path(f"my_{name.lower()}.py")
+    if file.exists():
+        raise PostLabError(f"{file} is already there. Give another name.")
+    file.write_text(recipe_code(name, args.model, args.data))
+    print(f"{file} is yours to change. Start it with: postlab start {file}")
+
+
 def start_script(args: argparse.Namespace) -> None:
     """The script takes this process over, so Ctrl-C and its exit code are its own."""
     if not args.script.is_file():
@@ -209,6 +242,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--search", help="only lines with this in them")
     with_id(add(run, "resume", run_resume, "Carry on with a run that was cut off."))
     with_id(add(run, "stop", run_stop, "Stop a run. What it saved stays for a day."))
+
+    recipe = top.add_parser("recipes", help="proven ways to train, and their code")
+    recipe = recipe.add_subparsers(required=True, metavar="command")
+    add(recipe, "list", recipes_list, "Every recipe, and the data it takes.")
+    p = add(recipe, "copy", recipes_copy, "Put a recipe's code in a file of yours, to change.")
+    p.add_argument("recipe")
+    p.add_argument("file", type=Path, nargs="?")
+    p.add_argument("--model", default="Qwen/Qwen3-0.6B")
+    p.add_argument("--data", default="data.jsonl", help="your file, or one to put there")
 
     p = add(top, "start", start_script, "Run your own training script, connected to PostLab.")
     p.add_argument("script", type=Path)

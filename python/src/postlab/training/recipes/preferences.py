@@ -30,7 +30,7 @@ class Preferences(Recipe):
     def prepare(self, job: Job, pair: dict[str, list[dict]]) -> Pair | None:
         """One of your pairs as tokens. Only the assistant's words count."""
         better, worse = one_chat(job, pair["better"]), one_chat(job, pair["worse"])
-        return (better, worse) if better and worse else None
+        return (better, worse) if better and worse and better != worse else None
 
     def train(self, job: Job) -> None:
         """The loop. After a break it's called again, and ``job.step`` is where it was."""

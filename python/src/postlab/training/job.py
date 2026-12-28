@@ -322,19 +322,22 @@ class Job:
         if not path.exists():
             return []
         rows = [json.loads(line) for line in path.read_text().splitlines()]
-        found, left_out = [], 0
+        found, left_out, nothing = [], 0, 0
         for number, row in enumerate(self.recipe.rows(self, path.stem, rows), start=1):
             try:
                 example = self.recipe.prepare(self, row)
             except Exception as e:  # the chat format's own code says what it can't take
                 raise CannotGoOn(f"example {number}: {e}") from None
             if example is None:
+                nothing += 1
                 continue
             parts = [example] if isinstance(example, Example) else example
             if any(len(part.tokens) > MAX_TOKENS_PER_EXAMPLE for part in parts):
                 left_out += 1
             else:
                 found.append(example)
+        if nothing:
+            print(f"Left out of {name}, with nothing to learn from: {nothing:,}")
         if left_out:
             print(
                 f"{left_out:,} of {left_out + len(found):,} examples in {name} are longer than "

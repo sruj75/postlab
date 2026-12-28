@@ -241,7 +241,6 @@ def test_pairs_can_be_written_in_the_usual_ways(tmp_path):
     [
         ({"prompt": "q", "better": "a"}, 'no "worse" answer'),
         ({"better": "a", "worse": "b"}, 'no "prompt"'),
-        ({"prompt": "q", "better": "a", "worse": "a"}, "the same answer twice"),
         ({"prompt": "q", "better": "a", "worse": [{"role": "bot"}]}, "needs a role"),
         ({"prompt": "q", "better": "a", "worse": ""}, "needs text"),
     ],
@@ -275,6 +274,13 @@ def test_pairs_from_hugging_face(here, monkeypatch):
     there = HuggingFaceDataset("a/b", input_column="chosen", input_format="raw")
     run = started(there, prefer(num_rollout=1))
     assert len((run.folder / "train.jsonl").read_text().splitlines()) == 4
+
+
+def test_the_same_answer_twice_teaches_nothing(here, tmp_path, capsys):
+    rows = [{"prompt": p, "better": b, "worse": w} for p, b, w in [*BETTER, ("five", "a", "a")]]
+    run = go(started(lines(tmp_path / "x.jsonl", *rows), prefer(num_rollout=1)))
+    assert run.status is STATUS.COMPLETED, run.error
+    assert "Left out of train.jsonl, with nothing to learn from: 1" in capsys.readouterr().out
 
 
 def test_what_it_only_compares_with_isnt_shown_as_held_out(here, pairs_file):

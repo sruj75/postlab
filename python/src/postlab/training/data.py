@@ -257,8 +257,6 @@ def pairs(dataset: DatasetConfig) -> Iterator[dict[str, list[dict[str, str]]]]:
             if chat[-1]["role"] != "assistant" or not chat[-1]["content"]:
                 raise ConfigError(f'{where}: "{side}" must end with an answer.')
             sides[side] = chat
-        if sides["better"] == sides["worse"]:
-            raise ConfigError(f"{where} has the same answer twice.")
         yield sides
 
 

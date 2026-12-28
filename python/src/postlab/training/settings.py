@@ -10,19 +10,20 @@ import dataclasses
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import field
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
+from postlab.training import data
 from postlab.training.errors import ConfigError
 from postlab.training.metrics import DashboardMetricConfig, MetricConfig
 from postlab.training.models import ModelConfig
 
-_settings = dataclass(config=ConfigDict(extra="forbid", arbitrary_types_allowed=True))
+settings = dataclass(config=ConfigDict(extra="forbid", arbitrary_types_allowed=True))
 
 
-@_settings
+@settings
 class _Training:
     """These do something."""
 
@@ -50,7 +51,7 @@ class _Training:
     extra_config: dict | None = None
 
 
-@_settings
+@settings
 class _OnlyRL:
     """These do nothing without RL."""
 
@@ -87,7 +88,7 @@ class _OnlyRL:
     trace_sample_limit: int = 16
 
 
-@_settings
+@settings
 class _PostLabDecides:
     """Where and how the work is done. Taken, and said to do nothing."""
 
@@ -154,7 +155,7 @@ class _PostLabDecides:
     train_env_vars: dict | str | None = None
 
 
-@_settings
+@settings
 class _Refused:
     """They'd change the result, and we don't have them. Refused unless left alone."""
 
@@ -176,13 +177,19 @@ class _Refused:
     multimodal_keys: dict | str | None = None
 
 
-@_settings
+@settings
 class Recipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
     """The settings of a run."""
 
     # Not in Dojo's: its small models train all their weights, and ours an adapter. The name is
     # from its recipes for big models.
     lora_rank: int = 32
+    hold_back: int | None = 0  # examples that aren't trained on. None: a tenth, at most 100
+
+    # A recipe with a loop of its own has these (postlab/training/recipes/).
+    brings: ClassVar[str] = ""
+    takes: ClassVar[Callable] = staticmethod(data.chats)
+    usual: ClassVar[dict[str, dict[str, Any]]] = {}  # what stands for None, by model
 
     @classmethod
     def get_base_recipe(cls, model_config: ModelConfig) -> Recipe:
@@ -197,22 +204,22 @@ class Recipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
 # meant for all of a model's weights.
 
 
-@_settings
+@settings
 class Qwen3_0_6B_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Qwen3_1_7B_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Qwen3_4B_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Qwen3_8B_Recipe(Recipe):
     pass
 
@@ -220,22 +227,22 @@ class Qwen3_8B_Recipe(Recipe):
 # Dojo has none of these.
 
 
-@_settings
+@settings
 class Qwen3_4B_Instruct_2507_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Llama3_2_1B_Instruct_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Llama3_2_3B_Instruct_Recipe(Recipe):
     pass
 
 
-@_settings
+@settings
 class Llama3_1_8B_Instruct_Recipe(Recipe):
     pass
 
@@ -294,14 +301,28 @@ class Plan:
     template: dict[str, Any]
 
 
-def plan(recipe: Recipe) -> tuple[Plan, list[str]]:
+def filled(recipe: Recipe, model_name: str) -> Recipe:
+    """With the recipe's own settings for this model where none were given."""
+    known = {**recipe.usual.get("", {}), **recipe.usual.get(model_name, {})}
+    if recipe.num_rollout is not None:
+        known.pop("num_epoch", None)
+    given = {k: v for k, v in known.items() if getattr(recipe, k) is None}
+    if hasattr(recipe, "train"):
+        given["loss_type"] = "sft_loss"  # not RL
+    if recipe.num_rollout is None:
+        given["num_rollout"] = Recipe.num_rollout
+    return dataclasses.replace(recipe, **given)
+
+
+def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
     """The plan, and what to say about settings that change nothing."""
+    recipe = filled(recipe, model_name)
     more = dict(recipe.extra_config or {})
     if "loss_type" in more:
         raise ConfigError(
             "extra_config cannot set loss_type for SFT; set loss_type on the recipe field instead"
         )
-    if recipe.loss_type != "sft_loss":
+    if recipe.loss_type != "sft_loss" and not hasattr(recipe, "train"):
         raise ConfigError(
             'loss_type="policy_loss" is RL, which PostLab can\'t do yet. '
             'Set loss_type="sft_loss" for fine-tuning.'
@@ -316,7 +337,7 @@ def plan(recipe: Recipe) -> tuple[Plan, list[str]]:
     warmup = more.pop("lr_warmup_iters", 0)
     init_seed = more.pop("seed", 1234)
     seed = more.pop("rollout_seed", 42)
-    names = {f.name for f in dataclasses.fields(Recipe)} - {"extra_config"}
+    names = {f.name for f in dataclasses.fields(recipe)} - {"extra_config"}
     if unknown := sorted(set(more) - names):
         raise ConfigError(f"PostLab doesn't have extra_config's {_list(unknown)}")
     batches = {more[k] for k in ("global_batch_size", "rollout_batch_size") if k in more}
@@ -400,6 +421,28 @@ def _template(given: dict | str) -> dict[str, Any]:
         except json.JSONDecodeError as e:
             raise ConfigError(f"apply_chat_template_kwargs isn't JSON: {e}") from None
     return given
+
+
+def written_down(recipe: Recipe) -> dict[str, Any]:
+    """What the run's own process needs to have the same recipe: which, and its own settings."""
+    cls = type(recipe)
+    if not hasattr(cls, "train"):  # the settings alone: fine-tuning on chats is what they mean
+        return {"module": "postlab.training.recipes.chat", "name": "Chat", "own": {}}
+    if "<" in cls.__qualname__ or "." in cls.__qualname__:
+        raise ConfigError(f"{cls.__name__} has to be at the top of its file, not inside anything.")
+    base = {f.name for f in dataclasses.fields(Recipe)}
+    not_its = {f.name for f in dataclasses.fields(_PostLabDecides)} | {"metrics", "extra_config"}
+    usual, own = cls(), {}
+    for name in (f.name for f in dataclasses.fields(cls)):
+        value = getattr(recipe, name)
+        if name in not_its or value == getattr(usual, name):
+            continue
+        try:
+            own[name] = json.loads(json.dumps(value))
+        except TypeError:
+            if name not in base:
+                raise ConfigError(f"{cls.__name__}'s {name} must be a number or words.") from None
+    return {"module": cls.__module__, "name": cls.__name__, "own": own}
 
 
 def _positive(**values: float | None) -> None:

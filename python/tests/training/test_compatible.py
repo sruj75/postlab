@@ -114,4 +114,4 @@ def test_fields_and_methods(name):
 
 def test_a_recipe_has_nothing_that_dojo_has_not():
     ours = {f.name for f in dataclasses.fields(postlab.SlimeRecipe)}
-    assert ours - set(CLASSES["SlimeRecipe"]["fields"]) == {"lora_rank"}
+    assert ours - set(CLASSES["SlimeRecipe"]["fields"]) == {"lora_rank", "hold_back"}

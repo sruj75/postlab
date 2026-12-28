@@ -7,17 +7,18 @@ import os
 import signal
 import sys
 import time
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
 import pytest
 
-from postlab import CheckpointType, HuggingFaceDataset, PostLabError, TrainingRun
+from postlab import CheckpointType, HuggingFaceDataset, PostLabError, TrainingRun, recipes
 from postlab.gateway.runs import Runs
 from postlab.gateway.wire import KEPT, Refused
 from postlab.training import cli, job
 from postlab.training import run as run_module
-from postlab.training.job import Order, due, rate
+from postlab.training.job import due, rate, shuffled
 from postlab.training.settings import Recipe, plan
 
 from ..conftest import KEY
@@ -88,12 +89,17 @@ def settled(**settings):
 
 
 def test_each_pass_has_every_example_once_and_another_order():
-    order = Order(settled(global_batch_size=2), 5)
-    seen = [i for done in range(5) for i in order.batch(done)]
-    assert sorted(seen[:5]) == sorted(seen[5:]) == list(range(5))
-    assert seen[:5] != seen[5:]
-    assert Order(settled(global_batch_size=2), 5).batch(3) == seen[6:8]
-    assert Order(settled(global_batch_size=2, rollout_shuffle=False), 5).batch(2) == [4, 0]
+    first, second = (shuffled(5, settled(), number) for number in (0, 1))
+    assert sorted(first) == sorted(second) == list(range(5)) and first != second
+
+    def picked(done, **settings):
+        about = SimpleNamespace(plan=settled(global_batch_size=2, **settings), examples="12345")
+        about.step = done
+        return recipes.Chat().picks(about)
+
+    assert picked(1) == list(first[2:4])
+    assert picked(2) == [first[4], second[0]]  # what a pass has left over begins the next batch
+    assert picked(2, rollout_shuffle=False) == [4, 0]
 
 
 def test_when_it_saves():
@@ -141,7 +147,7 @@ def quick(monkeypatch):
 
 def cut_at(monkeypatch, step, how):
     """``how`` happens once, after this step."""
-    tell, times = job.Training.tell, []
+    tell, times = job.Job.tell, []
 
     def then(self, numbers):
         tell(self, numbers)
@@ -149,7 +155,7 @@ def cut_at(monkeypatch, step, how):
             times.append(1)
             how(self)
 
-    monkeypatch.setattr(job.Training, "tell", then)
+    monkeypatch.setattr(job.Job, "tell", then)
 
 
 def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick, monkeypatch):

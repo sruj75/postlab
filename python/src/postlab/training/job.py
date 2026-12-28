@@ -2,13 +2,14 @@
 
     python -m postlab.training.job <the run's folder>
 
-``launch()`` starts it. It reads ``settings.json`` and the chats next to it, and writes
+``launch()`` starts it. It reads ``settings.json`` and the examples next to it, and writes
 ``run.json``; what it prints goes to ``run.log``.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import logging
 import math
@@ -18,6 +19,7 @@ import signal
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ import tinker
 from postlab._own_code import ServiceClient
 from postlab.gateway.wire import KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
 from postlab.recipes.sl_basic import to_datum
+from postlab.training import run as run_module
 from postlab.training.asking import in_words, ours, tokenizer_for
 from postlab.training.run import ENDING_S, TrainingRun, TrainingRunStatus
 from postlab.training.settings import Plan
@@ -35,7 +38,7 @@ STATE_EVERY_S = 10 * 60.0  # at most this much is done again after an interrupti
 KEPT_FOR_S = 24 * 3600.0  # a state, by the Mac that has it
 NO_FURTHER = 3  # carried on this often without one more step: it's not the connection
 WAITS_S = (2, 5, 15, 30, 60, 120, 300)  # between tries to get the Mac back
-HELD_OUT_AT_ONCE = 64
+LOOK_AT_ONCE = 64
 
 
 class Stopped(BaseException):
@@ -62,24 +65,17 @@ def rate(plan: Plan, done: int, steps: int) -> float:
     return plan.lr_min + left * (plan.lr - plan.lr_min)
 
 
-class Order:
-    """Which examples each step takes. Shuffled anew for each pass, as in Dojo; what a pass has
-    left over begins the next batch."""
+def shuffled(count: int, plan: Plan, number: int) -> tuple[int, ...]:
+    """Pass ``number`` over the examples. Each has its own order."""
+    return _shuffled(count, plan.seed + number if plan.shuffle else None)
 
-    def __init__(self, plan: Plan, count: int):
-        self.plan, self.count = plan, count
-        self._pass = lru_cache(maxsize=2)(self._shuffled)
 
-    def _shuffled(self, number: int) -> list[int]:
-        order = list(range(self.count))
-        if self.plan.shuffle:
-            random.Random(self.plan.seed + number).shuffle(order)
-        return order
-
-    def batch(self, done: int) -> list[int]:
-        first = done * self.plan.batch
-        places = (divmod(i, self.count) for i in range(first, first + self.plan.batch))
-        return [self._pass(number)[at] for number, at in places]
+@lru_cache(maxsize=2)  # a batch takes from two passes at most, or it's a tiny set
+def _shuffled(count: int, seed: int | None) -> tuple[int, ...]:
+    order = list(range(count))
+    if seed is not None:
+        random.Random(seed).shuffle(order)
+    return tuple(order)
 
 
 def due(done: int, every: int | None, steps: int, in_a_pass: int | None) -> bool:
@@ -89,46 +85,63 @@ def due(done: int, every: int | None, steps: int, in_a_pass: int | None) -> bool
     return done == steps or done % every == 0 or (in_a_pass is not None and done % in_a_pass == 0)
 
 
-Example = tuple[list[int], list[int], list[float]]  # tokens, the next ones, which count
+@dataclass(frozen=True)
+class Example:
+    tokens: list[int]
+    targets: list[int]  # the token after each one
+    counts: list[float]  # 1 where the target is something to learn, 0 where it isn't
 
 
-def read_chats(path: Path, tokenizer: Any, template: dict[str, Any]) -> tuple[list[Example], int]:
-    """And how many were too long."""
-    found, left_out = [], 0
-    with path.open() as f:
-        for number, line in enumerate(f, start=1):
-            try:
-                datum, _ = to_datum(tokenizer, json.loads(line), sys.maxsize, template)
-            except Exception as e:  # the chat format's own code says what it can't take
-                raise CannotGoOn(f"example {number}: {e}") from None
-            targets, weights = (datum.loss_fn_inputs[k].data for k in ("target_tokens", "weights"))
-            if len(targets) > MAX_TOKENS_PER_EXAMPLE:
-                left_out += 1
-            elif any(weights):
-                found.append((datum.model_input.to_ints(), targets, weights))
-    return found, left_out
+def one_chat(job: Job, chat: list[dict[str, Any]]) -> Example | None:
+    """A conversation in the model's own chat format. The assistant's words count."""
+    made, _ = to_datum(job.tokenizer, chat, sys.maxsize, job.plan.template)
+    targets, counts = (made.loss_fn_inputs[k].data for k in ("target_tokens", "weights"))
+    return Example(made.model_input.to_ints(), targets, counts) if any(counts) else None
 
 
-def as_batch(examples: list[Example]) -> list[tinker.Datum]:
-    """The loss is the mean over all tokens that count, as in Dojo. Tinker adds it up."""
-    total = sum(sum(weights) for _, _, weights in examples)
-    return [
-        tinker.Datum(
-            model_input=tinker.ModelInput.from_ints(tokens),
-            loss_fn_inputs={
-                "target_tokens": tinker.TensorData(
-                    data=targets, dtype="int64", shape=[len(targets)]
-                ),
-                "weights": tinker.TensorData(
-                    data=[w / total for w in weights], dtype="float32", shape=[len(weights)]
-                ),
-            },
-        )
-        for tokens, targets, weights in examples
-    ]
+def datum(example: Example, weights: list[float]) -> tinker.Datum:
+    """What's sent: the loss is each target's, times its weight, all added up."""
+    count = [len(example.targets)]
+    return tinker.Datum(
+        model_input=tinker.ModelInput.from_ints(example.tokens),
+        loss_fn_inputs={
+            "target_tokens": tinker.TensorData(data=example.targets, dtype="int64", shape=count),
+            "weights": tinker.TensorData(data=weights, dtype="float32", shape=count),
+        },
+    )
 
 
-class Training:
+def recipe_of(folder: Path, about: dict[str, Any]) -> Any:
+    """The recipe the run was started with, with its settings."""
+    name = about["module"]
+    if "beside" not in about:
+        module = importlib.import_module(name)
+    else:
+        name = "recipe" if name == "__main__" else name
+        sys.path.insert(0, about["beside"])
+        spec = importlib.util.spec_from_file_location(name, folder / "recipe.py")
+        module = sys.modules[name] = importlib.util.module_from_spec(spec)
+        run_module.only_reading = True
+        # A script without ``if __name__ == "__main__"`` starts its run here again. It has the
+        # recipe by then.
+        with contextlib.suppress(run_module.OnlyReading):
+            spec.loader.exec_module(module)
+        run_module.only_reading = False
+    return getattr(module, about["name"])(**about["own"])
+
+
+class Job:
+    """What a recipe's loop has: the examples, the model on its Mac, and how far it is.
+
+    ``client`` trains (``forward_backward``, ``optim_step``, ``forward``). If its Mac goes, the
+    loop is called again with another, from the last state.
+    """
+
+    client: tinker.TrainingClient
+    examples: list[Any]
+    held_back: list[Any]
+    steps: int
+
     def __init__(self, run: TrainingRun, tokenizer: Any = None):
         self.run = run
         settings = json.loads((run.folder / "settings.json").read_text())
@@ -139,20 +152,86 @@ class Training:
         self.tokenizer = tokenizer
         self.states = 0
 
+    # For the loop
+
+    @property
+    def step(self) -> int:
+        """How many are done."""
+        return self.run.step
+
+    @property
+    def at_start(self) -> bool:
+        return self.step == (self.plan.start or 0)
+
+    @property
+    def time_to_check(self) -> bool:
+        every, last = self.plan.eval_interval, self.step == self.steps
+        return last or due(self.step, every, self.steps, self.in_a_pass)
+
+    def lr(self) -> float:
+        """The next step's learning rate."""
+        return rate(self.plan, self.step, self.steps)
+
+    def adam(self, lr: float) -> tinker.AdamParams:
+        plan = self.plan
+        return tinker.AdamParams(
+            learning_rate=lr,
+            beta1=plan.betas[0],
+            beta2=plan.betas[1],
+            eps=plan.eps,
+            weight_decay=plan.weight_decay,
+            grad_clip_norm=plan.clip,
+        )
+
+    def look(self, data: list[tinker.Datum]) -> tuple[float, list[list[float]]]:
+        """The loss, and how likely each target is (its logarithm). Nothing is learned."""
+        parts = [
+            self.client.forward(data[i : i + LOOK_AT_ONCE], "cross_entropy")
+            for i in range(0, len(data), LOOK_AT_ONCE)
+        ]
+        found = [p.result() for p in parts]
+        likely = [out["logprobs"].data for f in found for out in f.loss_fn_outputs]
+        return sum(f.metrics["loss:sum"] for f in found), likely
+
+    def count(self, **numbers: float) -> None:
+        """One more step is done, and this is how it went."""
+        self.run.step += 1
+        self.tell(numbers)
+
+    def tell(self, numbers: dict[str, float]) -> None:
+        """Shows numbers of any name, in the log and the run's metrics."""
+        self.run.metrics |= numbers
+        print(
+            f"step {self.step}/{self.steps} "
+            + " ".join(f"{name}={value:.4g}" for name, value in numbers.items())
+        )
+        if self.wandb is not None:
+            self.wandb.log(numbers, step=self.step)
+
+    def save_if_due(self) -> None:
+        """A checkpoint, or else what the run would carry on from."""
+        if due(self.step, self.save_every, self.steps, self.in_a_pass):
+            self.checkpoint()
+        elif time.monotonic() - self.state_at >= STATE_EVERY_S:
+            self.states += 1  # two names in turn, so the last one is whole until this one is
+            name = f"carry-on-{self.states % 2}"
+            self.keep(ours(self.client.save_state(name, overwrite=True).result().path))
+        self.run.write()
+
     # The examples
 
     def prepare(self) -> None:
         self.say("preparing the data")
         if self.tokenizer is None:
             self.tokenizer = tokenizer_for(self.model, self.settings["revision"])
-        self.data = self.read("train.jsonl")
-        self.held_out = self.read("eval.jsonl")
-        if len(self.data) < self.plan.batch:
+        self.recipe = recipe_of(self.run.folder, self.settings["recipe"])
+        self.examples = self.read("train.jsonl")
+        self.held_back = self.read("eval.jsonl")
+        if len(self.examples) < self.plan.batch:
             raise CannotGoOn(
-                f"There are {len(self.data)} examples, and each step takes {self.plan.batch}."
+                f"There are {len(self.examples)} examples, and each step takes {self.plan.batch}."
             )
-        self.order = Order(self.plan, len(self.data))
-        self.in_a_pass = len(self.data) // self.plan.batch if self.plan.epochs else None
+        self.in_a_pass = len(self.examples) // self.plan.batch if self.plan.epochs else None
         self.steps = self.in_a_pass * self.plan.epochs if self.in_a_pass else self.plan.steps
         every = self.plan.save_interval
         if every is None:  # as in Dojo: at the end of each pass, or of the run
@@ -160,11 +239,23 @@ class Training:
         self.save_every = every if self.plan.save else None
         self.run.steps = self.steps
 
-    def read(self, name: str) -> list[Example]:
+    def read(self, name: str) -> list[Any]:
         path = self.run.folder / name
         if not path.exists():
             return []
-        found, left_out = read_chats(path, self.tokenizer, self.plan.template)
+        found, left_out = [], 0
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            try:
+                example = self.recipe.prepare(self, json.loads(line))
+            except Exception as e:  # the chat format's own code says what it can't take
+                raise CannotGoOn(f"example {number}: {e}") from None
+            if example is None:
+                continue
+            parts = [example] if isinstance(example, Example) else example
+            if any(len(part.tokens) > MAX_TOKENS_PER_EXAMPLE for part in parts):
+                left_out += 1
+            else:
+                found.append(example)
         if left_out:
             print(
                 f"{left_out:,} of {left_out + len(found):,} examples in {name} are longer than "
@@ -180,7 +271,7 @@ class Training:
         about = {
             "training_run_id": self.run.training_run_id,
             "steps": self.steps,
-            "examples": len(self.data),
+            "examples": len(self.examples),
             "step": step,
         }
         self.leave("interrupted")
@@ -223,11 +314,11 @@ class Training:
         while True:
             opened = False
             try:
-                client = self.open()
+                self.client = self.open()
                 opened = trained = True
                 if best >= 0:
                     print(f"carrying on after step {self.run.step}")
-                self.go(client)
+                self.go()
                 return
             except tinker.TinkerError as e:
                 why = in_words(e)
@@ -244,57 +335,18 @@ class Training:
             time.sleep(WAITS_S[min(fails, len(WAITS_S) - 1)])
             fails += 1
 
-    def go(self, client: tinker.TrainingClient) -> None:
-        plan, run = self.plan, self.run
+    def go(self) -> None:
         self.say("training")
-        if self.held_out and run.step == (plan.start or 0):
-            self.check(client)
-        while run.step < self.steps:
-            lr = rate(plan, run.step, self.steps)
-            batch = as_batch([self.data[i] for i in self.order.batch(run.step)])
-            counted = client.forward_backward(batch, "cross_entropy")
-            stepped = client.optim_step(
-                tinker.AdamParams(
-                    learning_rate=lr,
-                    beta1=plan.betas[0],
-                    beta2=plan.betas[1],
-                    eps=plan.eps,
-                    weight_decay=plan.weight_decay,
-                    grad_clip_norm=plan.clip,
-                )
-            )
-            loss = counted.result().metrics["loss:sum"]
-            stepped.result()
-            run.step += 1
-            self.tell({"loss": loss, "lr": lr})
-            if self.held_out and (
-                run.step == self.steps
-                or due(run.step, plan.eval_interval, self.steps, self.in_a_pass)
-            ):
-                self.check(client)
-            if due(run.step, self.save_every, self.steps, self.in_a_pass):
-                self.checkpoint(client)
-            elif time.monotonic() - self.state_at >= STATE_EVERY_S:
-                self.states += 1  # two names in turn, so the last one is whole until this one is
-                name = f"carry-on-{self.states % 2}"
-                self.keep(ours(client.save_state(name, overwrite=True).result().path))
-            run.write()
+        self.recipe.train(self)
+        if self.step < self.steps and self.save_every:  # its loop ended early
+            self.checkpoint()
         # What **Try it** in the app and ``Endpoint`` ask.
-        client.save_weights_for_sampler("final").result()
+        self.client.save_weights_for_sampler("final").result()
 
-    def check(self, client: tinker.TrainingClient) -> None:
-        """The loss on examples that are never trained on."""
-        batch = as_batch(self.held_out)
-        parts = [
-            client.forward(batch[i : i + HELD_OUT_AT_ONCE], "cross_entropy")
-            for i in range(0, len(batch), HELD_OUT_AT_ONCE)
-        ]
-        self.tell({"eval/loss": sum(p.result().metrics["loss:sum"] for p in parts)})
-
-    def checkpoint(self, client: tinker.TrainingClient) -> None:
-        name = f"iter_{self.run.step:07d}"
-        path = ours(client.save_state(name).result().path)
-        client.save_weights_for_sampler(name).result()
+    def checkpoint(self) -> None:
+        name = f"iter_{self.step:07d}"
+        path = ours(self.client.save_state(name).result().path)
+        self.client.save_weights_for_sampler(name).result()
         self.run.saved = [s for s in self.run.saved if s["name"] != name]
         self.run.saved.append({"name": name, "path": path, "time": time.time()})
         self.keep(path)
@@ -311,15 +363,6 @@ class Training:
         self.run.framework_status = what
         self.run.write()
         print(f"{what}: {why}" if why else what)
-
-    def tell(self, numbers: dict[str, float]) -> None:
-        self.run.metrics |= numbers
-        print(
-            f"step {self.run.step}/{self.steps} "
-            + " ".join(f"{name}={value:.4g}" for name, value in numbers.items())
-        )
-        if self.wandb is not None:
-            self.wandb.log(numbers, step=self.run.step)
 
     def start_wandb(self) -> None:
         about = self.settings["wandb"]
@@ -342,7 +385,7 @@ class Training:
 def main(folder: Path, tokenizer: Any = None) -> int:
     run = TrainingRun.from_id(folder.name)
     run.status, run.error_message = TrainingRunStatus.RUNNING, None
-    training = Training(run, tokenizer)
+    training = Job(run, tokenizer)
     if threading.current_thread() is threading.main_thread():
 
         def stop(*_: Any) -> None:
@@ -386,4 +429,5 @@ if __name__ == "__main__":
     # The log is for people: not each time the SDK asks again, or that there's no PyTorch here.
     logging.getLogger("tinker").setLevel(logging.ERROR)
     os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
-    sys.exit(main(Path(sys.argv[1])))
+    # Recipes import this module by its name, and it must be the same one.
+    sys.exit(importlib.import_module("postlab.training.job").main(Path(sys.argv[1])))

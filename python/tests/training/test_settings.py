@@ -28,7 +28,7 @@ def test_each_setting_is_in_one_group():
     groups = [recipes._Training, recipes._OnlyRL, recipes._PostLabDecides, recipes._Refused]
     names = [f.name for g in groups for f in dataclasses.fields(g)]
     assert len(names) == len(set(names))
-    assert set(names) == {f.name for f in dataclasses.fields(Recipe)} - {"lora_rank"}
+    assert set(names) == {f.name for f in dataclasses.fields(Recipe)} - {"lora_rank", "hold_back"}
 
 
 @pytest.mark.parametrize(

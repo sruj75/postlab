@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from postlab import models
-from postlab.training.data import DatasetConfig, HuggingFaceDataset, OnlineRollout
+from postlab.training.data import DatasetConfig, HuggingFaceDataset, OnlineRollout, as_dataset
 from postlab.training.errors import ConfigError
-from postlab.training.models import ModelConfig
+from postlab.training.models import ModelConfig, by_name
 from postlab.training.settings import Plan, Recipe, plan
 
 if TYPE_CHECKING:
@@ -27,10 +28,10 @@ class Framework(Enum):
 
 @dataclass
 class TrainConfig:
-    dataset: DatasetConfig
-    model: ModelConfig
+    dataset: DatasetConfig | str | Path  # a .jsonl file on this Mac, or a dataset
+    model: ModelConfig | str  # its name on Hugging Face
     recipe: Recipe
-    eval_dataset: DatasetConfig | None = None  # held out: never trained on
+    eval_dataset: DatasetConfig | str | Path | None = None  # never trained on
     resume_from_checkpoint: Checkpoint | None = None  # a new run from its weights
     detach: bool = True  # False: interrupting ``train()`` stops the run too
     group_id: str | None = None
@@ -38,6 +39,9 @@ class TrainConfig:
     group_axes: list[str] | None = None
 
     def __post_init__(self) -> None:
+        self.dataset, self.eval_dataset = as_dataset(self.dataset), as_dataset(self.eval_dataset)
+        if isinstance(self.model, str):
+            self.model = by_name(self.model)
         if not isinstance(self.dataset, OnlineRollout):
             return
         path = (self.recipe.extra_config or {}).get("custom_generate_function_path")
@@ -58,11 +62,11 @@ class TrainConfig:
         """What will run, and what to say about it. Everything that can be refused now, is."""
         if not isinstance(self.recipe, Recipe):
             raise ConfigError(f"Unknown training recipe: {type(self.recipe).__name__}")
-        settled, say = plan(self.recipe)
         try:
             models.file_for(self.model.model_name)
         except ValueError as e:
             raise ConfigError(str(e)) from None
+        settled, say = plan(self.recipe, self.model.model_name)
         if self.model.model_path:
             raise ConfigError(
                 "PostLab doesn't train from model_path. Use resume_from_checkpoint to go on "
@@ -73,8 +77,9 @@ class TrainConfig:
                 raise ConfigError("OnlineRollout is not supported with loss_type='sft_loss'")
             if isinstance(dataset, HuggingFaceDataset) and dataset.input_format == "raw":
                 raise ConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
-        if self.eval_dataset is None and settled.eval_interval is not None:
-            say.append("eval_interval does nothing without an eval_dataset.")
+        nothing = self.eval_dataset is None and self.recipe.hold_back == 0
+        if nothing and settled.eval_interval is not None:
+            say.append("eval_interval does nothing without an eval_dataset or hold_back.")
         return settled, say
 
     def launch(self, *, show_output: bool = True) -> TrainingRun:

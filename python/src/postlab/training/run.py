@@ -11,10 +11,12 @@ import contextlib
 import copy
 import dataclasses
 import hashlib
+import inspect
 import json
 import os
 import re
 import secrets
+import shutil
 import time
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
@@ -27,10 +29,11 @@ import httpx
 from postlab import _connect
 from postlab._connect import PostLabError
 from postlab.training import process
-from postlab.training.data import chats
+from postlab.training.data import JsonlFile, hold_back
 from postlab.training.errors import ConfigError
 from postlab.training.metrics import WandbConfig
 from postlab.training.models import ModelConfig
+from postlab.training.settings import Recipe, filled, written_down
 
 if TYPE_CHECKING:
     from postlab.training.config import TrainConfig
@@ -269,11 +272,22 @@ def postlab_is_there() -> None:
 def _about(dataset: Any) -> dict[str, str] | None:
     if dataset is None:
         return None
-    return {"hf_repo": getattr(dataset, "hf_repo", ""), "name": type(dataset).__name__}
+    name = dataset.path.name if isinstance(dataset, JsonlFile) else type(dataset).__name__
+    return {"hf_repo": getattr(dataset, "hf_repo", ""), "name": name}
+
+
+class OnlyReading(BaseException):
+    """A run's process is reading a script for its recipe, and the script starts a run."""
+
+
+only_reading = False
 
 
 def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
     from postlab.training.config import NEEDS_THIS_MAC
+
+    if only_reading:
+        raise OnlyReading
 
     plan, say = config.plan()
     wandb = config.recipe.metrics if isinstance(config.recipe.metrics, WandbConfig) else None
@@ -287,10 +301,11 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
 
     model, now = config.model, int(time.time())
     metadata = {k: v for k in ("group_id", "group_overrides") if (v := getattr(config, k))}
+    settled = filled(config.recipe, model.model_name)
     recipe = {
         f.name: value
-        for f in dataclasses.fields(config.recipe)
-        if isinstance(value := getattr(config.recipe, f.name), str | int | float | bool | None)
+        for f in dataclasses.fields(settled)
+        if isinstance(value := getattr(settled, f.name), str | int | float | bool | None)
         and f.name != "train_env_vars"  # may have keys in it
     }
     run = TrainingRun(
@@ -309,15 +324,26 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
         metadata=metadata or None,
         source_model={"model_name": model.model_name},
     )
-    run.folder.mkdir(parents=True, mode=0o700)
-    counts = {"train": _write(config.dataset, run.folder / "train.jsonl")}
+    rows = _rows(config.recipe, config.dataset)
     if config.eval_dataset is not None:
-        counts["eval"] = _write(config.eval_dataset, run.folder / "eval.jsonl")
+        held = _rows(config.recipe, config.eval_dataset)
+    else:
+        rows, held = hold_back(rows, config.recipe.hold_back)
+        if held:
+            say.append(f"{len(held):,} examples are held back to check on. {len(rows):,} train.")
+    how = written_down(settled)
+    run.folder.mkdir(parents=True, mode=0o700)
+    if not how["module"].startswith("postlab."):
+        how["beside"] = _keep_code(type(config.recipe), run.folder)
+    _write(rows, run.folder / "train.jsonl")
+    if held:
+        _write(held, run.folder / "eval.jsonl")
     checkpoint = config.resume_from_checkpoint
     settings = {
         "model": model.model_name,
         "revision": model.revision,
         "plan": dataclasses.asdict(plan),
+        "recipe": how,
         "from_checkpoint": checkpoint.path if checkpoint else None,
         "name": config.recipe.name or None,
         "wandb": _without_key(wandb) if wandb else None,
@@ -346,15 +372,27 @@ def _to_load(path: str) -> tuple[str, int]:
     return path, int(path.rpartition("_")[2])
 
 
-def _write(dataset: Any, path: Path) -> int:
-    count = 0
-    with path.open("w") as f:
-        for chat in chats(dataset):
-            f.write(json.dumps(chat) + "\n")
-            count += 1
-    if not count:
+def _rows(recipe: Recipe, dataset: Any) -> list[Any]:
+    rows = list(recipe.takes(dataset))
+    if not rows:
         raise ConfigError(f"{type(dataset).__name__} has no rows")
-    return count
+    return rows
+
+
+def _write(rows: list[Any], path: Path) -> None:
+    with path.open("w") as f:
+        f.writelines(json.dumps(row) + "\n" for row in rows)
+
+
+def _keep_code(recipe: type, folder: Path) -> str:
+    """The run keeps the code it was started with: changing the file later doesn't change it.
+    Returns the folder to import from, as the file does."""
+    try:
+        file = Path(inspect.getfile(recipe))
+        shutil.copyfile(file, folder / "recipe.py")
+    except (OSError, TypeError):
+        raise ConfigError(f"{recipe.__name__} has to be in a file, not only typed in.") from None
+    return str(file.resolve().parents[recipe.__module__.count(".")])
 
 
 def _wandb_is_there(wandb: WandbConfig) -> None:

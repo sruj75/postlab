@@ -8,13 +8,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
+from pathlib import Path
 from typing import Any, Literal
 
+from postlab.recipes.sl_basic import DatasetError, load_examples
 from postlab.training.errors import ConfigError
 
 DatasetRow = dict[str, Any]
+FEW = 20  # with fewer examples, all are trained on
 
 
 def _fingerprint(fields: dict[str, Any]) -> str:
@@ -139,6 +143,51 @@ class HuggingFaceDataset(DatasetConfig):
             yield dict(row)
 
 
+class JsonlFile(DatasetConfig):
+    """A file on this Mac with one example on each line, as the app's form takes it."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path).expanduser()
+        if not self.path.is_file():
+            raise ConfigError(f"There's no file {path}.")
+
+    def input_key(self) -> str:
+        return "messages"
+
+    def label_key(self) -> None:
+        return None
+
+    def rows(self) -> Iterable[DatasetRow]:
+        for where, line in self._lines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                raise ConfigError(f"{where} isn't JSON.") from None
+            if not isinstance(row, dict):
+                raise ConfigError(f"{where} isn't an example: it needs names, as in {{...}}.")
+            yield row
+
+    def _lines(self) -> Iterator[tuple[str, str]]:
+        with self.path.open() as f:
+            for number, line in enumerate(f, start=1):
+                if line.strip():
+                    yield f"Line {number} of {self.path.name}", line
+
+
+def as_dataset(given: Any) -> Any:
+    return JsonlFile(given) if isinstance(given, str | Path) else given
+
+
+def hold_back(rows: list[Any], count: int | None) -> tuple[list[Any], list[Any]]:
+    """What's trained on, and what isn't. The same ones each time, whatever a run's seed."""
+    if count is None:
+        count = min(len(rows) // 10, 100) if len(rows) >= FEW else 0
+    if count >= len(rows):
+        raise ConfigError(f"hold_back={count} leaves nothing of {len(rows)} examples.")
+    held = set(random.Random(0).sample(range(len(rows)), count))
+    return [r for i, r in enumerate(rows) if i not in held], [rows[i] for i in sorted(held)]
+
+
 class OnlineRollout(DatasetConfig):
     """No data: only how many questions your generate function makes up itself."""
 
@@ -165,7 +214,13 @@ class OnlineRollout(DatasetConfig):
 
 
 def chats(dataset: DatasetConfig) -> Iterator[list[dict[str, Any]]]:
-    """For fine-tuning: each row as a chat that ends with the answer to learn."""
+    """Each row as a chat that ends with the answer to learn."""
+    if isinstance(dataset, JsonlFile):
+        try:
+            yield from load_examples(dataset.path)
+        except DatasetError as e:
+            raise ConfigError(f"{dataset.path.name}, {e}") from None
+        return
     if isinstance(dataset, HuggingFaceDataset) and dataset.input_format == "raw":
         raise ConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
     input_key, label_key = dataset.input_key(), dataset.label_key()

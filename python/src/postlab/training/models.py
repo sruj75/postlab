@@ -131,3 +131,11 @@ class Llama3_2_3B_Instruct(HFModelConfiguration):
 
 class Llama3_1_8B_Instruct(HFModelConfiguration):
     model_name = "meta-llama/Llama-3.1-8B-Instruct"
+
+
+def by_name(name: str) -> ModelConfig:
+    """What's known about a model, or only its name."""
+    for known in HFModelConfiguration.__subclasses__():
+        if known.model_name == name and known.__module__ == __name__:
+            return known()
+    return HFModelConfiguration(model_name=name)

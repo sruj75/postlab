@@ -11,7 +11,6 @@ use postlab_core::gateway::{Desk, Found, Gateway, NeedMac, NotFound};
 use postlab_core::hosts::HostConnection;
 use postlab_core::paths::AppPaths;
 use postlab_core::process::ProcessRunner;
-use postlab_core::secrets::MemorySecrets;
 
 /// Has one Mac, for whoever asks first.
 #[derive(Default)]
@@ -55,8 +54,7 @@ fn start(env: &[(&str, &str)]) -> Fixture {
     let helpers = fake_helpers(&dir, env);
     let runner = helpers.runner.clone();
     let paths = AppPaths::new(&dir.join("home"));
-    let keys = Arc::new(MemorySecrets::default());
-    let gateway = Gateway::with_retry(helpers, keys, &paths, unwatched(), Duration::from_millis(20));
+    let gateway = Gateway::with_retry(helpers, &paths, unwatched(), Duration::from_millis(20));
     let desk = Arc::<FakeDesk>::default();
     gateway.start(desk.clone());
     Fixture { gateway, desk, runner, dir }
@@ -97,6 +95,22 @@ fn it_gets_the_key_only_over_its_stdin() {
     wait_until("the new key got there", || f.commands().len() == 2);
     let new = f.gateway.key().unwrap();
     assert!(new != key && f.commands()[1]["key"] == new);
+}
+
+#[test]
+fn scripts_find_the_address_and_the_key_and_nobody_else_does() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = start(&[]);
+    f.ready();
+    let file = f.dir.join("home/Library/Application Support/PostLab/scripts.json");
+    let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(read(), serde_json::json!({"url": "http://127.0.0.1:8791", "key": f.gateway.key().unwrap()}));
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    f.gateway.new_key().unwrap();
+    assert_eq!(read()["key"], f.gateway.key().unwrap());
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    std::fs::write(&file, "{").unwrap(); // broken: a new one
+    assert_eq!(f.gateway.key().unwrap(), read()["key"]);
 }
 
 #[test]

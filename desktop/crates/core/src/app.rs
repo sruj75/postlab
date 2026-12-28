@@ -287,7 +287,7 @@ impl App {
         });
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
-            gateway: Gateway::new(helpers.clone(), keys.clone(), &paths, changed.clone()),
+            gateway: Gateway::new(helpers.clone(), &paths, changed.clone()),
             group: Group::new(config.list, keys.clone(), &version, changed.clone()),
             hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
@@ -829,16 +829,9 @@ impl App {
         })
     }
 
-    /// What a script needs to reach PostLab, ready to paste into a terminal. For the clipboard, never
-    /// for the page: it has the key.
-    pub fn script_settings(&self) -> Result<String, String> {
-        let key = self.0.gateway.key().map_err(|e| format!("Couldn't get the key from the Keychain: {e}"))?;
-        Ok(format!("export TINKER_BASE_URL=http://127.0.0.1:{}\nexport TINKER_API_KEY={key}\n", gateway::PORT))
-    }
-
     /// Scripts with the old key are refused from now on.
     pub fn new_script_key(&self) -> Result<(), String> {
-        self.0.gateway.new_key().map_err(|e| format!("Couldn't save the key in the Keychain: {e}"))
+        self.0.gateway.new_key().map_err(|e| format!("Couldn't keep the new key: {e}"))
     }
 
     // Jobs
@@ -1051,7 +1044,7 @@ impl App {
             broken: self.0.broken.clone(),
             ask: self.ui().ask,
             scripts: ScriptsView {
-                url: format!("http://127.0.0.1:{}", gateway::PORT),
+                url: gateway::url(),
                 ready: self.0.gateway.is_ready(),
                 problem: self.0.gateway.problem(),
             },

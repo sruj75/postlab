@@ -571,9 +571,12 @@ fn no_key_ever_reaches_the_page() {
     page.app.new_script_key().unwrap();
     page.app.shut_down();
     let secret = |account: &str| page.keys.get(account).unwrap().unwrap();
+    let scripts = std::fs::read(page.dir.join("home/Library/Application Support/PostLab/scripts.json")).unwrap();
+    let scripts: serde_json::Value = serde_json::from_slice(&scripts).unwrap();
+    let script_key = scripts["key"].as_str().unwrap().to_owned();
     let all = page.all.lock().unwrap();
     assert!(all.contains("Studio") && all.contains(&code('a').endpoint_id)); // it did see the rest
-    for secret in [&secret("host-key"), &secret("host-identity"), &secret("script-key"), &code('a').key, &code_text] {
+    for secret in [&secret("host-key"), &secret("host-identity"), &script_key, &code('a').key, &code_text] {
         assert!(!all.contains(secret.as_str()));
     }
     assert!(!all.contains("postlab://pair"));
@@ -901,12 +904,4 @@ fn a_run_goes_with_its_gateway_and_frees_its_mac() {
     wait_until("the Mac was freed", || recorded(&page.dir, ".close").contains("--session s_1 --keep-saved"));
     wait_until("scripts can connect again", || shown!(page, App).scripts.ready);
     assert_eq!(shown!(page, Jobs)[0].status, "Stopped");
-}
-
-#[test]
-fn the_settings_for_a_terminal_have_the_address_and_the_key() {
-    let page = Window::new(&[]);
-    let settings = page.app.script_settings().unwrap();
-    let key = page.keys.get("script-key").unwrap().unwrap();
-    assert_eq!(settings, format!("export TINKER_BASE_URL=http://127.0.0.1:8791\nexport TINKER_API_KEY={key}\n"));
 }

@@ -67,13 +67,6 @@ pub fn copy_pairing_code(app: &AppHandle) -> Result<(), String> {
     app.clipboard().write_text(code).map_err(|e| format!("Couldn't copy the code: {e}"))
 }
 
-/// What the user's own scripts need, key included: straight to the clipboard, not through the page.
-#[tauri::command(async)]
-pub fn copy_script_settings(app: AppHandle) -> Result<(), String> {
-    let settings = app.state::<App>().script_settings()?;
-    app.clipboard().write_text(settings).map_err(|e| format!("Couldn't copy the settings: {e}"))
-}
-
 /// Although the window is open. Never during a job.
 #[tauri::command(async)]
 pub fn update_now(updates: State<Updates>) {

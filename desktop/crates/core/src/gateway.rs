@@ -1,7 +1,11 @@
 //! Runs `postlab.gateway` while PostLab is open (SPEC-gateway): scripts talk to it as if it were
-//! Tinker. It asks here for a Mac, and says how each run goes. Keys only pass through its private
-//! stdin.
+//! Tinker. It asks here for a Mac, and says how each run goes. The Macs' keys only pass through its
+//! private stdin. The key that scripts show it is in a file that only this user can read, where
+//! `postlab` finds it.
 
+use std::fs;
+use std::io::{self, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -15,13 +19,12 @@ use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
 use crate::keyfile;
 use crate::paths::AppPaths;
+use crate::platform;
 use crate::process::{Command, ProcessInput};
-use crate::secrets::{SecretError, Secrets};
 use crate::sync::LockExt;
 
 /// Written into people's scripts and shell settings, so it never changes by itself.
 pub const PORT: u16 = 8791;
-const KEY_ACCOUNT: &str = "script-key";
 
 /// A run needs a Mac.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -65,7 +68,8 @@ pub struct Gateway(Arc<Inner>);
 
 struct Inner {
     helpers: Helpers,
-    keys: Arc<dyn Secrets>,
+    /// Its address and key, for scripts.
+    file: PathBuf,
     args: Vec<String>,
     retry_after: Duration,
     changed: Changed,
@@ -91,19 +95,14 @@ enum Line {
 }
 
 impl Gateway {
-    pub fn new(helpers: Helpers, keys: Arc<dyn Secrets>, paths: &AppPaths, changed: Changed) -> Self {
-        Self::with_retry(helpers, keys, paths, changed, Duration::from_millis(500))
+    pub fn new(helpers: Helpers, paths: &AppPaths, changed: Changed) -> Self {
+        Self::with_retry(helpers, paths, changed, Duration::from_millis(500))
     }
 
-    pub fn with_retry(
-        helpers: Helpers,
-        keys: Arc<dyn Secrets>,
-        paths: &AppPaths,
-        changed: Changed,
-        retry_after: Duration,
-    ) -> Self {
+    pub fn with_retry(helpers: Helpers, paths: &AppPaths, changed: Changed, retry_after: Duration) -> Self {
         let args = args!["--jobs", paths.rent_jobs().display(), "--port", PORT];
-        Self(Arc::new(Inner { helpers, keys, args, retry_after, changed, state: Mutex::default() }))
+        let file = paths.support.join("scripts.json");
+        Self(Arc::new(Inner { helpers, file, args, retry_after, changed, state: Mutex::default() }))
     }
 
     /// Once, when Python is there. It's started again whenever it stops, until PostLab quits.
@@ -124,19 +123,26 @@ impl Gateway {
     }
 
     /// Made the first time it's needed.
-    pub fn key(&self) -> Result<String, SecretError> {
-        let kept = self.0.keys.get(KEY_ACCOUNT)?.filter(|key| !key.is_empty());
-        kept.map_or_else(|| self.make_key(), Ok)
+    pub fn key(&self) -> io::Result<String> {
+        let kept = fs::read(&self.0.file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let key = kept.filter(|kept| kept["url"] == url()).and_then(|kept| Some(kept["key"].as_str()?.to_owned()));
+        key.filter(|key| !key.is_empty()).map_or_else(|| self.make_key(), Ok)
     }
 
-    fn make_key(&self) -> Result<String, SecretError> {
+    fn make_key(&self) -> io::Result<String> {
         let key = format!("tml-postlab-{}", keyfile::generate()); // the SDK wants the "tml-"
-        self.0.keys.set(KEY_ACCOUNT, &key)?;
+        let new = self.0.file.with_extension("new");
+        if let Some(dir) = new.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let _ = fs::remove_file(&new); // cut off last time
+        platform::create_private_file(&new)?.write_all(json!({"url": url(), "key": key}).to_string().as_bytes())?;
+        fs::rename(&new, &self.0.file)?;
         Ok(key)
     }
 
     /// The old one stops working at once.
-    pub fn new_key(&self) -> Result<(), SecretError> {
+    pub fn new_key(&self) -> io::Result<()> {
         let key = self.make_key()?;
         self.send(&json!({"cmd": "key", "key": key}));
         Ok(())
@@ -182,7 +188,7 @@ impl Gateway {
         let Inner { helpers, args, changed, state, .. } = &*self.0;
         let key = match self.key() {
             Ok(key) => key,
-            Err(e) => return Some(format!("the Keychain didn't give its key ({e})")),
+            Err(e) => return Some(format!("its key can't be kept ({e})")),
         };
         let command = Command { with_input: true, ..(helpers.command)("postlab.gateway", args.clone()) };
         let mut child = match helpers.runner.start(command) {
@@ -223,6 +229,11 @@ impl Gateway {
         }
         child.finish().err().map(|e| e.reason())
     }
+}
+
+/// Where scripts find it.
+pub fn url() -> String {
+    format!("http://127.0.0.1:{PORT}")
 }
 
 fn answer(need: &NeedMac, found: Result<Found, NotFound>) -> Value {

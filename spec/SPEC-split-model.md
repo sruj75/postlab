@@ -94,7 +94,7 @@ layers are shared out again; everyone returns to the last copy and repeats the c
 
 ## Success criteria
 
-1. A cookbook script with `Qwen/Qwen3-14B` trains on the user's 8 GB and the friend's 16 GB Mac over a direct connection.
+1. A Chat recipe with `Qwen/Qwen3-14B` trains on the user's 8 GB and the friend's 16 GB Mac over a direct connection.
 2. After 50 steps, held-out loss is lower than before training, and the adapter loads in stock `peft`.
 3. It reaches at least 50% of the Macs' combined computing speed.
 4. One Mac leaving and coming back changes no loss by more than rounding.

@@ -1,6 +1,6 @@
 # Tasks: 0.6 (plan: [plan-0.6.md](plan-0.6.md))
 
-Approved 2026-12-28.
+Approved 2026-12-28, recipes (Phase 4, K1–K7) on 2026-12-29.
 
 Each task ends with its tests passing, the whole fast test suite passing, and the app still building.
 Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test --manifest-path desktop/Cargo.toml --workspace` and `npm --prefix desktop test`.
@@ -74,7 +74,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [ ] The start page and a run's page with recorded numbers, clickable, as SPEC-dashboard lists them. The user has seen it and said yes
 - Files: an artifact, no app code. Needs: nothing. Size: S
 ### T8: The start page and Jobs
-- [ ] **Use a recipe** and **Use your own code** side by side, everything with **Copy**, **New key…**; today's form one click away
+- [ ] **Use a recipe**, one list with **Open the code**, and **Use your own code**, everything with **Copy**, **New key…** in Advanced; today's form one click away
 - [ ] Jobs with state, name, Mac, step, loss and small curve
 - Files: `ui/src/pages/{Start,NewJob,Jobs}.tsx`, tests. Needs: P0, T7. Size: M
 ### T9: A run's page
@@ -84,7 +84,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - Files: `engine/app.py`, `gateway/runs.py`, `core/src/{jobs,events}.rs`, `ui/src/pages/Job.tsx`, `ui/src/Curve.tsx`, tests. Needs: P0, T7. Size: L
 
 ### Checkpoint B: All together on this Mac
-- [ ] App, gateway, iroh and a real engine: the cookbook's script starts, is seen live, survives a cut, ends, and its adapter is here
+- [ ] App, gateway, iroh and a real engine: a recipe and an unchanged `import tinker` script start, are seen live, survive a cut, end, and their adapters are here
 - [ ] Looked at in the real app, in light and dark
 
 ## Phase 3: Models
@@ -98,12 +98,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] Run on the M2 for each one that fits it. The others say "Not tested by us" until a bigger Mac has run them
 - Files: `scripts/check-model.py`, `docs/models.md`. Needs: T3, M1. Size: S
 
-## Phase 4: Recipes, Tinker's and Modal's
-
-### R0: Tinker's fine-tuning recipe
-- [ ] The cookbook's `chat_sl` runs unchanged from the command the app shows, saves by itself, and carries on after being stopped
-- [ ] The start page lists all nine recipes from Tinker's page; those that need `rl` say "with RL"
-- Files: `ui/src/pages/NewJob.tsx`, `tests/e2e/`. Needs: Checkpoint A, T8. Size: S. Real check with Qwen 3 4B Instruct 2507 on the M2
+## Phase 4: Recipes
 
 ### R1: The same interface
 - [x] Models, datasets, `TrainConfig` and recipe settings for our models. A test compares names, arguments and settings with `modal-dojo` 0.1.3
@@ -129,11 +124,40 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [ ] The fine-tuning guide's samples run with only the import changed
 - Files: `dojo/{endpoint,cli}.py`, tests. Needs: R3, T7. Size: M
 
+### K1: Our names
+- [ ] `postlab/dojo` is `postlab/training`; everything is imported from `postlab`; errors and messages have our names
+- [ ] A test finds outside brands in public names, messages, the command's output, the agent's instructions and the app's texts
+- [ ] A `modal-dojo` script still runs with only its import changed
+- Files: `training/`, `postlab/__init__.py`, `tests/training/`. Needs: R4. Size: L, mostly moving
+### K2: Own code
+- [ ] `import postlab` has the same classes as `tinker` 0.43.0. Our older client is inside, for the form only
+- [ ] Address and key are found by themselves, from a file only this user can read; `TINKER_…` comes first if set
+- [ ] `postlab start my_script.py` runs an unchanged `import tinker` script, passes on its arguments and its exit code
+- Files: `postlab/__init__.py`, `training/{connect,cli}.py`, `core/src/{gateway,app}.rs`, tests. Needs: K1. Size: M
+### K3: Your data
+- [ ] `dataset="file.jsonl"`: the same examples as the form makes of it; a bad line is named by number before anything starts
+- [ ] A tenth is held back, at most 100, unless `eval_dataset` or `hold_back=0`; same weights as with those rows left out by hand
+- Files: `training/{data,config}.py`, tests. Needs: K1. Size: M
+### K4: Chat, and from a recipe to code
+- [ ] `recipes.Chat()` with settings for each model; `postlab recipes list` and `copy`
+- [ ] The copied file is under 150 lines, and unchanged gives the same weights, carried on included
+- Files: `postlab/recipes/__init__.py`, `training/recipes/chat.py`, `training/cli.py`, tests. Needs: K2, K3. Size: L
+### K5: Preferences
+- [ ] Trains on pairs; the loss matches the published formula worked out on its own; the share of held-back pairs ranked right is shown
+- Files: `training/recipes/preferences.py`, tests. Needs: K4. Size: M
+### K6: Teacher
+- [ ] The teacher answers each question once, with a long prompt or as another model; then it trains as Chat does; a break doesn't ask again
+- Files: `training/recipes/teacher.py`, tests. Needs: K4. Size: M
+### K7: Proven
+- [ ] `scripts/prove-recipe.py` does the three runs of the spec's rule and writes the result to `docs/recipes.md`
+- [ ] Chat, Preferences and Teacher pass on Qwen 3 0.6B, or stay "later"; other models one run each, as far as they fit this Mac
+- Files: `scripts/prove-recipe.py`, `docs/recipes.md`. Needs: K4–K6. Size: M
+
 ## Phase 5: Real Macs
 
 ### D1: Docs
 - [ ] README and a page on running your own code; how to test it on real Macs, step by step
-- Needs: T9, M2, R0, R4. Size: S
+- Needs: T9, M2, K7. Size: S
 ### D2: On our real Macs
 - [ ] SPEC-gateway's success criteria 1–6, on every Mac in the group; an 8B on the 16 GB one
 - [ ] Before this: ask to build and to publish. Needs: the friend's Macs

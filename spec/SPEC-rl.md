@@ -5,8 +5,8 @@ Status: **draft, waiting for the user's approval**. Module id: `rl` ([map](capab
 
 ## Objective
 
-tinker-cookbook's reinforcement learning scripts run unchanged, and **both halves of RL are spread over the network's Macs**: writing answers, and
-learning from them. However many Macs are idle, the script is the same.
+PostLab's RL [recipes](SPEC-ready-runs.md), and RL scripts people write themselves, run with **both halves of RL spread over the network's Macs**: writing answers, and
+learning from them. However many Macs are idle, the script is the same. tinker-cookbook's RL scripts, unchanged, are how we test that.
 
 ## Why this suits a network of Macs
 
@@ -96,7 +96,7 @@ also uses the most likely tokens recorded while sampling. We use that one, and t
 - **Per step, without any extra code:** answers written, their length, how many ended by themselves, tokens per second for each Mac,
   and time spent writing, sending and training.
 - **The answers themselves:** question, answer, and how strongly it was rewarded or discouraged, read from what the script sends to train on.
-- **The reward** is only known to the script. One line, `postlab.log(reward=…)`, puts it (or any number) on the page. [Ready-made runs](SPEC-ready-runs.md) do
+- **The reward** is only known to the script. One line, `postlab.log(reward=…)`, puts it (or any number) on the page. [Recipes](SPEC-ready-runs.md) do
   this by themselves.
 - All of it stays on the user's Mac.
 
@@ -123,7 +123,7 @@ also uses the most likely tokens recorded while sampling. We use that one, and t
 3. Writing answers in batches is at least 6 times as fast as today on the M2.
 4. Every further Mac on a direct connection counts: the time for writing is at most 1.3 times what perfect sharing by speed would give. Checked with
    8 slowed-down engines on one computer, and with every real Mac we have.
-5. The cookbook's DPO and on-policy distillation recipes finish on a small model.
+5. The cookbook's on-policy distillation script finishes on a small model. (Learning from preferences doesn't need this module.)
 
 ## Boundaries
 

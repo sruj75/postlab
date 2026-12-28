@@ -1,9 +1,13 @@
 # Capability map: 0.6 and after
 
-Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `ready-runs`, the start page
+and how own code connects were changed and approved again on 2026-12-29. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
 
 **Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
-machines. There are two equal ways in: **pick a recipe**, or **bring your own Tinker code**. PostLab is the network behind both and the dashboard in front.
+machines. **Recipes** are proven templates for everyday training: pick one, put in your data, start. Who needs more control goes on to **code**: the recipe's own, or their own from the
+start. PostLab is the network behind both and the dashboard in front.
+
+**No outside brand in the product** (app, commands, package, messages). These specs do name others, to say exactly what we're compatible with.
 
 | Module id | Responsibility | Depends on | Spec | Status |
 |---|---|---|---|---|
@@ -12,7 +16,7 @@ machines. There are two equal ways in: **pick a recipe**, or **bring your own Ti
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
 | `networks` | People create networks and invite who they know; Macs inside find each other | `group` | [SPEC-networks](SPEC-networks.md) | draft |
 | `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
-| `ready-runs` | Recipes: Modal's Dojo interface, and Tinker's cookbook unchanged | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
+| `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
 | `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `networks` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
 | `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | draft |
 | `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | draft |
@@ -20,7 +24,7 @@ machines. There are two equal ways in: **pick a recipe**, or **bring your own Ti
 
 ```
 gateway + models ─▶ networks ─▶ movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
-   ├ ready-runs in two parts: fine-tuning with gateway, RL with rl
+   ├ ready-runs in two parts: recipes without RL with gateway, the others with rl
    ├ shared-models, full-training: after parity, each specified first
    ├ dashboard: first pages with gateway, then grows with each module
    └ alongside: a rough 14B split between real Macs, which decides whether split-model goes ahead as written
@@ -64,16 +68,17 @@ Not planned: running people's own code on friends' Macs.
 
 | Asked for | Where |
 |---|---|
-| Use Tinker's own interface, `import tinker` | `gateway` |
+| Use Tinker's own interface | `gateway`: `import postlab` for new code; `import tinker` scripts run too |
 | Everything Tinker offers, RL included | `rl`, `parity` (its table names the few things that can't be done) |
-| Ready-made runs like Modal's Dojo, the same interface | `ready-runs` |
-| Tinker's own recipes: all nine on its page | `ready-runs`; the cookbook runs unchanged |
-| The rest of Tinker's cookbook: loops, chat formats, benchmarks, exporting | `parity` |
+| Recipes as templates for everyday training, battle-tested, in one list | `ready-runs` |
+| The short shape of Modal's Dojo: model, data, recipe, launch | `ready-runs`; scripts written for it change only their import |
+| ~~Tinker's nine cookbook recipes in the app~~ | Taken back by the user on 2026-12-28: they're examples. The methods behind them become our recipes; the scripts still run as own code |
+| No other company's or product's name in PostLab | `ready-runs`, `gateway`, `dashboard`; a test looks for them |
 | Start a run by asking a coding agent, as in Modal's introduction | `ready-runs` |
 | Tinker's "Train at scale": futures, `forward_backward` and `optim_step` together, many calls at once, retries, save and resume | `gateway`; thousands of calls at once: `rl` |
 | Tinker's "See every run": runs, live metrics, traces, controls, saved states, chat | `dashboard` for the pages, `parity` for the calls |
 | Complete control like Modal's Spindle | `gateway`, `parity`; several runs on one loaded model: `shared-models`; all weights: `full-training` |
-| People pick a recipe or go straight to their own code | `gateway`'s start page offers both |
+| More control: from a recipe on to its code, or straight to your own | `ready-runs` (`postlab recipes copy`), `gateway`; the start page offers both |
 | PostLab does all the infrastructure and parallelism, unseen | "Many Macs, always", above |
 | Many Macs, not two | The same; a test with 8 engines in every module that uses several |
 | RL spread over many Macs, both halves | `rl` for writing answers, `shared-batches` for training |

@@ -19,7 +19,7 @@ A Tinker user can look up any feature and see whether it works on PostLab. Whate
 | List, find, label, copy, delete and expire saved states | Yes | here |
 | Download, or bring in, an adapter | Yes, from and to the user's Mac | here |
 | Sessions, projects, run names, `user_metadata`, traces | Yes, kept on the user's Mac | here |
-| The cookbook's recipes | Yes, unchanged, with models that fit | `ready-runs` |
+| The cookbook's recipes | They run as own code, with models that fit. Not shown in the app: our own [recipes](SPEC-ready-runs.md) take their place | tested here |
 | The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac | tested here |
 | The cookbook's `weights`: download, join with the model, publish | Yes, if our adapter files read the same as Tinker's; tested here | here |
 | Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
@@ -41,7 +41,7 @@ rate is 10–100 times higher.
 
 | Modal | On PostLab |
 |---|---|
-| Dojo: pick a model, data and a recipe | The same interface: [SPEC-ready-runs](SPEC-ready-runs.md) |
+| Dojo: pick a model, data and a recipe | The same shape, with recipes named by what they do: [SPEC-ready-runs](SPEC-ready-runs.md) |
 | Spindle: your own code with the Tinker interface | The table above |
 | Spindle: a saved model over the OpenAI interface | The table above |
 | Spindle: several runs share one loaded model | `shared-models`, to be specified |
@@ -67,7 +67,7 @@ from Tinker's fixed list of operations). The table above moves to `docs/tinker-p
   version can't add something we don't notice.
 - Each supported method against the real SDK and a tiny model. Each refused one gives its reason.
 - Sent losses: same gradients as the client-side way; an operation outside the list is refused.
-- Every recipe in the cookbook is started with a small model: it runs, or is listed with the reason.
+- The cookbook is our test of compatibility, not a feature: its scripts for the methods we offer are started with a small model.
 
 ## Success criteria
 

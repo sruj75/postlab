@@ -69,7 +69,7 @@ The 8B and 14B can only be checked on the friend's 16 GB Mac and by splitting. U
 
 ## Success criteria
 
-1. A cookbook script with `Qwen/Qwen3-4B-Instruct-2507` runs without a changed name.
+1. A script written for Tinker with `Qwen/Qwen3-4B-Instruct-2507` runs without a changed name.
 2. Each listed model has a passing line in `docs/models.md`, or carries the "Not tested by us" mark.
 3. No model is downloaded to a Mac that can't hold it.
 

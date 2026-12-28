@@ -4,16 +4,15 @@ Status: **approved** 2026-12-28 with [plan-0.6](../tasks/plan-0.6.md). Module id
 everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md),
 [SPEC-group](SPEC-group.md) and [SPEC-desktop](SPEC-desktop.md).
 
+**Changed, approved 2026-12-29:** "Connecting code", so that own code needs no outside name and no settings to copy. The rest of this spec is built and stays.
+
 ## Objective
 
-A researcher runs an ordinary Tinker script. It trains on a friend's Mac, and PostLab shows it live. The script
-needs two settings and no PostLab code:
+A researcher runs their own training script. It trains on a friend's Mac, and PostLab shows it live. A new script says `import postlab`;
+one written for Tinker 0.43.0 runs without a change:
 
 ```sh
-pip install tinker==0.43.0
-export TINKER_BASE_URL=http://127.0.0.1:8791
-export TINKER_API_KEY=tml-postlab-…        # both copied from the app
-python my_sft.py                           # import tinker
+postlab start my_sft.py                    # address and key are filled in
 ```
 
 ## Already shown to work (2026-12-26, throwaway code)
@@ -52,8 +51,12 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 ## Behavior
 
 ### Connecting code
-- The start page has **Use your own code**: the settings above with **Copy**, and the version of `tinker` supported. All pages are in [SPEC-dashboard](SPEC-dashboard.md).
-- The key is made once and kept in the Keychain. **New key…** replaces it.
+- **New code** says `import postlab`: the same classes and functions, under our name. They come from the `tinker` package (Apache-2.0), which is installed with ours.
+- **Existing scripts** run unchanged with `postlab start my_script.py`, `import tinker` included.
+- **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
+  script. `TINKER_BASE_URL` and `TINKER_API_KEY` still work and come first. The file opens only the gateway on this Mac; pairing keys are never in it. **New key…** replaces it.
+- **Our older client,** `postlab.ServiceClient(base_url=…, api_key=…)` straight to one engine, moves inside: only the app's form uses it.
+- All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.
 
 ### What a script can do
@@ -129,7 +132,7 @@ desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac,
 - **A name for the whole run:** a script that gives `training_run_id` in its `user_metadata` goes on in the same job folder when it comes back with that name, and its
   charts continue. `steps`, `examples` and `step` (the ones done so far) there are shown too. Our own recipes do this ([SPEC-ready-runs](SPEC-ready-runs.md)).
 - **New dependency:** `protobuf`, in the app's runtime. In the tests only: `tinker-cookbook`.
-- `import postlab` and the form keep working. Retiring them is a later decision.
+- The form keeps working.
 
 ## Commands
 

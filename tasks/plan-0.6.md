@@ -1,11 +1,11 @@
-# Plan: 0.6, your own Tinker code or a recipe, on a friend's Mac
+# Plan: 0.6, a recipe or your own code, on a friend's Mac
 
 Source specs: [SPEC-gateway](../spec/SPEC-gateway.md), [SPEC-models](../spec/SPEC-models.md),
 [SPEC-dashboard](../spec/SPEC-dashboard.md) first release,
 [SPEC-ready-runs](../spec/SPEC-ready-runs.md) part 1, order in
 [capability-map-0.6](../spec/capability-map-0.6.md). Tasks: [todo-0.6.md](todo-0.6.md). Written 2026-12-28.
 
-**Approved by the user on 2026-12-28.**
+**Approved by the user on 2026-12-28; recipes changed and approved on 2026-12-29** (Phase 4 is new).
 
 This is the first step, and the one the others stand on. It runs one script or fine-tuning recipe on one Mac. Networks, many Macs and RL each get
 their own plan after it.
@@ -18,7 +18,9 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
         P0 mockup for you to see (any time before T8)
         T4 asks for a Mac ─ T5 when things go wrong ─ T6 app runs it ─ T7 live in Jobs ─ T8, T9 pages ─ [B] the whole app
         M1 names (after T1) ─ M2 each model checked                                                 │
-        R1 Dojo's interface ─ R2 it trains ─ R3 carrying on ─ R4 chat, command line  (after [A], M1) │
+        R1–R4 runs, carrying on, chat, command line (after [A], M1)                                 │
+        K1 our names ─ K2 own code ─ K3 your data ─ K4 Chat ┬ K5 Preferences ┬ K7 proven ─ T8       │
+                                                            └ K6 Teacher ────┘                      │
                                                              D1 docs ─ D2 real Macs ─ [C] ◀─────────┘
 ```
 
@@ -34,7 +36,8 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
 - **A number is Tinker's or it's refused.** Unknown fields and losses give an error, never a guess.
 - **`compute_logprobs` uses the saved adapter it names.** The throwaway gateway used the run's current weights, which is wrong once training goes on.
 - **Recipes are a client like any other:** they use `tinker` against the gateway, so there's one way for work to reach a Mac.
-- **Tinker's recipes aren't rewritten:** the cookbook runs as it is, and the app shows the command.
+- **One loop per recipe,** which the recipe runs and `recipes copy` hands out. No second version beside it.
+- **Every step is a commit** of its own, with its tests passing.
 - **"Resume" is two things** and each has its own test: a new run from a checkpoint (fresh optimizer) and the same run after an interruption (everything kept).
 - **Dojo's interface is checked against Dojo's package,** not against our reading of its docs.
 
@@ -52,8 +55,8 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
 
 ## Not in this plan
 
-RL recipes come with the `rl` step. The rough 14B split needs the friend's Mac for an evening and blocks nothing here.
+RL recipes, and learning from a teacher word by word, come with the `rl` step. The rough 14B split needs the friend's Mac for an evening and blocks nothing here.
 Building a DMG and publishing are asked for separately.
 
 **This release still works with one Mac per run and one run at a time.** Networks, many Macs and RL are the next releases, in the map's order.
-Recipes that need RL are listed in the app but can't be started yet.
+Recipes that need RL are listed as "later".

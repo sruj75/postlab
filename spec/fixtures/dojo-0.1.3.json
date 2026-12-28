@@ -1,0 +1,597 @@
+{
+ "version": "0.1.3",
+ "names": [
+  "AudioEvalRowResult",
+  "Beam_1_0_501B_A23B",
+  "Beam_1_0_501B_A23B_LoRA",
+  "Beam_1_0_501B_A23B_LoRA_256k_Recipe",
+  "Checkpoint",
+  "CheckpointType",
+  "CustomDeployment",
+  "DASHBOARD_OVERLAY_VOLUME_NAME",
+  "DashboardComponent",
+  "DashboardMetricConfig",
+  "DatasetConfig",
+  "DeepSeek_V4_1_Flash",
+  "DeepSeek_V4_1_Flash_LoRA",
+  "DeepSeek_V4_1_Flash_LoRA_Recipe",
+  "DeepSeek_V4_1_Flash_Recipe",
+  "DojoConfigError",
+  "DojoError",
+  "Endpoint",
+  "EvalConfig",
+  "EvalConfigDurable",
+  "EvalResult",
+  "EvalRowResult",
+  "GLM_4_7",
+  "GLM_4_7_Recipe",
+  "GLM_5_3_Flash",
+  "GLM_5_3_Flash_LoRA",
+  "GLM_5_3_Flash_LoRA_256k_Recipe",
+  "GLM_5_3_Flash_LoRA_Recipe",
+  "Gemma4_26B_A4B",
+  "Gemma4_26B_A4B_Recipe",
+  "GpuAllocationError",
+  "HFModelConfiguration",
+  "HarborDataset",
+  "HarborEval",
+  "HuggingFaceDataset",
+  "ImageEvalRowResult",
+  "Inkling_Small",
+  "Inkling_Small_LoRA",
+  "Inkling_Small_LoRA_Recipe",
+  "Inkling_Small_Recipe",
+  "Kimi_K3",
+  "Kimi_K3_LoRA_64k_Recipe",
+  "Kimi_K3_LoRA_Recipe",
+  "MetadataStore",
+  "MetricConfig",
+  "MilesRecipe",
+  "ModalCaptureError",
+  "ModelArchitecture",
+  "ModelConfig",
+  "Moonlight_16B_A3B_Instruct",
+  "Moonlight_16B_A3B_Recipe",
+  "MultimodalDataset",
+  "Muse_Spark_Open",
+  "Muse_Spark_Open_64k_Recipe",
+  "OnlineRollout",
+  "ParsedResponse",
+  "Qwen3_0_6B",
+  "Qwen3_0_6B_Recipe",
+  "Qwen3_1_7B",
+  "Qwen3_1_7B_Recipe",
+  "Qwen3_30B",
+  "Qwen3_4B",
+  "Qwen3_4B_Recipe",
+  "Qwen3_5_0_8B",
+  "Qwen3_5_0_8B_Recipe",
+  "Qwen3_5_2B",
+  "Qwen3_5_2B_Recipe",
+  "Qwen3_5_4B",
+  "Qwen3_5_4B_Miles_Recipe",
+  "Qwen3_5_4B_Recipe",
+  "Qwen3_5_9B",
+  "Qwen3_5_9B_Recipe",
+  "Qwen3_6_27B",
+  "Qwen3_6_27B_Recipe",
+  "Qwen3_6_35B",
+  "Qwen3_6_35B_Recipe",
+  "Qwen3_8B",
+  "Qwen3_8B_Recipe",
+  "Qwen3_8_27B",
+  "Qwen3_8_27B_Recipe",
+  "Qwen3_ASR_1_7B",
+  "Qwen3_ASR_1_7B_Recipe",
+  "Qwen3_VL_8B",
+  "Qwen3_VL_8B_Recipe",
+  "Sample",
+  "Sandbox",
+  "SandboxResult",
+  "SglangRecipe",
+  "SlimeRecipe",
+  "ToolCall",
+  "TrackioConfig",
+  "TrainConfig",
+  "TrainingGroup",
+  "TrainingRun",
+  "VllmRecipe",
+  "WandbConfig",
+  "convert_megatron_checkpoint_to_hf",
+  "convert_native_lora_checkpoint_to_peft",
+  "extract_code",
+  "score_in_sandbox"
+ ],
+ "classes": {
+  "TrainConfig": {
+   "fields": {
+    "dataset": null,
+    "model": null,
+    "recipe": null,
+    "eval_dataset": "None",
+    "resume_from_checkpoint": "None",
+    "detach": "True",
+    "group_id": "None",
+    "group_overrides": "None",
+    "group_axes": "None"
+   },
+   "methods": {
+    "framework": "property",
+    "context_plan_line": {},
+    "train": {
+     "show_output": "True"
+    },
+    "launch": {
+     "show_output": "True"
+    }
+   }
+  },
+  "DatasetConfig": {
+   "fields": {},
+   "methods": {
+    "cache_key": {},
+    "input_key": {},
+    "label_key": {},
+    "output_format": {},
+    "apply_chat_template": {},
+    "rows": {},
+    "write": {
+     "path": null
+    },
+    "validate_written": {
+     "path": null
+    }
+   }
+  },
+  "HuggingFaceDataset": {
+   "fields": {
+    "hf_repo": null,
+    "hf_split": null,
+    "hf_config": null,
+    "input_column": null,
+    "output_column": null,
+    "input_format": null,
+    "system_prompt": null,
+    "prompt_template": null,
+    "always_download": null
+   },
+   "methods": {
+    "__init__": {
+     "hf_repo": null,
+     "hf_split": "'train'",
+     "hf_config": "None",
+     "input_column": null,
+     "output_column": "None",
+     "input_format": "'text'",
+     "system_prompt": "''",
+     "prompt_template": "'{input}'",
+     "always_download": "False"
+    },
+    "cache_key": {},
+    "input_key": {},
+    "label_key": {},
+    "apply_chat_template": {},
+    "rows": {},
+    "write": {
+     "path": null
+    }
+   }
+  },
+  "OnlineRollout": {
+   "fields": {},
+   "methods": {
+    "__init__": {
+     "n_rows": null
+    },
+    "cache_key": {},
+    "input_key": {},
+    "label_key": {},
+    "apply_chat_template": {},
+    "rows": {}
+   }
+  },
+  "TrainingRun": {
+   "fields": {
+    "training_run_id": null,
+    "modal_app_id": "''",
+    "modal_app_url": "''",
+    "framework": null,
+    "config": null,
+    "dataset_id": "''",
+    "deployment_id": "''",
+    "status": "TrainingRunStatus.RUNNING",
+    "framework_status": "None",
+    "created_at": "0",
+    "started_at": "0",
+    "ended_at": "None",
+    "completed_at": "None",
+    "updated_at": "0",
+    "duration_seconds": "None",
+    "step_times": "None",
+    "substep_times": "None",
+    "error_message": "None",
+    "metadata": "None",
+    "function_call_id": "''",
+    "app_name": "''",
+    "source_model": "None",
+    "metrics": "Field(default_factory=dict)"
+   },
+   "methods": {
+    "group_id": "property",
+    "function_call": "property",
+    "checkpoints": {},
+    "latest_checkpoint": {},
+    "checkpoint_dir": "property",
+    "error": "property",
+    "inferred_batch_size_result": "property",
+    "model": "property",
+    "done": {},
+    "wait": {
+     "timeout": "None"
+    },
+    "result": {
+     "timeout": "None",
+     "stop_app_on_success": "True"
+    },
+    "wait_all": {
+     "runs": null,
+     "poll_interval": "30"
+    },
+    "close": {},
+    "apply_framework_status": {
+     "update": null
+    },
+    "record_latest_rollout": {
+     "rollout": null
+    },
+    "add_dashboard_component": {
+     "name": null,
+     "component_type": null,
+     "from_path": null,
+     "replace": "False"
+    },
+    "save": {
+     "is_async": "False"
+    },
+    "from_id": {
+     "run_id": null,
+     "is_async": "False"
+    },
+    "from_stored_data": {
+     "data": null
+    }
+   }
+  },
+  "CheckpointType": {
+   "fields": {
+    "hf": "'hf'",
+    "megatron": "'megatron'"
+   },
+   "methods": {}
+  },
+  "Checkpoint": {
+   "fields": {
+    "checkpoint_type": null,
+    "name": null,
+    "path": null,
+    "timestamp": null,
+    "training_run_id": "''",
+    "app_name": "''",
+    "checkpoints_volume_name": "''",
+    "checkpoints_mount_path": "''"
+   },
+   "methods": {
+    "path_relative_to_volume": "property"
+   }
+  },
+  "Endpoint": {
+   "fields": {
+    "url": null,
+    "endpoint_id": null,
+    "model_name": null,
+    "requires_proxy_auth": null
+   },
+   "methods": {
+    "__init__": {
+     "url": null,
+     "endpoint_id": null,
+     "model_name": null,
+     "requires_proxy_auth": null
+    },
+    "launch": {
+     "model": null,
+     "checkpoint": "None",
+     "endpoint_name": "None",
+     "unauthenticated": "False",
+     "routing_region": "None",
+     "environment": "None",
+     "colocate_compute": "False",
+     "wait_timeout_sec": "15 * 60",
+     "recreate_if_existing": "False"
+    },
+    "stop": {},
+    "wait_until_ready": {
+     "timeout": "15 * 60"
+    },
+    "chat": {
+     "messages": null,
+     "timeout": "120",
+     "max_attempts": "4"
+    }
+   }
+  },
+  "WandbConfig": {
+   "fields": {
+    "project": "''",
+    "entity": "''",
+    "group": "''",
+    "exp_name": "''",
+    "key": "''",
+    "disable_random_suffix": "True",
+    "modal_wandb_secret_name": "'wandb-secret'"
+   },
+   "methods": {
+    "runtime_env": {
+     "run_id": null,
+     "entity": "''"
+    },
+    "url": {
+     "entity": "''",
+     "run_id": "''"
+    }
+   }
+  },
+  "ModelConfig": {
+   "fields": {
+    "model_name": "''",
+    "revision": "None",
+    "model_path": "None",
+    "architecture": "None",
+    "response_parser": "None",
+    "requires_bshd": "False",
+    "audio_placeholder": "''"
+   },
+   "methods": {
+    "__init__": {},
+    "download": {},
+    "parse_response": {
+     "text": null
+    }
+   }
+  },
+  "HFModelConfiguration": {
+   "fields": {},
+   "methods": {
+    "download": {}
+   }
+  },
+  "ParsedResponse": {
+   "fields": {
+    "content": "''",
+    "tool_calls": "field(default_factory=list)",
+    "thinking": "None"
+   },
+   "methods": {}
+  },
+  "ToolCall": {
+   "fields": {
+    "name": null,
+    "arguments": "field(default_factory=dict)"
+   },
+   "methods": {}
+  },
+  "Qwen3_0_6B": {
+   "fields": {
+    "response_parser": "staticmethod(parse_qwen3_response)",
+    "model_name": "'Qwen/Qwen3-0.6B'",
+    "revision": "'c1899de289a04d12100db370d81485cdf75e47ca'",
+    "architecture": "ModelArchitecture(num_layers=28, hidden_size=1024, ffn_hidden_size=3072, num_attention_heads=16, num_query_groups=8, kv_channels=128, vocab_size=151936, rotary_base=1000000)"
+   },
+   "methods": {}
+  },
+  "Qwen3_1_7B": {
+   "fields": {
+    "response_parser": "staticmethod(parse_qwen3_response)",
+    "model_name": "'Qwen/Qwen3-1.7B'",
+    "revision": "'70d244cc86ccca08cf5af4e1e306ecf908b1ad5e'",
+    "architecture": "ModelArchitecture(num_layers=28, hidden_size=2048, ffn_hidden_size=6144, num_attention_heads=16, num_query_groups=8, kv_channels=128, vocab_size=151936, rotary_base=1000000)"
+   },
+   "methods": {}
+  },
+  "Qwen3_4B": {
+   "fields": {
+    "response_parser": "staticmethod(parse_qwen3_response)",
+    "model_name": "'Qwen/Qwen3-4B'",
+    "revision": "'1cfa9a7208912126459214e8b04321603b3df60c'",
+    "architecture": "ModelArchitecture(num_layers=36, hidden_size=2560, ffn_hidden_size=9728, num_attention_heads=32, num_query_groups=8, kv_channels=128, vocab_size=151936, rotary_base=1000000)"
+   },
+   "methods": {}
+  },
+  "Qwen3_8B": {
+   "fields": {
+    "response_parser": "staticmethod(parse_qwen3_response)",
+    "model_name": "'Qwen/Qwen3-8B'",
+    "revision": "'b968826d9c46dd6066d109eabc6255188de91218'",
+    "architecture": "ModelArchitecture(num_layers=36, hidden_size=4096, ffn_hidden_size=12288, num_attention_heads=32, num_query_groups=8, kv_channels=128, vocab_size=151936, untie_embeddings_and_output_weights=True, rotary_base=1000000)"
+   },
+   "methods": {}
+  },
+  "SlimeRecipe": {
+   "fields": {
+    "name": "''",
+    "app_tags": "field(default_factory=dict)",
+    "gpu_type": "'H100'",
+    "colocate": "True",
+    "actor_num_nodes": "1",
+    "actor_num_gpus_per_node": "1",
+    "rollout_num_gpus": "None",
+    "rollout_num_gpus_per_engine": "1",
+    "use_critic": "False",
+    "critic_num_nodes": "None",
+    "critic_num_gpus_per_node": "None",
+    "tensor_model_parallel_size": "1",
+    "sequence_parallel": "False",
+    "num_rollout": "1",
+    "start_rollout_id": "None",
+    "rollout_batch_size": "2",
+    "n_samples_per_prompt": "2",
+    "rollout_max_response_len": "4096",
+    "rollout_temperature": "1.0",
+    "rollout_shuffle": "True",
+    "rollout_top_p": "1.0",
+    "rollout_stop_token_ids": "None",
+    "use_fault_tolerance": "True",
+    "rollout_health_check_interval": "30",
+    "rollout_health_check_timeout": "30",
+    "rollout_health_check_first_wait": "300",
+    "sglang_mem_fraction_static": "0.75",
+    "sglang_enable_dp_attention": "False",
+    "sglang_dp_size": "None",
+    "sglang_ep_size": "None",
+    "sglang_enable_dp_lm_head": "False",
+    "sglang_disable_custom_all_reduce": "False",
+    "sglang_cuda_graph_bs": "None",
+    "sglang_cuda_graph_backend_prefill": "None",
+    "sglang_max_running_requests": "None",
+    "sglang_tool_call_parser": "None",
+    "sglang_reasoning_parser": "None",
+    "sglang_request_params": "None",
+    "advantage_estimator": "'grpo'",
+    "eps_clip": "0.2",
+    "eps_clip_high": "0.28",
+    "use_kl_loss": "False",
+    "kl_loss_type": "'low_var_kl'",
+    "kl_loss_coef": "0.0",
+    "kl_coef": "0.0",
+    "entropy_coef": "0.0",
+    "calculate_per_token_loss": "False",
+    "loss_type": "'policy_loss'",
+    "loss_mask_type": "'qwen'",
+    "over_sampling_batch_size": "None",
+    "dynamic_sampling_filter_path": "None",
+    "balance_data": "False",
+    "global_batch_size": "4",
+    "num_epoch": "None",
+    "num_steps_per_rollout": "None",
+    "lr": "1e-06",
+    "lr_decay_style": "'constant'",
+    "weight_decay": "0.1",
+    "adam_beta1": "0.9",
+    "adam_beta2": "0.98",
+    "optimizer": "'adam'",
+    "use_distributed_optimizer": "False",
+    "optimizer_cpu_offload": "False",
+    "overlap_cpu_optimizer_d2h_h2d": "False",
+    "use_precision_aware_optimizer": "False",
+    "attention_dropout": "0.0",
+    "hidden_dropout": "0.0",
+    "attention_softmax_in_fp32": "True",
+    "accumulate_allreduce_grads_in_fp32": "True",
+    "attention_backend": "None",
+    "recompute_granularity": "'full'",
+    "recompute_method": "'uniform'",
+    "recompute_num_layers": "1",
+    "qkv_format": "'thd'",
+    "use_dynamic_batch_size": "True",
+    "max_tokens_per_gpu": "9216",
+    "rm_type": "None",
+    "custom_rm_function": "None",
+    "custom_generate_function": "None",
+    "custom_reward_post_process_function": "None",
+    "rollout_function": "None",
+    "custom_rollout_log_function": "None",
+    "custom_eval_rollout_log_function": "None",
+    "custom_megatron_before_log_prob_hook": "None",
+    "custom_megatron_before_train_step_hook": "None",
+    "update_weight_mode": "'full'",
+    "update_weight_transport": "'nccl'",
+    "update_weight_encoding": "'indices'",
+    "update_weight_disk_dir": "''",
+    "save": "str(CHECKPOINTS_PATH)",
+    "save_interval": "None",
+    "load": "''",
+    "ref_load": "''",
+    "no_save_optim": "False",
+    "no_load_optim": "False",
+    "megatron_to_hf_mode": "''",
+    "freeze_params_name_list": "None",
+    "source_hf_checkpoint": "None",
+    "megatron_conversion_hf_checkpoint": "None",
+    "eval_interval": "None",
+    "n_samples_per_eval_prompt": "2",
+    "eval_max_response_len": "4096",
+    "eval_top_p": "1.0",
+    "eval_config": "None",
+    "environment": "field(default_factory=lambda: {'PYTHONPATH': '/root/Megatron-LM/', 'CUDA_DEVICE_MAX_CONNECTIONS': '1', 'NCCL_NVLS_ENABLE': '1'})",
+    "async_mode": "False",
+    "metrics": "field(default_factory=DashboardMetricConfig)",
+    "image_overlay": "None",
+    "local_slime": "None",
+    "slime_git_repository": "None",
+    "slime_git_revision": "None",
+    "data_volume_name": "None",
+    "slime_model_script": "''",
+    "memory": "None",
+    "cpu": "None",
+    "cloud": "None",
+    "region": "None",
+    "patch_files": "field(default_factory=list)",
+    "image_run_commands": "field(default_factory=list)",
+    "image_env": "field(default_factory=dict)",
+    "train_function_kwargs": "field(default_factory=dict)",
+    "max_retries": "3",
+    "substep_timing": "'auto'",
+    "capture_trace": "False",
+    "trace_sample_limit": "16",
+    "extra_config": "None",
+    "sglang_config": "None",
+    "apply_chat_template_kwargs": "''",
+    "train_env_vars": "None",
+    "multimodal_keys": "None"
+   },
+   "methods": {
+    "validate_model_parallelism": {
+     "model": null
+    },
+    "train_async": "property",
+    "get_base_recipe": {
+     "model_config": null
+    }
+   }
+  },
+  "Qwen3_0_6B_Recipe": {
+   "fields": {
+    "sglang_mem_fraction_static": "0.78",
+    "max_tokens_per_gpu": "12288",
+    "lr": "5e-07"
+   },
+   "methods": {}
+  },
+  "Qwen3_1_7B_Recipe": {
+   "fields": {
+    "sglang_mem_fraction_static": "0.78",
+    "max_tokens_per_gpu": "12288",
+    "lr": "5e-07"
+   },
+   "methods": {}
+  },
+  "Qwen3_4B_Recipe": {
+   "fields": {
+    "max_tokens_per_gpu": "8192",
+    "lr": "5e-07"
+   },
+   "methods": {}
+  },
+  "Qwen3_8B_Recipe": {
+   "fields": {
+    "optimizer_cpu_offload": "True",
+    "overlap_cpu_optimizer_d2h_h2d": "True",
+    "use_precision_aware_optimizer": "True",
+    "sglang_mem_fraction_static": "0.72",
+    "max_tokens_per_gpu": "6144",
+    "lr": "5e-07"
+   },
+   "methods": {}
+  }
+ }
+}

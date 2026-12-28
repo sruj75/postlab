@@ -1,0 +1,72 @@
+"""Recipes, trained for real: a tiny model behind the gateway, and chats in a made-up format."""
+
+import pytest
+
+from postlab.dojo import DatasetConfig, HFModelConfiguration, SlimeRecipe, TrainConfig, TrainingRun
+from postlab.dojo import run as run_module
+from postlab.dojo.train_sft import main
+
+from ..gateway.conftest import BASE, TOKEN, gateway  # noqa: F401
+from ..recipes.test_sl_basic import FakeTokenizer
+
+
+class Tiny(HFModelConfiguration):
+    model_name = BASE
+
+
+class Chats(DatasetConfig):
+    def __init__(self, *pairs):
+        self.pairs = pairs
+
+    def input_key(self):
+        return "messages"
+
+    def label_key(self):
+        return "label"
+
+    def rows(self):
+        for question, answer in self.pairs:
+            yield {"messages": [{"role": "user", "content": question}], "label": answer}
+
+
+DATA = Chats(("one", "a"), ("two", "bbb"), ("three", "cc"), ("four", "dddd"), ("five", "e"))
+HELD_OUT = Chats(("six", "f"), ("seven", "gg"))
+
+
+def config(eval_dataset=None, resume_from_checkpoint=None, dataset=DATA, **settings):
+    settings = {"loss_type": "sft_loss", "global_batch_size": 2, "lr": 1e-2, **settings}
+    return TrainConfig(
+        dataset=dataset,
+        model=Tiny(),
+        recipe=SlimeRecipe(lora_rank=4, **settings),
+        eval_dataset=eval_dataset,
+        resume_from_checkpoint=resume_from_checkpoint,
+    )
+
+
+@pytest.fixture
+def here(gateway, monkeypatch):  # noqa: F811
+    """PostLab, and runs that go on in this process, once ``go`` is called."""
+    monkeypatch.setenv("TINKER_BASE_URL", gateway.url)
+    monkeypatch.setenv("TINKER_API_KEY", TOKEN)
+    monkeypatch.setattr(run_module, "start", lambda run, _env=None: run.write())
+    return gateway
+
+
+def go(run):
+    main(run.folder, FakeTokenizer())
+    return TrainingRun.from_id(run.training_run_id)
+
+
+def trained(**kw):
+    return go(config(**kw).launch())
+
+
+def adapter(here, run):
+    """The weights that a finished run left behind."""
+    from safetensors.numpy import load_file
+
+    (folder,) = (
+        f.parent for f in here.jobs.glob("*/job.json") if run.training_run_id in f.read_text()
+    )
+    return load_file(folder / "adapter/adapter_model.safetensors")

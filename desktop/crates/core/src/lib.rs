@@ -8,6 +8,7 @@ pub mod applog;
 pub mod carryover;
 pub mod events;
 pub mod files;
+pub mod gateway;
 pub mod group;
 pub mod helpers;
 pub mod hosts;

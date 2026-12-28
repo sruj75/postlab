@@ -128,7 +128,7 @@ function Result({ job, trying }: { job: JobView; trying: boolean }) {
       {result && <p className="cap">{result.text}</p>}
       <div className="buttons">
         {result && !result.finished && (
-          <button type="button" className="primary" disabled={!ready || trying} onClick={() => attempt(act({ do: "openChat", id: job.id }))}>
+          <button type="button" className="primary" disabled={!result.canTry || !ready || trying} onClick={() => attempt(act({ do: "openChat", id: job.id }))}>
             Try it
           </button>
         )}

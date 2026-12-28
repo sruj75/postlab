@@ -60,7 +60,7 @@ fn a_run_collects_the_losses_and_cleans_up() {
     let run = f.test.run();
     assert_eq!(run.phase, Phase::Finished); // though one line wasn't JSON
     assert_eq!(run.points, [(1, 3.0), (2, 2.0), (3, 1.0)]);
-    assert_eq!(run.done.as_ref().unwrap().final_loss, 1.0);
+    assert_eq!(run.done.as_ref().unwrap().final_loss, Some(1.0));
     assert_eq!(run.answers.len(), 5);
     assert_eq!(run.adapter_dir.as_deref(), Some(&*job_dir.join("adapter")));
     let checks = run.checks.unwrap();
@@ -150,7 +150,7 @@ fn answers(finetuned: usize, base: usize, total: usize) -> Vec<Compare> {
 }
 
 fn done(first_loss: f64, final_loss: f64) -> Done {
-    Done { first_loss, final_loss, session_id: None, sampler_path: None }
+    Done { first_loss: Some(first_loss), final_loss: Some(final_loss), session_id: None, sampler_path: None }
 }
 
 fn adapter(files: &[&str]) -> TempDir {

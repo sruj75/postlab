@@ -409,6 +409,10 @@ fn write_job(f: &Fixture, id: &str, host_id: &str, last_line: &str, hours_ago: i
         batch_size: None,
         learning_rate: None,
         rank: None,
+        source: None,
+        name: None,
+        freed_at: None,
+        more: serde_json::Map::new(),
     }
     .write(&folder)
     .unwrap();
@@ -609,8 +613,96 @@ fn a_job_that_was_cut_off_or_failed_says_which_session_it_left() {
     for id in ["j_cancelled", "j_done", "j_closed", "j_long_ago", "j_refused"] {
         assert_eq!(left(id), None, "{id}");
     }
-    assert_eq!(f.jobs.close("j_cut", &host(), "s_new"), Finished::Deleted);
+    let summary = |id: &str| f.jobs.past().into_iter().find(|job| job.id == id).unwrap();
+    assert_eq!(f.jobs.free(&summary("j_cut"), &host(), "s_new"), Finished::Deleted);
     assert_eq!(left("j_cut"), None);
+    assert!(!recorded(&f.dir, ".close").contains("--keep-saved"));
+}
+
+// Runs from code
+
+/// As the gateway writes it.
+fn write_run(f: &Fixture, id: &str, host_id: &str, lines: &str) -> PathBuf {
+    let folder = f.dir.join("jobs").join(id);
+    fs::create_dir_all(&folder).unwrap();
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap().format(&Rfc3339).unwrap();
+    let about = serde_json::json!({
+        "job_id": id, "source": "code", "created_at": now, "name": "my first", "base_model": "Qwen/Qwen3-8B",
+        "rank": 32, "seed": 7, "run_id": "run-1", "from_state": null, "host_name": "Studio", "host_id": host_id,
+    });
+    fs::write(folder.join("job.json"), about.to_string()).unwrap();
+    fs::write(folder.join("progress.jsonl"), lines).unwrap();
+    folder
+}
+
+const RUN: &str = r#"{"event":"started","job_id":"j_run","host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
+{"event":"session","session_id":"s_1"}
+{"event":"held_out","step":0,"loss":2.33,"tokens":604}
+{"event":"step","step":1,"loss":2.0,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":1.0}
+{"event":"step","step":2,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":2.0}
+"#;
+
+#[test]
+fn a_run_from_code_is_followed_and_blocks_the_form() {
+    let f = setup(&[]);
+    write_run(&f, "j_run", "a1", "");
+    assert!(f.jobs.run_changed("j_run"));
+    assert!(!f.jobs.run_changed("j_run")); // it has a Mac now
+    assert_eq!(f.statuses(), [("j_run".into(), "Running")]);
+    assert!(!f.jobs.form_is_running());
+    assert_eq!(f.jobs.start(&request()).unwrap(), None); // never both
+    RUN.lines().for_each(|line| f.jobs.run_event("j_run", event(line)));
+    let job = f.jobs.current().unwrap();
+    assert_eq!((job.total_steps, job.eta(), job.progress_text().as_str()), (None, None, "Step 2"));
+    assert_eq!((job.held_out.as_slice(), job.points[1].loss), ([(0, 2.33)].as_slice(), None));
+    assert_eq!(f.jobs.cancel().as_deref(), Some("j_run")); // the gateway's to stop
+    f.jobs.run_event("j_run", event(r#"{"event":"cancelled","step":2,"why":"You stopped this run in PostLab."}"#));
+    assert_eq!((f.jobs.current(), f.phase("j_run")), (None, Phase::Cancelled));
+    assert!(f.jobs.start(&request()).unwrap().is_some());
+    f.wait_for_end();
+}
+
+#[test]
+fn a_run_whose_gateway_stopped_is_stopped_and_its_mac_freed_without_losing_what_it_saved() {
+    let f = setup(&[]);
+    let folder = write_run(&f, "j_run", "a1", RUN);
+    f.jobs.run_changed("j_run");
+    f.jobs.runs_gone();
+    assert_eq!(f.statuses(), [("j_run".into(), "Stopped")]);
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.left_session.as_deref(), run.name.as_deref()), (Some("s_1"), Some("my first")));
+    assert_eq!(f.jobs.free(&run, &host(), "s_1"), Finished::Deleted);
+    assert!(recorded(&f.dir, ".close").contains("--session s_1 --keep-saved"));
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.left_session, run.saved_states), (None, true));
+    assert!(f.jobs.uses("a1")); // so its Mac stays in PostLab
+    let about: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("job.json")).unwrap()).unwrap();
+    assert_eq!((&about["seed"], &about["run_id"]), (&7.into(), &"run-1".into())); // nothing is lost
+    assert!(about["finished_at"].is_null() && about["freed_at"].is_string());
+}
+
+#[test]
+fn a_run_that_is_carried_on_keeps_its_steps() {
+    let f = setup(&[]);
+    let lost = r#"{"event":"error","code":"unavailable","message":"It can't be reached."}"#;
+    write_run(&f, "j_run", "a1", &format!("{RUN}{lost}"));
+    assert!(f.jobs.run_changed("j_run")); // the gateway opened it again
+    f.jobs.run_event("j_run", event(r#"{"event":"started","job_id":"j_run","steps":4}"#));
+    f.jobs.run_event("j_run", event(r#"{"event":"resumed","from_step":1}"#));
+    let job = f.jobs.current().unwrap();
+    assert_eq!((job.phase.clone(), job.progress_text().as_str()), (Phase::Running, "Step 1 of 4"));
+    assert_eq!((job.points.len(), job.held_out.len()), (1, 1));
+}
+
+#[test]
+fn a_done_run_doesnt_hold_its_mac() {
+    let f = setup(&[]);
+    let done = r#"{"event":"done","session_id":"s_1","why":"The script ended."}"#;
+    write_run(&f, "j_run", "a1", &format!("{RUN}{done}"));
+    f.jobs.reload();
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.status, run.data_on_host, run.saved_states, run.final_loss), ("Done", false, true, None));
+    assert!(f.jobs.unfinished_job("a1").is_none());
 }
 
 // A Mac that refuses

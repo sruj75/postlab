@@ -2,24 +2,46 @@
 
 use crate::hosts::HostInfo;
 
-/// `need_gb` is the engine's own estimate (weights × 1.5, `postlab.engine.guards`), measured from
-/// the Hub on 2026-12-24.
+/// `need_gb` is the engine's own estimate (weights × 1.5 + 0.5, `postlab.engine.guards`), measured from
+/// the Hub on 2026-12-24 and 26.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelSuggestion {
+    /// The 4-bit file a Mac trains. Tinker's name is the same without "-bnb-4bit".
     pub id: &'static str,
     pub name: &'static str,
     pub need_gb: f64,
+    /// It passed the checks in docs/models.md.
+    pub tested: bool,
 }
 
-pub const MODELS: [ModelSuggestion; 3] = [
-    ModelSuggestion { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", need_gb: 0.64 },
-    ModelSuggestion { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", need_gb: 1.6 },
-    ModelSuggestion { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", need_gb: 7.75 },
+const fn model(id: &'static str, name: &'static str, need_gb: f64, tested: bool) -> ModelSuggestion {
+    ModelSuggestion { id, name, need_gb, tested }
+}
+
+/// Smallest first. Scripts have the same list (`postlab.models`, spec/fixtures/models.json).
+pub const MODELS: [ModelSuggestion; 13] = [
+    model("unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", "Qwen 2.5 · 0.5B", 1.14, true),
+    model("unsloth/Qwen3-0.6B-bnb-4bit", "Qwen 3 · 0.6B", 1.3, true),
+    model("unsloth/Llama-3.2-1B-Instruct-bnb-4bit", "Llama 3.2 · 1B", 1.9, true),
+    model("unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", "Qwen 2.5 · 1.5B", 2.1, true),
+    model("unsloth/Qwen3-1.7B-bnb-4bit", "Qwen 3 · 1.7B", 2.4, true),
+    model("unsloth/Llama-3.2-3B-Instruct-bnb-4bit", "Llama 3.2 · 3B", 3.6, false),
+    model("unsloth/Qwen3-4B-bnb-4bit", "Qwen 3 · 4B", 4.2, false),
+    model("unsloth/Qwen3-4B-Instruct-2507-bnb-4bit", "Qwen 3 · 4B Instruct", 4.2, false),
+    model("unsloth/Qwen2.5-7B-Instruct-bnb-4bit", "Qwen 2.5 · 7B", 8.25, false),
+    model("unsloth/Llama-3.1-8B-Instruct-bnb-4bit", "Llama 3.1 · 8B", 8.5, false),
+    model("unsloth/Qwen3-8B-bnb-4bit", "Qwen 3 · 8B", 9.0, false),
+    model("unsloth/Qwen3-14B-bnb-4bit", "Qwen 3 · 14B", 14.4, false),
+    model("unsloth/Qwen3-32B-bnb-4bit", "Qwen 3 · 32B", 27.3, false),
 ];
 
 impl ModelSuggestion {
     pub fn approx_gb(&self) -> u32 {
         self.need_gb.ceil() as u32
+    }
+
+    pub fn licence(&self) -> &'static str {
+        if self.id.contains("Llama") { "Llama Community License" } else { "Apache 2.0" }
     }
 
     /// The engine refuses a model whose estimate is above the host's limit.
@@ -28,9 +50,14 @@ impl ModelSuggestion {
     }
 }
 
-/// A model on offer by its name here, any other by its own without the account.
+/// A model on offer by its name here, any other by its own without the account. `id` may be
+/// Tinker's name, from a script.
 pub fn model_name(id: &str) -> &str {
-    let known = MODELS.iter().find(|model| model.id == id).map(|model| model.name);
+    fn plain(id: &str) -> &str {
+        let name = id.rsplit('/').next().unwrap_or(id);
+        name.strip_suffix("-bnb-4bit").unwrap_or(name)
+    }
+    let known = MODELS.iter().find(|model| plain(model.id) == plain(id)).map(|model| model.name);
     known.unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id))
 }
 

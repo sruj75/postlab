@@ -14,10 +14,11 @@ pub enum ProgressEvent {
         tokens: u64,
         truncated: u64,
     },
+    /// A run from code has no steps and no examples here: only the script knows.
     Started {
         job_id: String,
-        steps: u32,
-        examples: u64,
+        steps: Option<u32>,
+        examples: Option<u64>,
         host: Option<JobHost>,
     },
     /// Opened on the host, which is busy with it until it's closed. The latest one counts.
@@ -25,6 +26,11 @@ pub enum ProgressEvent {
         session_id: String,
     },
     Step(Step),
+    /// The loss on examples that aren't trained on, after this many steps.
+    HeldOut {
+        step: u32,
+        loss: f64,
+    },
     Checkpoint {
         step: u32,
         path: String,
@@ -68,7 +74,8 @@ pub struct JobHost {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Step {
     pub step: u32,
-    pub loss: f64,
+    /// None: a custom loss, which only the script knows.
+    pub loss: Option<f64>,
     pub tokens: u64,
     pub lr: f64,
     pub elapsed_s: f64,
@@ -84,8 +91,8 @@ pub struct Compare {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Done {
-    pub first_loss: f64,
-    pub final_loss: f64,
+    pub first_loss: Option<f64>,
+    pub final_loss: Option<f64>,
     pub session_id: Option<String>,
     pub sampler_path: Option<String>,
 }

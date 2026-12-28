@@ -53,14 +53,15 @@ impl Checks {
         let pirates = |answer: fn(&Compare) -> &str| answers.iter().filter(|a| is_pirate(answer(a))).count();
         let (finetuned_pirate, base_pirate) = (pirates(|a| &a.finetuned), pirates(|a| &a.base));
         Self {
-            loss_dropped: done.is_some_and(|d| d.final_loss < d.first_loss * 0.6),
+            loss_dropped: done
+                .is_some_and(|d| d.first_loss.zip(d.final_loss).is_some_and(|(first, last)| last < first * 0.6)),
             adapter_saved: adapter_dir.is_some_and(|dir| ADAPTER_FILES.iter().all(|f| dir.join(f).is_file())),
             learned_behavior: answers.len() == QUESTIONS && finetuned_pirate >= 4 && base_pirate <= 1,
             finetuned_pirate,
             base_pirate,
             answers: answers.len(),
-            first_loss: done.map(|d| d.first_loss),
-            final_loss: done.map(|d| d.final_loss),
+            first_loss: done.and_then(|d| d.first_loss),
+            final_loss: done.and_then(|d| d.final_loss),
         }
     }
 
@@ -125,7 +126,7 @@ impl Run {
     fn apply(&mut self, event: ProgressEvent) {
         match event {
             ProgressEvent::Started { host, .. } => self.host = host,
-            ProgressEvent::Step(step) => self.points.push((step.step, step.loss)),
+            ProgressEvent::Step(step) => self.points.extend(step.loss.map(|loss| (step.step, loss))),
             ProgressEvent::Adapter { dir, .. } => self.adapter_dir = Some(dir),
             ProgressEvent::Compare(answer) => self.answers.push(answer),
             ProgressEvent::Done(done) => {
@@ -181,8 +182,8 @@ pub fn save_report(run: &Run, app_version: &str, date: OffsetDateTime, dir: &Pat
         elapsed_s: run.ended_at.map(|end| ((end - run.started_at) * 10.0).round() / 10.0),
         host: &run.host,
         checks: &run.checks,
-        first_loss: run.done.as_ref().map(|d| d.first_loss),
-        final_loss: run.done.as_ref().map(|d| d.final_loss),
+        first_loss: run.done.as_ref().and_then(|d| d.first_loss),
+        final_loss: run.done.as_ref().and_then(|d| d.final_loss),
         losses: run.points.iter().map(|(_, loss)| *loss).collect(),
         answers: run
             .answers

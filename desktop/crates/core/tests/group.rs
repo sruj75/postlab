@@ -48,12 +48,14 @@ fn it_says_so_again_and_again_while_its_shared() {
 #[test]
 fn quitting_takes_it_off_the_list_and_a_mac_that_wasnt_there_says_nothing() {
     let (list, keys) = (Arc::<FakeList>::default(), Arc::default());
-    let group = group(&list, &keys, NEVER);
-    group.leave();
+    group(&list, &keys, NEVER).leave();
     assert!(list.told.lock().unwrap().is_empty());
+    let group = group(&list, &keys, NEVER);
     group.offer(Offer::Jobs(code('a')));
     wait_until("it's listed", || !list.told.lock().unwrap().is_empty());
     group.leave();
+    group.offer(Offer::Jobs(code('a'))); // from a look around that was already under way
+    thread::sleep(Duration::from_millis(50));
     assert_eq!(list.told.lock().unwrap().last(), Some(&None));
 }
 

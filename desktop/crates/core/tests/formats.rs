@@ -7,28 +7,28 @@ use postlab_core::events::{EngineEvent, ProgressEvent};
 use postlab_core::keyfile;
 use postlab_core::pairing::{PairingCode, PairingProblem};
 use postlab_core::pirate;
-use postlab_core::words::{MODELS, error_text};
+use postlab_core::words::{MODELS, error_text, model_name};
 use serde_json::Value;
 
 #[test]
 fn every_line_of_the_shared_progress_fixture_is_read() {
     let text = shared_fixture("progress.jsonl");
     let events: Vec<_> = text.lines().map(|l| ProgressEvent::parse(l).unwrap_or_else(|| panic!("{l}"))).collect();
-    assert_eq!(events.len(), 14);
+    assert_eq!(events.len(), 15);
     let name = |e: &ProgressEvent| format!("{e:?}").split([' ', '(']).next().unwrap().to_lowercase();
     let names: Vec<_> = events.iter().map(name).collect();
     assert_eq!(
         names.join(" "),
-        "validated started session step checkpoint waiting waiting resumed download adapter compare done error cancelled"
+        "validated started session step heldout checkpoint waiting waiting resumed download adapter compare done error cancelled"
     );
-    assert_eq!(events[13], ProgressEvent::Cancelled { step: 12 });
+    assert_eq!(events[14], ProgressEvent::Cancelled { step: 12 });
 }
 
 #[test]
 fn progress_values_and_optional_fields() {
     let line = r#"{"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}"#;
     let Some(ProgressEvent::Step(s)) = ProgressEvent::parse(line) else { panic!() };
-    assert_eq!((s.step, s.loss, s.tokens, s.elapsed_s), (7, 1.84, 912, 3.1));
+    assert_eq!((s.step, s.loss, s.tokens, s.elapsed_s), (7, Some(1.84), 912, 3.1));
     let line = r#"{"event":"done","first_loss":2.0,"final_loss":1.0}"#;
     assert!(matches!(ProgressEvent::parse(line), Some(ProgressEvent::Done(d)) if d.session_id.is_none()));
     let line = r#"{"event":"started","job_id":"j","steps":5,"examples":3}"#;
@@ -135,21 +135,23 @@ fn the_pirate_rule_matches_the_recipes() {
 
 #[test]
 fn models_on_offer_and_whether_they_fit() {
-    assert_eq!(
-        MODELS.map(|m| m.id.rsplit('/').next().unwrap()),
-        ["Qwen2.5-0.5B-Instruct-bnb-4bit", "Qwen2.5-1.5B-Instruct-bnb-4bit", "Qwen2.5-7B-Instruct-bnb-4bit"]
-    );
-    assert_eq!(MODELS.map(|m| m.approx_gb()), [1, 2, 8]);
+    let listed: serde_json::Value = serde_json::from_str(&shared_fixture("models.json")).unwrap();
+    let ours = MODELS.map(|m| {
+        let tinkers = listed.as_array().unwrap().iter().find(|l| l["file"] == m.id).unwrap()["name"].as_str().unwrap();
+        assert_eq!((model_name(tinkers), model_name(m.id)), (m.name, m.name)); // both names are said the same
+        serde_json::json!({"name": tinkers, "file": m.id, "need_gb": m.need_gb})
+    });
+    assert_eq!(serde_json::json!(ours), listed);
+    assert_eq!(model_name("unsloth/Other-bnb-4bit"), "Other-bnb-4bit");
     let host = host_info("info_idle.json");
     for (limit, fits) in [
-        (12.0, [true, true, true]), // a 16 GB Mac at 75%: the engine allows need <= limit
-        (6.0, [true, true, false]), // an 8 GB Mac
-        (1.6, [true, true, false]), // exactly the estimate still fits
-        (1.2, [true, false, false]),
-        (0.3, [false, false, false]),
+        (12.0, 11), // a 16 GB Mac at 75%: the engine allows need <= limit
+        (6.0, 8),   // an 8 GB Mac
+        (2.1, 4),   // exactly the estimate still fits
+        (1.0, 0),
     ] {
         let host = postlab_core::hosts::HostInfo { max_model_gb: limit, ..host.clone() };
-        assert_eq!(MODELS.map(|m| m.fits(&host)), fits, "{limit}");
+        assert_eq!(MODELS.iter().filter(|m| m.fits(&host)).count(), fits, "{limit}");
     }
 }
 

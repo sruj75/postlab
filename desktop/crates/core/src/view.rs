@@ -75,9 +75,20 @@ pub struct AppView {
     pub finds_macs: bool,
     /// Why it can't right now.
     pub list_problem: Option<&'static str>,
+    pub scripts: ScriptsView,
     /// A new version is being put in place, and PostLab restarts in a moment.
     pub updating: bool,
     pub update: Option<UpdateView>,
+}
+
+/// Where people's own code reaches PostLab.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptsView {
+    pub url: String,
+    pub ready: bool,
+    pub problem: Option<String>,
 }
 
 /// A new version that's here and waits.
@@ -179,6 +190,9 @@ pub struct ModelView {
     pub name: &'static str,
     pub about_gb: u32,
     pub fits: bool,
+    /// By us, on a real Mac.
+    pub tested: bool,
+    pub licence: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -207,6 +221,9 @@ pub struct JobRow {
     pub final_loss: Option<f64>,
     /// Done, but its data is still on the host.
     pub unfinished: bool,
+    /// From the user's own code, and what the script calls itself.
+    pub is_code: bool,
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -232,6 +249,8 @@ pub struct JobView {
     pub examples: Option<u32>,
     /// Step and loss.
     pub points: Vec<(u32, f64)>,
+    /// The same, on examples that aren't trained on.
+    pub held_out: Vec<(u32, f64)>,
     pub checkpoints: Vec<u32>,
     pub first_loss: Option<f64>,
     pub loss: Option<f64>,
@@ -251,6 +270,9 @@ pub struct JobView {
     pub settings: JobSettings,
     pub session_id: Option<String>,
     pub has_adapter: bool,
+    /// From the user's own code, and what the script calls itself.
+    pub is_code: bool,
+    pub name: Option<String>,
     /// "65 MB in 15 s".
     pub download: Option<String>,
     pub result: Option<HeldView>,
@@ -281,8 +303,10 @@ pub struct Failure {
 pub struct HeldView {
     /// Whether the host still has it, and what that means.
     pub text: String,
-    /// Try it and Finish work now.
+    /// Finish works now.
     pub reachable: bool,
+    /// So does Try it. A script may have saved nothing to try.
+    pub can_try: bool,
     pub finished: bool,
     pub finishing: bool,
     pub problem: Option<String>,

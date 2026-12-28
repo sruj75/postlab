@@ -74,6 +74,8 @@ pub enum Action {
     },
     StopFriendsJob,
     NewKey,
+    /// For the user's own scripts. The old one stops working.
+    NewScriptKey,
     DismissLidNotice,
     SetLimits {
         memory_cap_percent: u32,
@@ -122,6 +124,7 @@ impl App {
             }
             Action::StopFriendsJob => self.stop_friends_job(),
             Action::NewKey => self.new_key(),
+            Action::NewScriptKey => return self.new_script_key(),
             Action::DismissLidNotice => self.dismiss_lid_notice(),
             Action::SetLimits { memory_cap_percent, only_on_power } => {
                 self.set_limits(memory_cap_percent, only_on_power);

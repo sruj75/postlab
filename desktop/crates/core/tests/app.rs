@@ -376,11 +376,9 @@ fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
     assert_eq!((dataset.name.as_str(), dataset.ok), ("mine.jsonl", false));
     assert_eq!(dataset.result.as_deref(), Some("line 3: not valid JSON"));
     // A model too big for the host is offered, but marked.
-    page.probe.0.lock().unwrap().max_model_gb = 1.0;
+    page.probe.0.lock().unwrap().max_model_gb = 1.5;
     page.app.show_page(Page::Hosts);
-    wait_until("only the small one fits", || {
-        shown!(page, Draft).models.iter().map(|m| m.fits).collect::<Vec<_>>() == [true, false, false]
-    });
+    wait_until("only the small ones fit", || shown!(page, Draft).models.iter().filter(|m| m.fits).count() == 2);
 }
 
 #[test]
@@ -569,11 +567,13 @@ fn no_key_ever_reaches_the_page() {
     let code_text = page.app.pairing_code().unwrap();
     page.app.start_self_test(5);
     wait_until("the Self-test is over", || shown!(page, SelfTest).passed == Some(true));
+    wait_until("scripts can connect", || shown!(page, App).scripts.ready);
+    page.app.new_script_key().unwrap();
     page.app.shut_down();
     let secret = |account: &str| page.keys.get(account).unwrap().unwrap();
     let all = page.all.lock().unwrap();
     assert!(all.contains("Studio") && all.contains(&code('a').endpoint_id)); // it did see the rest
-    for secret in [&secret("host-key"), &secret("host-identity"), &code('a').key, &code_text] {
+    for secret in [&secret("host-key"), &secret("host-identity"), &secret("script-key"), &code('a').key, &code_text] {
         assert!(!all.contains(secret.as_str()));
     }
     assert!(!all.contains("postlab://pair"));
@@ -765,4 +765,148 @@ fn without_the_list_the_known_macs_still_work_and_the_page_says_so() {
     wait_until("it says so", || shown!(page, App).list_problem == Some(ListError::Failed.words()));
     page.train_on_the_sample();
     assert!(page.end().done);
+}
+
+// Scripts
+
+impl Window {
+    /// The gateway prints this.
+    fn gateway_says(&self, line: &str) {
+        let (writing, say) = (self.dir.join("args.writing"), self.dir.join("args.gateway-say"));
+        wait_until("it took the last one", || !say.exists());
+        std::fs::write(&writing, format!("{line}\n")).unwrap();
+        std::fs::rename(writing, say).unwrap();
+    }
+
+    fn gateway_heard(&self) -> Vec<serde_json::Value> {
+        recorded(&self.dir, ".gateway").lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+    }
+
+    /// Asks for a Mac for the run `j_run`, as the gateway does, and returns the answer.
+    fn script_asks(&self, ask: u32, only: Option<char>, refused: Option<&str>) -> serde_json::Value {
+        wait_until("scripts can connect", || shown!(self, App).scripts.ready);
+        self.gateway_says(
+            &serde_json::json!({
+                "event": "need_mac", "ask": ask, "id": "j_run", "name": "my first", "base_model": "Qwen/Qwen3-0.6B",
+                "only": only.map(|letter| code(letter).endpoint_id), "refused": refused,
+            })
+            .to_string(),
+        );
+        let answer = || self.gateway_heard().into_iter().find(|line| line["ask"] == ask);
+        wait_until("it's answered", || answer().is_some());
+        answer().unwrap()
+    }
+
+    /// The run `j_run` has the Mac with this letter, and this happened so far.
+    fn run_goes(&self, letter: char, lines: &[&str]) {
+        let folder = AppPaths::new(&self.dir.join("home")).rent_jobs().join("j_run");
+        std::fs::create_dir_all(&folder).unwrap();
+        let about = serde_json::json!({
+            "job_id": "j_run", "source": "code", "created_at": "2026-12-28T10:00:00Z", "name": "my first",
+            "base_model": "Qwen/Qwen3-0.6B", "rank": 32, "host_name": "Studio", "host_id": code(letter).endpoint_id,
+        });
+        std::fs::write(folder.join("job.json"), about.to_string()).unwrap();
+        self.gateway_says(r#"{"event":"run","id":"j_run"}"#);
+        for line in lines {
+            use std::io::Write;
+            let mut progress =
+                std::fs::File::options().create(true).append(true).open(folder.join("progress.jsonl")).unwrap();
+            writeln!(progress, "{line}").unwrap();
+            self.gateway_says(&format!(r#"{{"event":"progress","id":"j_run","progress":{line}}}"#));
+        }
+    }
+}
+
+const STARTED: &str = r#"{"event":"started","job_id":"j_run","host":{"chip":"Apple M2","memory_gb":8.0}}"#;
+const SESSION: &str = r#"{"event":"session","session_id":"s_1"}"#;
+const STEP: &str = r#"{"event":"step","step":1,"loss":2.5,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":1.0}"#;
+
+#[test]
+fn a_script_gets_the_best_mac_and_the_next_when_that_one_refuses() {
+    let page = Window::finding(&[], &['a', 'b']);
+    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    let first = page.script_asks(1, None, None);
+    assert_eq!((&first["cmd"], &first["name"]), (&"use".into(), &"Mac b".into()));
+    assert_eq!((&first["id"], &first["key"]), (&code('b').endpoint_id.into(), &code('b').key.into()));
+    assert_eq!(page.script_asks(2, None, Some("busy"))["name"], "Mac a");
+    let last = page.script_asks(3, None, Some("on_battery"));
+    assert_eq!(last["cmd"], "none");
+    assert_eq!(last["why"], "No Mac could take this job. Mac b: busy with a job. Mac a: on battery.");
+}
+
+#[test]
+fn a_saved_state_is_used_on_the_mac_that_has_it() {
+    let page = Window::finding(&[], &['a', 'b']);
+    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Mac a");
+    page.gateway_says(r#"{"event":"room","ask":9}"#);
+    wait_until("it knows the room", || page.gateway_heard().iter().any(|line| line["room_gb"] == 12.0));
+    let gone = page.script_asks(2, Some('c'), None);
+    assert_eq!(gone["why"], "The Mac that has this saved state isn't in PostLab any more.");
+}
+
+#[test]
+fn a_script_waits_its_turn_behind_the_form() {
+    let page = Window::finding(&[("FAKE_HANG", "1")], &['a']);
+    page.train_on_the_sample();
+    wait_until("it trains", || page.job().is_some_and(|job| job.running));
+    let answer = page.script_asks(1, None, None);
+    assert!(answer["why"].as_str().unwrap().contains("One run at a time"), "{answer}");
+}
+
+#[test]
+fn a_run_from_code_opens_itself_and_can_be_stopped() {
+    let page = Window::finding(&[], &['a']);
+    page.script_asks(1, None, None);
+    page.run_goes('a', &[STARTED, SESSION, r#"{"event":"held_out","step":0,"loss":2.33,"tokens":604}"#, STEP]);
+    wait_until("it's on screen", || page.job().is_some_and(|job| job.step == 1));
+    let job = page.job().unwrap();
+    assert!(job.is_code && job.running && job.total_steps.is_none());
+    assert_eq!(
+        (job.name.as_deref(), job.loss, job.held_out.as_slice()),
+        (Some("my first"), Some(2.5), &[(0, 2.33)][..])
+    );
+    assert!(page.app.quit_warning().unwrap().contains("script"));
+    page.app.show_page(Page::NewJob);
+    wait_until("the form waits too", || shown!(page, Draft).missing.is_some());
+    page.app.cancel_job();
+    wait_until("the gateway was told", || {
+        page.gateway_heard().last() == Some(&serde_json::json!({"cmd": "stop", "id": "j_run"}))
+    });
+    page.run_goes('a', &[r#"{"event":"cancelled","step":1,"why":"You stopped this run in PostLab."}"#]);
+    page.app.open_job(Some("j_run".into()));
+    wait_until("it says so", || page.job().is_some_and(|job| job.status == "Cancelled"));
+    assert_eq!(page.app.quit_warning(), None);
+}
+
+#[test]
+fn a_done_run_can_be_tried_and_its_mac_is_already_free() {
+    let page = Window::finding(&[], &['a']);
+    page.script_asks(1, None, None);
+    let done = r#"{"event":"done","session_id":"s_1","sampler_path":"postlab://s_1/sampler_weights/final","why":"The script ended."}"#;
+    page.run_goes('a', &[STARTED, SESSION, STEP, done]);
+    wait_until("it's done", || page.job().is_some_and(|job| job.done && job.result.is_some_and(|r| r.can_try)));
+    assert!(page.job().unwrap().result.unwrap().text.contains("free again"));
+    page.app.open_chat("j_run").unwrap();
+    wait_until("the chat started", || recorded(&page.dir, ".chat").contains("--sampler-path postlab://s_1/"));
+}
+
+#[test]
+fn a_run_goes_with_its_gateway_and_frees_its_mac() {
+    let page = Window::finding(&[], &['a']);
+    page.script_asks(1, None, None);
+    page.run_goes('a', &[STARTED, SESSION, STEP]);
+    wait_until("it's on screen", || page.job().is_some_and(|job| job.step == 1));
+    page.gateway_says("crash");
+    wait_until("the Mac was freed", || recorded(&page.dir, ".close").contains("--session s_1 --keep-saved"));
+    wait_until("scripts can connect again", || shown!(page, App).scripts.ready);
+    assert_eq!(shown!(page, Jobs)[0].status, "Stopped");
+}
+
+#[test]
+fn the_settings_for_a_terminal_have_the_address_and_the_key() {
+    let page = Window::new(&[]);
+    let settings = page.app.script_settings().unwrap();
+    let key = page.keys.get("script-key").unwrap().unwrap();
+    assert_eq!(settings, format!("export TINKER_BASE_URL=http://127.0.0.1:8791\nexport TINKER_API_KEY={key}\n"));
 }

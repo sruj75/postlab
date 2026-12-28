@@ -1,7 +1,7 @@
 //! Fine-tune jobs: running `sl_basic`, one at a time, and the list of past ones from their
 //! folders (SPEC-app-rent: Job view, Jobs).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
@@ -72,7 +72,10 @@ pub struct JobMeta {
     /// The host's endpoint ID: its name can change, and its localhost port does. None from 0.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<String>,
+    /// Empty for a run from code, and `steps` 0: only the script knows.
+    #[serde(default)]
     pub dataset_name: String,
+    #[serde(default)]
     pub steps: u32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -86,9 +89,25 @@ pub struct JobMeta {
     pub learning_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank: Option<u32>,
+    /// "code" for a run that a script started, through the gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// As the script calls itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// When the Mac was freed of a run that was cut off. Its saved states are still there.
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub freed_at: Option<OffsetDateTime>,
+    /// What else the gateway wrote. Kept as it is.
+    #[serde(flatten)]
+    pub more: serde_json::Map<String, serde_json::Value>,
 }
 
 impl JobMeta {
+    pub fn is_code(&self) -> bool {
+        self.source.as_deref() == Some("code")
+    }
+
     pub fn read(folder: &Path) -> Option<Self> {
         serde_json::from_slice(&fs::read(folder.join("job.json")).ok()?).ok()
     }
@@ -136,7 +155,7 @@ impl Phase {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Point {
     pub step: u32,
-    pub loss: f64,
+    pub loss: Option<f64>,
     #[serde(skip)]
     pub tokens: u64,
     #[serde(skip)]
@@ -173,6 +192,8 @@ pub struct Job {
     pub total_steps: Option<u32>,
     pub examples: Option<u64>,
     pub points: Vec<Point>,
+    /// Step and loss, on examples that aren't trained on.
+    pub held_out: Vec<(u32, f64)>,
     pub checkpoints: Vec<u32>,
     pub resumed_from: Option<u32>,
     /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
@@ -206,6 +227,7 @@ impl Job {
             total_steps: None,
             examples: None,
             points: Vec::new(),
+            held_out: Vec::new(),
             checkpoints: Vec::new(),
             resumed_from: None,
             waiting: None,
@@ -289,11 +311,12 @@ impl Job {
     /// The average of the first 3 losses against the last 5: 10% lower counts as learning, 5%
     /// higher as going up. It says nothing before step 10.
     pub fn trend(&self) -> Trend {
-        if self.points.len() < 10 {
+        let losses: Vec<f64> = self.points.iter().filter_map(|p| p.loss).collect();
+        if losses.len() < 10 {
             return Trend::TooEarly;
         }
-        let mean = |points: &[Point]| points.iter().map(|p| p.loss).sum::<f64>() / points.len() as f64;
-        let change = mean(&self.points[self.points.len() - 5..]) / mean(&self.points[..3]);
+        let mean = |losses: &[f64]| losses.iter().sum::<f64>() / losses.len() as f64;
+        let change = mean(&losses[losses.len() - 5..]) / mean(&losses[..3]);
         match change {
             c if c <= 0.9 => Trend::Learning,
             c if c >= 1.05 => Trend::GoingUp,
@@ -310,8 +333,7 @@ impl Job {
         match event {
             ProgressEvent::Validated { .. } => {}
             ProgressEvent::Started { steps, examples, host, .. } => {
-                self.total_steps = Some(steps);
-                self.examples = Some(examples);
+                (self.total_steps, self.examples) = (steps, examples);
                 self.host = host;
                 self.phase = Phase::Running;
             }
@@ -322,6 +344,7 @@ impl Job {
                     self.phase = Phase::Running;
                 }
             }
+            ProgressEvent::HeldOut { step, loss } => self.held_out.push((step, loss)),
             ProgressEvent::Checkpoint { step, .. } => {
                 if !self.checkpoints.contains(&step) {
                     self.checkpoints.push(step);
@@ -391,9 +414,13 @@ pub struct JobSummary {
     /// Done, but Finish wasn't pressed: its data is still on the host, which stays busy with it
     /// until 30 idle minutes have passed.
     pub data_on_host: bool,
+    /// A run from code, whose saved states are still on the host. It doesn't keep the host busy.
+    pub saved_states: bool,
     /// It failed or was cut off, so nobody closed this session: the host is as busy with it, for
     /// nothing. `App` closes it once the host can be reached.
     pub left_session: Option<String>,
+    pub is_code: bool,
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -462,6 +489,9 @@ struct Inner {
 #[derive(Default)]
 struct State {
     current: Option<Job>,
+    /// Runs from code, by ID. The gateway trains one at a time, but the last one's result may still
+    /// be on its way here when the next one starts.
+    code: BTreeMap<String, Job>,
     pid: Option<u32>,
     past: Vec<JobSummary>,
     /// Jobs that ended while PostLab was open: they know why, which a crashed one's file doesn't.
@@ -494,8 +524,59 @@ impl Jobs {
         jobs
     }
 
+    /// The one that's running: the form's, or the newest one from code.
     pub fn current(&self) -> Option<Job> {
-        self.0.state.locked().current.clone()
+        let state = self.0.state.locked();
+        state.current.as_ref().or_else(|| state.code.values().next_back()).cloned()
+    }
+
+    pub fn form_is_running(&self) -> bool {
+        self.0.state.locked().current.is_some()
+    }
+
+    fn running(&self) -> Vec<Job> {
+        let state = self.0.state.locked();
+        state.current.iter().chain(state.code.values()).cloned().collect()
+    }
+
+    // Runs from code. The gateway writes their folders.
+
+    /// It started, or has a Mac now. True the first time.
+    pub fn run_changed(&self, id: &str) -> bool {
+        let new = {
+            let mut state = self.0.state.locked();
+            let new = !state.code.contains_key(id);
+            state.code.entry(id.into()).or_insert_with(|| {
+                // A recipe's run that's carried on keeps its folder, and its steps so far.
+                let before = self.folder(id).and_then(|folder| Job::replay(&folder));
+                Job { phase: Phase::Starting, ..before.unwrap_or_else(|| Job::new(id)) }
+            });
+            new
+        };
+        self.reload();
+        new
+    }
+
+    pub fn run_event(&self, id: &str, event: ProgressEvent) {
+        let over = {
+            let mut state = self.0.state.locked();
+            let Some(job) = state.code.get_mut(id) else { return };
+            job.apply(event);
+            let over = !job.phase.is_running();
+            if over && let Some(job) = state.code.remove(id) {
+                state.ended.insert(id.into(), job);
+            }
+            over
+        };
+        if over { self.reload() } else { (self.0.changed)() }
+    }
+
+    /// The gateway has stopped, and nobody follows them any more.
+    pub fn runs_gone(&self) {
+        let gone = std::mem::take(&mut self.0.state.locked().code);
+        if !gone.is_empty() {
+            self.reload(); // read back from their folders: stopped
+        }
     }
 
     pub fn past(&self) -> Vec<JobSummary> {
@@ -506,7 +587,8 @@ impl Jobs {
     pub fn job(&self, id: &str) -> Option<Job> {
         {
             let state = self.0.state.locked();
-            let live = state.current.iter().find(|job| job.id == id).or_else(|| state.ended.get(id));
+            let live = state.current.iter().find(|job| job.id == id);
+            let live = live.or_else(|| state.code.get(id)).or_else(|| state.ended.get(id));
             if let Some(job) = live {
                 return Some(job.clone());
             }
@@ -531,7 +613,7 @@ impl Jobs {
         let id = new_job_id();
         {
             let mut state = self.0.state.locked();
-            if state.current.is_some() {
+            if state.current.is_some() || !state.code.is_empty() {
                 return Ok(None);
             }
             state.current = Some(Job::new(&id));
@@ -650,6 +732,10 @@ impl Jobs {
             batch_size: Some(batch_size),
             learning_rate: Some(learning_rate),
             rank: Some(rank),
+            source: None,
+            name: None,
+            freed_at: None,
+            more: serde_json::Map::new(),
         }
         .write(folder)?;
         let (mut args, key_file) = host_args(helpers, &request.host)?;
@@ -693,7 +779,8 @@ impl Jobs {
                 state.ended.insert(id.into(), job);
             }
         }
-        let past = self.list(None);
+        let from_code: Vec<Job> = self.0.state.locked().code.values().cloned().collect();
+        let past = self.list(&from_code); // takes the lock itself
         {
             // Together: nobody sees it ended here but still running in the list.
             let mut state = self.0.state.locked();
@@ -705,10 +792,17 @@ impl Jobs {
 
     /// SIGTERM the recipe and keep reading: it closes its host session (so the host is free for
     /// the next job) and says `cancelled` before it exits.
-    pub fn cancel(&self) {
+    ///
+    /// A run from code is returned instead: only the gateway can stop it.
+    pub fn cancel(&self) -> Option<String> {
         let pid = {
             let mut state = self.0.state.locked();
-            let Some(job) = state.current.as_mut().filter(|job| !job.cancelling) else { return };
+            if state.current.is_none() {
+                let (id, job) = state.code.iter_mut().next_back()?;
+                job.cancelling = true;
+                return Some(id.clone());
+            }
+            let job = state.current.as_mut().filter(|job| !job.cancelling)?;
             job.cancelling = true;
             state.pid
         };
@@ -716,6 +810,7 @@ impl Jobs {
             self.0.helpers.runner.stop(pid, Some(self.0.cancel_grace));
         }
         (self.0.changed)();
+        None
     }
 
     /// `sl_basic --validate-only`: the counts, or the first problem (with its line number). A
@@ -757,14 +852,14 @@ impl Jobs {
     pub fn reload(&self) {
         {
             let _reading = self.0.reading.locked();
-            let past = self.list(self.current().as_ref());
+            let past = self.list(&self.running());
             self.0.state.locked().past = past;
         }
         (self.0.changed)();
     }
 
     /// The caller holds `reading`.
-    fn list(&self, current: Option<&Job>) -> Vec<JobSummary> {
+    fn list(&self, running: &[Job]) -> Vec<JobSummary> {
         let names: Vec<String> = fs::read_dir(&self.0.jobs_dir)
             .into_iter()
             .flatten()
@@ -772,14 +867,14 @@ impl Jobs {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| !name.starts_with('.'))
             .collect();
-        let mut past: Vec<_> = names.iter().filter_map(|id| self.summary(id, current)).collect();
+        let mut past: Vec<_> = names.iter().filter_map(|id| self.summary(id, running)).collect();
         past.sort_by_key(|job| std::cmp::Reverse(job.created_at));
         past
     }
 
-    fn summary(&self, id: &str, current: Option<&Job>) -> Option<JobSummary> {
+    fn summary(&self, id: &str, running: &[Job]) -> Option<JobSummary> {
         let folder = self.0.jobs_dir.join(id);
-        let running = current.filter(|job| job.id == id);
+        let running = running.iter().find(|job| job.id == id);
         // A job that has just started has no progress.jsonl yet, but it's listed. One that crashed
         // that early is too, for as long as we remember why.
         let job = Job::replay(&folder)
@@ -791,6 +886,8 @@ impl Jobs {
         let session = job.done.as_ref().and_then(|d| d.session_id.as_ref());
         let may_be_there = meta.as_ref().is_some_and(|m| m.host_id.is_some() && m.finished_at.is_none()) // 0.4 can't reach a 0.2 host
             && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR;
+        let is_code = meta.as_ref().is_some_and(JobMeta::is_code);
+        let freed = meta.as_ref().is_some_and(|m| m.freed_at.is_some());
         let cut_off = running.is_none() && matches!(job.phase, Phase::Stopped | Phase::Failed { .. });
         Some(JobSummary {
             id: id.into(),
@@ -804,9 +901,13 @@ impl Jobs {
             base_model: meta.as_ref().map_or_else(|| "?".into(), |m| m.base_model.clone()),
             dataset_name: meta.as_ref().map_or_else(|| "?".into(), |m| m.dataset_name.clone()),
             status: if running.is_some() { "Running" } else { job.phase.word() },
-            final_loss: job.done.as_ref().map(|d| d.final_loss),
-            data_on_host: job.phase == Phase::Done && session.is_some() && may_be_there,
-            left_session: job.session.filter(|_| cut_off && may_be_there),
+            final_loss: job.done.as_ref().and_then(|d| d.final_loss),
+            // A run from code frees its Mac at the end, whatever is still there.
+            data_on_host: job.phase == Phase::Done && session.is_some() && may_be_there && !is_code,
+            saved_states: is_code && may_be_there && job.session.is_some(),
+            left_session: job.session.filter(|_| cut_off && may_be_there && !freed),
+            is_code,
+            name: meta.as_ref().and_then(|m| m.name.clone()),
         })
     }
 
@@ -815,7 +916,8 @@ impl Jobs {
         let there = |job: &JobSummary| job.host_id.as_deref() == Some(host_id);
         self.past()
             .iter()
-            .any(|job| there(job) && (job.data_on_host || job.left_session.is_some() || job.status == "Running"))
+            .filter(|job| there(job))
+            .any(|job| job.data_on_host || job.saved_states || job.left_session.is_some() || job.status == "Running")
     }
 
     /// Our latest done but unfinished job there: likely why a busy host is busy.
@@ -870,10 +972,15 @@ impl Jobs {
     /// `postlab.recipes.close` deletes the job's session and files on the host, and `job.json`
     /// remembers that it's done.
     pub fn finish(&self, id: &str, target: &TryItTarget) -> Finished {
-        self.close(id, &target.host, &target.session_id)
+        self.close(id, &target.host, &target.session_id, false)
     }
 
-    pub fn close(&self, id: &str, host: &HostConnection, session_id: &str) -> Finished {
+    /// The host is free of a job that was cut off. What a script saved stays, to start again from.
+    pub fn free(&self, job: &JobSummary, host: &HostConnection, session_id: &str) -> Finished {
+        self.close(&job.id, host, session_id, job.is_code)
+    }
+
+    fn close(&self, id: &str, host: &HostConnection, session_id: &str, keep_saved: bool) -> Finished {
         #[derive(Deserialize)]
         struct Reply {
             deleted: Option<bool>,
@@ -890,6 +997,9 @@ impl Jobs {
             Err(e) => return Finished::Failed(format!("Couldn't write the key file: {e}")),
         };
         args.extend(args!["--session", session_id]);
+        if keep_saved {
+            args.push("--keep-saved".into());
+        }
         let mut command = (helpers.command)("postlab.recipes.close", args);
         command.delete_after_exit.push(key_file);
         let (mut deleted, mut failure) = (None, None);
@@ -905,7 +1015,7 @@ impl Jobs {
         }
         let Some(deleted) = deleted else { return Finished::Failed("Finish ended without an answer.".into()) };
         if let Some(mut meta) = self.meta(id) {
-            meta.finished_at = Some(whole_second());
+            *(if keep_saved { &mut meta.freed_at } else { &mut meta.finished_at }) = Some(whole_second());
             // Only where the job still is: writing would make its folder again.
             if let Some(folder) = self.folder(id).filter(|f| f.is_dir()) {
                 let _ = meta.write(&folder);
@@ -920,7 +1030,7 @@ impl Jobs {
     pub fn delete(&self, id: &str) -> io::Result<()> {
         let folder = self
             .folder(id)
-            .filter(|folder| self.current().is_none_or(|job| job.id != id) && folder.is_dir())
+            .filter(|folder| self.running().iter().all(|job| job.id != id) && folder.is_dir())
             .filter(|folder| folder.join("progress.jsonl").exists() || JobMeta::read(folder).is_some())
             .ok_or_else(|| io::Error::other("That isn't a finished job."))?;
         fs::remove_dir_all(folder)?;

@@ -19,7 +19,8 @@ export function NewJob({ draft, hosts, app }: { draft: DraftView; hosts: HostVie
   const [adding, setAdding] = useState(false);
   const host = hosts.find((h) => h.id === draft.hostId);
   const set = (change: Partial<TrainSettings>) => void act({ do: "changeDraft", change: { settings: { ...settings, ...change } } });
-  const listed = models.some((m) => m.id === draft.baseModel);
+  const chosen = models.find((m) => m.id === draft.baseModel);
+  const listed = chosen !== undefined;
 
   return (
     <div className="grid">
@@ -30,10 +31,11 @@ export function NewJob({ draft, hosts, app }: { draft: DraftView; hosts: HostVie
             {!listed && <option value={draft.baseModel}>{draft.baseModel || "Choose a model"}</option>}
             {models.map((m) => (
               <option key={m.id} value={m.id} disabled={!m.fits}>
-                {m.name} (needs about {m.aboutGb} GB{!m.fits && (draft.any ? ": too big for every Mac online" : ": too big for this host")})
+                {m.name} (needs about {m.aboutGb} GB{!m.fits ? (draft.any ? ": too big for every Mac online" : ": too big for this host") : !m.tested && ", not tested by us"})
               </option>
             ))}
           </select>
+          {chosen && <span className="cap">License: {chosen.licence}</span>}
         </label>
         {advanced && <CustomModel key={draft.baseModel} model={draft.baseModel} />}
 

@@ -37,9 +37,9 @@ const draft: DraftView = {
   whyNot: ["Ben's Mac mini: busy with a job"],
   baseModel: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit",
   models: [
-    { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true },
-    { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true },
-    { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", aboutGb: 8, fits: false },
+    { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true, tested: true, licence: "Apache 2.0" },
+    { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true, tested: false, licence: "Apache 2.0" },
+    { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", aboutGb: 8, fits: false, tested: false, licence: "Apache 2.0" },
   ],
   dataset: { name: "Pirate sample", checking: false, ok: true, result: "118 examples, all usable" },
   settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
@@ -65,6 +65,7 @@ const running: JobView = {
   totalSteps: 100,
   examples: 118,
   points: curve(62),
+  heldOut: [],
   checkpoints: [25, 50],
   firstLoss: 4.52,
   loss: 1.27,
@@ -80,6 +81,8 @@ const running: JobView = {
   settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
   sessionId: null,
   hasAdapter: false,
+  isCode: false,
+  name: null,
   download: null,
   result: null,
 };
@@ -102,6 +105,7 @@ const done: JobView = {
   result: {
     text: "Asha's MacBook keeps this job's data, and takes no other job, until you finish. By itself it's free after 30 idle minutes, and the data is deleted after 24 hours.",
     reachable: true,
+    canTry: true,
     finished: false,
     finishing: false,
     problem: null,
@@ -132,7 +136,7 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, updating: false, update: null },
+  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null }, updating: false, update: null },
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -144,7 +148,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true, isCode: false, name: null } as const;
 const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -176,8 +180,8 @@ export const states: Record<string, View> = {
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
   "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: can't be reached." } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
-  "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, finished: true } } }),
-  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),
+  "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, canTry: false, finished: true } } }),
+  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),
   chat: on("jobs", {
     hosts: [holding],
     job: done,

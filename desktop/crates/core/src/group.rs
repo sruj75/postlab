@@ -163,6 +163,8 @@ struct Inner {
 #[derive(Default)]
 struct State {
     offer: Offer,
+    /// PostLab is quitting: what this Mac offers no longer matters.
+    left: bool,
     /// The list has this Mac, as far as we know.
     listed: bool,
     problem: Option<ListError>,
@@ -200,7 +202,10 @@ impl Group {
 
     /// The list hears of a change right away, and otherwise every minute that this Mac is there.
     pub fn offer(&self, offer: Offer) {
-        let changed = std::mem::replace(&mut self.0.state.locked().offer, offer.clone()) != offer;
+        let changed = {
+            let mut state = self.0.state.locked();
+            !state.left && std::mem::replace(&mut state.offer, offer.clone()) != offer
+        };
         if changed {
             let _ = self.0.wake.try_send(());
         }
@@ -220,7 +225,10 @@ impl Group {
 
     /// PostLab is quitting: no more jobs. Doesn't wait long for a slow network.
     pub fn leave(&self) {
-        self.0.state.locked().offer = Offer::Nothing;
+        {
+            let mut state = self.0.state.locked();
+            (state.left, state.offer) = (true, Offer::Nothing);
+        }
         let (done, left) = mpsc::channel();
         let inner = self.0.clone();
         thread::spawn(move || {

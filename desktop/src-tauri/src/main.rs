@@ -43,6 +43,7 @@ fn main() {
             commands::show_job,
             commands::show_log,
             commands::copy_code,
+            commands::copy_script_settings,
             commands::log_tail,
             commands::update_now,
         ])

@@ -16,12 +16,13 @@ fn the_first_screen_follows_setup() {
 
 #[test]
 fn quitting_asks_only_when_a_job_would_be_lost() {
-    assert_eq!(quit_warning(false, false), None);
-    assert!(quit_warning(true, false).unwrap().contains("friend's job"));
-    let mine = quit_warning(false, true).unwrap();
+    assert_eq!(quit_warning(false, false, false), None);
+    assert!(quit_warning(true, false, false).unwrap().contains("friend's job"));
+    let mine = quit_warning(false, true, false).unwrap();
     // Not that its host stays busy: PostLab closes what it left there (SPEC-app-rent).
     assert!(mine.contains("Your fine-tune") && !mine.contains("30 minutes"));
-    assert!(quit_warning(true, true).unwrap().contains("friend's job"));
+    assert!(quit_warning(false, true, true).unwrap().contains("start again from the last state"));
+    assert!(quit_warning(true, true, false).unwrap().contains("friend's job"));
 }
 
 #[test]

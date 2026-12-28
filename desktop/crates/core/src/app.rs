@@ -1,12 +1,13 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,9 +16,11 @@ use time::OffsetDateTime;
 
 use crate::applog;
 use crate::carryover;
+use crate::events::ProgressEvent;
+use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::group::{Group, ListError, MacList, Offer};
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost};
+use crate::hosts::{HostConnection, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost};
 use crate::jobs::{
     DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
 };
@@ -50,6 +53,9 @@ const ASK_EVERY: Duration = Duration::from_secs(5);
 const LIST_EVERY: Duration = Duration::from_secs(15);
 /// Changes this close together are sent as one.
 const SEND_EVERY: Duration = Duration::from_millis(33);
+/// How long a script waits for Macs that are still connecting: PostLab doesn't ask them how they are
+/// while nobody looks.
+const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 /// Enough for any screen, and a job can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
@@ -192,6 +198,7 @@ struct Inner {
     hosts: Hosts,
     group: Group,
     jobs: Jobs,
+    gateway: Gateway,
     sharing: Sharing,
     self_test: SelfTest,
     login: Option<LoginItem>,
@@ -280,6 +287,7 @@ impl App {
         });
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
+            gateway: Gateway::new(helpers.clone(), keys.clone(), &paths, changed.clone()),
             group: Group::new(config.list, keys.clone(), &version, changed.clone()),
             hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
@@ -326,6 +334,7 @@ impl App {
                 if !started && app.is_ready() {
                     started = true;
                     app.0.hosts.connect();
+                    app.0.gateway.start(Arc::new(ForScripts { app: weak.clone(), searches: Mutex::default() }));
                 }
                 app.resume();
                 app.0.group.offer(app.offer());
@@ -386,7 +395,8 @@ impl App {
         let left = jobs.past().into_iter().find_map(|job| {
             let host = hosts.with_endpoint_id(job.host_id.as_deref()?)?;
             let is_online = matches!(hosts.status(&host.id), Some(HostStatus::Online(_)));
-            Some((job.id, hosts.connection(&host.id).filter(|_| is_online)?, job.left_session?))
+            let session = job.left_session.clone()?;
+            Some((job, hosts.connection(&host.id).filter(|_| is_online)?, session))
         });
         let Some((job, host, session)) = left else { return };
         if freeing.swap(true, Ordering::SeqCst) {
@@ -395,8 +405,8 @@ impl App {
         let app = self.clone();
         // Not here: it waits behind a step the host may still be running.
         thread::spawn(move || {
-            let result = app.0.jobs.close(&job, &host, &session);
-            applog::note(&format!("closed what the ended job {job} left on its host: {result:?}"));
+            let result = app.0.jobs.free(&job, &host, &session);
+            applog::note(&format!("closed what the ended job {} left on its host: {result:?}", job.id));
             app.0.freeing.store(false, Ordering::SeqCst);
             if !matches!(result, Finished::Failed(_)) {
                 app.ask_hosts(); // and the next one, if there is one
@@ -446,7 +456,8 @@ impl App {
     /// What quitting now would lose, as a question. None: just quit.
     pub fn quit_warning(&self) -> Option<&'static str> {
         let sharing = self.0.sharing.snapshot();
-        quit_warning(sharing.job.is_some() || sharing.loading, self.0.jobs.current().is_some())
+        let own = self.0.jobs.current().is_some();
+        quit_warning(sharing.job.is_some() || sharing.loading, own, !self.0.jobs.form_is_running())
     }
 
     // The window
@@ -598,6 +609,7 @@ impl App {
     pub fn log_tail(&self, name: LogName) -> String {
         const LINES: usize = 40;
         let module = match name {
+            LogName::Job if self.open_run_is_code() => "postlab.gateway",
             LogName::Job => "postlab.recipes.sl_basic",
             LogName::Engine => "postlab.engine",
         };
@@ -610,6 +622,11 @@ impl App {
         let text = read.map(|_| String::from_utf8_lossy(&end)).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();
         lines[lines.len().saturating_sub(LINES)..].join("\n")
+    }
+
+    fn open_run_is_code(&self) -> bool {
+        let id = self.ui().open_job.clone();
+        id.and_then(|id| self.0.jobs.meta(&id)).is_some_and(|meta| meta.is_code())
     }
 
     // Hosts
@@ -734,7 +751,7 @@ impl App {
             return Err("No Mac can take this job right now. See Hosts for why.".into());
         };
         let host_name = host.display_name();
-        let next = picked.is_none().then(|| self.next_hosts(host, base_model.clone()));
+        let next = picked.is_none().then(|| self.next_hosts(host.clone(), base_model.clone()));
         let request = JobRequest { host: connection, host_name, dataset, base_model, settings };
         let started = self.0.jobs.start_with(&request, next);
         started.map_err(|e| format!("Couldn't start the job: {e}"))?.ok_or_else(|| "A job is already running.".into())
@@ -742,34 +759,95 @@ impl App {
 
     /// Where the job goes when `first` refuses it, and when the next one does.
     fn next_hosts(&self, first: SavedHost, base_model: String) -> NextHost {
-        let app = self.clone();
-        let (mut now, mut refused) = (first, Vec::<(String, String)>::new());
+        let (app, mut search) = (self.clone(), Search { now: Some(first), refused: Vec::new() });
         Box::new(move |code| {
-            let why = Cant::refusal(code).unwrap_or(Cant::Unreachable).words();
-            let note = format!("{}: {why}", now.display_name());
-            refused.push((now.id.clone(), note.clone()));
-            app.0.hosts.refresh(); // someone may have been quicker elsewhere too
-            let mut left = app.candidates();
-            left.retain(|c| refused.iter().all(|(id, _)| *id != c.host.id));
-            loop {
-                let best = app.with_need(&base_model, |need| pick::best(&left, need).map(|c| c.host.clone()));
-                let Some(host) = best else { break };
-                if let Some(connection) = app.0.hosts.connection(&host.id) {
-                    now = host.clone();
-                    return Ok(OtherHost { host: connection, name: host.display_name(), note });
-                }
-                left.retain(|c| c.host.id != host.id); // its link has just gone
-            }
-            let others = app.with_need(&base_model, |need| why_not(&left, need));
-            let all: Vec<_> = refused.iter().map(|(_, note)| note.clone()).chain(others).collect();
-            Err(format!("No Mac could take this job. {}.", all.join(". ")))
+            let note = search.refused(code);
+            let (host, name) = app.next_mac(&mut search, &base_model)?;
+            Ok(OtherHost { host, name, note })
         })
+    }
+
+    /// The best of those that haven't refused yet.
+    fn next_mac(&self, search: &mut Search, base_model: &str) -> Result<(HostConnection, String), String> {
+        self.0.hosts.refresh(); // someone may have been quicker
+        let mut left = self.candidates();
+        left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
+        loop {
+            let best = self.with_need(base_model, |need| pick::best(&left, need).map(|c| c.host.clone()));
+            let Some(host) = best else { break };
+            if let Some(connection) = self.0.hosts.connection(&host.id) {
+                let name = host.display_name();
+                search.now = Some(host);
+                return Ok((connection, name));
+            }
+            left.retain(|c| c.host.id != host.id); // its link has just gone
+        }
+        let others = self.with_need(base_model, |need| why_not(&left, need));
+        let all: Vec<_> = search.refused.iter().map(|(_, note)| note.clone()).chain(others).collect();
+        Err(match all.as_slice() {
+            [] => "No other Mac is online.".into(),
+            all => format!("No Mac could take this job. {}.", all.join(". ")),
+        })
+    }
+
+    // Scripts
+
+    /// Tries again for a while as long as a Mac is still connecting. With the window closed nobody
+    /// asked them anything for hours.
+    fn connected<T>(&self, mut find: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+        let deadline = Instant::now() + CONNECT_WITHIN;
+        self.follow_list();
+        loop {
+            let found = find();
+            let connecting = self.candidates().iter().any(|c| c.status == HostStatus::Checking);
+            if found.is_ok() || !connecting || Instant::now() > deadline {
+                return found;
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+    }
+
+    /// The biggest model that a Mac online now takes, even if it's busy.
+    fn room_gb(&self) -> f64 {
+        self.with_need("", |need| {
+            let others = self.candidates().into_iter().filter(|c| c.cant(need) != Some(Cant::ThisMac));
+            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).fold(0.0, f64::max)
+        })
+    }
+
+    /// The Mac that has a run's saved states, whatever it's doing: it says itself if it's busy.
+    fn this_mac(&self, endpoint_id: &str) -> Result<Found, String> {
+        self.connected(|| {
+            self.0.hosts.refresh();
+            let host = self.0.hosts.with_endpoint_id(endpoint_id);
+            let host = host.ok_or("The Mac that has this saved state isn't in PostLab any more.")?;
+            let name = host.display_name();
+            let there = matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)));
+            let connection = self.0.hosts.connection(&host.id).filter(|_| there);
+            let connection = connection.ok_or(format!("This saved state is on {name}, which can't be reached."))?;
+            Ok(Found { host: connection, name })
+        })
+    }
+
+    /// What a script needs to reach PostLab, ready to paste into a terminal. For the clipboard, never
+    /// for the page: it has the key.
+    pub fn script_settings(&self) -> Result<String, String> {
+        let key = self.0.gateway.key().map_err(|e| format!("Couldn't get the key from the Keychain: {e}"))?;
+        Ok(format!("export TINKER_BASE_URL=http://127.0.0.1:{}\nexport TINKER_API_KEY={key}\n", gateway::PORT))
+    }
+
+    /// Scripts with the old key are refused from now on.
+    pub fn new_script_key(&self) -> Result<(), String> {
+        self.0.gateway.new_key().map_err(|e| format!("Couldn't save the key in the Keychain: {e}"))
     }
 
     // Jobs
 
     pub fn cancel_job(&self) {
-        self.0.jobs.cancel();
+        if let Some(run) = self.0.jobs.cancel() {
+            self.0.gateway.stop_run(&run);
+            (self.0.changed)();
+        }
     }
 
     pub fn delete_job(&self, id: &str) -> Result<(), String> {
@@ -795,7 +873,7 @@ impl App {
             host: self.0.hosts.connection(&host.id)?,
             base_model: meta.base_model,
             session_id: done.session_id?,
-            sampler_path: done.sampler_path?,
+            sampler_path: done.sampler_path.unwrap_or_default(),
         })
     }
 
@@ -832,6 +910,9 @@ impl App {
 
     pub fn open_chat(&self, id: &str) -> Result<(), String> {
         let target = self.target(id).ok_or("The host can't be reached right now. See Hosts for why.")?;
+        if target.sampler_path.is_empty() {
+            return Err("Your script saved no weights to try. Call save_weights_for_sampler with a name.".into());
+        }
         let chat = self.0.jobs.try_it(target, self.0.changed.clone());
         chat.start().map_err(|e| format!("Couldn't start the chat: {e}"))?;
         self.change(|ui| {
@@ -969,6 +1050,11 @@ impl App {
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
             ask: self.ui().ask,
+            scripts: ScriptsView {
+                url: format!("http://127.0.0.1:{}", gateway::PORT),
+                ready: self.0.gateway.is_ready(),
+                problem: self.0.gateway.problem(),
+            },
             list_problem: self.0.group.problem().map(ListError::words),
             finds_macs: self.0.group.is_active(),
             updating: update == Update::Installing,
@@ -1079,6 +1165,8 @@ impl App {
                     name: model.name,
                     about_gb: model.approx_gb(),
                     fits: infos.is_empty() || infos.iter().any(|info| model.fits(info)),
+                    tested: model.tested,
+                    licence: model.licence(),
                 })
                 .collect(),
             dataset: draft.dataset.as_ref().map(|file| DatasetView {
@@ -1111,6 +1199,8 @@ impl App {
             },
             final_loss: job.final_loss,
             unfinished: job.data_on_host,
+            is_code: job.is_code,
+            name: job.name,
             id: job.id,
         };
         self.0.jobs.past().into_iter().map(row).collect()
@@ -1193,6 +1283,7 @@ impl App {
         };
         let trend = job.trend();
         let settings = meta.as_ref();
+        let is_code = settings.is_some_and(|meta| meta.is_code());
         Some(JobView {
             model: meta.as_ref().map_or_else(|| "?".into(), |meta| model_name(&meta.base_model).into()),
             dataset: meta.as_ref().map_or_else(|| "?".into(), |meta| dataset_name(&meta.dataset_name)),
@@ -1206,9 +1297,10 @@ impl App {
             step: job.current_step(),
             total_steps: job.total_steps,
             examples: job.examples.map(|n| n as u32),
-            points: thinned(job.points.iter().map(|p| (p.step, p.loss)).collect()),
-            first_loss: job.points.first().map(|p| p.loss),
-            loss: job.points.last().map(|p| p.loss),
+            points: thinned(job.points.iter().filter_map(|p| Some((p.step, p.loss?))).collect()),
+            held_out: thinned(job.held_out.clone()),
+            first_loss: job.points.iter().find_map(|p| p.loss),
+            loss: job.points.iter().rev().find_map(|p| p.loss),
             trend: trend.words(),
             trend_tone: match trend {
                 Trend::Learning => Tone::Good,
@@ -1227,13 +1319,15 @@ impl App {
                 _ => None,
             },
             settings: JobSettings {
-                steps: settings.map(|m| m.steps),
+                steps: settings.map(|m| m.steps).filter(|steps| *steps > 0),
                 batch_size: settings.and_then(|m| m.batch_size),
                 learning_rate: settings.and_then(|m| m.learning_rate),
                 rank: settings.and_then(|m| m.rank),
             },
             session_id: job.done.as_ref().and_then(|done| done.session_id.clone()),
             has_adapter: job.adapter_dir.is_some(),
+            is_code,
+            name: meta.as_ref().and_then(|meta| meta.name.clone()),
             download: job.download_text(),
             result: self.held_view(&id, &job, meta.as_ref(), host.as_ref(), &host_name),
             host_id: host.map(|host| host.id),
@@ -1270,6 +1364,8 @@ impl App {
             format!("To try it or finish, pair with {name} again in Hosts.")
         } else if !reachable {
             format!("Connecting to {name}…")
+        } else if meta.is_some_and(|meta| meta.is_code()) {
+            format!("{name} is free again. It keeps what this run saved for 24 hours, or until you finish.")
         } else {
             format!(
                 "{name} keeps this job's data, and takes no other job, until you finish. \
@@ -1279,6 +1375,7 @@ impl App {
         Some(HeldView {
             text,
             reachable,
+            can_try: reachable && job.done.as_ref().is_some_and(|done| done.sampler_path.is_some()),
             finished: finished || expired,
             finishing: ui.finishing.as_deref() == Some(id),
             problem: ui.finish_problem.as_ref().filter(|(job, _)| job == id).map(|(_, why)| why.clone()),
@@ -1387,6 +1484,95 @@ impl App {
                 .collect(),
             report: run.report.map(|path| path.display().to_string()),
             last,
+        }
+    }
+}
+
+/// One job's way from Mac to Mac.
+#[derive(Default)]
+struct Search {
+    now: Option<SavedHost>,
+    /// Each Mac's ID, and what it said.
+    refused: Vec<(String, String)>,
+}
+
+impl Search {
+    /// The Mac it's at said no. Returns that in words.
+    fn refused(&mut self, code: &str) -> String {
+        let why = Cant::refusal(code).unwrap_or(Cant::Unreachable).words();
+        let Some(host) = self.now.take() else { return why.into() };
+        let note = format!("{}: {why}", host.display_name());
+        self.refused.push((host.id, note.clone()));
+        note
+    }
+}
+
+/// What the gateway asks of the app. Weak, so that it doesn't keep it.
+struct ForScripts {
+    app: Weak<Inner>,
+    /// By run.
+    searches: Mutex<HashMap<String, Search>>,
+}
+
+impl ForScripts {
+    fn app(&self) -> Option<App> {
+        self.app.upgrade().map(App)
+    }
+}
+
+impl ForScripts {
+    fn find(&self, need: &NeedMac) -> Result<Found, String> {
+        let app = self.app().ok_or("PostLab was quit.")?;
+        if app.0.jobs.form_is_running() {
+            return Err("One run at a time for now, and a fine-tune from PostLab's own page is still going.".into());
+        }
+        if let Some(endpoint_id) = &need.only {
+            return app.this_mac(endpoint_id);
+        }
+        let mut search = self.searches.locked().remove(&need.id).unwrap_or_default();
+        if let Some(code) = &need.refused {
+            search.refused(code);
+        }
+        let (host, name) = app.connected(|| app.next_mac(&mut search, &need.base_model))?;
+        self.searches.locked().insert(need.id.clone(), search);
+        Ok(Found { host, name })
+    }
+}
+
+impl Desk for ForScripts {
+    fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound> {
+        self.find(need).map_err(|why| NotFound { why, room_gb: self.app().map_or(0.0, |app| app.room_gb()) })
+    }
+
+    fn room_gb(&self) -> f64 {
+        let Some(app) = self.app() else { return 0.0 };
+        let room = app.connected(|| {
+            app.0.hosts.refresh();
+            Some(app.room_gb()).filter(|room| *room > 0.0).ok_or_else(String::new)
+        });
+        room.unwrap_or(0.0)
+    }
+
+    fn run(&self, id: &str) {
+        if let Some(app) = self.app()
+            && app.0.jobs.run_changed(id)
+        {
+            app.open_job(Some(id.into()));
+        }
+    }
+
+    fn progress(&self, id: &str, event: ProgressEvent) {
+        if let Some(app) = self.app() {
+            app.0.jobs.run_event(id, event);
+        }
+        // It has its Mac, or never will.
+        self.searches.locked().remove(id);
+    }
+
+    fn gone(&self) {
+        self.searches.locked().clear();
+        if let Some(app) = self.app() {
+            app.0.jobs.runs_gone();
         }
     }
 }

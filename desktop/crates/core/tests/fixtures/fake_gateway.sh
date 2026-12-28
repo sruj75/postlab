@@ -7,7 +7,7 @@ echo "x" >> "$FAKE_ARGS_FILE.gateway-starts"
 echo "$@" > "$FAKE_ARGS_FILE.gateway-args"
 if [ "$FAKE_GATEWAY_TAKEN" = "1" ]; then echo "Port 8791 is already in use by another app. Quit that app, then try again." >&2; exit 1; fi
 if [ "$FAKE_GATEWAY_FAIL" = "1" ]; then echo "No module named 'google'" >&2; exit 1; fi
-(while true; do
+(while kill -0 $$ 2>/dev/null; do  # not longer than the script, however it ended
   if [ -f "$FAKE_ARGS_FILE.gateway-say" ]; then
     mv "$FAKE_ARGS_FILE.gateway-say" "$FAKE_ARGS_FILE.gateway-said"
     if grep -q "^crash" "$FAKE_ARGS_FILE.gateway-said"; then kill -9 $$; exit; fi

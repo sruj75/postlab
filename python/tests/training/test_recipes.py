@@ -5,6 +5,7 @@ import json
 import math
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -407,3 +408,26 @@ def test_teacher_trains_as_chat_does():
     for name in ("prepare", "train", "picks", "weighed", "check"):
         one, other = (inspect.getsource(getattr(r, name)) for r in (recipes.Chat, recipes.Teacher))
         assert one == other, name
+
+
+# Proven
+
+
+def test_what_is_called_proven_is():
+    """Three seeds on the smallest model, one on others, each better, with today's settings."""
+    file = Path(recipes.__file__).parents[1] / "training/recipes/proven.json"
+    for proof in json.loads(file.read_text()):
+        recipe, smallest = getattr(recipes, proof["recipe"]), proof["model"] == "Qwen/Qwen3-0.6B"
+        assert len({r["seed"] for r in proof["runs"]}) >= (3 if smallest else 1), proof["recipe"]
+        more = proof["measure"] == "eval/better"
+        assert all((r["after"] > r["before"]) is more for r in proof["runs"])
+        assert all(r["after"] != r["before"] for r in proof["runs"])
+        now = {**recipe.usual[""], **recipe.usual.get(proof["model"], {})}
+        assert proof["settings"] == now, "its settings changed, so it has to be proven again"
+        if not smallest:
+            assert "Qwen/Qwen3-0.6B" in recipes.proven(proof["recipe"])
+
+
+def test_a_model_it_isnt_proven_on_is_said(here, chats_file, capsys):
+    started(chats_file)
+    assert f"Chat isn't proven on {Tiny.model_name} yet" in capsys.readouterr().out

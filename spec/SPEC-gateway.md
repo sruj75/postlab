@@ -110,6 +110,7 @@ stay there for 24 hours; **Finish** deletes them sooner.
 ### In the app
 - A run from code is on the **Jobs** page like any job, and opens itself when it starts. What its page shows is in [SPEC-dashboard](SPEC-dashboard.md).
 - `forward` calls are drawn as held-out loss. Checks made with `compute_logprobs` can't be: the gateway can't tell which tokens count.
+- A recipe with a loss of its own (Preferences) says what it was, and its held-out loss, with one call that isn't in the SDK: `POST /api/v1/postlab/report`. Otherwise the chart would show a number without meaning.
 - **Stop** ends the run, and the script gets an error saying so.
 
 ## How it's built

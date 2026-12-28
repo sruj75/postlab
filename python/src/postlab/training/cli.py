@@ -168,10 +168,11 @@ def skills_install(args: argparse.Namespace) -> None:
 
 
 def recipes_list(_: argparse.Namespace) -> None:
-    rows = [["RECIPE", "WHAT IT DOES", "YOU BRING"]]
+    rows = [["RECIPE", "WHAT IT DOES", "YOU BRING", "PROVEN ON"]]
     for name in recipes.RECIPES:
         recipe = getattr(recipes, name)
-        rows.append([f"{name}()", inspect.getdoc(recipe), recipe.brings])
+        proven = ", ".join(recipes.proven(name)) or "nothing yet"
+        rows.append([f"{name}()", inspect.getdoc(recipe), recipe.brings, proven])
     show(rows)
 
 

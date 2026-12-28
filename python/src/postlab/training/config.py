@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from postlab import models
+from postlab import models, recipes
 from postlab.training.data import DatasetConfig, HuggingFaceDataset, OnlineRollout, as_dataset
 from postlab.training.errors import ConfigError
 from postlab.training.models import ModelConfig, by_name, known_model
@@ -75,6 +75,11 @@ class TrainConfig:
                 raise ConfigError("OnlineRollout is not supported with loss_type='sft_loss'")
             if isinstance(dataset, HuggingFaceDataset) and dataset.input_format == "raw":
                 raise ConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
+        name = type(self.recipe).__name__
+        if name in recipes.RECIPES and self.model.model_name not in recipes.proven(name):
+            say.append(
+                f"{name} isn't proven on {self.model.model_name} yet, so look at the result."
+            )
         nothing = self.eval_dataset is None and self.recipe.hold_back == 0
         if nothing and settled.eval_interval is not None:
             say.append("eval_interval does nothing without an eval_dataset or hold_back.")

@@ -66,7 +66,8 @@ A recipe is listed as ready only when all of this is true. Until then the app sa
 
 - Good settings for the chosen model. You may change them, but don't have to.
 - A check of your data before anything starts: what's wrong, and in which line.
-- **Held-back data by default:** a tenth of the examples, at most 100, unless you give your own `eval_dataset` or say `hold_back=0`.
+- **Held-back data by default:** a tenth of the examples, at most 100, unless you give your own `eval_dataset` or say `hold_back=0`. With fewer than 20 examples all are trained on.
+- **It says so when it isn't proven** on the chosen model, and runs all the same.
 - Everything a run has: its page, going on after the terminal closes, carrying on after a break, chatting with the result.
 
 ### Your data
@@ -90,7 +91,8 @@ Each step starts from the one before, so nobody has to begin again with an empty
 | Change how it trains | `postlab recipes copy chat my_chat.py`, change it, `postlab start my_chat.py` |
 | Start from nothing | Your own code ([SPEC-gateway](SPEC-gateway.md)) |
 
-- **The copy is one readable file, under 150 lines:** the loop, the loss and the order of the data are in it to change. Reading data, saving and carrying on stay calls to PostLab.
+- **The copy is one readable file, under 150 lines:** the loop, the loss and the order of the data are in it to change. Reading data, saving and carrying on stay calls to PostLab. A run
+  keeps the code it was started with, so changing the file later doesn't change it.
 - **Unchanged, it trains exactly what the recipe trains:** same data, same seed, same weights.
 - It's the same code the recipe runs, not a second version kept beside it.
 - The app has **Open the code** at every recipe, in Basic too.

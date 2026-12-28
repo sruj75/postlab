@@ -8,7 +8,9 @@ What a recipe's own code needs is here too, for when you change one (``postlab r
 The app's helpers are in this folder as well. They drive a host directly (SPEC-recipes).
 """
 
+import json as _json
 from importlib import import_module as _import_module
+from pathlib import Path as _Path
 from typing import Any as _Any
 
 RECIPES = {"Chat": "chat", "Preferences": "preferences", "Teacher": "teacher"}
@@ -21,6 +23,12 @@ _WHERE = {
     **dict.fromkeys(["Example", "Job", "datum", "one_chat", "shuffled"], "postlab.training.job"),
 }
 __all__ = sorted(_WHERE)
+
+
+def proven(name: str) -> list[str]:
+    """The models that a recipe was proven on (docs/recipes.md)."""
+    file = _Path(__file__).parents[1] / "training/recipes/proven.json"
+    return [p["model"] for p in _json.loads(file.read_text()) if p["recipe"] == name]
 
 
 def __getattr__(name: str) -> _Any:

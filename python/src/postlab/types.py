@@ -8,10 +8,17 @@ only, so ``Datum.loss_fn_inputs`` accepts just ``target_tokens`` and ``weights``
 from __future__ import annotations
 
 import math
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 TensorDtype = Literal["int64", "float32"]
 LossFnType = Literal["cross_entropy"]
@@ -24,6 +31,21 @@ _NP_DTYPE = {"int64": np.int64, "float32": np.float32}
 
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class _Grown(_Wire):
+    """A message that got new fields after 0.5. An older PostLab refuses fields it doesn't know,
+    so these are only sent when they're used."""
+
+    newer: ClassVar[tuple[str, ...]] = ()
+
+    @model_serializer(mode="wrap")
+    def _leave_out_unused(self, handler):
+        out = handler(self)
+        for name in self.newer:
+            if name in out and getattr(self, name) == type(self).model_fields[name].default:
+                del out[name]
+        return out
 
 
 class TensorData(_Wire):
@@ -152,8 +174,10 @@ class SampledSequence(_Wire):
     logprobs: list[float] | None = None
 
 
-class SampleResponse(_Wire):
+class SampleResponse(_Grown):
+    newer = ("prompt_logprobs",)
     sequences: list[SampledSequence]
+    prompt_logprobs: list[float | None] | None = None  # the first token has none
 
 
 class ModelData(_Wire):
@@ -177,9 +201,11 @@ class GetInfoResponse(_Wire):
 # --- Request and response bodies of the engine's HTTP API (SPEC-engine) ---
 
 
-class CreateSessionRequest(_Wire):
+class CreateSessionRequest(_Grown):
+    newer = ("lora_alpha",)
     base_model: str
     rank: int = Field(default=32, ge=1, le=256)
+    lora_alpha: int | None = Field(default=None, ge=1)  # None: PostLab's own, 20 × rank
     seed: int | None = None
     train_mlp: bool = True
     train_attn: bool = True
@@ -214,12 +240,14 @@ class SaveRequest(_Wire):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
 
 
-class SampleRequest(_Wire):
+class SampleRequest(_Grown):
+    newer = ("prompt_logprobs",)
     model_path: str | None = None
     base_model: str | None = None
     prompt: ModelInput
     num_samples: int = Field(default=1, ge=1, le=8)
     sampling_params: SamplingParams = Field(default_factory=SamplingParams)
+    prompt_logprobs: bool = False  # also how likely the model found each token of the prompt
 
     @model_validator(mode="after")
     def _exactly_one_model(self) -> SampleRequest:

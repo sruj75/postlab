@@ -67,7 +67,7 @@ detail.
 
 - **Loading:** `base_model` must match `^unsloth/[\w.-]+-bnb-4bit$`: models already stored in 4 bits,
   as safetensors. The model is fetched with the Hugging Face cache. The engine never
-  passes `trust_remote_code`. Before loading, it estimates memory as weights size × 1.5.
+  passes `trust_remote_code`. Before loading, it estimates memory as weights size × 1.5 + 0.5 GB.
   If that's above `max_model_gb`, set by the app and by default 75% of physical RAM, it
   returns `507` without loading anything. The size comes from the local Hugging Face cache,
   else from the Hub; if neither knows, the estimate is skipped. The model is loaded from
@@ -111,8 +111,8 @@ detail.
   how the renter resumes. They're deleted on `DELETE /sessions/{sid}`, or 24 hours after
   the session was last used (the mtime of `<sid>/last_used`, refreshed by every request).
   The engine sweeps on startup, every hour, and before each new session; the active
-  session is never swept. `from_state` takes only `weights/` paths. Saving a name again
-  replaces that checkpoint atomically.
+  session is never swept. `from_state` takes `weights/` paths, and `sampler_weights/`
+  ones without the optimizer. Saving a name again replaces that checkpoint atomically.
 - **Sampling:** with `model_path`, the engine samples with that adapter. With
   `base_model`, it samples with LoRA turned off. Both use the one copy of the model
   already in memory; no second copy is loaded. Sampling needs an active session (`404

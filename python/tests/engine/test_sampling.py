@@ -219,3 +219,33 @@ def test_top_k_and_top_p_limit_the_choice():
     assert picks(top_p=0.6) == {1, 2}  # 0.5 isn't enough on its own, so the next one joins
     assert picks(top_p=0.4) == {1}  # the most likely token always stays
     assert picks(temperature=0.0) == {1}
+
+
+def test_prompt_logprobs_match_the_plain_model_and_the_named_adapter(tmp_path, monkeypatch):
+    monkeypatch.setattr("postlab.engine.sampling.PROMPT_CHUNK", 3)  # the prompt goes in pieces
+    c, sid, _ = start(tmp_path)
+    text = [1, 5, 9, 13, 17, 21, 25]
+    saved = save_sampler(c, sid)
+    train(c, sid, 3)  # the session moves on; the saved adapter must be the one that answers
+
+    def expected(model):
+        with torch.no_grad():
+            lp = model(input_ids=torch.tensor([text])).logits[0].log_softmax(-1)
+        return [lp[i, t].item() for i, t in enumerate(text[1:])]
+
+    plain, _ = tiny_factory()(BASE)
+    trained = PeftModel.from_pretrained(
+        tiny_factory()(BASE)[0], tmp_path / sid / "sampler_weights" / "final"
+    )
+    before = ok(c.post(f"/v1/sessions/{sid}/forward", json=FB, headers=AUTH))
+    for which, model in (({"base_model": BASE}, plain), ({"model_path": saved}, trained)):
+        got = ok(sample(c, prompt=text, prompt_logprobs=True, params={"max_tokens": 1}, **which))
+        assert got["prompt_logprobs"][0] is None
+        assert got["prompt_logprobs"][1:] == pytest.approx(expected(model), abs=1e-5)
+        assert len(got["sequences"][0]["tokens"]) == 1
+    assert ok(c.post(f"/v1/sessions/{sid}/forward", json=FB, headers=AUTH)) == before
+
+
+def test_prompt_logprobs_are_left_out_unless_asked_for(tmp_path):
+    c, _, _ = start(tmp_path, train_steps=0)
+    assert "prompt_logprobs" not in ok(sample(c, base_model=BASE))

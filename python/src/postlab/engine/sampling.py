@@ -20,6 +20,7 @@ from postlab.engine.errors import APIError
 from postlab.engine.session import MAX_SEQ_LEN, Session
 
 MAX_TOKENS = 1024
+PROMPT_CHUNK = 256  # tokens scored at once: a long text's scores for every word would fill a Mac
 
 
 @contextlib.contextmanager
@@ -70,12 +71,30 @@ def _pick(logprobs: Tensor, params: types.SamplingParams, rng: torch.Generator) 
 
 
 @torch.inference_mode()
+def prompt_logprobs(model: nn.Module, prompt: list[int]) -> list[float | None]:
+    """How likely the model found each token, given those before it. The first has none."""
+    found: list[float | None] = [None]
+    cache = None
+    # The last token is only looked up: nothing comes after it.
+    for start in range(0, len(prompt) - 1, PROMPT_CHUNK):
+        end = min(start + PROMPT_CHUNK, len(prompt) - 1)
+        ids = torch.tensor([prompt[start:end]], device=model.device)
+        out = model(input_ids=ids, cache=cache, use_cache=True)
+        cache = out.cache
+        after = torch.tensor(prompt[start + 1 : end + 1], device=model.device)
+        logprobs = out.logits[0].float().log_softmax(-1).gather(1, after[:, None])
+        found += logprobs[:, 0].tolist()
+    return found
+
+
+@torch.inference_mode()
 def generate(
     model: nn.Module,
     tokenizer: Any,
     prompt: list[int],
     num_samples: int,
     params: types.SamplingParams,
+    with_prompt_logprobs: bool = False,
 ) -> types.SampleResponse:
     if not prompt:
         raise APIError(422, "invalid_request", "prompt is empty")
@@ -85,7 +104,8 @@ def generate(
         raise APIError(413, "too_large", f"max_tokens {params.max_tokens} > {MAX_TOKENS}")
     max_tokens = params.max_tokens if params.max_tokens is not None else MAX_TOKENS
     stop_ids, stop_strings = _stops(params.stop, tokenizer)
-    stop_ids |= _eos_ids(model, tokenizer)
+    if params.stop != []:  # as with Tinker, an empty list means not even the model's own end
+        stop_ids |= _eos_ids(model, tokenizer)
     # Tokens are picked on the CPU with a generator of our own: the training state's random
     # numbers aren't touched, and a seed means the same on every machine.
     rng = torch.Generator()
@@ -121,4 +141,7 @@ def generate(
                 stop_reason=reason, sequence_id=f"q_{i}", tokens=tokens, logprobs=logprobs
             )
         )
-    return types.SampleResponse(sequences=sequences)
+    return types.SampleResponse(
+        sequences=sequences,
+        prompt_logprobs=prompt_logprobs(model, prompt) if with_prompt_logprobs else None,
+    )

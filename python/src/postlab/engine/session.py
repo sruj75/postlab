@@ -6,8 +6,10 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
+import secrets
 import sys
 import time
 from collections.abc import Callable
@@ -18,14 +20,15 @@ import torch
 import torch.nn.functional as F
 from peft import LoraConfig, PeftModel, get_peft_model
 from torch import Tensor, nn
+from torch.utils.checkpoint import checkpoint
 
 from postlab import types
 from postlab.engine import device
 from postlab.engine.errors import APIError
 
-LORA_SCALE = (
-    20  # as before PyTorch; Tinker exposes no alpha/scale. PEFT's lora_alpha = scale × rank
-)
+# For the app's own jobs, whose learning rate was chosen with it. PEFT's lora_alpha = scale × rank.
+# A request can name another alpha: Tinker always uses 32.
+LORA_SCALE = 20
 LORA_DROPOUT = 0.0
 MAX_SEQ_LEN = 2048
 # 4-bit layers compute in float16 on a Mac, which ends at 65504. The gradients of a normal job stay
@@ -66,6 +69,15 @@ def load_model(base_model: str) -> tuple[nn.Module, Any]:
     return model, AutoTokenizer.from_pretrained(path, trust_remote_code=False)
 
 
+# Memory, which a Mac has little of. Scores for every word in the vocabulary are big (2 to 3 MB per
+# token), so only this many tokens have them at the same time.
+SCORED_AT_ONCE = 128
+# Models whose scores are just the last layer times the output matrix. Others are left to do it
+# their own way: Gemma 2, for example, squeezes them afterwards.
+PLAIN_SCORES = {"llama", "qwen2", "qwen3"}
+MIN_TOKENS_AT_ONCE, MAX_TOKENS_AT_ONCE = 256, 2048  # more at once isn't faster
+
+
 def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple[Tensor, Tensor]:
     """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
     nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
@@ -93,6 +105,22 @@ def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[st
             if (is_attn and train_attn) or (not is_attn and train_mlp):
                 names.add(path.rpartition(".")[2])
     return names
+
+
+def _set_starting_weights(params: dict[str, nn.Parameter], seed: int | None) -> None:
+    """PEFT's own starting weights (lora_A even between ±1/√inputs, lora_B zero), except that each
+    layer draws from the seed and its own name. So it starts the same on whichever Mac holds it,
+    whatever other layers that Mac has."""
+    if seed is None:
+        seed = secrets.randbits(63)
+    for name, p in params.items():
+        if "lora_A" not in name:
+            continue
+        own = int.from_bytes(hashlib.sha256(f"{seed}/{name}".encode()).digest()[:8], "big") >> 1
+        rng = torch.Generator().manual_seed(own)
+        limit = p.shape[1] ** -0.5
+        start = torch.empty(p.shape, dtype=torch.float32).uniform_(-limit, limit, generator=rng)
+        p.data.copy_(start)
 
 
 @dataclass
@@ -152,6 +180,7 @@ class Session:
     grads: list[Tensor] | None = None  # in the order of ``params``
     optimizer: torch.optim.AdamW | None = None
     last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
+    room: float | None = None  # bytes this model and its training may take; None: plenty
     # Host-side progress (the `train_step` log line): counted here, logged by the app.
     steps_done: int = 0
     tokens_seen: int = 0
@@ -164,8 +193,6 @@ class Session:
         cls, session_id: str, req: types.CreateSessionRequest, factory: ModelFactory
     ) -> Session:
         model, tokenizer = factory(req.base_model)
-        if req.seed is not None:
-            torch.manual_seed(req.seed)
         targets = _lora_targets(model, req.train_attn, req.train_mlp)
         head = model.get_output_embeddings()
         tied = head is None or head.weight is model.get_input_embeddings().weight
@@ -174,24 +201,30 @@ class Session:
             targets.add("lm_head")
         if not targets:
             raise APIError(422, "invalid_request", "no layers selected for LoRA")
+        alpha = req.lora_alpha or LORA_SCALE * req.rank
         config = LoraConfig(
             r=req.rank,
-            lora_alpha=LORA_SCALE * req.rank,
+            lora_alpha=alpha,
             lora_dropout=LORA_DROPOUT,
             target_modules=targets,
             task_type="CAUSAL_LM",
         )
         # Freezes the base model. LoRA weights are float32 even when the model is float16.
         model = get_peft_model(model, config)
+        # Only used while model.training is on: _loss_and_grads. LoRA_DROPOUT is 0, so nothing
+        # else changes with it.
+        model.activation_checkpointing_enable({"use_reentrant": False})
+        model.eval()
         params = {
             name.replace(".default.", "."): p
             for name, p in model.named_parameters()
             if p.requires_grad
         }
+        _set_starting_weights(params, req.seed)
         info = {
             "base_model": req.base_model,
             "rank": req.rank,
-            "scale": float(LORA_SCALE),
+            "scale": alpha / req.rank,
             "dropout": LORA_DROPOUT,
             "train_attn": req.train_attn,
             "train_mlp": req.train_mlp,
@@ -236,9 +269,47 @@ class Session:
             p = self.params[name]
             self.optimizer.state[p][key] = value if key == "step" else value.to(p.device)
 
+    def _bytes_per_token(self) -> tuple[float, float]:
+        """What training keeps for each token: with all layers' work kept, and with only what goes
+        into each layer. Measured on Qwen 3 0.6B, 1.7B and 4B; see tasks/todo-0.6.md."""
+        config = self.model.config.get_text_config()
+        layer = config.intermediate_size + 3 * config.hidden_size
+        layers = config.num_hidden_layers
+        return 14.0 * layers * layer, 4.0 * layers * config.hidden_size + 28.0 * layer
+
+    def _room(self) -> float:
+        """Bytes left for one batch, after the model, its adapter and the scores."""
+        if self.room is None:
+            return math.inf
+        weights = {t.data_ptr(): t.nbytes for t in self.model.state_dict().values()}
+        adapter = sum(p.nbytes for p in self.params.values())
+        scores = SCORED_AT_ONCE * self.model.config.get_text_config().vocab_size * 20
+        # Beside the adapter itself: its gradients twice, and Adam's two.
+        return self.room - sum(weights.values()) - 4 * adapter - scores
+
+    def tokens_at_once(self) -> int:
+        """How many tokens to send in one call: examples times the longest one."""
+        fit = self._room() / self._bytes_per_token()[1]
+        return int(min(max(fit, MIN_TOKENS_AT_ONCE), MAX_TOKENS_AT_ONCE))
+
     def _loss(self, batch: Batch) -> tuple[Tensor, Tensor]:
-        logits = self.model(input_ids=batch.inputs, use_cache=False).logits
-        return cross_entropy_sum(logits, batch.targets, batch.weights)
+        if self.model.config.model_type not in PLAIN_SCORES:
+            logits = self.model(input_ids=batch.inputs, use_cache=False).logits
+            return cross_entropy_sum(logits, batch.targets, batch.weights)
+        hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
+        head = self.model.get_output_embeddings()
+
+        def score(hidden: Tensor, targets: Tensor) -> Tensor:
+            return F.cross_entropy(head(hidden).float(), targets, reduction="none")
+
+        pieces = zip(
+            hidden.flatten(0, 1).split(SCORED_AT_ONCE),
+            batch.targets.flatten().split(SCORED_AT_ONCE),
+            strict=True,
+        )
+        nll = torch.cat([checkpoint(score, h, t, use_reentrant=False) for h, t in pieces])
+        nll = nll.view_as(batch.targets)
+        return (nll * batch.weights).sum(), -nll.detach()
 
     def _batch(self, data: list[types.Datum]) -> Batch:
         self.last_used = time.monotonic()
@@ -257,6 +328,15 @@ class Session:
         )
 
     def _loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
+        # When it would fill half the memory, a layer's work is done again on the way back instead
+        # of kept: a third more work, but a Mac that has to swap is several times slower.
+        self.model.train(batch.inputs.numel() * self._bytes_per_token()[0] > self._room() / 2)
+        try:
+            return self._try_loss_and_grads(batch)
+        finally:
+            self.model.eval()
+
+    def _try_loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
         for scale in GRAD_SCALES:
             loss, logprobs = self._loss(batch)
             value = _finite(loss.item())

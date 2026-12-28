@@ -18,6 +18,7 @@ from pathlib import Path
 from postlab.engine.errors import APIError
 
 MEMORY_FACTOR = 1.5  # estimated peak memory = weights size × this
+MEMORY_EXTRA_GB = 0.5  # plus this: what training takes even for the smallest (docs/models.md)
 DEFAULT_CAP_FRACTION = 0.75
 _MODEL = re.compile(r"unsloth/([\w.-]+)-bnb-4bit", re.ASCII)
 _GIB = 2**30
@@ -225,7 +226,7 @@ class Guards:
         size = self.model_bytes(base_model)
         if size is None:
             return
-        need = size * MEMORY_FACTOR / _GIB
+        need = size * MEMORY_FACTOR / _GIB + MEMORY_EXTRA_GB
         if need > self.max_model_gb:
             raise APIError(
                 507,

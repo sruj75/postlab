@@ -15,15 +15,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import errno
 import os
-import socket
 import sys
 from pathlib import Path
 
 import uvicorn
 
 from postlab import __version__
+from postlab._bind import bind
 from postlab._keys import read_identity, read_key
 from postlab._parent import watch_parent
 from postlab.engine import guards
@@ -55,22 +54,6 @@ class _Server(uvicorn.Server):
         await super().shutdown(sockets=sockets)
 
 
-def _bind(address: str, port: int) -> socket.socket:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        sock.bind((address, port))
-    except OSError as e:
-        sock.close()
-        if e.errno == errno.EADDRINUSE:
-            # The app shows the last stderr line; make it one a person can act on.
-            sys.exit(
-                f"Port {port} is already in use by another app. Quit that app, then try again."
-            )
-        raise
-    return sock
-
-
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m postlab.engine")
     ap.add_argument("--key-file", type=Path, required=True)
@@ -87,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.parent_pid is not None:
         watch_parent(args.parent_pid, lambda: log(event="engine_exit", reason="parent_gone"))
 
-    sock = _bind("127.0.0.1", args.port)
+    sock = bind("127.0.0.1", args.port)
     port = sock.getsockname()[1]
 
     engine_guards = guards.Guards(

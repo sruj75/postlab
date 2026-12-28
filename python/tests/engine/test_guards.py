@@ -79,8 +79,8 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
     with monkeypatch.context() as m:
         m.setattr(
-            "postlab.engine.session.cross_entropy_sum",
-            lambda logits, *_: (logits.sum() * math.nan, logits[..., 0]),
+            "postlab.engine.session.Session._loss",
+            lambda *_: (torch.tensor(math.nan), torch.zeros(1, 1)),
         )
         seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))
     with monkeypatch.context() as m:
@@ -258,15 +258,15 @@ def test_load_failure_is_a_clear_422(tmp_path):
 def test_memory_estimate_over_the_cap_is_507_and_loads_nothing(tmp_path):
     factory = Counting()
     gib = 2**30
-    c, _ = client(tmp_path, factory, max_model_gb=3.0, model_bytes=lambda m: 2 * gib + 1)
+    c, _ = client(tmp_path, factory, max_model_gb=3.5, model_bytes=lambda m: 2 * gib + 1)
     r = c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert code(r) == (507, "insufficient_memory")
-    assert "3.0" in r.json()["error"]["message"]
+    assert "3.5" in r.json()["error"]["message"]
     assert factory.calls == 0
 
 
 def test_memory_estimate_under_the_cap_loads(tmp_path):
-    c, _ = client(tmp_path, max_model_gb=3.0, model_bytes=lambda m: 2 * 2**30)  # 3.0 exactly
+    c, _ = client(tmp_path, max_model_gb=3.5, model_bytes=lambda m: 2 * 2**30)  # 3.5 exactly
     assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
 
 

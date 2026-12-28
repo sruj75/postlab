@@ -51,6 +51,41 @@ def test_train_attn_only_and_unembed():
     assert s.model_info["unembed_lora"] is True
 
 
+def test_lora_alpha_sets_the_scale_and_nothing_else():
+    ours, tinkers = new_session(), new_session(lora_alpha=32)
+    assert (ours.model_info["scale"], tinkers.model_info["scale"]) == (20.0, 8.0)  # 32 / rank 4
+    assert tinkers.adapter_config()["lora_alpha"] == 32
+    same = ours.adapter_weights()
+    assert all(torch.equal(v, same[k]) for k, v in tinkers.adapter_weights().items())
+
+
+def test_starting_weights_depend_only_on_the_seed_and_the_layers_name():
+    everything = new_session(tie_word_embeddings=False).adapter_weights()
+    for left_out in ({"train_mlp": False}, {"train_attn": False}, {"train_unembed": False}):
+        some = new_session(tie_word_embeddings=False, **left_out).adapter_weights()
+        assert 0 < len(some) < len(everything)
+        assert all(torch.equal(v, everything[k]) for k, v in some.items())
+    a = [v for k, v in everything.items() if "lora_A" in k and "q_proj" in k]
+    assert len(a) == 2 and not torch.equal(*a)  # each layer has its own
+    other = new_session(tie_word_embeddings=False, seed=2).adapter_weights()
+    assert not any(torch.equal(v, other[k]) for k, v in everything.items() if "lora_A" in k)
+    assert all(not v.any() for k, v in everything.items() if "lora_B" in k)
+
+
+def test_starting_weights_are_spread_as_pefts_are():
+    """PEFT draws lora_A evenly between ±1/sqrt(inputs)."""
+    for name, v in new_session().adapter_weights().items():
+        if "lora_A" in name:
+            limit = v.shape[1] ** -0.5
+            assert v.abs().max() <= limit
+            assert v.std().item() == pytest.approx(limit / 3**0.5, rel=0.25)
+
+
+def test_without_a_seed_two_sessions_start_differently():
+    a, b = (new_session(seed=None).adapter_weights() for _ in range(2))
+    assert not any(torch.equal(v, b[k]) for k, v in a.items() if "lora_A" in k)
+
+
 def test_nothing_selected_is_rejected():
     with pytest.raises(APIError) as e:
         new_session(train_attn=False, train_mlp=False, train_unembed=False)
@@ -199,3 +234,60 @@ def test_only_lora_trains_and_names_match_pefts(batch4):
     theirs = get_peft_model_state_dict(s.model, save_embedding_layers=False)
     assert s.adapter_weights().keys() == theirs.keys()
     assert all(torch.equal(v, theirs[k]) for k, v in s.adapter_weights().items())
+
+
+def kept(session, batch):
+    """Bytes that training keeps from the forward pass until the backward pass."""
+    seen = {}
+
+    def pack(t):
+        seen[t.untyped_storage()._cdata] = t.untyped_storage().nbytes()
+        return t
+
+    with torch.autograd.graph.saved_tensors_hooks(pack, lambda t: t):
+        session.forward_backward(batch)
+    return sum(seen.values())
+
+
+@pytest.mark.parametrize("tied", [True, False])
+@pytest.mark.parametrize("room", [None, 0])
+def test_saving_memory_changes_no_number(batch4, monkeypatch, tied, room):
+    """Scored in pieces, and with layers computed again instead of kept."""
+    req = types.CreateSessionRequest(base_model="tiny", rank=4, seed=1)
+    usual, lean = (Session.create("s", req, tiny_factory(tied)) for _ in range(2))
+    a = usual.forward_backward(batch4)
+    monkeypatch.setattr("postlab.engine.session.SCORED_AT_ONCE", 3)
+    lean.room = room
+    b = lean.forward_backward(batch4)
+    assert b.metrics["loss:sum"] == pytest.approx(a.metrics["loss:sum"], abs=1e-5)
+    for x, y in zip(a.loss_fn_outputs, b.loss_fn_outputs, strict=True):
+        assert y["logprobs"].data == pytest.approx(x["logprobs"].data, abs=1e-5)
+    for x, y in zip(usual.grads, lean.grads, strict=True):
+        torch.testing.assert_close(x, y, atol=2e-5, rtol=1e-4)
+    assert not lean.model.training
+
+
+def test_without_room_layers_are_not_kept(batch4):
+    req = types.CreateSessionRequest(base_model="tiny", rank=4, seed=1)
+    usual, lean = (Session.create("s", req, tiny_factory()) for _ in range(2))
+    lean.room = 0
+    assert kept(lean, batch4) < kept(usual, batch4) / 2
+
+
+def test_a_model_we_do_not_know_is_scored_its_own_way(batch4):
+    """Some models change their scores after the last layer."""
+    s = Session.create("s", types.CreateSessionRequest(base_model="tiny", rank=4), tiny_factory())
+    s.model.config.model_type = "something"
+    called = []
+    s.model.register_forward_hook(lambda *_: called.append(1))
+    assert s.forward(batch4).metrics["loss:sum"] > 0 and called
+
+
+def test_tokens_at_once_grow_with_the_room():
+    s = Session.create("s", types.CreateSessionRequest(base_model="tiny", rank=4), tiny_factory())
+    s.room = None
+    assert s.tokens_at_once() == 2048
+    s.room = 0
+    assert s.tokens_at_once() == 256
+    s.room = 5 * 2**20
+    assert 256 < s.tokens_at_once() < 2048

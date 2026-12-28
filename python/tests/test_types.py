@@ -46,6 +46,19 @@ def test_golden_fixture_round_trips(name):
     assert model.model_dump(mode="json") == raw
 
 
+def test_new_fields_are_only_sent_when_used():
+    """A 0.5 host refuses fields it doesn't know."""
+    old = types.CreateSessionRequest(base_model="m")
+    assert "lora_alpha" not in old.model_dump(mode="json")
+    assert "lora_alpha" not in old.model_dump_json()
+    new = types.CreateSessionRequest(base_model="m", lora_alpha=32)
+    assert types.CreateSessionRequest.model_validate_json(new.model_dump_json()) == new
+    ask = {"base_model": "m", "prompt": types.ModelInput.from_ints([1])}
+    assert "prompt_logprobs" not in types.SampleRequest(**ask).model_dump()
+    assert types.SampleRequest(**ask, prompt_logprobs=True).model_dump()["prompt_logprobs"] is True
+    assert types.SampleResponse(sequences=[]).model_dump() == {"sequences": []}
+
+
 def test_model_input_helpers():
     mi = types.ModelInput.from_ints([5, 6, 7])
     assert mi.to_ints() == [5, 6, 7]

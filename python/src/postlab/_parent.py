@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 
 
-def _alive(pid: int) -> bool:
+def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -24,7 +24,7 @@ def _alive(pid: int) -> bool:
 def watch_parent(pid: int, on_exit: Callable[[], None] | None = None, interval: float = 1.0):
     def loop() -> None:
         while True:
-            if not _alive(pid) or os.getppid() == 1:
+            if not alive(pid) or os.getppid() == 1:
                 try:
                     if on_exit:
                         on_exit()  # logs a line: fails with BrokenPipeError if the app crashed

@@ -170,10 +170,6 @@ class Store:
     def read_request(self, path: str) -> tuple[CheckpointRef, dict]:
         """The checkpoint and the create request saved with it (for ``from_state``)."""
         ref = self.existing(path)
-        if ref.kind != "weights":
-            raise APIError(
-                422, "invalid_request", "from_state needs a save_state path (postlab://…/weights/…)"
-            )
         try:
             return ref, json.loads((ref.dir / CREATE_REQUEST).read_text())
         except (OSError, ValueError):

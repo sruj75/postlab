@@ -271,8 +271,23 @@ def test_from_state_errors(tmp_path):
     c2 = new_app(tmp_path)  # restart: nothing active, the files remain
     assert from_state(c2, "postlab://s_abc123/weights/nope", True).status_code == 404
     assert from_state(c2, "postlab://s_abc123/weights/../x", True).status_code == 422
-    r = from_state(c2, f"postlab://{sid}/sampler_weights/a", False)
+    r = from_state(c2, f"postlab://{sid}/sampler_weights/a", True)  # saved without an optimizer
     assert r.status_code == 422 and "save_state" in r.json()["error"]["message"]
+
+
+def test_from_state_of_sampler_weights(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 2)
+    path = save(c, sid, "a", route="save_weights_for_sampler")["path"]
+    c2 = new_app(tmp_path)
+    r = ok(from_state(c2, path, False))
+    again = save(c2, r["session_id"], "b", route="save_weights_for_sampler")["path"]
+    first, second = (
+        (tmp_path / p.removeprefix("postlab://") / "adapter_model.safetensors").read_bytes()
+        for p in (path, again)
+    )
+    assert first == second
 
 
 def test_archive_has_exactly_the_two_adapter_files(tmp_path):
@@ -477,3 +492,48 @@ def test_a_paused_job_comes_back_exactly_and_says_its_loading(tmp_path, capsys):
     ]
     train(c, new, 2)
     assert loss(c, new) == before
+
+
+def test_ending_a_session_frees_the_host_and_keeps_its_saved_states(tmp_path, capsys):
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 2)
+    path = save(c, sid, "s")["path"]
+    want = loss(c, sid)
+    url = f"/v1/sessions/{sid}?keep_saved=true"
+    ok(c.delete(url, headers=AUTH))
+    ok(c.delete(url, headers=AUTH))  # a retry is fine
+    assert f'"event":"session_unloaded","session":"{sid}","reason":"ended"' in (
+        capsys.readouterr().out
+    )
+    assert c.get("/v1/info", headers=AUTH).json()["busy"] is False
+    gone = c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    assert (gone.status_code, gone.json()["error"]["code"]) == (404, "session_not_found")
+    other = create(c)  # the next job can start
+    ok(c.delete(f"/v1/sessions/{other}", headers=AUTH))
+    again = ok(from_state(c, path, True))["session_id"]
+    assert loss(c, again) == want
+
+
+def test_ending_an_unknown_session_or_with_a_reason_is_refused(tmp_path):
+    c = new_app(tmp_path)
+    unknown = c.delete("/v1/sessions/s_0123456789ab?keep_saved=true", headers=AUTH)
+    assert unknown.status_code == 404
+    sid = create(c)
+    both = f"/v1/sessions/{sid}?keep_saved=true&reason=on_battery"
+    assert c.delete(both, headers=AUTH).status_code == 422
+    ok(c.delete(f"/v1/sessions/{sid}?reason=stopped_by_host", headers=AUTH))
+    stopped = c.delete(f"/v1/sessions/{sid}?keep_saved=true", headers=AUTH)
+    assert stopped.status_code == 410
+
+
+def test_lora_alpha_comes_back_with_a_saved_state(tmp_path):
+    c = new_app(tmp_path)
+    sid = create(c, {**CREATE, "lora_alpha": 32})
+    train(c, sid, 1)
+    path = save(c, sid, "s")["path"]
+    want = loss(c, sid)
+    ok(c.delete(f"/v1/sessions/{sid}?keep_saved=true", headers=AUTH))
+    back = ok(from_state(c, path, True))
+    assert back["model_info"]["scale"] == 8.0
+    assert loss(c, back["session_id"]) == want

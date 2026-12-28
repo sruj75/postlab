@@ -235,6 +235,8 @@ class EngineState:
         log(event="session_load_failed")
 
     def _started(self, session: Session) -> types.CreateSessionResponse:
+        session.room = self.guards.max_model_gb * 2**30
+        session.model_info["tokens_at_once"] = session.tokens_at_once()
         self.session = session
         self.loading = False
         log(event="session_started", session=session.session_id, base_model=session.base_model)
@@ -252,6 +254,10 @@ class EngineState:
         if self.stopped.get(owner) not in _PAUSES:
             self._check_not_stopped(owner)
         ref, saved = self.store.read_request(req.path)
+        if req.with_optimizer and ref.kind != "weights":  # sampler weights were saved without it
+            raise APIError(
+                422, "invalid_request", "with_optimizer needs a save_state path (…/weights/…)"
+            )
         if self.session is not None:
             if self.session.session_id != ref.session_id:
                 raise APIError(409, "busy", "This host is already running a session.")
@@ -300,6 +306,19 @@ class EngineState:
             log(event="session_deleted", session=session_id)
         return types.DeleteSessionResponse(session_id=session_id)
 
+    def end(self, session_id: str) -> types.DeleteSessionResponse:
+        """The renter is done training: the memory is free for the next job, and the files stay
+        for from_state and downloads, until they're deleted or 24 hours old."""
+        self._check_not_stopped(session_id)
+        if self.session is not None and self.session.session_id == session_id:
+            self.session = None
+            device.free_unused()
+            log(event="session_unloaded", session=session_id, reason="ended")
+        elif not self.store.session_dir(session_id).is_dir():
+            raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+        self.store.touch(session_id)
+        return types.DeleteSessionResponse(session_id=session_id)
+
     def _remember_stopped(self, session_id: str, reason: StopReason) -> None:
         self.stopped[session_id] = reason
         while len(self.stopped) > MAX_STOPPED_REMEMBERED:
@@ -331,6 +350,7 @@ class EngineState:
                 req.prompt.to_ints(),
                 req.num_samples,
                 req.sampling_params,
+                req.prompt_logprobs,
             )
 
     def info(self) -> types.InfoResponse:
@@ -478,11 +498,20 @@ def create_app(
 
     @api.delete("/sessions/{session_id}")
     async def delete_session(
-        request: Request, session_id: str, reason: StopReason | None = None
+        request: Request,
+        session_id: str,
+        reason: StopReason | None = None,
+        keep_saved: bool = False,
     ) -> types.DeleteSessionResponse:
-        """``reason``: The app stopping a job (Stop job, unplugged, or battery at 30%). The
+        """``keep_saved``: The renter ending a run, whose saved states can still be used.
+
+        ``reason``: The app stopping a job (Stop job, unplugged, or battery at 30%). The
         renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery.
         The battery ones only pause it: its files stay for from_state."""
+        if keep_saved:
+            if reason is not None:
+                raise APIError(422, "invalid_request", "reason and keep_saved don't go together")
+            return await once(request, session_id, state.end, session_id)
         if reason is None:
             return await once(request, session_id, state.delete, session_id)
         # Marked now, on the event loop, so calls already queued behind a long step fail

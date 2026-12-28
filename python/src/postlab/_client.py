@@ -341,8 +341,8 @@ class SamplingClient:
         return self._tokenizer
 
 
-def load_tokenizer(base_model: str):
+def load_tokenizer(base_model: str, revision: str | None = None):
     """Hugging Face tokenizer for ``base_model``. Imported lazily: transformers is slow to load."""
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(base_model)
+    return AutoTokenizer.from_pretrained(base_model, revision=revision)

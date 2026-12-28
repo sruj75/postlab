@@ -37,7 +37,7 @@ class Gate:
                     gate.entered.set()
                     gate.open.wait(30)
 
-            model.register_forward_pre_hook(wait)
+            model.get_decoder().register_forward_pre_hook(wait)
             return model, tokenizer
 
         return factory

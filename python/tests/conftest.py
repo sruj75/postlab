@@ -41,7 +41,7 @@ class EngineServer:
         sock.bind(("127.0.0.1", self.port))
         self.port = sock.getsockname()[1]
         app = self.app or create_app(KEY, tiny_factory(), sessions_dir=self.sessions_dir)
-        self.engine = getattr(app, "state", None) and app.state.engine
+        self.engine = getattr(getattr(app, "state", None), "engine", None)
         self.server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
         self.thread = threading.Thread(
             target=self.server.run, kwargs={"sockets": [sock]}, daemon=True

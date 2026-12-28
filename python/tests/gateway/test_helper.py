@@ -1,0 +1,198 @@
+"""``python -m postlab.gateway``: the app's helper process, driven the way the app drives it."""
+
+import json
+import socket
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import pytest
+import tinker
+
+from ..conftest import KEY, serve_engine
+from .conftest import BASE, TOKEN
+from .test_saving import train
+
+
+class Helper:
+    def __init__(self, jobs, *extra):
+        self.jobs, self.lines = jobs, []
+        self.proc = subprocess.Popen(
+            [sys.executable, "-I", "-m", "postlab.gateway", "--jobs", jobs, "--port", "0", *extra],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    def send(self, **command):
+        self.proc.stdin.write(json.dumps(command) + "\n")
+        self.proc.stdin.flush()
+
+    def next(self, kind):
+        while line := self.proc.stdout.readline():
+            self.lines.append(line)
+            event = json.loads(line)
+            if event["event"] == kind:
+                return event
+        raise AssertionError(self.proc.stderr.read())
+
+    def ready(self):
+        self.send(cmd="key", key=TOKEN)
+        self.url = f"http://127.0.0.1:{self.next('ready')['port']}"
+        return self
+
+    def use(self, ask, url, name="Asha's MacBook", id="mac-1"):
+        self.send(cmd="use", ask=ask["ask"], url=url, key=KEY, id=id, name=name)
+
+    def client(self, **kw):
+        return tinker.ServiceClient(base_url=self.url, api_key=TOKEN, **kw)
+
+    def quit(self):
+        self.proc.stdin.close()
+        self.lines += self.proc.stdout.readlines()
+        assert self.proc.wait(20) == 0, self.proc.stderr.read()
+
+
+@pytest.fixture
+def start(tmp_path):
+    helpers = []
+
+    def start():
+        helpers.append(Helper(tmp_path / "jobs"))
+        return helpers[-1].ready()
+
+    yield start
+    for h in helpers:
+        h.proc.kill()
+        h.proc.wait(5)
+
+
+def create(helper, **kw):
+    """The call waits until the app has answered, so it's made on the side."""
+    return helper.client(**kw).create_lora_training_client(base_model=BASE, rank=4, seed=1)
+
+
+def busy(url):
+    headers = {"Authorization": f"Bearer {KEY}"}
+    return httpx.get(f"{url}/v1/info", headers=headers).json()["busy"]
+
+
+def test_asks_for_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_url, tmp_path):
+    one = start()
+    making = create(one, display_name="my first")
+    ask = one.next("need_mac")
+    assert (ask["name"], ask["base_model"]) == ("my first", BASE)
+    assert ask["only"] is None and ask["refused"] is None
+    one.use(ask, engine_url)
+    tc = making.result()
+    train(tc, 2)
+    path = tc.save_state("two").result().path
+    expected = train(tc, 2)
+    one.quit()
+    assert not busy(engine_url)
+    assert json.loads(one.lines[-1])["progress"]["why"] == "PostLab was quit."
+    assert KEY not in "".join(one.lines) and KEY not in one.proc.stderr.read()
+
+    two = start()
+    making = two.client().create_training_client_from_state_with_optimizer(path)
+    ask = two.next("need_mac")
+    assert ask["only"] == "mac-1"  # the state is there
+    two.use(ask, engine_url)
+    assert train(making.result(), 2) == pytest.approx(expected, abs=1e-5)
+
+
+def test_no_mac_and_the_script_gets_every_reason(start):
+    helper = start()
+    making = create(helper)
+    why = "No Mac can take this run. Asha's MacBook: on battery. Ravi's iMac: busy with a job."
+    helper.send(cmd="none", ask=helper.next("need_mac")["ask"], why=why, room_gb=12.0)
+    with pytest.raises(tinker.RequestFailedError, match="on battery.*busy with a job"):
+        making.result()
+    assert helper.next("progress")["progress"] == {
+        "event": "error",
+        "code": "no_mac",
+        "message": why,
+    }
+
+
+def test_a_model_too_big_for_every_mac_names_the_biggest_that_fits(start):
+    helper = start()
+    making = helper.client().create_lora_training_client(base_model="Qwen/Qwen3-14B")
+    why = "No Mac could take this job. Asha's MacBook: not enough memory for this model."
+    helper.send(cmd="none", ask=helper.next("need_mac")["ask"], why=why, room_gb=6.0)
+    with pytest.raises(tinker.RequestFailedError, match="online now is Qwen/Qwen3-4B-Instruct"):
+        making.result()
+
+
+def test_the_models_listed_are_those_that_fit_a_mac_online_now(start):
+    helper = start()
+    client = helper.client()
+    with ThreadPoolExecutor() as side:
+        asking = side.submit(client.get_server_capabilities)
+        helper.send(cmd="room", ask=helper.next("room")["ask"], room_gb=1.5)
+        listed = asking.result(10).supported_models
+    names = [m.model_name for m in listed]
+    assert names == ["Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen3-0.6B"]
+
+
+def test_stopped_while_waiting_for_a_mac(start, engine_url):
+    helper = start()
+    making = create(helper)
+    ask = helper.next("need_mac")
+    helper.send(cmd="stop", id=ask["id"])
+    helper.use(ask, engine_url)  # the app had just found one
+    with pytest.raises(tinker.RequestFailedError, match="You stopped this run"):
+        making.result()
+    assert helper.next("progress")["progress"]["event"] == "cancelled"
+    assert not busy(engine_url)
+
+
+def test_quit_while_waiting_for_a_mac(start):
+    helper = start()
+    create(helper)
+    helper.next("need_mac")
+    helper.quit()
+
+
+def test_a_new_key_ends_the_old_one(start):
+    helper = start()
+    healthz = f"{helper.url}/api/v1/healthz"
+    assert httpx.get(healthz, headers={"X-API-Key": TOKEN}).status_code == 200
+    helper.send(cmd="key", key="tml-postlab-another-0123456789")
+    helper.send(cmd="stop", id="nothing")
+    new = {"X-API-Key": "tml-postlab-another-0123456789"}
+    while httpx.get(healthz, headers=new).status_code != 200:
+        pass
+    assert httpx.get(healthz, headers={"X-API-Key": TOKEN}).status_code == 401
+
+
+def test_a_bad_command_changes_nothing_and_shows_no_key(start):
+    helper = start()
+    helper.send(cmd="use", ask="x", key=KEY)
+    helper.quit()
+    said = helper.proc.stderr.read()
+    assert "bad command" in said and KEY not in said
+
+
+def test_the_port_is_taken(tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        helper = Helper(tmp_path / "jobs", "--port", str(port))
+        assert helper.proc.wait(20) == 1
+        assert f"Port {port} is already in use" in helper.proc.stderr.read()
+
+
+def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):
+    with serve_engine(tmp_path / "other") as other:
+        body = {"base_model": BASE, "rank": 4}
+        headers = {"Authorization": f"Bearer {KEY}"}
+        httpx.post(f"{engine_url}/v1/sessions", json=body, headers=headers).raise_for_status()
+        helper = start()
+        making = create(helper)
+        helper.use(helper.next("need_mac"), engine_url)
+        ask = helper.next("need_mac")
+        assert ask["refused"] == "busy"
+        helper.use(ask, other, "Ravi's iMac", "mac-2")
+        train(making.result(), 1)

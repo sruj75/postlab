@@ -30,8 +30,8 @@ class Validated(_Event):
 class Started(_Event):
     event: Literal["started"] = "started"
     job_id: str
-    steps: int
-    examples: int
+    steps: int | None = None  # a run from code: only the script knows
+    examples: int | None = None
     host: HostSummary | None = None  # filled once the engine has /v1/info (T12)
 
 
@@ -45,16 +45,27 @@ class Session(_Event):
 class Step(_Event):
     event: Literal["step"] = "step"
     step: int
-    loss: float
+    loss: float | None = None  # None: a custom loss, which only the script knows
     tokens: int
+    examples: int | None = None
     lr: float
     elapsed_s: float
+
+
+class HeldOut(_Event):
+    """The loss on examples that weren't trained on, after this many steps."""
+
+    event: Literal["held_out"] = "held_out"
+    step: int
+    loss: float
+    tokens: int
 
 
 class Checkpoint(_Event):
     event: Literal["checkpoint"] = "checkpoint"
     step: int
     path: str
+    kind: Literal["weights", "sampler_weights"] | None = None  # a run from code has both
 
 
 class Resumed(_Event):
@@ -94,10 +105,11 @@ class Compare(_Event):
 
 class Done(_Event):
     event: Literal["done"] = "done"
-    first_loss: float
-    final_loss: float
+    first_loss: float | None = None  # None: no step had a loss we know
+    final_loss: float | None = None
     session_id: str | None = None  # None when run with --close-at-end
     sampler_path: str | None = None
+    why: str | None = None  # a run from code: how we know that it's over
 
 
 class Cancelled(_Event):
@@ -105,6 +117,7 @@ class Cancelled(_Event):
 
     event: Literal["cancelled"] = "cancelled"
     step: int  # the last step reported before stopping
+    why: str | None = None
 
 
 class Error(_Event):
@@ -118,6 +131,7 @@ AnyEvent = Annotated[
     | Started
     | Session
     | Step
+    | HeldOut
     | Checkpoint
     | Resumed
     | Waiting

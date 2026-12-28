@@ -14,6 +14,7 @@ ALL_EVENTS = {
     "started",
     "session",
     "step",
+    "held_out",
     "checkpoint",
     "waiting",
     "resumed",

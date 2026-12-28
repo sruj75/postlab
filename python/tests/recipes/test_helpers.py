@@ -165,13 +165,29 @@ def test_chat_with_no_input_exits_cleanly(service, engine_url, tmp_path):
     assert code == 0 and answers == []
 
 
+def test_chat_with_a_run_that_has_left_the_host_loads_the_model_again(
+    service, engine_url, tmp_path
+):
+    """What a run from code does at its end: the files stay, the memory is free."""
+    path = trained_sampler(service)
+    session = path.split("/")[2]
+    assert run_close(engine_url, tmp_path, session, "--keep-saved")[0] == 0
+    asked = {"id": 1, "messages": [{"role": "user", "content": "hello"}], "max_tokens": 6}
+    asked["temperature"] = 0
+    code, answers = run_chat(engine_url, tmp_path, [asked, {**asked, "id": 2}], path)
+    assert code == 0 and [a.get("error") for a in answers] == [None, None]
+    assert answers[0]["base"] != answers[0]["finetuned"]
+    assert answers[0]["finetuned"] == answers[1]["finetuned"]
+    assert not service.get_server_capabilities().busy  # and it's free again
+
+
 # --- close ---
 
 
-def run_close(url, tmp_path, session_id):
+def run_close(url, tmp_path, session_id, *extra):
     stdout = io.StringIO()
     code = close.main(
-        ["--host", url, "--key-file", str(write_key(tmp_path)), "--session", session_id],
+        ["--host", url, "--key-file", str(write_key(tmp_path)), "--session", session_id, *extra],
         stdout=stdout,
     )
     return code, [json.loads(line) for line in stdout.getvalue().splitlines()]

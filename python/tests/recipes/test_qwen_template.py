@@ -1,4 +1,4 @@
-"""With the real Qwen chat template, weight-1 tokens decode to exactly the assistant answer."""
+"""With the real chat formats, weight-1 tokens decode to exactly the assistant's answers."""
 
 import pytest
 
@@ -21,3 +21,46 @@ def test_qwen_weights_cover_exactly_the_answer():
     assert not truncated
     untrained = tok.decode([t for t, w in zip(targets, weights, strict=True) if w == 0.0])
     assert "What is 2 + 2?" in untrained and "Arr" not in untrained
+
+
+CHAT = [
+    {"role": "system", "content": "Be brief."},
+    {"role": "user", "content": "What is 2 + 2?"},
+    {"role": "assistant", "content": "Four."},
+    {"role": "user", "content": "And 3 + 3?"},
+    {"role": "assistant", "content": "Six."},
+]
+THOUGHT = "<think>\n\n</think>\n\n"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("model", "template", "learned"),
+    [
+        (DEFAULT_MODEL, {}, ["Four.<|im_end|>\n", "Six.<|im_end|>\n"]),
+        # Qwen 3 writes an empty thought before the last answer only.
+        ("Qwen/Qwen3-0.6B", {}, ["Four.<|im_end|>\n", THOUGHT + "Six.<|im_end|>\n"]),
+        (
+            "Qwen/Qwen3-0.6B",
+            {"enable_thinking": False},
+            ["Four.<|im_end|>\n", "Six.<|im_end|>\n"],
+        ),
+        (
+            "unsloth/Llama-3.2-1B-Instruct-bnb-4bit",
+            {},
+            ["Four.<|eot_id|>", "Six.<|eot_id|>"],
+        ),
+    ],
+)
+def test_only_the_answers_count_in_every_chat_format(model, template, learned):
+    tok = load_tokenizer(model)
+    d, _ = to_datum(tok, CHAT, 2048, template)
+    targets, weights = (d.loss_fn_inputs[k].data for k in ("target_tokens", "weights"))
+    spans, before = [], 0.0
+    for t, w in zip(targets, weights, strict=True):
+        if w and not before:
+            spans.append([])
+        if w:
+            spans[-1].append(t)
+        before = w
+    assert [tok.decode(s) for s in spans] == learned

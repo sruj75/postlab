@@ -90,31 +90,63 @@ def load_examples(path: Path) -> list[list[dict[str, str]]]:
     return examples
 
 
-def _render(tokenizer: Any, messages: list[dict], add_generation_prompt: bool = False) -> list[int]:
+def _render(
+    tokenizer: Any,
+    messages: list[dict],
+    add_generation_prompt: bool = False,
+    template: dict[str, Any] | None = None,
+) -> list[int]:
     out = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=add_generation_prompt, tokenize=True
+        messages, add_generation_prompt=add_generation_prompt, tokenize=True, **(template or {})
     )
     if isinstance(out, dict) or hasattr(out, "input_ids"):  # transformers may return an encoding
         out = out["input_ids"]
     return list(out)
 
 
-def to_datum(tokenizer: Any, messages: list[dict], max_seq_len: int) -> tuple[types.Datum, bool]:
-    """One chat → one Datum. Weight 1 on assistant tokens, 0 elsewhere; Tinker's shift by one.
+def _same(a: list[int], b: list[int]) -> int:
+    """How many tokens both begin with."""
+    return next(
+        (i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b))
+    )
 
-    Too-long examples lose tokens from the left, as long as no weighted token is dropped.
-    Returns (datum, truncated).
+
+def _answers(
+    tokenizer: Any, messages: list[dict], full: list[int], template: dict[str, Any] | None
+) -> Iterator[tuple[int, int]]:
+    """Where the assistant's turns are in ``full``, without the words that announce them.
+
+    A format may write a turn differently once others follow: Qwen 3 takes the thinking out.
     """
-    full = _render(tokenizer, messages)
-    weights = [0.0] * len(full)
     for i, m in enumerate(messages):
         if m["role"] != "assistant":
             continue
-        start = len(_render(tokenizer, messages[:i], add_generation_prompt=True))
-        upto = _render(tokenizer, messages[: i + 1])
-        if full[: len(upto)] != upto:
+        before = len(_render(tokenizer, messages[:i], template=template))
+        start = _same(_render(tokenizer, messages[:i], True, template), full)
+        turn = _render(tokenizer, messages[: i + 1], template=template)[start:]
+        while turn and full[start : start + len(turn)] != turn:
+            turn = turn[1:]
+        if start < before or not turn:
             raise DatasetError("the model's chat template is not prefix-stable")
-        weights[start : len(upto)] = [1.0] * (len(upto) - start)
+        yield start, start + len(turn)
+
+
+def to_datum(
+    tokenizer: Any,
+    messages: list[dict],
+    max_seq_len: int,
+    template: dict[str, Any] | None = None,
+) -> tuple[types.Datum, bool]:
+    """One chat → one Datum. Weight 1 on assistant tokens, 0 elsewhere; Tinker's shift by one.
+
+    Too-long examples lose tokens from the left, as long as no weighted token is dropped.
+    ``template`` is for the chat format, such as ``enable_thinking``.
+    Returns (datum, truncated).
+    """
+    full = _render(tokenizer, messages, template=template)
+    weights = [0.0] * len(full)
+    for start, end in _answers(tokenizer, messages, full, template):
+        weights[start:end] = [1.0] * (end - start)
     inputs, targets, w = full[:-1], full[1:], weights[1:]
     cut = len(inputs) - max_seq_len
     if cut > 0:
@@ -262,13 +294,13 @@ class State:
 
     def save(self, folder: Path) -> None:
         tmp = folder / "state.json.tmp"
-        with _full_disk_is_fine():  # only --resume reads it, and the next save may fit
+        with full_disk_is_fine():  # only --resume reads it, and the next save may fit
             tmp.write_text(json.dumps(asdict(self), indent=2))
             os.replace(tmp, folder / "state.json")
 
 
 @contextlib.contextmanager
-def _full_disk_is_fine() -> Iterator[None]:
+def full_disk_is_fine() -> Iterator[None]:
     try:
         yield
     except OSError as e:
@@ -285,7 +317,7 @@ class LogFile:
 
     def add(self, line: str) -> None:
         self.unsaved += line.encode() + b"\n"
-        with _full_disk_is_fine():
+        with full_disk_is_fine():
             while self.unsaved:
                 self.unsaved = self.unsaved[self.file.write(self.unsaved) :]
 
@@ -540,7 +572,7 @@ class _Job:
         """The result, once there's room for it: hours of training may be in it."""
         until, said = time.monotonic() + WAIT_LIMIT_S, False
         while time.monotonic() < until:
-            with _full_disk_is_fine():
+            with full_disk_is_fine():
                 return weights.unpack_adapter(archive, folder)
             if not said:
                 said = True

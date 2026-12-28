@@ -68,6 +68,46 @@ def test_multi_turn_weights_every_assistant_turn_and_not_system():
     assert d.loss_fn_inputs["weights"].data == [float(w) for w in full_weights[1:]]
 
 
+class ThinkingTokenizer(FakeTokenizer):
+    """Like Qwen 3's: an empty thought (8, 9) before an answer, but only before the last one."""
+
+    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True, think=True):
+        out = []
+        for m in messages:
+            thought = [8, 9] if m is messages[-1] and m["role"] == "assistant" else []
+            body = [10 + ord(c) % 50 for c in m["content"]]
+            out += [ROLE[m["role"]], *thought, *body, END]
+        return out + (([3] if think else [3, 8, 9]) if add_generation_prompt else [])
+
+
+@pytest.mark.parametrize(("think", "last"), [(True, [0, 1, 1, 1, 1]), (False, [0, 0, 0, 1, 1])])
+def test_an_answer_is_found_when_the_chat_format_changes_it_later(think, last):
+    msgs = [
+        {"role": "user", "content": "a"},
+        {"role": "assistant", "content": "b"},
+        {"role": "user", "content": "c"},
+        {"role": "assistant", "content": "d"},
+    ]
+    d, _ = to_datum(ThinkingTokenizer(), msgs, 100, {"think": think})
+    assert d.model_input.to_ints() == [
+        2,
+        *c("a"),
+        4,
+        3,
+        *c("b"),
+        4,
+        2,
+        *c("c"),
+        4,
+        3,
+        8,
+        9,
+        *c("d"),
+    ]
+    full_weights = [0, 0, 0] + [0, 1, 1] + [0, 0, 0] + last
+    assert d.loss_fn_inputs["weights"].data == [float(w) for w in full_weights[1:]]
+
+
 def test_truncation_drops_from_the_left():
     msgs = [{"role": "user", "content": "x" * 20}, {"role": "assistant", "content": "ok"}]
     d, truncated = to_datum(FakeTokenizer(), msgs, max_seq_len=8)

@@ -3,7 +3,8 @@
     python -m postlab.recipes.close --host URL --key-file KEY --session s_…
 
 Prints ``{"session_id", "deleted": true}``, or ``"deleted": false`` when the host had
-already forgotten it (closing twice is fine). Other failures print ``{"error": …}`` and
+already forgotten it (closing twice is fine). ``--keep-saved`` ends the session but leaves its
+files, for a run whose script may go on from them. Other failures print ``{"error": …}`` and
 exit 1.
 """
 
@@ -26,6 +27,7 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
     ap.add_argument("--host", required=True)
     ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--session", required=True)
+    ap.add_argument("--keep-saved", action="store_true", help="only free the host's memory")
     ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
     args = ap.parse_args(argv)
     if args.parent_pid is not None:
@@ -33,7 +35,8 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
     stdout = stdout or sys.stdout
     service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
     try:
-        service._http.delete(f"/v1/sessions/{args.session}", types.DeleteSessionResponse)
+        keep = "?keep_saved=true" if args.keep_saved else ""
+        service._http.delete(f"/v1/sessions/{args.session}{keep}", types.DeleteSessionResponse)
         result = {"session_id": args.session, "deleted": True}
     except postlab.APIError as e:
         if e.code != "session_not_found":

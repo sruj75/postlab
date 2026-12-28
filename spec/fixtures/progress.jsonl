@@ -2,6 +2,7 @@
 {"event":"started","job_id":"j_20261220_1","steps":50,"examples":120,"host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
 {"event":"session","session_id":"s_3f9a2c"}
 {"event":"step","step":1,"loss":2.37,"tokens":912,"lr":0.0001,"elapsed_s":0.5}
+{"event":"held_out","step":1,"loss":2.33,"tokens":604}
 {"event":"checkpoint","step":10,"path":"postlab://s_3f9a2c/weights/step-10"}
 {"event":"waiting","reason":"on_battery"}
 {"event":"waiting","reason":"disk_full"}

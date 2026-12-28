@@ -1,0 +1,172 @@
+"""A run's folder, the same as a job's: ``job.json``, ``progress.jsonl`` and later ``adapter/``
+(SPEC-gateway: How it's built). No examples and no keys go in it.
+
+A recipe names its run (``training_run_id``). When it's carried on it's the same run, so it goes on
+in the same folder.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from postlab import progress, types
+from postlab.recipes.sl_basic import LogFile, full_disk_is_fine
+
+Say = Callable[..., None]  # one event to the app
+
+
+class Journal:
+    def __init__(self, jobs: Path, say: Say, training_run_id: str | None = None, **about: Any):
+        now = datetime.now().astimezone().replace(microsecond=0)
+        before = _known(jobs, training_run_id) if training_run_id else None
+        self.carried_on = before is not None
+        if before is None:
+            before = {
+                "job_id": f"j_{now:%Y%m%d-%H%M%S}_{secrets.token_hex(2)}",
+                "source": "code",
+                "created_at": now.isoformat(),
+            }
+            if training_run_id:
+                before["training_run_id"] = training_run_id
+        self._about = before | about
+        self.id: str = before["job_id"]
+        self.folder = jobs / self.id
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._say = say
+        self.steps = self._steps()
+        self._log = LogFile(self.folder / "progress.jsonl")
+        self._began = time.monotonic() - (self.steps[-1]["elapsed_s"] if self.steps else 0.0)
+        self.about()
+
+    def _steps(self) -> list[dict[str, Any]]:
+        """What's in the log so far."""
+        if not self.carried_on:
+            return []
+        found = []
+        for line in (self.folder / "progress.jsonl").read_text().splitlines():
+            with contextlib.suppress(ValueError):  # cut short: a full disk
+                if (event := json.loads(line))["event"] == "step":
+                    found.append(event)
+        return found
+
+    def about(self, **more: Any) -> None:
+        """``job.json``: what the events don't say."""
+        self._about |= more
+        self.write("job.json", self._about)
+        self._say(event="run", id=self.id)
+
+    def add(self, event: progress.AnyEvent) -> None:
+        line = event.to_line()
+        self._log.add(line)
+        self._say(event="progress", id=self.id, progress=json.loads(line))
+
+    def write(self, name: str, content: Any) -> None:
+        path = self.folder / name
+        with full_disk_is_fine():
+            path.with_suffix(".tmp").write_text(json.dumps(content, indent=2))
+            os.replace(path.with_suffix(".tmp"), path)
+
+    def elapsed(self) -> float:
+        return round(time.monotonic() - self._began, 2)
+
+    def close(self) -> None:
+        self._log.file.close()
+
+
+def _known(jobs: Path, training_run_id: str) -> dict[str, Any] | None:
+    for file in jobs.glob("*/job.json"):
+        with contextlib.suppress(ValueError, OSError):
+            about = json.loads(file.read_text())
+            if about.get("training_run_id") == training_run_id:
+                # The app's notes on the Mac it had: that it's free, or that nothing is left there.
+                return {k: v for k, v in about.items() if k not in ("freed_at", "finished_at")}
+    return None
+
+
+class Numbers:
+    """What a run's calls mean: which ones were a step, and which ones only a check."""
+
+    def __init__(self, journal: Journal, step: int = 0):
+        self.journal = journal
+        self.step = step
+        losses = [s.get("loss") for s in journal.steps if s["step"] <= step]
+        self.first: float | None = losses[0] if losses else None
+        self.last: float | None = losses[-1] if losses else None
+        self._trained = _Sum()
+        # Checks since the last training. One whose examples are then trained on with other weights
+        # was the first half of a custom loss, not a check.
+        self._checks: dict[int, _Sum] = {}
+
+    def saw(self, data: list[types.Datum], metrics: dict[str, float], forward_only: bool) -> None:
+        one = _Sum()
+        one.add(data, metrics)
+        # Only compared, and only in memory: which examples these are, whatever their weights.
+        which = hash(tuple(t for d in data for t in (-1, *d.loss_fn_inputs["target_tokens"].data)))
+        if forward_only:
+            self._checks[which] = one
+            return
+        if self._checks.pop(which, None) is not None:
+            one.loss = None  # only the script knows it
+        self.checked()
+        self._trained += one
+
+    def stepped(self, lr: float) -> None:
+        self.checked()
+        self.step += 1
+        t, self._trained = self._trained, _Sum()
+        loss = t.mean()
+        if loss is not None:
+            self.first, self.last = self.first if self.first is not None else loss, loss
+        self.journal.add(
+            progress.Step(
+                step=self.step,
+                loss=loss,
+                tokens=t.tokens,
+                examples=t.examples,
+                lr=lr,
+                elapsed_s=self.journal.elapsed(),
+            )
+        )
+
+    def checked(self) -> None:
+        """The checks so far were real ones: their loss is the held-out loss at this step."""
+        checks, self._checks = self._checks, {}
+        total = _Sum()
+        for one in checks.values():
+            total += one
+        if (loss := total.mean()) is not None:
+            self.journal.add(progress.HeldOut(step=self.step, loss=loss, tokens=total.tokens))
+
+
+class _Sum:
+    def __init__(self) -> None:
+        self.loss: float | None = 0.0
+        self.weight, self.tokens, self.examples = 0.0, 0, 0
+
+    def add(self, data: list[types.Datum], metrics: dict[str, float]) -> None:
+        self.loss = metrics["loss:sum"]
+        for d in data:
+            given = d.loss_fn_inputs.get("weights")
+            self.weight += d.model_input.length if given is None else sum(given.data)
+            self.tokens += d.model_input.length
+        self.examples += len(data)
+
+    def __iadd__(self, other: _Sum) -> _Sum:
+        known = self.loss is not None and other.loss is not None
+        self.loss = self.loss + other.loss if known else None
+        self.weight += other.weight
+        self.tokens += other.tokens
+        self.examples += other.examples
+        return self
+
+    def mean(self) -> float | None:
+        """Per trained token, so a big batch doesn't look worse than a small one."""
+        return None if self.loss is None or self.weight <= 0 else self.loss / self.weight

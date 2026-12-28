@@ -7,20 +7,27 @@ Reads one JSON request per stdin line, ``{"id", "messages", "max_tokens"=256,
 "temperature"=0.7}``, and writes one JSON line per request, ``{"id", "base", "finetuned"}``
 or ``{"id", "error": {"code", "message"}}``. Runs until stdin closes. Each answer carries
 its request's ``id``.
+
+A run from code has already left the host when it's tried. Then the first question loads the
+model again, and the host is free once stdin closes.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import signal
 import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import postlab
-from postlab import types
+from postlab import models, types
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
@@ -55,7 +62,8 @@ def _error(request_id: Any, code: str, message: str) -> dict:
     return {"id": request_id, "error": {"code": code, "message": message}}
 
 
-def answer(line: str, tok: Any, base, finetuned) -> dict:
+def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None = None) -> dict:
+    """``load`` puts the model on a host that has none loaded."""
     try:
         raw = json.loads(line)
     except json.JSONDecodeError:
@@ -79,6 +87,12 @@ def answer(line: str, tok: Any, base, finetuned) -> dict:
             for f in futures
         ]
     except postlab.APIError as e:
+        if e.code == "session_not_found" and load is not None:
+            try:
+                load()
+            except postlab.APIError as refused:
+                return _error(req.id, refused.code, refused.message)
+            return answer(line, tok, base, finetuned)
         return _error(req.id, e.code, e.message)
     return {"id": req.id, "base": texts[0], "finetuned": texts[1]}
 
@@ -94,14 +108,28 @@ def main(
         watch_parent(args.parent_pid)
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+    with contextlib.suppress(ValueError):  # Tinker's name, from a run from code
+        args.base_model = models.file_for(args.base_model)
     base = service.create_sampling_client(base_model=args.base_model)
     finetuned = service.create_sampling_client(model_path=args.sampler_path)
     tok = tokenizer or load_tokenizer(args.base_model)
-    for line in stdin:
-        if not line.strip():
-            continue
-        stdout.write(json.dumps(answer(line, tok, base, finetuned)) + "\n")
-        stdout.flush()
+    ours: list[postlab.TrainingClient] = []
+
+    def load() -> None:
+        ours.append(service.create_training_client_from_state(args.sampler_path))
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # how the app closes the pane
+    try:
+        for line in stdin:
+            if not line.strip():
+                continue
+            stdout.write(json.dumps(answer(line, tok, base, finetuned, load)) + "\n")
+            stdout.flush()
+    finally:
+        for session in ours:
+            with contextlib.suppress(postlab.APIError):  # it may have let go by itself
+                session.close()
     return 0
 
 

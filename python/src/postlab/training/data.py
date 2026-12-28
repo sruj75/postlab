@@ -254,7 +254,7 @@ def pairs(dataset: DatasetConfig) -> Iterator[dict[str, list[dict[str, str]]]]:
                 if row.get("prompt") is None:
                     raise ConfigError(f'{where} has no "prompt".')
                 chat = _messages(where, row["prompt"], "user") + chat
-            if chat[-1]["role"] != "assistant" or not chat[-1]["content"]:
+            if chat[-1]["role"] != "assistant":  # one that says nothing can be the worse one
                 raise ConfigError(f'{where}: "{side}" must end with an answer.')
             sides[side] = chat
         yield sides

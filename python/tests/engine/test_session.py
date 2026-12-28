@@ -7,6 +7,7 @@ import torch
 from peft.utils import get_peft_model_state_dict
 
 from postlab import _types as types
+from postlab.engine import session
 from postlab.engine.errors import APIError
 from postlab.engine.session import Session, cross_entropy_sum, make_batch
 
@@ -265,6 +266,20 @@ def test_saving_memory_changes_no_number(batch4, monkeypatch, tied, room):
     for x, y in zip(usual.grads, lean.grads, strict=True):
         torch.testing.assert_close(x, y, atol=2e-5, rtol=1e-4)
     assert not lean.model.training
+
+
+def test_only_whole_pieces_are_scored(batch4, monkeypatch):
+    """PyTorch 2.16 on Metal gives NaN gradients for some pieces of 11 to 15 tokens."""
+    s = Session.create("s", types.CreateSessionRequest(base_model="tiny", rank=4), tiny_factory())
+    sizes, score = [], session.checkpoint
+
+    def then(work, hidden, targets, **kw):
+        sizes.append(len(targets))
+        return score(work, hidden, targets, **kw)
+
+    monkeypatch.setattr(session, "checkpoint", then)
+    s.forward_backward(batch4)
+    assert set(sizes) == {session.SCORED_AT_ONCE}
 
 
 def test_without_room_layers_are_not_kept(batch4):

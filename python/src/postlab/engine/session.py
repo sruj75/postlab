@@ -302,13 +302,17 @@ class Session:
         def score(hidden: Tensor, targets: Tensor) -> Tensor:
             return F.cross_entropy(head(hidden).float(), targets, reduction="none")
 
+        # Whole pieces only: PyTorch 2.16 gives NaN gradients on Metal for some of 11 to 15 tokens
+        # (2026-12-29). What's added counts for nothing.
+        count = batch.targets.numel()
+        more = -count % SCORED_AT_ONCE
         pieces = zip(
-            hidden.flatten(0, 1).split(SCORED_AT_ONCE),
-            batch.targets.flatten().split(SCORED_AT_ONCE),
+            F.pad(hidden.flatten(0, 1), (0, 0, 0, more)).split(SCORED_AT_ONCE),
+            F.pad(batch.targets.flatten(), (0, more)).split(SCORED_AT_ONCE),
             strict=True,
         )
         nll = torch.cat([checkpoint(score, h, t, use_reentrant=False) for h, t in pieces])
-        nll = nll.view_as(batch.targets)
+        nll = nll[:count].view_as(batch.targets)
         return (nll * batch.weights).sum(), -nll.detach()
 
     def _batch(self, data: list[types.Datum]) -> Batch:

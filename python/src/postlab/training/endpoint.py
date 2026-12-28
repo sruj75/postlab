@@ -16,11 +16,11 @@ from typing import Any
 
 import httpx
 
-from postlab import _connect, models
+from postlab import _connect
 from postlab._connect import PostLabError
 from postlab.training import process
 from postlab.training.errors import ConfigError
-from postlab.training.models import ModelConfig
+from postlab.training.models import ModelConfig, known_model
 from postlab.training.run import Checkpoint, postlab_is_there
 
 ENDING_S = 30.0
@@ -68,10 +68,7 @@ class Endpoint:
             print(f"PostLab picks the Mac, so these do nothing: {', '.join(given)}")
         name = model if isinstance(model, str) else model.model_name
         path = checkpoint.path if checkpoint else getattr(model, "model_path", None)
-        try:
-            models.file_for(name)
-        except ValueError as e:
-            raise ConfigError(str(e)) from None
+        known_model(name)
         if path and not path.startswith(("postlab://", "tinker://")):
             raise ConfigError(f"{path!r} isn't a checkpoint of PostLab's.")
         about = {

@@ -31,7 +31,7 @@ END = 4
 class FakeTokenizer:
     """Chat template: [ROLE, *chars, END] per message; generation prompt appends [3]."""
 
-    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True):
+    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True, **_):
         out = []
         for m in messages:
             out += [ROLE[m["role"]], *[10 + ord(c) % 50 for c in m["content"]], END]

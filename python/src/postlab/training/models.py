@@ -12,6 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from postlab import models
+from postlab.training.errors import ConfigError
+
 
 class ModelArchitecture:
     """Sizes that Dojo's engine asks for. Taken, and not needed: ours reads the model's files."""
@@ -131,6 +134,14 @@ class Llama3_2_3B_Instruct(HFModelConfiguration):
 
 class Llama3_1_8B_Instruct(HFModelConfiguration):
     model_name = "meta-llama/Llama-3.1-8B-Instruct"
+
+
+def known_model(name: str) -> None:
+    """Raises if PostLab doesn't have it."""
+    try:
+        models.file_for(name)
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
 
 
 def by_name(name: str) -> ModelConfig:

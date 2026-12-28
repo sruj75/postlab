@@ -1,13 +1,16 @@
 """PostLab's own recipes: your file in, and a loop that you can read and change."""
 
+import inspect
 import json
 import math
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
 import pytest
+import tinker
 import torch
 
 from postlab import ConfigError, TrainConfig, recipes
@@ -315,3 +318,92 @@ def test_preferences_carries_on_to_the_same_weights(here, pairs_file, monkeypatc
     cut = adapter(here, run)
     assert all(np.allclose(whole[k], cut[k], atol=1e-6) for k in whole)
     assert not list(run.folder.glob("once-*"))
+
+
+# Teacher
+
+
+@pytest.fixture
+def questions_file(tmp_path):
+    return lines(tmp_path / "questions.jsonl", *({"prompt": q} for q, _ in DATA.pairs))
+
+
+def taught(**kw):
+    return recipes.Teacher(**{**QUICK, "prompt": "short", "max_tokens": 8, **kw})
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """The questions, and what's answered instead of a tiny model's nonsense."""
+    seen = []
+
+    def sample(_, prompt, count, params):
+        seen.append(prompt.to_ints())
+        why = "length" if len(seen) == 2 else "stop"
+        answer = SimpleNamespace(tokens=[len(seen)] * 3, stop_reason=why)
+        return SimpleNamespace(result=lambda: SimpleNamespace(sequences=[answer]))
+
+    monkeypatch.setattr(tinker.SamplingClient, "sample", sample)
+    return seen
+
+
+def test_the_teacher_is_asked_and_then_its_chat(here, questions_file, asked, tmp_path, capsys):
+    run = go(started(questions_file, taught(num_epoch=2)))
+    assert run.status is STATUS.COMPLETED, run.error
+    assert len(asked) == 5 and "1 of 5 answers were cut off" in capsys.readouterr().out
+    fake = FakeTokenizer()
+    first = [{"role": "system", "content": "short"}, {"role": "user", "content": "one"}]
+    assert asked[0] == fake.apply_chat_template(first, True)
+    # The same weights as Chat with those answers: the teacher's prompt isn't trained on.
+    kept = [(q, fake.decode([n] * 3)) for n, (q, _) in enumerate(DATA.pairs, start=1) if n != 2]
+    by_hand = lines(tmp_path / "a.jsonl", *({"prompt": q, "completion": a} for q, a in kept))
+    a = adapter(here, run)
+    b = adapter(here, go(started(by_hand, recipes.Chat(**QUICK, num_epoch=2))))
+    assert all((a[k] == b[k]).all() for k in a)
+
+
+def test_a_break_asks_nothing_again(here, questions_file, asked, monkeypatch):
+    monkeypatch.setattr(job, "WAITS_S", (0.05,))
+    sample, times = tinker.SamplingClient.sample, []
+
+    def then(self, *a):
+        times.append(1)
+        if len(times) == 4:
+            raise tinker.APIConnectionError(request=httpx.Request("GET", "http://x"))
+        return sample(self, *a)
+
+    monkeypatch.setattr(tinker.SamplingClient, "sample", then)
+    run = started(questions_file, taught(num_rollout=2))
+    (run.folder / "answers-train.jsonl").write_text('"aa"\n"b')  # it was cut off once before
+    run = go(run)
+    assert run.status is STATUS.COMPLETED, run.error
+    assert len(asked) == 4  # the first was there already
+    assert len({tuple(q) for q in asked}) == 4
+
+
+def test_a_teacher_that_really_answers(here, questions_file):
+    run = go(started(questions_file, taught(num_rollout=1, max_tokens=4)))
+    answers = (run.folder / "answers-train.jsonl").read_text().splitlines()
+    assert len(answers) == 5  # a tiny model may never stop by itself: then there's nothing to learn
+    assert run.status is STATUS.COMPLETED or "There are" in run.error
+
+
+def test_what_a_teacher_needs(tmp_path):
+    for wrong, why in [
+        ({}, "needs a teacher"),
+        ({"teacher": "nobody/knows"}, "nobody/knows"),
+        ({"prompt": "x", "max_tokens": 2000}, "1,024"),
+    ]:
+        with pytest.raises(ConfigError, match=why):
+            started(DATA, recipes.Teacher(**wrong))
+    answered = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+    file = data.JsonlFile(lines(tmp_path / "x.jsonl", {"question": "q"}, {"messages": answered}))
+    with pytest.raises(ConfigError, match="Line 2 of x.jsonl must end with a question"):
+        list(data.questions(file))
+
+
+def test_teacher_trains_as_chat_does():
+    """Both files are whole, to be copied. They mustn't drift apart."""
+    for name in ("prepare", "train", "picks", "weighed", "check"):
+        one, other = (inspect.getsource(getattr(r, name)) for r in (recipes.Chat, recipes.Teacher))
+        assert one == other, name

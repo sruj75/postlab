@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from postlab import models
 from postlab.training.data import DatasetConfig, HuggingFaceDataset, OnlineRollout, as_dataset
 from postlab.training.errors import ConfigError
-from postlab.training.models import ModelConfig, by_name
+from postlab.training.models import ModelConfig, by_name, known_model
 from postlab.training.settings import Plan, Recipe, plan
 
 if TYPE_CHECKING:
@@ -62,10 +62,8 @@ class TrainConfig:
         """What will run, and what to say about it. Everything that can be refused now, is."""
         if not isinstance(self.recipe, Recipe):
             raise ConfigError(f"Unknown training recipe: {type(self.recipe).__name__}")
-        try:
-            models.file_for(self.model.model_name)
-        except ValueError as e:
-            raise ConfigError(str(e)) from None
+        known_model(self.model.model_name)
+        self.recipe.validate()
         settled, say = plan(self.recipe, self.model.model_name)
         if self.model.model_path:
             raise ConfigError(

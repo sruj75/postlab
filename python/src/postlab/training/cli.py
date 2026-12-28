@@ -182,7 +182,7 @@ def recipe_code(name: str, model: str, data: str) -> str:
     return code.read_text().replace(first, f"from postlab import TrainConfig\n{first}", 1) + (
         '\n\nif __name__ == "__main__":\n'
         f"    TrainConfig(model={json.dumps(model)}, dataset={json.dumps(data)}, "
-        f"recipe={name}()).train()\n"
+        f"recipe={name}({getattr(recipes, name).needs})).train()\n"
     )
 
 

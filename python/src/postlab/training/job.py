@@ -31,7 +31,7 @@ import tinker
 from postlab import _connect
 from postlab._own_code import ServiceClient
 from postlab.gateway.wire import KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
-from postlab.recipes.sl_basic import to_datum
+from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
 from postlab.training import run as run_module
 from postlab.training.asking import in_words, ours, tokenizer_for
@@ -154,6 +154,7 @@ class Job:
         self.service: tinker.ServiceClient | None = None
         self.wandb: Any = None
         self.tokenizer = tokenizer
+        self.has_mac = False
         self.states = 0
 
     # For the loop
@@ -196,6 +197,60 @@ class Job:
         found = [p.result() for p in parts]
         likely = [out["logprobs"].data for f in found for out in f.loss_fn_outputs]
         return sum(f.metrics["loss:sum"] for f in found), likely
+
+    def ask(
+        self,
+        model: str,
+        chats: list[list[dict[str, str]]],
+        *,
+        name: str,
+        temperature: float,
+        max_tokens: int,
+        template: dict[str, Any] | None = None,
+    ) -> list[str | None]:
+        """An untrained model's answer to each chat, or None if it was cut off. They're kept with
+        the run under ``name``, so each is asked once. Only before training: a run has one Mac."""
+        file = self.run.folder / f"answers-{name}.jsonl"
+
+        def there() -> list[str | None]:
+            return [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
+
+        def work() -> None:
+            self.leave("interrupted")
+            service = self.service = ServiceClient(
+                display_name=f"{self.settings['name'] or self.run.training_run_id}: the answers"
+            )
+            # A Mac is only had by training, for now. This never takes a step.
+            service.create_lora_training_client(model, rank=1).result()
+            sampler = service.create_sampling_client(base_model=model)
+            self.has_mac = True
+            params = tinker.SamplingParams(max_tokens=max_tokens, temperature=temperature)
+            with file.open("a") as f:
+                for number in range(len(there()), len(chats)):
+                    self.say(f"asking {model}: {number + 1:,} of {len(chats):,}", quiet=number % 20)
+                    prompt = tinker.ModelInput.from_ints(
+                        _render(tokenizer, chats[number], True, template)
+                    )
+                    (out,) = sampler.sample(prompt, 1, params).result().sequences
+                    whole = str(out.stop_reason) != "length"
+                    text = tokenizer.decode(out.tokens, skip_special_tokens=True).strip()
+                    f.write(json.dumps(text if whole else None) + "\n")
+                    f.flush()
+
+        if file.exists() and not (text := file.read_text()).endswith("\n"):
+            file.write_text(text[: text.rfind("\n") + 1])  # cut off while it was written
+        if len(there()) < len(chats):
+            same = model == self.model
+            tokenizer = self.tokenizer if same else tokenizer_for(model, None)
+            self.through(work, lambda: len(there()), "answer")
+            self.leave("success")
+        found = there()
+        if cut := found.count(None):
+            print(
+                f"{cut:,} of {len(found):,} answers were cut off at {max_tokens:,} tokens and "
+                "aren't used."
+            )
+        return found
 
     def once(self, name: str, make: Callable[[], Any]) -> Any:
         """Made once, and kept with the run until it's complete: after a break it's there."""
@@ -266,10 +321,11 @@ class Job:
         path = self.run.folder / name
         if not path.exists():
             return []
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
         found, left_out = [], 0
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
+        for number, row in enumerate(self.recipe.rows(self, path.stem, rows), start=1):
             try:
-                example = self.recipe.prepare(self, json.loads(line))
+                example = self.recipe.prepare(self, row)
             except Exception as e:  # the chat format's own code says what it can't take
                 raise CannotGoOn(f"example {number}: {e}") from None
             if example is None:
@@ -331,30 +387,43 @@ class Job:
     # Training
 
     def train(self) -> None:
-        """Until the last step, whatever comes between."""
+        began = self.run.state is not None
+
+        def work() -> None:
+            nonlocal began
+            self.client = self.open()
+            self.has_mac = True
+            if began:
+                print(f"carrying on after step {self.step}")
+            began = True
+            self.go()
+
+        self.through(work, lambda: self.step, "step", began)
+
+    def through(
+        self, work: Callable[[], None], done: Callable[[], int], what: str, began: bool = False
+    ) -> None:
+        """Does ``work`` until it's through, whatever comes between. Each time it goes on where it
+        was, and says with ``has_mac`` that it got one: before that, a reason not to start is the
+        answer."""
         tries, fails, best, since = 0, 0, -1, time.time()
-        trained = self.run.state is not None  # before that, a reason not to start is the answer
         while True:
-            opened = False
+            self.has_mac = False
             try:
-                self.client = self.open()
-                opened = trained = True
-                if best >= 0:
-                    print(f"carrying on after step {self.run.step}")
-                self.go()
-                return
+                return work()
             except tinker.TinkerError as e:
                 why = in_words(e)
             if STOPPED in why:
                 raise Stopped(why)
-            if self.run.step > best:
-                tries, fails, best, since = 0, 0, self.run.step, time.time()
-            tries += opened
-            if not trained or KEPT in why or tries >= NO_FURTHER:
+            if done() > best:
+                tries, fails, best, since = 0, 0, done(), time.time()
+            tries += self.has_mac
+            began = began or self.has_mac
+            if not began or KEPT in why or tries >= NO_FURTHER:
                 raise CannotGoOn(why)
             if time.time() - since > KEPT_FOR_S:
                 raise CannotGoOn(f"{why} {KEPT}")
-            self.say(f"waiting to carry on after step {self.run.step}", why)
+            self.say(f"waiting to carry on after {what} {done()}", why)
             time.sleep(WAITS_S[min(fails, len(WAITS_S) - 1)])
             fails += 1
 
@@ -382,10 +451,11 @@ class Job:
 
     # Telling
 
-    def say(self, what: str, why: str = "") -> None:
+    def say(self, what: str, why: str = "", quiet: bool = False) -> None:
         self.run.framework_status = what
         self.run.write()
-        print(f"{what}: {why}" if why else what)
+        if not quiet:
+            print(f"{what}: {why}" if why else what)
 
     def start_wandb(self) -> None:
         about = self.settings["wandb"]

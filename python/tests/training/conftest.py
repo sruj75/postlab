@@ -1,5 +1,6 @@
 """Recipes, trained for real: a tiny model behind the gateway, and chats in a made-up format."""
 
+import json
 import os
 
 import pytest
@@ -87,6 +88,8 @@ def adapter(here, run):
     from safetensors.numpy import load_file
 
     (folder,) = (
-        f.parent for f in here.jobs.glob("*/job.json") if run.training_run_id in f.read_text()
+        f.parent
+        for f in here.jobs.glob("*/job.json")
+        if json.loads(f.read_text()).get("training_run_id") == run.training_run_id
     )
     return load_file(folder / "adapter/adapter_model.safetensors")

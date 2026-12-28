@@ -262,6 +262,18 @@ def pairs(dataset: DatasetConfig) -> Iterator[dict[str, list[dict[str, str]]]]:
         yield sides
 
 
+def questions(dataset: DatasetConfig) -> Iterator[list[dict[str, str]]]:
+    """Each row as a chat that ends with what the user asks."""
+    for where, row in _named(dataset):
+        given = next((row[k] for k in ("messages", "prompt", "question") if row.get(k)), None)
+        if given is None:
+            raise ConfigError(f'{where} has no "prompt".')
+        chat = _messages(where, given, "user")
+        if chat[-1]["role"] != "user":
+            raise ConfigError(f"{where} must end with a question: the teacher answers it.")
+        yield chat
+
+
 def chats(dataset: DatasetConfig) -> Iterator[list[dict[str, Any]]]:
     """Each row as a chat that ends with the answer to learn."""
     if isinstance(dataset, JsonlFile):

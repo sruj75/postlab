@@ -11,11 +11,13 @@ The app's helpers are in this folder as well. They drive a host directly (SPEC-r
 from importlib import import_module as _import_module
 from typing import Any as _Any
 
-RECIPES = {"Chat": "chat", "Preferences": "preferences"}
+RECIPES = {"Chat": "chat", "Preferences": "preferences", "Teacher": "teacher"}
 _WHERE = {
     **{name: f"postlab.training.recipes.{module}" for name, module in RECIPES.items()},
     **dict.fromkeys(["Recipe", "settings"], "postlab.training.settings"),
-    **dict.fromkeys(["chats", "pairs"], "postlab.training.data"),
+    **dict.fromkeys(["chats", "pairs", "questions"], "postlab.training.data"),
+    "ConfigError": "postlab.training.errors",
+    "known_model": "postlab.training.models",
     **dict.fromkeys(["Example", "Job", "datum", "one_chat", "shuffled"], "postlab.training.job"),
 }
 __all__ = sorted(_WHERE)

@@ -148,7 +148,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] Trains on pairs; the loss matches the published formula worked out on its own; the share of held-back pairs ranked right is shown
 - Files: `training/recipes/preferences.py`, tests. Needs: K4. Size: M
 ### K6: Teacher
-- [ ] The teacher answers each question once, with a long prompt or as another model; then it trains as Chat does; a break doesn't ask again
+- [x] The teacher answers each question once, with a long prompt or as another model; then it trains as Chat does; a break doesn't ask again
 - Files: `training/recipes/teacher.py`, tests. Needs: K4. Size: M
 ### K7: Proven
 - [ ] `scripts/prove-recipe.py` does the three runs of the spec's rule and writes the result to `docs/recipes.md`

@@ -188,8 +188,16 @@ class Recipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
 
     # A recipe with a loop of its own has these (postlab/training/recipes/).
     brings: ClassVar[str] = ""
+    needs: ClassVar[str] = ""  # what it can't start without
     takes: ClassVar[Callable] = staticmethod(data.chats)
     usual: ClassVar[dict[str, dict[str, Any]]] = {}  # what stands for None, by model
+
+    def validate(self) -> None:
+        """Raises ``ConfigError`` for what can't work, before anything starts."""
+
+    def rows(self, job: Any, name: str, rows: list[Any]) -> list[Any]:
+        """Your data, before each example is prepared. ``name``: train or eval."""
+        return rows
 
     @classmethod
     def get_base_recipe(cls, model_config: ModelConfig) -> Recipe:
@@ -432,10 +440,10 @@ def written_down(recipe: Recipe) -> dict[str, Any]:
         raise ConfigError(f"{cls.__name__} has to be at the top of its file, not inside anything.")
     base = {f.name for f in dataclasses.fields(Recipe)}
     not_its = {f.name for f in dataclasses.fields(_PostLabDecides)} | {"metrics", "extra_config"}
-    usual, own = cls(), {}
-    for name in (f.name for f in dataclasses.fields(cls)):
-        value = getattr(recipe, name)
-        if name in not_its or value == getattr(usual, name):
+    own = {}
+    for f in dataclasses.fields(cls):
+        name, value = f.name, getattr(recipe, f.name)
+        if name in not_its or value == f.default:
             continue
         try:
             own[name] = json.loads(json.dumps(value))

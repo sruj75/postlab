@@ -17,7 +17,9 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel
 
-from postlab import progress, types, weights
+from postlab import _types as types
+from postlab import _weights as weights
+from postlab import progress
 from postlab._client import (
     _FINAL_5XX,
     _TIMEOUT,

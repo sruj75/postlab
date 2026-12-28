@@ -12,12 +12,13 @@ import httpx
 import numpy as np
 import pytest
 
-from postlab.dojo import CheckpointType, DojoError, HuggingFaceDataset, TrainingRun, cli, train_sft
-from postlab.dojo import run as run_module
-from postlab.dojo.recipes import SlimeRecipe, plan
-from postlab.dojo.train_sft import Order, due, rate
+from postlab import CheckpointType, HuggingFaceDataset, PostLabError, TrainingRun
 from postlab.gateway.runs import Runs
 from postlab.gateway.wire import KEPT, Refused
+from postlab.training import cli, job
+from postlab.training import run as run_module
+from postlab.training.job import Order, due, rate
+from postlab.training.settings import Recipe, plan
 
 from ..conftest import KEY
 from .conftest import DATA, HELD_OUT, Chats, adapter, config, go, trained
@@ -44,7 +45,7 @@ def test_it_trains_says_how_it_went_and_saves(here):
     assert [c.name for c in run.checkpoints()] == ["iter_0000002", "iter_0000004", "iter_0000006"]
     latest = run.latest_checkpoint()
     assert latest.checkpoint_type is CheckpointType.lora
-    assert run.model.model_path == latest.path and latest.path.startswith("tinker://")
+    assert run.model.model_path == latest.path and latest.path.startswith("postlab://")
     assert run.checkpoint_dir == latest.path.removesuffix("/iter_0000006")
 
     (started,) = here.progress("started")
@@ -83,7 +84,7 @@ def test_too_long_examples_are_left_out_and_said(here, capsys):
 
 
 def settled(**settings):
-    return plan(SlimeRecipe(loss_type="sft_loss", **settings))[0]
+    return plan(Recipe(loss_type="sft_loss", **settings))[0]
 
 
 def test_each_pass_has_every_example_once_and_another_order():
@@ -134,13 +135,13 @@ def test_a_new_run_from_a_checkpoint_has_a_fresh_optimizer_and_count(here):
 
 @pytest.fixture
 def quick(monkeypatch):
-    monkeypatch.setattr(train_sft, "WAITS_S", (0.05,))
-    monkeypatch.setattr(train_sft, "STATE_EVERY_S", 0.0)  # a state after every step
+    monkeypatch.setattr(job, "WAITS_S", (0.05,))
+    monkeypatch.setattr(job, "STATE_EVERY_S", 0.0)  # a state after every step
 
 
 def cut_at(monkeypatch, step, how):
     """``how`` happens once, after this step."""
-    tell, times = train_sft.Training.tell, []
+    tell, times = job.Training.tell, []
 
     def then(self, numbers):
         tell(self, numbers)
@@ -148,7 +149,7 @@ def cut_at(monkeypatch, step, how):
             times.append(1)
             how(self)
 
-    monkeypatch.setattr(train_sft.Training, "tell", then)
+    monkeypatch.setattr(job.Training, "tell", then)
 
 
 def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick, monkeypatch):
@@ -279,13 +280,13 @@ def test_no_keys_on_the_disk(process):
 
 def test_without_postlab_nothing_starts(here, monkeypatch):
     monkeypatch.setenv("TINKER_API_KEY", "tml-wrong-key-0123456789")
-    with pytest.raises(DojoError, match="Wrong key"):
+    with pytest.raises(PostLabError, match="Wrong key"):
         config().launch()
     monkeypatch.setenv("TINKER_BASE_URL", "http://127.0.0.1:9")
-    with pytest.raises(DojoError, match="Is it open"):
+    with pytest.raises(PostLabError, match="Is it open"):
         config().launch()
     monkeypatch.delenv("TINKER_API_KEY")
-    with pytest.raises(DojoError, match="start page"):
+    with pytest.raises(PostLabError, match="TINKER_API_KEY isn't"):
         config().launch()
 
 
@@ -293,7 +294,7 @@ def test_an_unknown_id_and_raw_data():
     with pytest.raises(KeyError, match="no training run"):
         TrainingRun.from_id("nobody-1")
     raw = HuggingFaceDataset("a/b", input_column="text", input_format="raw")
-    with pytest.raises(DojoError, match="raw"):
+    with pytest.raises(PostLabError, match="raw"):
         config(dataset=raw).launch()
 
 

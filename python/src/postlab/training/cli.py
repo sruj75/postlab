@@ -1,9 +1,10 @@
-"""``postlab run …`` and so on, after ``modal-dojo``'s commands (modal-dojo 0.1.3)."""
+"""The ``postlab`` command."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,8 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from postlab.dojo.errors import DojoError
-from postlab.dojo.run import TrainingRun, TrainingRunStatus, postlab_is_there, runs_dir, start
+from postlab import _connect
+from postlab._connect import PostLabError
+from postlab.training.run import TrainingRun, TrainingRunStatus, postlab_is_there, runs_dir, start
 
 SKILL = Path(__file__).parent / "skill/SKILL.md"
 APP = "com.srujan.postlab"
@@ -118,9 +120,9 @@ def run_logs(args: argparse.Namespace) -> None:
 def run_resume(args: argparse.Namespace) -> None:
     run = TrainingRun.from_id(args.run_id)
     if run.status is TrainingRunStatus.RUNNING:
-        raise DojoError(f"{args.run_id} is still running.")
+        raise PostLabError(f"{args.run_id} is still running.")
     if run.status is TrainingRunStatus.COMPLETED:
-        raise DojoError(
+        raise PostLabError(
             f"{args.run_id} is complete. For a new run from it, use resume_from_checkpoint."
         )
     postlab_is_there()
@@ -153,19 +155,28 @@ def skills_install(args: argparse.Namespace) -> None:
         (p for p in (Path.cwd(), *Path.cwd().parents) if (p / ".git").exists()), None
     )
     if root is None:
-        raise DojoError("This isn't in a Git repository. Say where with --project-dir.")
+        raise PostLabError("This isn't in a Git repository. Say where with --project-dir.")
     for kind in (".agents", ".claude"):  # Claude Code reads its own, other agents the first
         path = root / kind / "skills/postlab/SKILL.md"
         if path.exists() and path.read_text() != SKILL.read_text() and not args.force:
-            raise DojoError(f"{path} is another version. --force replaces it.")
+            raise PostLabError(f"{path} is another version. --force replaces it.")
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SKILL, path)
         print(f"Installed {path}")
 
 
+def start_script(args: argparse.Namespace) -> None:
+    """The script takes this process over, so Ctrl-C and its exit code are its own."""
+    if not args.script.is_file():
+        raise PostLabError(f"There's no file {args.script}.")
+    env = {**os.environ, **_connect.environment()}
+    postlab_is_there()
+    os.execve(sys.executable, [sys.executable, str(args.script), *args.arguments], env)
+
+
 def open_app(_: argparse.Namespace) -> None:
     if subprocess.run(["/usr/bin/open", "-b", APP]).returncode:
-        raise DojoError("PostLab isn't installed on this Mac.")
+        raise PostLabError("PostLab isn't installed on this Mac.")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -199,6 +210,10 @@ def parser() -> argparse.ArgumentParser:
     with_id(add(run, "resume", run_resume, "Carry on with a run that was cut off."))
     with_id(add(run, "stop", run_stop, "Stop a run. What it saved stays for a day."))
 
+    p = add(top, "start", start_script, "Run your own training script, connected to PostLab.")
+    p.add_argument("script", type=Path)
+    p.add_argument("arguments", nargs=argparse.REMAINDER, help="for the script")
+
     p = add(top, "cleanup", cleanup, "Delete old runs that failed or were cancelled.")
     p.add_argument("--older-than-days", type=int, default=7)
     p.add_argument("--dry-run", action="store_true", help="only say which")
@@ -219,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         args.do(args)
-    except (DojoError, KeyError) as e:
+    except (PostLabError, KeyError) as e:
         print(e.args[0], file=sys.stderr)
         return 1
     except KeyboardInterrupt:

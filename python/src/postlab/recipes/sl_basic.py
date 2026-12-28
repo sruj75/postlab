@@ -29,8 +29,9 @@ from typing import Any
 
 import httpx
 
-import postlab
-from postlab import progress, types, weights
+from postlab import _client, progress
+from postlab import _types as types
+from postlab import _weights as weights
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
@@ -379,7 +380,7 @@ def main(
                 return job.run()
             except (Cancelled, KeyboardInterrupt):
                 return job.cancelled()
-    except postlab.APIError as e:
+    except _client.APIError as e:
         return fail(e.code, e.message, out)
     except httpx.HTTPError as e:
         return fail("unavailable", f"cannot reach host {args.host}: {e}", out)
@@ -391,7 +392,7 @@ class _Job:
     def __init__(self, args, tok, data, folder, job_id, prompts, out, say):
         self.args, self.tok, self.data, self.folder = args, tok, data, folder
         self.prompts, self.out, self.say = prompts, out, say
-        self.service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+        self.service = _client.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
         self.state = State(job_id=job_id)
         self.stale_sessions: list[str] = []
         self.session_id: str | None = None  # the open host session, closed on cancel
@@ -401,7 +402,7 @@ class _Job:
 
     # --- sessions ---
 
-    def _open(self) -> postlab.TrainingClient:
+    def _open(self) -> _client.TrainingClient:
         a = self.args
         with self.cancel.held():
             if self.state.checkpoint is None:
@@ -416,7 +417,7 @@ class _Job:
             self.out(progress.Session(session_id=tc.session_id).to_line())
         return tc
 
-    def _reopen(self, lost: postlab.TrainingClient) -> postlab.TrainingClient:
+    def _reopen(self, lost: _client.TrainingClient) -> _client.TrainingClient:
         """The host forgot the session: continue from the last checkpoint in a new one."""
         if lost.session_id not in self.stale_sessions:
             self.stale_sessions.append(lost.session_id)
@@ -425,7 +426,7 @@ class _Job:
         self.say(f"back on the host; resumed from step {self.state.checkpoint_step}")
         return tc
 
-    def _carry_on(self, tc: postlab.TrainingClient, e: postlab.APIError) -> postlab.TrainingClient:
+    def _carry_on(self, tc: _client.TrainingClient, e: _client.APIError) -> _client.TrainingClient:
         """A new session at the last checkpoint, if that's what ``e`` calls for."""
         if e.code in _PAUSED:
             return self._wait(tc, e)
@@ -434,12 +435,12 @@ class _Job:
         self.resumes += 1
         try:
             return self._reopen(tc)
-        except postlab.APIError as refused:
+        except _client.APIError as refused:
             if refused.code not in _PAUSED:
                 raise
             return self._wait(tc, refused)
 
-    def _wait(self, tc: postlab.TrainingClient, why: postlab.APIError) -> postlab.TrainingClient:
+    def _wait(self, tc: _client.TrainingClient, why: _client.APIError) -> _client.TrainingClient:
         """The host was unplugged: carry on when it takes jobs again. It may well be carried
         around until then, so not reaching it, or finding it busy, is no reason to give up."""
         self.out(progress.Waiting(reason=why.code).to_line())
@@ -455,7 +456,7 @@ class _Job:
                 )
                 if ready:
                     return self._reopen(tc)
-            except postlab.APIError as e:
+            except _client.APIError as e:
                 if e.code not in _PAUSED | {"busy", "unavailable"}:
                     raise
                 # Ready, yet it says no: a host on 0.4.0 never takes a paused job back.
@@ -469,7 +470,7 @@ class _Job:
         for sid in self.stale_sessions:
             try:
                 self.service._http.delete(f"/v1/sessions/{sid}", types.DeleteSessionResponse)
-            except postlab.APIError as e:
+            except _client.APIError as e:
                 if e.code != "session_not_found":
                     raise
         self.stale_sessions.clear()
@@ -478,7 +479,7 @@ class _Job:
         """Stopped on our side: free the host now rather than after its 30-minute idle
         unload, then say so. Best effort; the host's own cleanup covers a failure."""
         for sid in [*self.stale_sessions, *([self.session_id] if self.session_id else [])]:
-            with contextlib.suppress(postlab.APIError, httpx.HTTPError):
+            with contextlib.suppress(_client.APIError, httpx.HTTPError):
                 self.service._http.delete(f"/v1/sessions/{sid}", types.DeleteSessionResponse)
         self.out(progress.Cancelled(step=self.last_step).to_line())
         self.say(f"cancelled at step {self.last_step}; the host session was closed")
@@ -491,7 +492,7 @@ class _Job:
         if a.resume:
             saved = State.load(self.folder)
             if saved is None or saved.checkpoint is None:
-                raise postlab.APIError(0, "nothing_to_resume", f"no checkpoint in {self.folder}")
+                raise _client.APIError(0, "nothing_to_resume", f"no checkpoint in {self.folder}")
             self.state = saved
             self.stale_sessions.append(saved.checkpoint.split("/")[2])  # postlab://<sid>/…
         info = self.service.get_server_capabilities()
@@ -516,7 +517,7 @@ class _Job:
                     self._checkpoint(tc, step + 1, loss, batch, began)
                 else:
                     self._report(step + 1, loss, batch, began)
-            except postlab.APIError as e:
+            except _client.APIError as e:
                 tc = self._carry_on(tc, e)
                 step = self.state.checkpoint_step
                 batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
@@ -533,7 +534,7 @@ class _Job:
                     self._compare(sampler, prompts[0])
                     prompts.pop(0)
                 break
-            except postlab.APIError as e:
+            except _client.APIError as e:
                 tc = self._carry_on(tc, e)  # the last checkpoint is the final step
 
         first, final = self.state.first_loss or 0.0, self.state.last_loss or 0.0
@@ -551,7 +552,7 @@ class _Job:
         self.say(f"done: loss {first:.4f} -> {final:.4f}")
         return 0
 
-    def _download(self, sampler: postlab.SamplingClient) -> Path:
+    def _download(self, sampler: _client.SamplingClient) -> Path:
         folder = self.folder / "adapter"
         size, began, last = 0, time.monotonic(), time.monotonic()
 
@@ -579,9 +580,9 @@ class _Job:
                 self.out(progress.Waiting(reason="disk_full").to_line())
                 self.say("waiting for room on this Mac's disk")
             time.sleep(WAIT_POLL_S)
-        raise postlab.APIError(0, "disk_full", "this Mac's disk stayed full")
+        raise _client.APIError(0, "disk_full", "this Mac's disk stayed full")
 
-    def _train(self, tc: postlab.TrainingClient, batch: list[types.Datum]) -> float:
+    def _train(self, tc: _client.TrainingClient, batch: list[types.Datum]) -> float:
         fwd = tc.forward_backward(batch, "cross_entropy")
         opt = tc.optim_step(types.AdamParams(learning_rate=self.args.lr))
         total_w = sum(sum(d.loss_fn_inputs["weights"].data) for d in batch)
@@ -611,7 +612,7 @@ class _Job:
         self.out(progress.Checkpoint(step=step, path=path).to_line())
         self._forget_stale_sessions()
 
-    def _compare(self, sampler: postlab.SamplingClient, prompt: str) -> None:
+    def _compare(self, sampler: _client.SamplingClient, prompt: str) -> None:
         base = self.service.create_sampling_client(base_model=self.args.base_model)
         params = types.SamplingParams(max_tokens=COMPARE_MAX_TOKENS, temperature=0.0)
         ids = _render(self.tok, [{"role": "user", "content": prompt}], True)

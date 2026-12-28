@@ -1,4 +1,4 @@
-"""Datasets, with Modal Dojo's interface and exactly its rows. From modal-dojo 0.1.3 (see NOTICE).
+"""Datasets. From modal-dojo 0.1.3 (see NOTICE), with exactly its rows.
 
 Rows are made on your own Mac. Friends' Macs only ever get tokens.
 """
@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from typing import Any, Literal
 
-from postlab.dojo.errors import DojoConfigError
+from postlab.training.errors import ConfigError
 
 DatasetRow = dict[str, Any]
 
@@ -57,10 +57,10 @@ class DatasetConfig(ABC):
         with open(path) as f:
             first = f.readline().strip()
         if not first:
-            raise DojoConfigError(f"{path!r} is empty")
+            raise ConfigError(f"{path!r} is empty")
         there = set(json.loads(first))
         if missing := {k for k in (self.input_key(), self.label_key()) if k} - there:
-            raise DojoConfigError(
+            raise ConfigError(
                 f"{type(self).__name__} is missing the column(s) {sorted(missing)}. It has "
                 f"{sorted(there)}. Rename them, or change input_key() and label_key()."
             )
@@ -87,7 +87,7 @@ class HuggingFaceDataset(DatasetConfig):
         always_download: bool = False,
     ):
         if input_format not in ("text", "messages", "raw"):
-            raise DojoConfigError(
+            raise ConfigError(
                 f"input_format must be one of text/messages/raw, got {input_format!r}"
             )
         self.hf_repo = hf_repo
@@ -144,9 +144,7 @@ class OnlineRollout(DatasetConfig):
 
     def __init__(self, n_rows: int) -> None:
         if n_rows < 1:
-            raise DojoConfigError(
-                f"OnlineRollout n_rows must be a positive integer; got {n_rows!r}"
-            )
+            raise ConfigError(f"OnlineRollout n_rows must be a positive integer; got {n_rows!r}")
         self.n_rows = n_rows
 
     def cache_key(self) -> str | None:
@@ -169,19 +167,17 @@ class OnlineRollout(DatasetConfig):
 def chats(dataset: DatasetConfig) -> Iterator[list[dict[str, Any]]]:
     """For fine-tuning: each row as a chat that ends with the answer to learn."""
     if isinstance(dataset, HuggingFaceDataset) and dataset.input_format == "raw":
-        raise DojoConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
+        raise ConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
     input_key, label_key = dataset.input_key(), dataset.label_key()
     for row in dataset.rows():
         messages = row.get(input_key)
         if messages is None:
-            raise DojoConfigError(f"SFT row is missing a prompt in column {input_key!r}")
+            raise ConfigError(f"SFT row is missing a prompt in column {input_key!r}")
         if not isinstance(messages, list):
             messages = [{"role": "user", "content": str(messages)}]
         if not messages or messages[-1].get("role") != "assistant":
             label = row.get(label_key) if label_key else None
             if label in (None, ""):
-                raise DojoConfigError(
-                    "SFT row has no label and does not end with an assistant turn"
-                )
+                raise ConfigError("SFT row has no label and does not end with an assistant turn")
             messages = [*messages, {"role": "assistant", "content": str(label)}]
         yield messages

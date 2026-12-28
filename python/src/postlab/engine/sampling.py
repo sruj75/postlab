@@ -15,7 +15,7 @@ from typing import Any
 import torch
 from torch import Tensor, nn
 
-from postlab import types
+from postlab import _types as types
 from postlab.engine.errors import APIError
 from postlab.engine.session import MAX_SEQ_LEN, Session
 

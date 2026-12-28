@@ -24,7 +24,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from postlab import __version__, types
+from postlab import __version__
+from postlab import _types as types
 from postlab.engine import device, sampling
 from postlab.engine import guards as host
 from postlab.engine.checkpoints import Store

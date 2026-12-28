@@ -6,7 +6,7 @@ import httpx
 import pytest
 import tinker
 
-from postlab import types
+from postlab import _types as types
 from postlab.gateway.place import Place
 
 from ..conftest import KEY, serve_engine

@@ -4,7 +4,9 @@ import dataclasses
 
 import pytest
 
-from postlab.dojo import DojoConfigError, Qwen3_0_6B, Qwen3_0_6B_Recipe, SlimeRecipe, recipes
+from postlab import ConfigError, Qwen3_0_6B, Qwen3_0_6B_Recipe
+from postlab.training import settings as recipes
+from postlab.training.settings import Recipe
 
 from .conftest import config
 
@@ -12,10 +14,10 @@ SFT = {"loss_type": "sft_loss"}
 
 
 def plan(**settings):
-    return recipes.plan(SlimeRecipe(**SFT, **settings))
+    return recipes.plan(Recipe(**SFT, **settings))
 
 
-def test_what_dojo_gives_by_itself():
+def test_the_usual_settings():
     got, say = plan()
     assert (got.batch, got.steps, got.epochs, got.lr, got.betas) == (4, 1, None, 1e-4, (0.9, 0.98))
     assert (got.weight_decay, got.clip, got.shuffle, got.save) == (0.1, 1.0, True, True)
@@ -26,7 +28,7 @@ def test_each_setting_is_in_one_group():
     groups = [recipes._Training, recipes._OnlyRL, recipes._PostLabDecides, recipes._Refused]
     names = [f.name for g in groups for f in dataclasses.fields(g)]
     assert len(names) == len(set(names))
-    assert set(names) == {f.name for f in dataclasses.fields(SlimeRecipe)} - {"lora_rank"}
+    assert set(names) == {f.name for f in dataclasses.fields(Recipe)} - {"lora_rank"}
 
 
 @pytest.mark.parametrize(
@@ -66,18 +68,18 @@ def test_a_setting_that_does_nothing_is_said(settings, said):
     ],
 )
 def test_what_would_change_the_result_is_refused_by_name(settings, why):
-    with pytest.raises(DojoConfigError, match=why):
+    with pytest.raises(ConfigError, match=why):
         plan(**settings)
 
 
 def test_a_setting_that_nobody_knows_is_refused():
     with pytest.raises(ValueError, match="lerning_rate"):
-        SlimeRecipe(lerning_rate=1)
+        Recipe(lerning_rate=1)
 
 
 def test_rl_is_for_later():
-    with pytest.raises(DojoConfigError, match='Set loss_type="sft_loss"'):
-        recipes.plan(SlimeRecipe())
+    with pytest.raises(ConfigError, match='Set loss_type="sft_loss"'):
+        recipes.plan(Recipe())
 
 
 def test_extra_config_comes_before_the_fields():
@@ -87,11 +89,11 @@ def test_extra_config_comes_before_the_fields():
 
 
 def test_the_recipe_for_a_model():
-    assert type(SlimeRecipe.get_base_recipe(Qwen3_0_6B())) is Qwen3_0_6B_Recipe
+    assert type(Recipe.get_base_recipe(Qwen3_0_6B())) is Qwen3_0_6B_Recipe
 
 
 def test_a_model_that_does_not_fit_is_refused_with_the_reason():
     c = config()
     c.model = Qwen3_0_6B(model_name="openai/gpt-oss-20b")
-    with pytest.raises(DojoConfigError, match="mixture of experts"):
+    with pytest.raises(ConfigError, match="mixture of experts"):
         c.plan()

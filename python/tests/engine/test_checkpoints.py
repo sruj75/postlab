@@ -11,7 +11,7 @@ import torch
 from fastapi.testclient import TestClient
 from peft import PeftModel
 
-from postlab import types
+from postlab import _types as types
 from postlab.engine import checkpoints
 from postlab.engine.app import create_app
 from postlab.engine.errors import APIError

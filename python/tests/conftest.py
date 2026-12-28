@@ -9,7 +9,7 @@ import time
 import pytest
 import uvicorn
 
-import postlab
+from postlab import _client
 from postlab.engine.app import create_app
 
 from .engine.conftest import tiny_factory
@@ -103,4 +103,4 @@ def engine_url(tmp_path):
 
 @pytest.fixture
 def service(engine_url):
-    return postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    return _client.ServiceClient(base_url=engine_url, api_key=KEY)

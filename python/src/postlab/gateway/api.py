@@ -19,7 +19,8 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from postlab import models, progress, types
+from postlab import _types as types
+from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway import wire
 from postlab.gateway.runs import MAX_NEW_TOKENS, Runs, Saved, in_short
@@ -53,7 +54,7 @@ class OnlyThisMac:
         if headers.get(b"host") not in here or b"origin" in headers or b"sec-fetch-site" in headers:
             return _refusal("Only programs on this Mac may call PostLab.", 403)
         if not hmac.compare_digest(headers.get(b"x-api-key", b""), self.key().encode()):
-            return _refusal("Wrong key. Copy TINKER_API_KEY again from PostLab's start page.", 401)
+            return _refusal("Wrong key. Start the script with: postlab start", 401)
         return None
 
 

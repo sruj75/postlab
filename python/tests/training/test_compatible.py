@@ -1,4 +1,5 @@
-"""Our interface against modal-dojo 0.1.3's (spec/fixtures, made by scripts/read-dojo.py): the same,
+"""What runs a modal-dojo 0.1.3 script with only its import changed: our interface against
+its (spec/fixtures, made by scripts/read-dojo.py): the same,
 or listed here with the reason."""
 
 import dataclasses
@@ -8,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from postlab import dojo
+import postlab
+from postlab.training import compatible
 
 THEIRS = json.loads((Path(__file__).parents[3] / "spec/fixtures/dojo-0.1.3.json").read_text())
 CLASSES = THEIRS["classes"]
@@ -53,27 +55,16 @@ OTHER_DEFAULTS = {
 }
 
 
+OURS = {*postlab._WHERE, *compatible._WHERE}
+
+
 def test_every_name_is_here_or_has_a_reason():
     for name in THEIRS["names"]:
-        if name in dojo.__all__:
-            assert getattr(dojo, name) is not None
+        if name in OURS:
+            assert getattr(postlab, name) is not None
         else:
             with pytest.raises(ImportError, match=name):
-                getattr(dojo, name)
-
-
-def test_what_is_ours_alone_is_known():
-    added = set(dojo.__all__) - set(THEIRS["names"])
-    assert added == {
-        f"{model}{kind}"
-        for model in (
-            "Llama3_1_8B_Instruct",
-            "Llama3_2_1B_Instruct",
-            "Llama3_2_3B_Instruct",
-            "Qwen3_4B_Instruct_2507",
-        )
-        for kind in ("", "_Recipe")
-    }
+                getattr(postlab, name)
 
 
 def value(field):
@@ -92,9 +83,9 @@ def written(theirs):
         return theirs
 
 
-@pytest.mark.parametrize("name", [c for c in CLASSES if c in dojo.__all__])
+@pytest.mark.parametrize("name", [c for c in CLASSES if c in OURS])
 def test_fields_and_methods(name):
-    ours, theirs = getattr(dojo, name), CLASSES[name]
+    ours, theirs = getattr(postlab, name), CLASSES[name]
     skip = NOT_OURS.get(name, {})
     fields = {f.name: f for f in dataclasses.fields(ours)} if dataclasses.is_dataclass(ours) else {}
     for field, default in theirs["fields"].items():
@@ -122,5 +113,5 @@ def test_fields_and_methods(name):
 
 
 def test_a_recipe_has_nothing_that_dojo_has_not():
-    ours = {f.name for f in dataclasses.fields(dojo.SlimeRecipe)}
+    ours = {f.name for f in dataclasses.fields(postlab.SlimeRecipe)}
     assert ours - set(CLASSES["SlimeRecipe"]["fields"]) == {"lora_rank"}

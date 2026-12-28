@@ -8,7 +8,7 @@ import pytest
 import tinker
 import torch
 
-from postlab import types
+from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
 from postlab.gateway.journal import Journal, Numbers
 from postlab.gateway.place import Place

@@ -21,8 +21,8 @@ import torch
 from peft import PeftModel
 from transformers import AutoConfig, AutoModelForCausalLM
 
-import postlab
-from postlab import models, types
+from postlab import _types as types
+from postlab import models
 from postlab._client import load_tokenizer
 from postlab.engine import device, sampling
 from postlab.engine.checkpoints import Store
@@ -31,7 +31,7 @@ from postlab.recipes.sl_basic import load_examples, to_datum
 
 GB = 2**30
 STEPS, BATCH, HELD_OUT = 50, 4, 16
-SAMPLE = Path(postlab.__file__).parent / "recipes/data/pirate_toy.jsonl"
+SAMPLE = Path(models.__file__).parent / "recipes/data/pirate_toy.jsonl"
 QUESTION = [{"role": "user", "content": "What is the capital of Italy?"}]
 
 

@@ -1394,11 +1394,6 @@ dev = [
     { name = "ruff" },
     { name = "tinker" },
 ]
-dojo = [
-    { name = "datasets" },
-    { name = "jinja2" },
-    { name = "tinker" },
-]
 engine = [
     { name = "accelerate" },
     { name = "bitsandbytes" },
@@ -1410,16 +1405,21 @@ engine = [
     { name = "transformers" },
     { name = "uvicorn" },
 ]
+training = [
+    { name = "datasets" },
+    { name = "jinja2" },
+    { name = "tinker" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "accelerate", marker = "extra == 'engine'", specifier = ">=1.16,<2" },
     { name = "bitsandbytes", marker = "extra == 'engine'", specifier = "==0.51.0" },
-    { name = "datasets", marker = "extra == 'dojo'", specifier = ">=3,<6" },
+    { name = "datasets", marker = "extra == 'training'", specifier = ">=3,<6" },
     { name = "fastapi", marker = "extra == 'engine'", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "iroh", specifier = "==2.0.0" },
-    { name = "jinja2", marker = "extra == 'dojo'", specifier = ">=3.1" },
+    { name = "jinja2", marker = "extra == 'training'", specifier = ">=3.1" },
     { name = "kernels", marker = "extra == 'engine'", specifier = "==0.19.3" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "peft", marker = "extra == 'engine'", specifier = "==0.22.0" },
@@ -1429,13 +1429,13 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "safetensors", marker = "extra == 'engine'", specifier = ">=0.8" },
     { name = "tinker", marker = "extra == 'dev'", specifier = "==0.43.0" },
-    { name = "tinker", marker = "extra == 'dojo'", specifier = "==0.43.0" },
+    { name = "tinker", marker = "extra == 'training'", specifier = "==0.43.0" },
     { name = "torch", marker = "extra == 'engine'", specifier = "==2.16.0" },
     { name = "transformers", specifier = ">=4.45" },
     { name = "transformers", marker = "extra == 'engine'", specifier = ">=5.27,<6" },
     { name = "uvicorn", marker = "extra == 'engine'", specifier = ">=0.30" },
 ]
-provides-extras = ["engine", "dojo", "dev"]
+provides-extras = ["engine", "training", "dev"]
 
 [[package]]
 name = "protobuf"

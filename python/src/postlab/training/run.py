@@ -1,4 +1,4 @@
-"""A launched run, with Modal Dojo's interface (modal-dojo 0.1.3).
+"""A launched run.
 
 Each has a folder on this Mac, and a process of its own that writes there how it's going. So any
 script finds a run again by its ID, and none has to stay open for it.
@@ -24,14 +24,16 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from postlab.dojo import process
-from postlab.dojo.data import chats
-from postlab.dojo.errors import DojoConfigError, DojoError
-from postlab.dojo.metrics import WandbConfig
-from postlab.dojo.models import ModelConfig
+from postlab import _connect
+from postlab._connect import PostLabError
+from postlab.training import process
+from postlab.training.data import chats
+from postlab.training.errors import ConfigError
+from postlab.training.metrics import WandbConfig
+from postlab.training.models import ModelConfig
 
 if TYPE_CHECKING:
-    from postlab.dojo.config import TrainConfig
+    from postlab.training.config import TrainConfig
 
 ENDING_S = 30.0  # to free the other Mac
 CUT_OFF = "The run was cut off. Carry on with: postlab run resume {id}"
@@ -57,7 +59,7 @@ class Checkpoint:
 
     checkpoint_type: CheckpointType
     name: str  # such as iter_0000050: after 50 steps
-    path: str  # tinker://…, which any Tinker code can use too
+    path: str  # postlab://…, which your own code can use too
     timestamp: float
     training_run_id: str = ""
     app_name: str = ""
@@ -252,20 +254,16 @@ def _new_id(model_name: str) -> str:
 
 
 def postlab_is_there() -> None:
-    url, key = os.environ.get("TINKER_BASE_URL"), os.environ.get("TINKER_API_KEY")
-    if not url or not key:
-        raise DojoError(
-            "Set TINKER_BASE_URL and TINKER_API_KEY first. PostLab's start page has both to copy."
-        )
+    url, key = _connect.find()
     try:
         r = httpx.get(f"{url.rstrip('/')}/api/v1/healthz", headers={"X-API-Key": key}, timeout=10)
     except httpx.HTTPError:
-        raise DojoError(f"PostLab isn't answering at {url}. Is it open?") from None
+        raise PostLabError(f"PostLab isn't answering at {url}. Is it open?") from None
     if r.status_code != 200:
         why = f"{url} isn't PostLab."
         with contextlib.suppress(ValueError, KeyError, TypeError):
             why = r.json()["error"]
-        raise DojoError(why)
+        raise PostLabError(why)
 
 
 def _about(dataset: Any) -> dict[str, str] | None:
@@ -275,7 +273,7 @@ def _about(dataset: Any) -> dict[str, str] | None:
 
 
 def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
-    from postlab.dojo.config import NEEDS_THIS_MAC
+    from postlab.training.config import NEEDS_THIS_MAC
 
     plan, say = config.plan()
     wandb = config.recipe.metrics if isinstance(config.recipe.metrics, WandbConfig) else None
@@ -341,7 +339,7 @@ def _to_load(path: str) -> tuple[str, int]:
         there = [s["path"] for run in runs for s in run.saved]
         there = [p for p in there if p.startswith(path.rstrip("/") + "/")]
         if not there:
-            raise DojoConfigError(
+            raise ConfigError(
                 f"load={path!r} isn't a checkpoint. Use a run's latest_checkpoint().path."
             )
         path = there[-1]
@@ -355,7 +353,7 @@ def _write(dataset: Any, path: Path) -> int:
             f.write(json.dumps(chat) + "\n")
             count += 1
     if not count:
-        raise DojoConfigError(f"{type(dataset).__name__} has no rows")
+        raise ConfigError(f"{type(dataset).__name__} has no rows")
     return count
 
 
@@ -363,9 +361,9 @@ def _wandb_is_there(wandb: WandbConfig) -> None:
     from importlib.util import find_spec
 
     if find_spec("wandb") is None:
-        raise DojoConfigError("WandbConfig needs Weights & Biases: pip install wandb")
+        raise ConfigError("WandbConfig needs Weights & Biases: pip install wandb")
     if not wandb.api_key():
-        raise DojoConfigError("WandbConfig needs WANDB_API_KEY, or a key")
+        raise ConfigError("WandbConfig needs WANDB_API_KEY, or a key")
 
 
 def _without_key(wandb: WandbConfig) -> dict[str, str]:
@@ -376,11 +374,11 @@ def start(run: TrainingRun, env: dict[str, str] | None = None) -> None:
     """The run's own process. It's in no terminal, so closing one doesn't end it."""
     held = process.lock(run.folder)
     if held is None:
-        raise DojoError(f"{run.training_run_id} is already running.")
+        raise PostLabError(f"{run.training_run_id} is already running.")
     try:
         run.status, run.error_message = TrainingRunStatus.RUNNING, None
         run.ended_at = run.completed_at = None
         run.write()
-        process.start("postlab.dojo.train_sft", run.folder, held, env)
+        process.start("postlab.training.job", run.folder, held, env)
     finally:
         os.close(held)  # the process has its own

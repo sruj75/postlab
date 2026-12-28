@@ -4,8 +4,9 @@ import time
 
 import pytest
 
-from postlab.dojo import TrainingRun, cli
-from postlab.dojo import run as run_module
+from postlab import TrainingRun
+from postlab.training import cli
+from postlab.training import run as run_module
 
 from .conftest import HELD_OUT, config, trained
 
@@ -86,6 +87,6 @@ def test_the_skill_goes_where_agents_look(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("name", ["TrainConfig", "Endpoint", "HuggingFaceDataset"])
 def test_the_skill_only_names_what_exists(name):
-    from postlab import dojo
+    import postlab
 
-    assert name in cli.SKILL.read_text() and hasattr(dojo, name)
+    assert name in cli.SKILL.read_text() and hasattr(postlab, name)

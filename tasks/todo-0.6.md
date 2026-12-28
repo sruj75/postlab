@@ -125,14 +125,16 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - Files: `dojo/{endpoint,cli}.py`, tests. Needs: R3, T7. Size: M
 
 ### K1: Our names
-- [ ] `postlab/dojo` is `postlab/training`; everything is imported from `postlab`; errors and messages have our names
+- [x] `postlab/dojo` is `postlab/training`; everything is imported from `postlab`; errors and messages have our names
 - [ ] A test finds outside brands in public names, messages, the command's output, the agent's instructions and the app's texts
-- [ ] A `modal-dojo` script still runs with only its import changed
+  - Done for names, messages and the command. Open: the instructions (K4) and the app's texts (T8)
+- [x] A `modal-dojo` script still runs with only its import changed
 - Files: `training/`, `postlab/__init__.py`, `tests/training/`. Needs: R4. Size: L, mostly moving
 ### K2: Own code
-- [ ] `import postlab` has the same classes as `tinker` 0.43.0. Our older client is inside, for the form only
-- [ ] Address and key are found by themselves, from a file only this user can read; `TINKER_…` comes first if set
-- [ ] `postlab start my_script.py` runs an unchanged `import tinker` script, passes on its arguments and its exit code
+- [x] `import postlab` has the same classes as `tinker` 0.43.0. Our older client is inside, for the form only
+  - `Checkpoint`, `CheckpointType` and `TrainingRun` are the recipes' own; the SDK's are in `postlab.types`
+- [x] Address and key are found by themselves, from a file only this user can read; `TINKER_…` comes first if set
+- [x] `postlab start my_script.py` runs an unchanged `import tinker` script, passes on its arguments and its exit code
 - Files: `postlab/__init__.py`, `training/{connect,cli}.py`, `core/src/{gateway,app}.rs`, tests. Needs: K1. Size: M
 ### K3: Your data
 - [ ] `dataset="file.jsonl"`: the same examples as the form makes of it; a bad line is named by number before anything starts

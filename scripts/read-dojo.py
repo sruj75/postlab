@@ -1,4 +1,4 @@
-"""Writes down modal-dojo's interface from its own files, for tests/dojo to hold ours against:
+"""Writes down modal-dojo's interface from its own files, for tests/training to hold ours against:
 
     python3 -I scripts/read-dojo.py <the unpacked wheel's modal_dojo folder> > spec/fixtures/dojo-0.1.3.json
 

@@ -7,7 +7,7 @@ import numpy as np
 import pydantic
 import pytest
 
-from postlab import types
+from postlab import _types as types
 
 FIXTURES = Path(__file__).resolve().parents[2] / "spec" / "fixtures"
 

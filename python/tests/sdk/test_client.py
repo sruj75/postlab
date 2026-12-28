@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-import postlab
-from postlab import types
+from postlab import _client
+from postlab import _types as types
 
 from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum
@@ -24,7 +24,7 @@ def test_tinker_style_loop(service):
     assert tc.session_id.startswith("s_") and tc.model_info["rank"] == 4
     fwd = tc.forward_backward(batch(), "cross_entropy")
     opt = tc.optim_step(types.AdamParams(learning_rate=1e-2))
-    assert isinstance(fwd, postlab.APIFuture)
+    assert isinstance(fwd, _client.APIFuture)
     first = fwd.result().metrics["loss:sum"]
     assert opt.result() is not None
     later = tc.forward_backward(batch(), "cross_entropy").result().metrics["loss:sum"]
@@ -59,17 +59,17 @@ def test_futures_are_awaitable(service):
 
 def test_api_error_carries_engine_code(service):
     tc = service.create_lora_training_client(base_model=BASE, rank=4)
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         tc.optim_step(types.AdamParams()).result()  # no gradients yet
     assert (e.value.status, e.value.code) == (422, "invalid_request")
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         service.create_lora_training_client(base_model=BASE, rank=4)
     assert e.value.code == "busy"
 
 
 def test_wrong_key_is_unauthorized(engine_url):
-    bad = postlab.ServiceClient(base_url=engine_url, api_key="wrong-key-000000000")
-    with pytest.raises(postlab.APIError) as e:
+    bad = _client.ServiceClient(base_url=engine_url, api_key="wrong-key-000000000")
+    with pytest.raises(_client.APIError) as e:
         bad.create_lora_training_client(base_model=BASE)
     assert e.value.code == "unauthorized"
 
@@ -77,23 +77,23 @@ def test_wrong_key_is_unauthorized(engine_url):
 def test_config_from_environment(monkeypatch, engine_url):
     monkeypatch.setenv("POSTLAB_BASE_URL", engine_url)
     monkeypatch.setenv("POSTLAB_API_KEY", KEY)
-    assert postlab.ServiceClient().create_lora_training_client(base_model=BASE, rank=4)
+    assert _client.ServiceClient().create_lora_training_client(base_model=BASE, rank=4)
 
 
 def test_missing_config_is_a_clear_error(monkeypatch):
     monkeypatch.delenv("POSTLAB_BASE_URL", raising=False)
     monkeypatch.delenv("POSTLAB_API_KEY", raising=False)
     with pytest.raises(ValueError, match="POSTLAB_BASE_URL"):
-        postlab.ServiceClient()
+        _client.ServiceClient()
 
 
 def test_key_never_in_repr(engine_url):
-    assert KEY not in repr(postlab.ServiceClient(base_url=engine_url, api_key=KEY))
+    assert KEY not in repr(_client.ServiceClient(base_url=engine_url, api_key=KEY))
 
 
 def test_sdk_does_not_import_the_engine_or_pytorch():
     code = (
-        "import sys, postlab; postlab.ServiceClient; "
+        "import sys; from postlab import _client; _client.ServiceClient; "
         "engine = ('torch', 'peft', 'postlab.engine'); "
         "bad = [m for m in sys.modules if (m + '.').startswith(tuple(e + '.' for e in engine))]; "
         "assert not bad, bad"
@@ -119,7 +119,7 @@ class SlowFirstHttp:
 
 def test_calls_never_overlap_and_keep_order():
     http = SlowFirstHttp()
-    tc = postlab.TrainingClient(http, "s_fake", BASE, {})
+    tc = _client.TrainingClient(http, "s_fake", BASE, {})
     futures = [tc.optim_step() for _ in range(4)]
     assert [f.result().metrics["n"] for f in futures] == [0.0, 1.0, 2.0, 3.0]
     assert http.log == [(e, n) for n in range(4) for e in ("start", "end")]
@@ -128,7 +128,7 @@ def test_calls_never_overlap_and_keep_order():
 def test_save_state_then_resume_after_restart(tmp_path):
     sessions = tmp_path / "sessions"
     with serve_engine(sessions) as url:
-        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
             base_model=BASE, rank=4, seed=1
         )
         for _ in range(2):
@@ -142,7 +142,7 @@ def test_save_state_then_resume_after_restart(tmp_path):
         expected = tc.forward_backward(batch(), "cross_entropy").result().metrics["loss:sum"]
 
     with serve_engine(sessions) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
         resumed = service.create_training_client_from_state_with_optimizer(saved.path)
         assert resumed.session_id != tc.session_id
         assert resumed.base_model == BASE and resumed.model_info["rank"] == 4
@@ -158,7 +158,7 @@ def test_save_state_then_resume_after_restart(tmp_path):
 def test_close_ends_the_session(service):
     tc = service.create_lora_training_client(base_model=BASE, rank=4)
     tc.close()
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         tc.optim_step().result()
     assert e.value.code == "session_not_found"
     service.create_lora_training_client(base_model=BASE, rank=4)  # host is free again

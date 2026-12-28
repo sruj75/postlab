@@ -1,4 +1,4 @@
-"""What a run and an endpoint both do with the Tinker SDK."""
+"""What a run and an endpoint both do with the SDK."""
 
 from __future__ import annotations
 
@@ -18,7 +18,12 @@ def tokenizer_for(model: str, revision: str | None = None) -> Any:
 def in_words(e: tinker.TinkerError) -> str:
     """What PostLab said, without what the SDK puts around it."""
     if isinstance(e, tinker.APIStatusError) and isinstance(e.body, dict) and "error" in e.body:
-        return str(e.body["error"])
+        return ours(str(e.body["error"]))
     if isinstance(e, tinker.APIConnectionError):
         return "PostLab isn't answering. Is it open?"
-    return str(e).removeprefix("Request failed: ").partition(" for self.request_id=")[0]
+    return ours(str(e).removeprefix("Request failed: ").partition(" for self.request_id=")[0])
+
+
+def ours(text: str) -> str:
+    """A saved state's path, as PostLab writes it. The gateway takes both."""
+    return text.replace("tinker://", "postlab://")

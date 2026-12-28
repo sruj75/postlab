@@ -8,8 +8,8 @@ import time
 import httpx
 import pytest
 
-import postlab
-from postlab import _client, types
+from postlab import _client
+from postlab import _types as types
 from postlab.engine.app import create_app
 
 from ..conftest import KEY, serve_engine
@@ -95,13 +95,13 @@ def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
     app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s")
     with serve_engine(app=app) as url:
         port = int(url.rsplit(":", 1)[1])
-        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
             base_model=BASE, rank=4, seed=1
         )
         engine = app.state.engine
         proxy = DroppingProxy(port, drops=2)
-        via_proxy = postlab.ServiceClient(base_url=proxy.url, api_key=KEY)._http
-        tc_proxy = postlab.TrainingClient(via_proxy, tc.session_id, BASE, tc.model_info)
+        via_proxy = _client.ServiceClient(base_url=proxy.url, api_key=KEY)._http
+        tc_proxy = _client.TrainingClient(via_proxy, tc.session_id, BASE, tc.model_info)
 
         loss = tc_proxy.forward_backward(BATCH, "cross_entropy").result()
         assert proxy.connections == 3
@@ -120,7 +120,7 @@ def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
 def test_5xx_is_retried_with_the_same_key(tmp_path):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=2, status=503)
     with serve_engine(app=flaky) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
         tc = service.create_lora_training_client(base_model=BASE, rank=4)
         assert len(flaky.keys) == 3 and len(set(flaky.keys)) == 1 and flaky.keys[0]
         tc.forward_backward(BATCH, "cross_entropy").result()
@@ -131,8 +131,8 @@ def test_5xx_is_retried_with_the_same_key(tmp_path):
 def test_4xx_and_507_are_not_retried(tmp_path, status):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, status=status)
     with serve_engine(app=flaky) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
-        with pytest.raises(postlab.APIError) as e:
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(_client.APIError) as e:
             service.create_lora_training_client(base_model=BASE, rank=4)
         assert e.value.status == status and e.value.code == "flaky"
         assert len(flaky.keys) == 1
@@ -144,8 +144,8 @@ def test_503_battery_is_not_retried(tmp_path, code):
     renter's error by the whole retry budget."""
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, code=code)
     with serve_engine(app=flaky) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
-        with pytest.raises(postlab.APIError) as e:
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(_client.APIError) as e:
             service.create_lora_training_client(base_model=BASE, rank=4)
         assert e.value.status == 503 and e.value.code == code
         assert len(flaky.keys) == 1
@@ -155,7 +155,7 @@ def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypa
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 30.0)
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
     with serve_engine(app=flaky) as url:
-        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
             base_model=BASE, rank=4
         )
         sid = tc.session_id
@@ -166,7 +166,7 @@ def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypa
         )
         assert r.status_code == 200, r.text
         calls, started = len(flaky.keys), time.monotonic()
-        with pytest.raises(postlab.APIError) as e:
+        with pytest.raises(_client.APIError) as e:
             tc.forward_backward(BATCH, "cross_entropy").result()
         assert e.value.code == "on_battery"
         assert len(flaky.keys) == calls + 1 and time.monotonic() - started < 5
@@ -175,10 +175,10 @@ def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypa
 def test_real_4xx_from_the_engine_is_not_retried(tmp_path):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
     with serve_engine(app=flaky) as url:
-        tc = postlab.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
+        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
             base_model=BASE, rank=4
         )
-        with pytest.raises(postlab.APIError) as e:
+        with pytest.raises(_client.APIError) as e:
             tc.optim_step().result()  # no gradients: 422
         assert e.value.code == "invalid_request" and len(flaky.keys) == 2
 
@@ -189,7 +189,7 @@ def test_a_connection_that_hung_before_it_broke_still_gets_its_retries(tmp_path,
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
     app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
     with serve_engine(app=app) as url:
-        http = postlab.ServiceClient(base_url=url, api_key=KEY)._http
+        http = _client.ServiceClient(base_url=url, api_key=KEY)._http
         request, calls = http._client.request, []
 
         def hangs_first(*args, **kwargs):
@@ -210,9 +210,9 @@ def test_host_down_too_long_is_unavailable(monkeypatch):
     dead.bind(("127.0.0.1", 0))
     port = dead.getsockname()[1]
     dead.close()  # nothing listens here
-    service = postlab.ServiceClient(base_url=f"http://127.0.0.1:{port}", api_key=KEY)
+    service = _client.ServiceClient(base_url=f"http://127.0.0.1:{port}", api_key=KEY)
     start = time.monotonic()
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         service.create_lora_training_client(base_model=BASE)
     elapsed = time.monotonic() - start
     assert e.value.code == "unavailable"
@@ -223,8 +223,8 @@ def test_5xx_until_the_budget_ends_raises_the_last_error(tmp_path, monkeypatch):
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=10**6)
     with serve_engine(app=flaky) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
-        with pytest.raises(postlab.APIError) as e:
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
+        with pytest.raises(_client.APIError) as e:
             service.create_lora_training_client(base_model=BASE)
         assert (e.value.status, e.value.code) == (503, "flaky")
         assert len(flaky.keys) > 2 and len(set(flaky.keys)) == 1

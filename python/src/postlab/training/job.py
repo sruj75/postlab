@@ -1,6 +1,6 @@
-"""A fine-tuning recipe's own process: ordinary Tinker code, talking to PostLab on this Mac.
+"""A run's own process: ordinary training code, talking to PostLab on this Mac.
 
-    python -m postlab.dojo.train_sft <the run's folder>
+    python -m postlab.training.job <the run's folder>
 
 ``launch()`` starts it. It reads ``settings.json`` and the chats next to it, and writes
 ``run.json``; what it prints goes to ``run.log``.
@@ -24,11 +24,12 @@ from typing import Any
 
 import tinker
 
-from postlab.dojo.asking import in_words, tokenizer_for
-from postlab.dojo.recipes import Plan
-from postlab.dojo.run import ENDING_S, TrainingRun, TrainingRunStatus
+from postlab._own_code import ServiceClient
 from postlab.gateway.wire import KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
 from postlab.recipes.sl_basic import to_datum
+from postlab.training.asking import in_words, ours, tokenizer_for
+from postlab.training.run import ENDING_S, TrainingRun, TrainingRunStatus
+from postlab.training.settings import Plan
 
 STATE_EVERY_S = 10 * 60.0  # at most this much is done again after an interruption
 KEPT_FOR_S = 24 * 3600.0  # a state, by the Mac that has it
@@ -183,7 +184,7 @@ class Training:
             "step": step,
         }
         self.leave("interrupted")
-        self.service = tinker.ServiceClient(
+        self.service = ServiceClient(
             user_metadata={k: str(v) for k, v in about.items()},
             display_name=self.settings["name"] or self.run.training_run_id,
         )
@@ -276,7 +277,7 @@ class Training:
             elif time.monotonic() - self.state_at >= STATE_EVERY_S:
                 self.states += 1  # two names in turn, so the last one is whole until this one is
                 name = f"carry-on-{self.states % 2}"
-                self.keep(client.save_state(name, overwrite=True).result().path)
+                self.keep(ours(client.save_state(name, overwrite=True).result().path))
             run.write()
         # What **Try it** in the app and ``Endpoint`` ask.
         client.save_weights_for_sampler("final").result()
@@ -292,7 +293,7 @@ class Training:
 
     def checkpoint(self, client: tinker.TrainingClient) -> None:
         name = f"iter_{self.run.step:07d}"
-        path = client.save_state(name).result().path
+        path = ours(client.save_state(name).result().path)
         client.save_weights_for_sampler(name).result()
         self.run.saved = [s for s in self.run.saved if s["name"] != name]
         self.run.saved.append({"name": name, "path": path, "time": time.time()})

@@ -6,7 +6,7 @@ import pytest
 import torch
 from peft.utils import get_peft_model_state_dict
 
-from postlab import types
+from postlab import _types as types
 from postlab.engine.errors import APIError
 from postlab.engine.session import Session, cross_entropy_sum, make_batch
 

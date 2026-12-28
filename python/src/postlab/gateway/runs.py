@@ -15,7 +15,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from postlab import models, progress, types
+from postlab import _types as types
+from postlab import models, progress
 from postlab._client import APIError
 from postlab._parent import alive
 from postlab.gateway.journal import Journal, Numbers, Say
@@ -393,6 +394,7 @@ class Runs:
         return self.runs[run.id]
 
     def state(self, path: str) -> Saved:
+        path = path.replace("postlab://", "tinker://", 1)  # as our own recipes write it
         if path not in self.saved:
             raise Refused(f"PostLab has no saved state {path}. {KEPT}")
         return self.saved[path]

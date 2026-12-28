@@ -52,9 +52,11 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 
 ### Connecting code
 - **New code** says `import postlab`: the same classes and functions, under our name. They come from the `tinker` package (Apache-2.0), which is installed with ours.
+- The SDK insists on `tinker://` at the front of a saved state's path, so own code sees that name there. Recipes and the `postlab` command write `postlab://`, and the gateway takes both.
 - **Existing scripts** run unchanged with `postlab start my_script.py`, `import tinker` included.
 - **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
-  script. `TINKER_BASE_URL` and `TINKER_API_KEY` still work and come first. The file opens only the gateway on this Mac; pairing keys are never in it. **New key…** replaces it.
+  script. `TINKER_BASE_URL` with `TINKER_API_KEY` still works and comes first. A key without an address is ignored, so a key for
+  another service never comes here, nor ours to another address. The file opens only the gateway on this Mac; pairing keys are never in it. **New key…** replaces it.
 - **Our older client,** `postlab.ServiceClient(base_url=…, api_key=…)` straight to one engine, moves inside: only the app's form uses it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.

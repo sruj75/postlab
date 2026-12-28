@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-import postlab
+from postlab import _client
 from postlab.net import dial
 from postlab.net.code import PairingCode, PairingError
 
@@ -32,7 +32,7 @@ def code(tmp_path, monkeypatch, dialer):
 
 
 def test_a_pairing_code_is_all_it_takes(code):
-    service = postlab.ServiceClient(code.text)
+    service = _client.ServiceClient(code.text)
     assert service.get_server_capabilities().chip.startswith("Apple")
     tc = service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4)
     assert tc.save_weights_for_sampler("x").result().path
@@ -41,21 +41,22 @@ def test_a_pairing_code_is_all_it_takes(code):
 def test_the_code_can_come_from_the_environment(code, monkeypatch):
     monkeypatch.setenv("POSTLAB_BASE_URL", code.text)
     monkeypatch.setenv("POSTLAB_API_KEY", "a-stale-key-from-before")  # the code's own key wins
-    assert postlab.ServiceClient().get_server_capabilities().busy is False
+    assert _client.ServiceClient().get_server_capabilities().busy is False
 
 
 def test_repr_never_shows_the_key(code):
-    assert KEY not in repr(postlab.ServiceClient(code.text))
+    assert KEY not in repr(_client.ServiceClient(code.text))
 
 
 def test_a_bad_code_fails_right_away():
     with pytest.raises(PairingError):
-        postlab.ServiceClient("postlab://pair?h=192.168.1.20:8790&k=abcdefghijklmnop")
+        _client.ServiceClient("postlab://pair?h=192.168.1.20:8790&k=abcdefghijklmnop")
 
 
 def test_iroh_isnt_loaded_for_a_plain_address():
     code = (
-        "import sys, postlab; postlab.ServiceClient('http://127.0.0.1:1', 'k' * 32);"
+        "import sys; from postlab import _client; "
+        "_client.ServiceClient('http://127.0.0.1:1', 'k' * 32);"
         "print('iroh' in sys.modules)"
     )
     out = subprocess.check_output([sys.executable, "-I", "-c", code], text=True)

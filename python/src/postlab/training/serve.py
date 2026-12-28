@@ -1,6 +1,6 @@
 """An endpoint's own process: OpenAI's chat completions on localhost, answered on another Mac.
 
-    python -m postlab.dojo.serve <the endpoint's folder>
+    python -m postlab.training.serve <the endpoint's folder>
 
 ``Endpoint.launch()`` starts it. The Mac is only taken when a question comes, and given back after
 a few minutes without one.
@@ -22,8 +22,10 @@ from typing import Any
 
 import tinker
 
-from postlab.dojo.asking import in_words, tokenizer_for
+from postlab import _connect
+from postlab._own_code import ServiceClient
 from postlab.recipes.sl_basic import _render
+from postlab.training.asking import in_words, tokenizer_for
 
 IDLE_S = 5 * 60.0
 ENDING_S = 20.0
@@ -66,7 +68,7 @@ class Model:
             self.asked = time.monotonic()
             if self.sampler is None:
                 self._let_go()
-                service = self.service = tinker.ServiceClient(display_name=f"Endpoint {self.name}")
+                service = self.service = ServiceClient(display_name=f"Endpoint {self.name}")
                 model, path = self.about["model_name"], self.about["path"]
                 # A Mac is only had by training, for now. This run never takes a step.
                 if path is None:
@@ -74,7 +76,9 @@ class Model:
                     self.sampler = service.create_sampling_client(base_model=model)
                 else:
                     service.create_training_client_from_state(path, model).result()
-                    path = path.replace("/weights/", "/sampler_weights/")
+                    path = path.replace("/weights/", "/sampler_weights/").replace(
+                        "postlab://", "tinker://"
+                    )
                     self.sampler = service.create_sampling_client(model_path=path)
             return self.sampler
 
@@ -204,7 +208,7 @@ def handler(model: Model, key: str | None) -> type[BaseHTTPRequestHandler]:
             if key is not None and not hmac.compare_digest(
                 given.encode(), f"Bearer {key}".encode()
             ):
-                return 401, error("Wrong key. Use TINKER_API_KEY from PostLab's start page.")
+                return 401, error("Wrong key.")
             return None
 
         def answer(self, status: int, content: dict[str, Any]) -> None:
@@ -233,7 +237,7 @@ def error(message: str) -> dict[str, Any]:
 def main(folder: Path) -> int:
     about = json.loads((folder / "settings.json").read_text())
     model = Model(about, folder.name)
-    key = os.environ["TINKER_API_KEY"] if about["requires_proxy_auth"] else None
+    key = _connect.find()[1] if about["requires_proxy_auth"] else None
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler(model, key))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     threading.Thread(target=model.watch, daemon=True).start()

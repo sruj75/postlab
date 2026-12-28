@@ -1,4 +1,4 @@
-"""Ask a trained model, with Modal Dojo's interface (modal-dojo 0.1.3).
+"""Ask a trained model.
 
 A process on this Mac takes the questions, in the format of OpenAI's chat completions, and another
 Mac answers. For now that's the one that trained the model (SPEC-ready-runs).
@@ -16,11 +16,12 @@ from typing import Any
 
 import httpx
 
-from postlab import models
-from postlab.dojo import process
-from postlab.dojo.errors import DojoConfigError, DojoError
-from postlab.dojo.models import ModelConfig
-from postlab.dojo.run import Checkpoint, postlab_is_there
+from postlab import _connect, models
+from postlab._connect import PostLabError
+from postlab.training import process
+from postlab.training.errors import ConfigError
+from postlab.training.models import ModelConfig
+from postlab.training.run import Checkpoint, postlab_is_there
 
 ENDING_S = 30.0
 
@@ -35,7 +36,7 @@ class Endpoint:
     url: str
     endpoint_id: str
     model_name: str
-    requires_proxy_auth: bool  # here: TINKER_API_KEY, as a bearer token
+    requires_proxy_auth: bool  # here: PostLab's key for scripts, as a bearer token
 
     def __init__(self, url: str, *, endpoint_id: str, model_name: str, requires_proxy_auth: bool):
         self.url = url.rstrip("/")
@@ -70,9 +71,9 @@ class Endpoint:
         try:
             models.file_for(name)
         except ValueError as e:
-            raise DojoConfigError(str(e)) from None
-        if path and not path.startswith("tinker://"):
-            raise DojoConfigError(f"{path!r} isn't a checkpoint of PostLab's.")
+            raise ConfigError(str(e)) from None
+        if path and not path.startswith(("postlab://", "tinker://")):
+            raise ConfigError(f"{path!r} isn't a checkpoint of PostLab's.")
         about = {
             "model_name": name,
             "revision": getattr(model, "revision", None),
@@ -83,7 +84,7 @@ class Endpoint:
             "ep-" + hashlib.sha256(json.dumps(about, sort_keys=True).encode()).hexdigest()[:12]
         )
         if Path(endpoint_id).name != endpoint_id or endpoint_id.startswith("."):
-            raise DojoConfigError(f"{endpoint_id!r} can't be a name.")
+            raise ConfigError(f"{endpoint_id!r} can't be a name.")
         folder = endpoints_dir() / endpoint_id
         if recreate_if_existing:
             _stop(folder)
@@ -94,18 +95,18 @@ class Endpoint:
             try:
                 (folder / "url").unlink(missing_ok=True)
                 process.write_json(folder / "settings.json", about)
-                process.start("postlab.dojo.serve", folder, held)
+                process.start("postlab.training.serve", folder, held)
             finally:
                 os.close(held)
         elif json.loads((folder / "settings.json").read_text()) != about:
-            raise DojoError(
+            raise PostLabError(
                 f"There's already another endpoint {endpoint_id!r}. "
                 "recreate_if_existing=True replaces it."
             )
         until = time.monotonic() + wait_timeout_sec
         while not (folder / "url").exists():
             if not process.is_alive(folder):
-                raise DojoError(f"The endpoint didn't start. {folder / 'run.log'} says why.")
+                raise PostLabError(f"The endpoint didn't start. {folder / 'run.log'} says why.")
             if time.monotonic() >= until:
                 raise TimeoutError(f"Timed out waiting for a URL for endpoint {endpoint_id!r}")
             time.sleep(0.05)
@@ -163,10 +164,7 @@ class Endpoint:
     def _headers(self) -> dict[str, str]:
         if not self.requires_proxy_auth:
             return {}
-        key = os.environ.get("TINKER_API_KEY")
-        if not key:
-            raise DojoConfigError("Set TINKER_API_KEY first. PostLab's start page has it to copy.")
-        return {"Authorization": f"Bearer {key}"}
+        return {"Authorization": f"Bearer {_connect.find()[1]}"}
 
 
 def _check(r: httpx.Response) -> None:
@@ -181,6 +179,6 @@ def _stop(folder: Path) -> None:
     until = time.monotonic() + ENDING_S
     while process.is_alive(folder):
         if time.monotonic() >= until:
-            raise DojoError(f"The endpoint {folder.name} doesn't stop.")
+            raise PostLabError(f"The endpoint {folder.name} doesn't stop.")
         time.sleep(0.05)
     shutil.rmtree(folder)

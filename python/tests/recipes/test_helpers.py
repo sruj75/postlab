@@ -6,8 +6,8 @@ import socket
 
 import pytest
 
-import postlab
-from postlab import types
+from postlab import _client
+from postlab import _types as types
 from postlab.progress import parse_line
 from postlab.recipes import chat, close, pirate, sl_basic
 
@@ -198,7 +198,7 @@ def test_close_deletes_the_sessions_files(service, engine_url, tmp_path):
     path = tc.save_weights_for_sampler("final").result().path
     code, out = run_close(engine_url, tmp_path, tc.session_id)
     assert code == 0 and out == [{"session_id": tc.session_id, "deleted": True}]
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         service.create_sampling_client(model_path=path)._http.get_bytes(
             "/v1/weights/archive", params={"path": path}
         )

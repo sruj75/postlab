@@ -11,8 +11,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import postlab
-from postlab import types, weights
+from postlab import _client
+from postlab import _types as types
+from postlab import _weights as weights
 from postlab.engine.app import create_app
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
@@ -242,7 +243,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     assert state["checkpoint_step"] == 5
     assert state["checkpoint"] == f"postlab://{done.session_id}/weights/step-5"
 
-    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    service = _client.ServiceClient(base_url=engine_url, api_key=KEY)
     chat = service.create_sampling_client(model_path=done.sampler_path)  # still on the host
     assert chat.sample(types.ModelInput.from_ints([1, 2]), 1, types.SamplingParams(max_tokens=2))
 
@@ -252,7 +253,7 @@ def test_close_at_end_deletes_the_session(engine_url, tmp_path):
     assert code == 0
     done = events[-1]
     assert done.event == "done" and done.session_id is None and done.sampler_path is None
-    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
+    service = _client.ServiceClient(base_url=engine_url, api_key=KEY)
     service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4)  # host free
 
 
@@ -267,7 +268,7 @@ def sigterm_at(kind, step=None):
 
 
 def assert_host_free(url):
-    service = postlab.ServiceClient(base_url=url, api_key=KEY)
+    service = _client.ServiceClient(base_url=url, api_key=KEY)
     service.create_lora_training_client(base_model="unsloth/tiny-bnb-4bit", rank=4).close()
 
 
@@ -530,8 +531,8 @@ def test_resume_flag_continues_from_state(engine_url, tmp_path):
     clean_losses = [e.loss for e in clean if e.event == "step"]
     resumed = [e.loss for e in events if e.event == "step"]
     assert resumed == pytest.approx(clean_losses[3:], rel=1e-6)
-    service = postlab.ServiceClient(base_url=engine_url, api_key=KEY)
-    with pytest.raises(postlab.APIError):  # the old session's files were deleted
+    service = _client.ServiceClient(base_url=engine_url, api_key=KEY)
+    with pytest.raises(_client.APIError):  # the old session's files were deleted
         weights.download(
             f"postlab://{old_session}/weights/step-2", str(tmp_path / "x"), service_client=service
         )

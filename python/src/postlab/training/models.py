@@ -1,4 +1,4 @@
-"""Models, with Modal Dojo's interface. Reading a Qwen answer is from modal-dojo 0.1.3 (see NOTICE).
+"""Models. Reading a Qwen answer is from modal-dojo 0.1.3 (see NOTICE).
 
 The names are Hugging Face's own. A friend's Mac trains the same model in 4 bits
 (``postlab.models``).

@@ -257,7 +257,7 @@ def test_a_result_that_cannot_be_copied_is_said(gateway, monkeypatch):
     def full(*_):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("postlab.weights.unpack_adapter", full)
+    monkeypatch.setattr("postlab._weights.unpack_adapter", full)
     run.script.pid = DEAD
     assert "couldn't be copied to this Mac: No space left" in last(gateway)["message"]
 

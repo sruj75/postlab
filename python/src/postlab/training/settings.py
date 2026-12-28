@@ -1,4 +1,4 @@
-"""Recipe settings, with Modal Dojo's names and defaults (modal-dojo 0.1.3).
+"""Recipe settings, with the names and defaults of modal-dojo 0.1.3 (see NOTICE).
 
 Each one works, is PostLab's to decide, or is refused by name before anything starts. None is
 ignored without a word (SPEC-ready-runs).
@@ -15,16 +15,16 @@ from typing import Any, Literal
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
-from postlab.dojo.errors import DojoConfigError
-from postlab.dojo.metrics import DashboardMetricConfig, MetricConfig
-from postlab.dojo.models import ModelConfig
+from postlab.training.errors import ConfigError
+from postlab.training.metrics import DashboardMetricConfig, MetricConfig
+from postlab.training.models import ModelConfig
 
 _settings = dataclass(config=ConfigDict(extra="forbid", arbitrary_types_allowed=True))
 
 
 @_settings
 class _Training:
-    """These do what they do in Dojo."""
+    """These do something."""
 
     loss_type: Literal["policy_loss", "sft_loss"] = "policy_loss"
     num_epoch: int | None = None
@@ -52,7 +52,7 @@ class _Training:
 
 @_settings
 class _OnlyRL:
-    """These do nothing in fine-tuning. In Dojo neither."""
+    """These do nothing without RL."""
 
     n_samples_per_prompt: int = 2
     rollout_max_response_len: int = 4096
@@ -177,19 +177,19 @@ class _Refused:
 
 
 @_settings
-class SlimeRecipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
-    """The settings of a run. Named as in Dojo, where Slime is what does the training."""
+class Recipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
+    """The settings of a run."""
 
     # Not in Dojo's: its small models train all their weights, and ours an adapter. The name is
     # from its recipes for big models.
     lora_rank: int = 32
 
     @classmethod
-    def get_base_recipe(cls, model_config: ModelConfig) -> SlimeRecipe:
+    def get_base_recipe(cls, model_config: ModelConfig) -> Recipe:
         """The recipe for this model."""
         name = model_config.model_name
         if name not in BY_MODEL:
-            raise DojoConfigError(f"no base slime recipe for model {name!r}")
+            raise ConfigError(f"there's no recipe for model {name!r}")
         return BY_MODEL[name]()
 
 
@@ -198,22 +198,22 @@ class SlimeRecipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
 
 
 @_settings
-class Qwen3_0_6B_Recipe(SlimeRecipe):
+class Qwen3_0_6B_Recipe(Recipe):
     pass
 
 
 @_settings
-class Qwen3_1_7B_Recipe(SlimeRecipe):
+class Qwen3_1_7B_Recipe(Recipe):
     pass
 
 
 @_settings
-class Qwen3_4B_Recipe(SlimeRecipe):
+class Qwen3_4B_Recipe(Recipe):
     pass
 
 
 @_settings
-class Qwen3_8B_Recipe(SlimeRecipe):
+class Qwen3_8B_Recipe(Recipe):
     pass
 
 
@@ -221,26 +221,28 @@ class Qwen3_8B_Recipe(SlimeRecipe):
 
 
 @_settings
-class Qwen3_4B_Instruct_2507_Recipe(SlimeRecipe):
+class Qwen3_4B_Instruct_2507_Recipe(Recipe):
     pass
 
 
 @_settings
-class Llama3_2_1B_Instruct_Recipe(SlimeRecipe):
+class Llama3_2_1B_Instruct_Recipe(Recipe):
     pass
 
 
 @_settings
-class Llama3_2_3B_Instruct_Recipe(SlimeRecipe):
+class Llama3_2_3B_Instruct_Recipe(Recipe):
     pass
 
 
 @_settings
-class Llama3_1_8B_Instruct_Recipe(SlimeRecipe):
+class Llama3_1_8B_Instruct_Recipe(Recipe):
     pass
 
 
-BY_MODEL: dict[str, type[SlimeRecipe]] = {
+SlimeRecipe = Recipe  # its name in Dojo
+
+BY_MODEL: dict[str, type[Recipe]] = {
     "Qwen/Qwen3-0.6B": Qwen3_0_6B_Recipe,
     "Qwen/Qwen3-1.7B": Qwen3_1_7B_Recipe,
     "Qwen/Qwen3-4B": Qwen3_4B_Recipe,
@@ -292,20 +294,20 @@ class Plan:
     template: dict[str, Any]
 
 
-def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
+def plan(recipe: Recipe) -> tuple[Plan, list[str]]:
     """The plan, and what to say about settings that change nothing."""
     more = dict(recipe.extra_config or {})
     if "loss_type" in more:
-        raise DojoConfigError(
+        raise ConfigError(
             "extra_config cannot set loss_type for SFT; set loss_type on the recipe field instead"
         )
     if recipe.loss_type != "sft_loss":
-        raise DojoConfigError(
+        raise ConfigError(
             'loss_type="policy_loss" is RL, which PostLab can\'t do yet. '
             'Set loss_type="sft_loss" for fine-tuning.'
         )
     if bad := sorted(k for k, v in _FORCED.items() if k in more and more[k] != v):
-        raise DojoConfigError(f"extra_config conflicts with SFT-forced values for: {_list(bad)}")
+        raise ConfigError(f"extra_config conflicts with SFT-forced values for: {_list(bad)}")
 
     # Dojo's extra_config also holds settings of its engine that no recipe names. We have these.
     clip = more.pop("clip_grad", 1.0)
@@ -314,12 +316,12 @@ def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
     warmup = more.pop("lr_warmup_iters", 0)
     init_seed = more.pop("seed", 1234)
     seed = more.pop("rollout_seed", 42)
-    names = {f.name for f in dataclasses.fields(SlimeRecipe)} - {"extra_config"}
+    names = {f.name for f in dataclasses.fields(Recipe)} - {"extra_config"}
     if unknown := sorted(set(more) - names):
-        raise DojoConfigError(f"PostLab doesn't have extra_config's {_list(unknown)}")
+        raise ConfigError(f"PostLab doesn't have extra_config's {_list(unknown)}")
     batches = {more[k] for k in ("global_batch_size", "rollout_batch_size") if k in more}
     if len(batches) > 1:
-        raise DojoConfigError(
+        raise ConfigError(
             "extra_config global_batch_size and rollout_batch_size must match "
             "for loss_type='sft_loss'"
         )
@@ -327,7 +329,7 @@ def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
     batch = batches.pop() if batches else r.global_batch_size
 
     if changed := _changed(r, _Refused):
-        raise DojoConfigError(
+        raise ConfigError(
             f"PostLab doesn't have {_list(changed)}, and leaving it out would change the result. "
             "Remove it from the recipe."
         )
@@ -336,7 +338,7 @@ def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
     _positive(**({"num_rollout": r.num_rollout} if r.num_epoch is None else {}))
     _positive(num_epoch=r.num_epoch)
     if r.lr_decay_style not in DECAYS:
-        raise DojoConfigError(f"lr_decay_style must be one of {_list(DECAYS)}")
+        raise ConfigError(f"lr_decay_style must be one of {_list(DECAYS)}")
 
     say = []
     if changed := _changed(r, _PostLabDecides):
@@ -345,11 +347,11 @@ def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
         )
     if changed := _changed(r, _OnlyRL):
         say.append(f"These are for RL and do nothing in fine-tuning: {_list(changed)}")
-    if r.rollout_batch_size not in (batch, SlimeRecipe.rollout_batch_size):
+    if r.rollout_batch_size not in (batch, Recipe.rollout_batch_size):
         say.append(f"Each step takes global_batch_size={batch}; rollout_batch_size does nothing.")
-    if r.num_epoch is not None and r.num_rollout != SlimeRecipe.num_rollout:
+    if r.num_epoch is not None and r.num_rollout != Recipe.num_rollout:
         say.append(f"The run ends after num_epoch={r.num_epoch}; num_rollout does nothing.")
-    if r.save not in (None, SlimeRecipe.save):
+    if r.save not in (None, Recipe.save):
         say.append("Checkpoints stay on the Mac that trains, so save's folder does nothing.")
     if r.lr < LOW_LR:
         say.append(
@@ -385,8 +387,8 @@ def plan(recipe: SlimeRecipe) -> tuple[Plan, list[str]]:
     )
 
 
-def _changed(recipe: SlimeRecipe, group: type) -> list[str]:
-    usual = SlimeRecipe()
+def _changed(recipe: Recipe, group: type) -> list[str]:
+    usual = Recipe()
     names = [f.name for f in dataclasses.fields(group)]
     return [n for n in names if getattr(recipe, n) != getattr(usual, n)]
 
@@ -396,14 +398,14 @@ def _template(given: dict | str) -> dict[str, Any]:
         try:
             given = json.loads(given or "{}")
         except json.JSONDecodeError as e:
-            raise DojoConfigError(f"apply_chat_template_kwargs isn't JSON: {e}") from None
+            raise ConfigError(f"apply_chat_template_kwargs isn't JSON: {e}") from None
     return given
 
 
 def _positive(**values: float | None) -> None:
     for name, value in values.items():
         if value is not None and not value > 0:
-            raise DojoConfigError(f"{name} must be more than 0, not {value!r}")
+            raise ConfigError(f"{name} must be more than 0, not {value!r}")
 
 
 def _list(names: Iterable[str]) -> str:

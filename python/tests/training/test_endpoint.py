@@ -5,8 +5,9 @@ import threading
 import httpx
 import pytest
 
-from postlab.dojo import DojoConfigError, DojoError, Endpoint, serve
-from postlab.dojo.endpoint import endpoints_dir
+from postlab import ConfigError, Endpoint, PostLabError
+from postlab.training import serve
+from postlab.training.endpoint import endpoints_dir
 
 from ..gateway.conftest import BASE, TOKEN
 from ..recipes.test_sl_basic import FakeTokenizer
@@ -49,7 +50,7 @@ def test_a_checkpoint_and_the_same_one_twice(run, asked):
     one = Endpoint.launch(BASE, run.latest_checkpoint(), endpoint_name="mine")
     again = Endpoint.launch(BASE, run.latest_checkpoint(), endpoint_name="mine")
     assert (one.url, one.endpoint_id) == (again.url, "mine")
-    with pytest.raises(DojoError, match="already another endpoint 'mine'"):
+    with pytest.raises(PostLabError, match="already another endpoint 'mine'"):
         Endpoint.launch(BASE, endpoint_name="mine")
     other = Endpoint.launch(BASE, endpoint_name="mine", recreate_if_existing=True)
     assert other.url != one.url
@@ -88,9 +89,9 @@ def test_what_it_cannot_do_is_refused(asked, extra, why):
 
 
 def test_a_wrong_model_or_place():
-    with pytest.raises(DojoConfigError, match="mixture of experts"):
+    with pytest.raises(ConfigError, match="mixture of experts"):
         Endpoint.launch("openai/gpt-oss-20b")
-    with pytest.raises(DojoConfigError, match="can't be a name"):
+    with pytest.raises(ConfigError, match="can't be a name"):
         Endpoint.launch(BASE, endpoint_name="../x")
 
 

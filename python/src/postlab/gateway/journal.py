@@ -17,7 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from postlab import progress, types
+from postlab import _types as types
+from postlab import progress
 from postlab.recipes.sl_basic import LogFile, full_disk_is_fine
 
 Say = Callable[..., None]  # one event to the app

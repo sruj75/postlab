@@ -13,9 +13,9 @@ def test_spec_example_runs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # the example downloads into ./adapter
     app = create_app(KEY, sessions_dir=tmp_path / "sessions")
     with serve_engine(app=app) as url:
-        import postlab
-        import postlab as tinker
-        from postlab import types
+        from postlab import _client as tinker
+        from postlab import _types as types
+        from postlab import _weights
         from postlab.recipes.sl_basic import _render, to_datum
 
         service = tinker.ServiceClient(base_url=url, api_key=KEY)
@@ -43,7 +43,7 @@ def test_spec_example_runs(tmp_path, monkeypatch):
             num_samples=1,
             sampling_params=types.SamplingParams(max_tokens=64, temperature=0),
         ).result()
-        postlab.weights.download(
+        _weights.download(
             tinker_path=sampler.model_path, output_dir="./adapter", service_client=service
         )
         # --- end of the example ---

@@ -5,8 +5,9 @@ import tarfile
 
 import pytest
 
-import postlab
-from postlab import types, weights
+from postlab import _client
+from postlab import _types as types
+from postlab import _weights as weights
 
 from ..conftest import KEY
 from ..engine.conftest import datum
@@ -59,7 +60,7 @@ def test_download_reads_config_from_environment(service, engine_url, tmp_path, m
 
 
 def test_download_of_a_missing_checkpoint_is_an_api_error(service, tmp_path):
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         weights.download(
             tinker_path="postlab://s_abc123/sampler_weights/nope",
             output_dir=str(tmp_path / "a"),

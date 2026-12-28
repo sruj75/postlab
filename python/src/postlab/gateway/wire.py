@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from google.protobuf.message import DecodeError
 
-from postlab import types
+from postlab import _types as types
 from postlab.gateway.proto import tinker_public_pb2 as pb
 
 MAX_TOKENS_PER_EXAMPLE = 2048  # the engine's MAX_SEQ_LEN, which can't be imported without PyTorch
@@ -79,7 +79,7 @@ def read_forward_backward(body: bytes) -> ForwardBackward:
     try:
         r.ParseFromString(body)
     except DecodeError:
-        raise Refused("The request isn't in Tinker's format.") from None
+        raise Refused("PostLab can't read the request.") from None
     if r.loss_fn != "cross_entropy":
         raise not_yet(f"the loss {r.loss_fn!r}")
     if r.loss_fn_config or r.loss_fn_config_v2:

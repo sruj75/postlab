@@ -26,8 +26,8 @@ from typing import Any, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-import postlab
-from postlab import models, types
+from postlab import _client, models
+from postlab import _types as types
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
@@ -86,11 +86,11 @@ def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None
             tok.decode(f.result().sequences[0].tokens, skip_special_tokens=True).strip()
             for f in futures
         ]
-    except postlab.APIError as e:
+    except _client.APIError as e:
         if e.code == "session_not_found" and load is not None:
             try:
                 load()
-            except postlab.APIError as refused:
+            except _client.APIError as refused:
                 return _error(req.id, refused.code, refused.message)
             return answer(line, tok, base, finetuned)
         return _error(req.id, e.code, e.message)
@@ -107,13 +107,13 @@ def main(
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-    service = postlab.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+    service = _client.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
     with contextlib.suppress(ValueError):  # Tinker's name, from a run from code
         args.base_model = models.file_for(args.base_model)
     base = service.create_sampling_client(base_model=args.base_model)
     finetuned = service.create_sampling_client(model_path=args.sampler_path)
     tok = tokenizer or load_tokenizer(args.base_model)
-    ours: list[postlab.TrainingClient] = []
+    ours: list[_client.TrainingClient] = []
 
     def load() -> None:
         ours.append(service.create_training_client_from_state(args.sampler_path))
@@ -128,7 +128,7 @@ def main(
             stdout.flush()
     finally:
         for session in ours:
-            with contextlib.suppress(postlab.APIError):  # it may have let go by itself
+            with contextlib.suppress(_client.APIError):  # it may have let go by itself
                 session.close()
     return 0
 

@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel
 
-from postlab import types
+from postlab import _types as types
 from postlab._futures import APIFuture
 from postlab.net.code import PairingCode, is_pairing_code
 

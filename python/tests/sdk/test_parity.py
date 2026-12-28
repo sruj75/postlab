@@ -2,14 +2,18 @@
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-import postlab
-from postlab import types
+from postlab import _client
+from postlab import _types as types
+from postlab import _weights as weights
 
 tinker = pytest.importorskip("tinker")  # dev extra only
 
+# What the app's form uses, under Tinker's names (SPEC-sdk).
+postlab = SimpleNamespace(**{**vars(_client), "types": types, "weights": weights})
 SPEC = Path(__file__).resolve().parents[3] / "spec" / "SPEC-sdk.md"
 POSTLAB_ONLY = {
     "close",
@@ -75,7 +79,7 @@ def test_name_exists_in_postlab(owner, name):
         return
     if owner == "SamplingClient" and name == "model_path":  # an instance attribute
         path = "postlab://s_abc123/sampler_weights/x"
-        assert postlab.SamplingClient(None, model_path=path).model_path == path
+        assert _client.SamplingClient(None, model_path=path).model_path == path
         return
     assert has(postlab, owner.replace("APIFuture[T]", "APIFuture"), name), f"{owner}.{name}"
 
@@ -88,7 +92,7 @@ def test_name_exists_in_tinker(owner, name):
 
 
 def test_futures_are_awaitable_in_both():
-    assert hasattr(postlab.APIFuture, "__await__") and hasattr(tinker.APIFuture, "__await__")
+    assert hasattr(_client.APIFuture, "__await__") and hasattr(tinker.APIFuture, "__await__")
 
 
 def test_get_info_matches_tinker_fields(service):

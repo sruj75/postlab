@@ -12,11 +12,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from postlab import _connect
+
 
 def rent_dir() -> Path:
     """PostLab's folder for what this Mac borrows. The app's jobs are there too."""
-    home = Path(os.environ.get("CFFIXED_USER_HOME") or Path.home())  # moved in check builds
-    return home / "Library/Application Support/PostLab/rent"
+    return _connect.folder() / "rent"
 
 
 def write_json(path: Path, content: Any) -> None:

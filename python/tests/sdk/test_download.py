@@ -7,8 +7,8 @@ import time
 import httpx
 import pytest
 
-import postlab
-from postlab import _client, types
+from postlab import _client
+from postlab import _types as types
 from postlab.engine.app import create_app
 
 from ..conftest import KEY, serve_engine
@@ -65,7 +65,7 @@ def fast_backoff(monkeypatch):
 def served(tmp_path):
     cutting = Cutting(create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s"))
     with serve_engine(app=cutting) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
         tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
         path = tc.save_weights_for_sampler("final").result().path
         whole = httpx.get(f"{url}/v1/weights/archive", params={"path": path}, headers=AUTH).content
@@ -106,7 +106,7 @@ def test_no_bytes_for_the_whole_budget_still_fails(served, monkeypatch):
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.4)
     cutting.cuts = [500] + [0] * 1000
     began = time.monotonic()
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         get(service, path)
     assert e.value.code == "unavailable" and time.monotonic() - began < 2
 
@@ -140,7 +140,7 @@ def test_progress_is_reported_up_to_the_total(served):
 
 def test_errors_from_the_host_are_not_retried(served):
     cutting, service, _, path, _ = served
-    with pytest.raises(postlab.APIError) as e:
+    with pytest.raises(_client.APIError) as e:
         get(service, path.replace("final", "nope"))
     assert e.value.code == "checkpoint_not_found" and len(cutting.ranges) == 1
 
@@ -183,7 +183,7 @@ def test_a_long_download_counts_as_using_the_session(tmp_path, monkeypatch):
         return await app(scope, receive, forget)
 
     with serve_engine(app=long_ago_by_the_first_byte) as url:
-        service = postlab.ServiceClient(base_url=url, api_key=KEY)
+        service = _client.ServiceClient(base_url=url, api_key=KEY)
         tc = service.create_lora_training_client(base_model=BASE, rank=4)
         path = tc.save_weights_for_sampler("final").result().path
         session = app.state.engine.session

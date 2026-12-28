@@ -4,7 +4,7 @@ import pytest
 import torch
 from transformers import AutoModelForCausalLM, LlamaConfig
 
-from postlab import types
+from postlab import _types as types
 
 VOCAB = 64
 

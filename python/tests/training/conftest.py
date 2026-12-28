@@ -2,9 +2,10 @@
 
 import pytest
 
-from postlab.dojo import DatasetConfig, HFModelConfiguration, SlimeRecipe, TrainConfig, TrainingRun
-from postlab.dojo import run as run_module
-from postlab.dojo.train_sft import main
+from postlab import DatasetConfig, HFModelConfiguration, TrainConfig, TrainingRun
+from postlab.training import run as run_module
+from postlab.training.job import main
+from postlab.training.settings import Recipe
 
 from ..gateway.conftest import BASE, TOKEN, gateway  # noqa: F401
 from ..recipes.test_sl_basic import FakeTokenizer
@@ -38,7 +39,7 @@ def config(eval_dataset=None, resume_from_checkpoint=None, dataset=DATA, **setti
     return TrainConfig(
         dataset=dataset,
         model=Tiny(),
-        recipe=SlimeRecipe(lora_rank=4, **settings),
+        recipe=Recipe(lora_rank=4, **settings),
         eval_dataset=eval_dataset,
         resume_from_checkpoint=resume_from_checkpoint,
     )

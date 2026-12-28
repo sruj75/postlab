@@ -22,7 +22,7 @@ from peft import LoraConfig, PeftModel, get_peft_model
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
-from postlab import types
+from postlab import _types as types
 from postlab.engine import device
 from postlab.engine.errors import APIError
 

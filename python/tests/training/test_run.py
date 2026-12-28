@@ -93,8 +93,7 @@ def test_each_pass_has_every_example_once_and_another_order():
 
     def picked(done, **settings):
         about = SimpleNamespace(plan=settled(global_batch_size=2, **settings), examples="12345")
-        about.step = done
-        return recipes.Chat().picks(about)
+        return recipes.Chat().picks(about, done)
 
     assert picked(1) == list(first[2:4])
     assert picked(2) == [first[4], second[0]]  # what a pass has left over begins the next batch

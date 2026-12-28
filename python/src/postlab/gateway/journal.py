@@ -105,6 +105,16 @@ class Numbers:
         # Checks since the last training. One whose examples are then trained on with other weights
         # was the first half of a custom loss, not a check.
         self._checks: dict[int, _Sum] = {}
+        self._told: float | None = None
+
+    def told(self, loss: float | None, held_out: float | None) -> None:
+        """The script worked these out from the checks so far, so they mean nothing else."""
+        checks, self._checks = self._checks, {}
+        if loss is not None:
+            self._told = loss
+        if held_out is not None:
+            tokens = sum(one.tokens for one in checks.values())
+            self.journal.add(progress.HeldOut(step=self.step, loss=held_out, tokens=tokens))
 
     def saw(self, data: list[types.Datum], metrics: dict[str, float], forward_only: bool) -> None:
         one = _Sum()
@@ -123,7 +133,7 @@ class Numbers:
         self.checked()
         self.step += 1
         t, self._trained = self._trained, _Sum()
-        loss = t.mean()
+        loss, self._told = t.mean() if self._told is None else self._told, None
         if loss is not None:
             self.first, self.last = self.first if self.first is not None else loss, loss
         self.journal.add(

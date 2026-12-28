@@ -19,16 +19,20 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import httpx
 import tinker
 
+from postlab import _connect
 from postlab._own_code import ServiceClient
 from postlab.gateway.wire import KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
 from postlab.recipes.sl_basic import to_datum
+from postlab.training import process
 from postlab.training import run as run_module
 from postlab.training.asking import in_words, ours, tokenizer_for
 from postlab.training.run import ENDING_S, TrainingRun, TrainingRunStatus
@@ -192,6 +196,25 @@ class Job:
         found = [p.result() for p in parts]
         likely = [out["logprobs"].data for f in found for out in f.loss_fn_outputs]
         return sum(f.metrics["loss:sum"] for f in found), likely
+
+    def once(self, name: str, make: Callable[[], Any]) -> Any:
+        """Made once, and kept with the run until it's complete: after a break it's there."""
+        path = self.run.folder / f"once-{name}.json"
+        if not path.exists():
+            process.write_json(path, make())
+        return json.loads(path.read_text())
+
+    def report(self, **numbers: float) -> None:
+        """``loss`` or ``held_out`` for the app's charts. Only for a loss that's worked out here:
+        otherwise PostLab sees it by itself."""
+        url, key = _connect.find()
+        # A Mac that's gone is noticed by the next call, which says why.
+        with contextlib.suppress(httpx.HTTPError):
+            httpx.post(
+                f"{url.rstrip('/')}/api/v1/postlab/report",
+                json={"model_id": self.client.model_id, **numbers},
+                headers={"X-API-Key": key},
+            )
 
     def count(self, **numbers: float) -> None:
         """One more step is done, and this is how it went."""
@@ -415,8 +438,8 @@ def main(folder: Path, tokenizer: Any = None) -> int:
         run.ended_at = int(time.time())
         run.duration_seconds = run.ended_at - run.started_at
         if run.status is TrainingRunStatus.COMPLETED:  # nothing needs them any more
-            for name in ("train.jsonl", "eval.jsonl"):
-                (folder / name).unlink(missing_ok=True)
+            for file in [folder / "train.jsonl", folder / "eval.jsonl", *folder.glob("once-*")]:
+                file.unlink(missing_ok=True)
         run.write()
         if training.wandb is not None:
             training.wandb.finish(exit_code=int(run.status is not TrainingRunStatus.COMPLETED))

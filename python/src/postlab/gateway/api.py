@@ -388,6 +388,15 @@ def create_app(
 
         return {"request_id": runs.later(run, b["seq_id"], work)}
 
+    @api.post("/postlab/report")
+    async def report(request: Request):
+        """Not in the SDK: a recipe with a loss of its own says what it was."""
+        b = await request.json()
+        run = runs.run(b["model_id"])
+        if run.numbers is not None:
+            run.numbers.told(b.get("loss"), b.get("held_out"))
+        return {"status": "ok"}
+
     @api.post("/retrieve_future")
     async def retrieve_future(request: Request):
         request_id = (await request.json())["request_id"]

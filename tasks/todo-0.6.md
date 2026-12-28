@@ -145,7 +145,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] The copied file is under 150 lines, and unchanged gives the same weights, carried on included
 - Files: `postlab/recipes/__init__.py`, `training/recipes/chat.py`, `training/cli.py`, tests. Needs: K2, K3. Size: L
 ### K5: Preferences
-- [ ] Trains on pairs; the loss matches the published formula worked out on its own; the share of held-back pairs ranked right is shown
+- [x] Trains on pairs; the loss matches the published formula worked out on its own; the share of held-back pairs ranked right is shown
 - Files: `training/recipes/preferences.py`, tests. Needs: K4. Size: M
 ### K6: Teacher
 - [ ] The teacher answers each question once, with a long prompt or as another model; then it trains as Chat does; a break doesn't ask again

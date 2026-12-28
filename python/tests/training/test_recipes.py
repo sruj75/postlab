@@ -1,18 +1,26 @@
 """PostLab's own recipes: your file in, and a loop that you can read and change."""
 
 import json
+import math
 import subprocess
 import sys
 
+import httpx
+import numpy as np
 import pytest
+import torch
 
 from postlab import ConfigError, TrainConfig, recipes
 from postlab.recipes import sl_basic
-from postlab.training import cli, data
+from postlab.training import cli, data, job
 from postlab.training import run as run_module
 from postlab.training.settings import plan
 
+from ..conftest import KEY
+from ..gateway.test_big_batches import difference
+from ..recipes.test_sl_basic import FakeTokenizer
 from .conftest import DATA, Tiny, adapter, config, go
+from .test_run import cut_at
 
 STATUS = run_module.TrainingRunStatus
 QUICK = {"lora_rank": 4, "lr": 1e-2, "global_batch_size": 2}
@@ -198,3 +206,112 @@ def test_the_copy_unchanged_gives_the_same_weights(process, chats_file, tmp_path
     again = started(chats_file).wait(timeout=60)
     a, b = adapter(process, copied), adapter(process, again)
     assert all((a[k] == b[k]).all() for k in a)
+
+
+# Preferences
+
+BETTER = [("one", "aa", "b"), ("two", "aaa", "ccc"), ("three", "a", "dd"), ("four", "aa", "ee")]
+
+
+@pytest.fixture
+def pairs_file(tmp_path):
+    rows = ({"prompt": p, "better": b, "worse": w} for p, b, w in BETTER)
+    return lines(tmp_path / "pairs.jsonl", *rows)
+
+
+def test_pairs_can_be_written_in_the_usual_ways(tmp_path):
+    asked, a, b = ({"role": r, "content": c} for r, c in (("user", "q"), *[("assistant", "a")] * 2))
+    b = b | {"content": "b"}
+    rows = [
+        {"prompt": "q", "better": "a", "worse": "b"},
+        {"prompt": "q", "chosen": "a", "rejected": "b"},
+        {"prompt": [asked], "chosen": [a], "rejected": [b]},
+        {"prompt": "q", "chosen": [asked, a], "rejected": [asked, b]},
+    ]
+    read = list(data.pairs(data.JsonlFile(lines(tmp_path / "x.jsonl", *rows))))
+    assert read == [{"better": [asked, a], "worse": [asked, b]}] * 4
+
+
+@pytest.mark.parametrize(
+    ("row", "why"),
+    [
+        ({"prompt": "q", "better": "a"}, 'no "worse" answer'),
+        ({"better": "a", "worse": "b"}, 'no "prompt"'),
+        ({"prompt": "q", "better": "a", "worse": "a"}, "the same answer twice"),
+        ({"prompt": "q", "better": "a", "worse": [{"role": "bot"}]}, "needs a role"),
+        ({"prompt": "q", "better": "a", "worse": ""}, "needs text"),
+    ],
+)
+def test_a_bad_pair_is_named_by_its_line(tmp_path, row, why):
+    good = {"prompt": "q", "better": "a", "worse": "b"}
+    file = data.JsonlFile(lines(tmp_path / "x.jsonl", good, row))
+    with pytest.raises(ConfigError, match=f"Line 2 of x.jsonl.*{why}"):
+        list(data.pairs(file))
+
+
+def prefer(**kw):
+    return recipes.Preferences(**{**QUICK, "beta": 0.5, **kw})
+
+
+def test_preferences_learns_to_prefer(here, pairs_file, tmp_path):
+    held_back = lines(tmp_path / "h.jsonl", {"prompt": "five", "better": "aaa", "worse": "bb"})
+    run = go(started(pairs_file, prefer(num_rollout=12), eval_dataset=held_back))
+    assert run.status is STATUS.COMPLETED, run.error
+    assert run.metrics["eval/better"] == 1.0
+    losses = [e["loss"] for e in here.progress("step")]
+    assert losses[0] == pytest.approx(math.log(2)) and losses[-1] < 0.6 * losses[0]
+    before, after = here.progress("held_out")
+    assert before["loss"] == pytest.approx(math.log(2)) and after["loss"] < before["loss"]
+    assert run.metrics["eval/loss"] == pytest.approx(after["loss"])
+
+
+def test_what_it_only_compares_with_isnt_shown_as_held_out(here, pairs_file):
+    run = go(started(pairs_file, prefer(num_rollout=2, hold_back=0)))
+    assert run.status is STATUS.COMPLETED and here.progress("held_out") == []
+
+
+def test_the_loss_and_its_gradient_are_the_published_ones(here, pairs_file):
+    """PyTorch works them out on its own: -log sigmoid(beta * (lead - the lead before))."""
+    j = job.Job(started(pairs_file, prefer(hold_back=0)), FakeTokenizer())
+    j.prepare()
+    j.client = j.open()
+    before = torch.tensor([3.0, -2.0, 0.5, -9.0])
+    moved = j.recipe.moved(j.recipe.leads(j, j.examples), before.tolist())
+    pushed = j.recipe.pushed(j.examples, moved)
+    j.client.forward_backward(pushed, "cross_entropy").result()
+    session = here.engine.engine.session
+
+    def likely(e):
+        ids = torch.tensor([e.tokens], device=session.model.device)
+        targets = torch.tensor(e.targets, device=ids.device)
+        lp = session.model(input_ids=ids).logits[0].float().log_softmax(-1)
+        return (lp.gather(1, targets[:, None])[:, 0] * torch.tensor(e.counts).to(lp)).sum()
+
+    leads = torch.stack([likely(b) - likely(w) for b, w in j.examples])
+    loss = -torch.nn.functional.logsigmoid(0.5 * (leads - before.to(leads))).mean()
+    expected = torch.autograd.grad(loss, list(session.params.values()))
+    ours = sum(map(j.recipe.loss, moved)) / len(moved)
+    assert ours == pytest.approx(loss.item(), rel=1e-4)
+    assert difference(expected, session.grads) < 1e-4
+    j.leave("errored")
+
+
+def test_preferences_carries_on_to_the_same_weights(here, pairs_file, monkeypatch):
+    """What the untrained model thought is kept: afterwards nothing could say it any more."""
+    monkeypatch.setattr(job, "WAITS_S", (0.05,))
+    monkeypatch.setattr(job, "STATE_EVERY_S", 0.0)
+    recipe = prefer(num_rollout=5, hold_back=1)
+    whole = adapter(here, go(started(pairs_file, recipe)))
+
+    def lose_the_mac(_):
+        url, session = here.engine.url, here.progress("session")[-1]["session_id"]
+        headers = {"Authorization": f"Bearer {KEY}"}
+        httpx.delete(f"{url}/v1/sessions/{session}?keep_saved=true", headers=headers)
+
+    cut_at(monkeypatch, 3, lose_the_mac)
+    run = go(started(pairs_file, recipe))
+    assert run.status is STATUS.COMPLETED, run.error
+    assert here.progress("resumed")
+    cut = adapter(here, run)
+    assert all(np.allclose(whole[k], cut[k], atol=1e-6) for k in whole)
+    assert not list(run.folder.glob("once-*"))

@@ -18,6 +18,7 @@ from postlab.recipes.sl_basic import DatasetError, load_examples
 from postlab.training.errors import ConfigError
 
 DatasetRow = dict[str, Any]
+ROLES = ("system", "user", "assistant")
 FEW = 20  # with fewer examples, all are trained on
 
 
@@ -158,7 +159,7 @@ class JsonlFile(DatasetConfig):
         return None
 
     def rows(self) -> Iterable[DatasetRow]:
-        for where, line in self._lines():
+        for where, line in self.lines():
             try:
                 row = json.loads(line)
             except json.JSONDecodeError:
@@ -167,7 +168,7 @@ class JsonlFile(DatasetConfig):
                 raise ConfigError(f"{where} isn't an example: it needs names, as in {{...}}.")
             yield row
 
-    def _lines(self) -> Iterator[tuple[str, str]]:
+    def lines(self) -> Iterator[tuple[str, str]]:
         with self.path.open() as f:
             for number, line in enumerate(f, start=1):
                 if line.strip():
@@ -211,6 +212,54 @@ class OnlineRollout(DatasetConfig):
     def rows(self) -> Iterable[DatasetRow]:
         for i in range(self.n_rows):
             yield {"prompt": [{"role": "user", "content": ""}], "label": str(i)}
+
+
+def _named(dataset: DatasetConfig) -> Iterator[tuple[str, DatasetRow]]:
+    """Each row, and what to call it if something is wrong with it."""
+    if isinstance(dataset, JsonlFile):
+        names = (where for where, _ in dataset.lines())
+        yield from zip(names, dataset.rows(), strict=True)
+    else:
+        yield from ((f"Row {n}", dict(row)) for n, row in enumerate(dataset.rows(), start=1))
+
+
+def _messages(where: str, given: Any, role: str) -> list[dict[str, str]]:
+    """Text is one message of ``role``."""
+    if isinstance(given, str) and given:
+        return [{"role": role, "content": given}]
+    if not isinstance(given, list) or not given:
+        raise ConfigError(f"{where} needs text or a list of messages for {role!r}.")
+    for m in given:
+        if not isinstance(m, dict) or m.get("role") not in ROLES:
+            raise ConfigError(f"{where}: each message needs a role, one of {', '.join(ROLES)}.")
+        if not isinstance(m.get("content"), str):
+            raise ConfigError(f"{where}: each message needs text as its content.")
+    return [{"role": m["role"], "content": m["content"]} for m in given]
+
+
+def pairs(dataset: DatasetConfig) -> Iterator[dict[str, list[dict[str, str]]]]:
+    """Each row as two chats, one with the better answer and one with the worse.
+
+    ``better`` and ``worse``, or ``chosen`` and ``rejected``: text or messages, that go after
+    ``prompt`` or are whole chats already.
+    """
+    for where, row in _named(dataset):
+        sides = {}
+        for side, other in (("better", "chosen"), ("worse", "rejected")):
+            given = row.get(side, row.get(other))
+            if given is None:
+                raise ConfigError(f'{where} has no "{side}" answer.')
+            chat = _messages(where, given, "assistant")
+            if chat[0]["role"] == "assistant":
+                if row.get("prompt") is None:
+                    raise ConfigError(f'{where} has no "prompt".')
+                chat = _messages(where, row["prompt"], "user") + chat
+            if chat[-1]["role"] != "assistant" or not chat[-1]["content"]:
+                raise ConfigError(f'{where}: "{side}" must end with an answer.')
+            sides[side] = chat
+        if sides["better"] == sides["worse"]:
+            raise ConfigError(f"{where} has the same answer twice.")
+        yield sides
 
 
 def chats(dataset: DatasetConfig) -> Iterator[list[dict[str, Any]]]:

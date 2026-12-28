@@ -47,6 +47,8 @@ print(run.training_run_id)
   `{"messages": [{"role": "user", "content": "…"}, {"role": "assistant", "content": "…"}]}` or
   `{"prompt": "…", "completion": "…"}`. If the user's data looks different, write a new file and leave
   theirs alone. Show the user one line of it before training.
+- For `Preferences` each line is `{"prompt": "…", "better": "…", "worse": "…"}`. `eval/better` is how
+  often the held-back better answer is the likelier one.
 - For a dataset on Hugging Face use `HuggingFaceDataset("owner/name", hf_split="train[:1000]",
   input_column="messages", input_format="messages")`.
 - A tenth of the examples is held back (at most 100, none if there are fewer than 20) to check on. A

@@ -32,7 +32,7 @@ class Chat(Recipe):
         if job.at_start:
             self.check(job)
         while job.step < job.steps:
-            batch = [job.examples[i] for i in self.picks(job)]
+            batch = [job.examples[i] for i in self.picks(job, job.step)]
             lr = job.lr()
             learned = job.client.forward_backward(self.weighed(batch), "cross_entropy")
             changed = job.client.optim_step(job.adam(lr))
@@ -43,11 +43,10 @@ class Chat(Recipe):
                 self.check(job)
             job.save_if_due()
 
-    def picks(self, job: Job) -> list[int]:
-        """Which examples the next step takes. Each pass has all of them, in another order."""
+    def picks(self, job: Job, step: int) -> list[int]:
+        """Which examples this step takes. Each pass has all of them, in another order."""
         batch, count = job.plan.batch, len(job.examples)
-        first = job.step * batch
-        places = (divmod(i, count) for i in range(first, first + batch))
+        places = (divmod(i, count) for i in range(step * batch, (step + 1) * batch))
         return [shuffled(count, job.plan, number)[at] for number, at in places]
 
     def weighed(self, examples: list[Example]) -> list:

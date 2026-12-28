@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from postlab import models, recipes
-from postlab.training.data import DatasetConfig, HuggingFaceDataset, OnlineRollout, as_dataset
+from postlab.training.data import DatasetConfig, OnlineRollout, as_dataset, chats
 from postlab.training.errors import ConfigError
 from postlab.training.models import ModelConfig, by_name, known_model
 from postlab.training.settings import Plan, Recipe, plan
@@ -73,7 +73,7 @@ class TrainConfig:
         for dataset in (self.dataset, self.eval_dataset):
             if isinstance(dataset, OnlineRollout):
                 raise ConfigError("OnlineRollout is not supported with loss_type='sft_loss'")
-            if isinstance(dataset, HuggingFaceDataset) and dataset.input_format == "raw":
+            if self.recipe.takes is chats and getattr(dataset, "input_format", "") == "raw":
                 raise ConfigError("input_format='raw' is not supported with loss_type='sft_loss'")
         name = type(self.recipe).__name__
         if name in recipes.RECIPES and self.model.model_name not in recipes.proven(name):

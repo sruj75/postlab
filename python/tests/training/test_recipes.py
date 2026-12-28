@@ -14,7 +14,7 @@ import pytest
 import tinker
 import torch
 
-from postlab import ConfigError, TrainConfig, recipes
+from postlab import ConfigError, HuggingFaceDataset, TrainConfig, recipes
 from postlab.recipes import sl_basic
 from postlab.training import cli, data, job
 from postlab.training import run as run_module
@@ -267,6 +267,14 @@ def test_preferences_learns_to_prefer(here, pairs_file, tmp_path):
     before, after = here.progress("held_out")
     assert before["loss"] == pytest.approx(math.log(2)) and after["loss"] < before["loss"]
     assert run.metrics["eval/loss"] == pytest.approx(after["loss"])
+
+
+def test_pairs_from_hugging_face(here, monkeypatch):
+    rows = [{"chosen": b, "rejected": w, "prompt": p} for p, b, w in BETTER]
+    monkeypatch.setattr(HuggingFaceDataset, "_load", lambda _: rows)
+    there = HuggingFaceDataset("a/b", input_column="chosen", input_format="raw")
+    run = started(there, prefer(num_rollout=1))
+    assert len((run.folder / "train.jsonl").read_text().splitlines()) == 4
 
 
 def test_what_it_only_compares_with_isnt_shown_as_held_out(here, pairs_file):

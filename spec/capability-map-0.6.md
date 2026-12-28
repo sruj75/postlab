@@ -1,0 +1,89 @@
+# Capability map: 0.6 and after
+
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
+
+**Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
+machines. There are two equal ways in: **pick a recipe**, or **bring your own Tinker code**. PostLab is the network behind both and the dashboard in front.
+
+| Module id | Responsibility | Depends on | Spec | Status |
+|---|---|---|---|---|
+| `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `group`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
+| `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
+| `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
+| `networks` | People create networks and invite who they know; Macs inside find each other | `group` | [SPEC-networks](SPEC-networks.md) | draft |
+| `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
+| `ready-runs` | Recipes: Modal's Dojo interface, and Tinker's cookbook unchanged | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
+| `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `networks` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
+| `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | draft |
+| `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | draft |
+| `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | draft |
+
+```
+gateway + models ─▶ networks ─▶ movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
+   ├ ready-runs in two parts: fine-tuning with gateway, RL with rl
+   ├ shared-models, full-training: after parity, each specified first
+   ├ dashboard: first pages with gateway, then grows with each module
+   └ alongside: a rough 14B split between real Macs, which decides whether split-model goes ahead as written
+```
+
+## Many Macs, always
+
+A network has any number of Macs up to 50, all different, coming and going. Nothing may be designed for two. There are four ways to use many, and people
+never choose between them:
+
+| Way | What each Mac does | Module |
+|---|---|---|
+| Many runs | One run each | `movable-runs` |
+| Writing answers for RL | Some of the answers | `rl` |
+| Sharing batches | Some of the examples of every step, for fine-tuning and RL alike | `shared-batches` |
+| Splitting the model | Some of the layers | `split-model` |
+
+**How PostLab divides them,** again whenever a Mac comes, goes or gets idle:
+1. A run gets one Mac that holds its model, or the fewest that hold it together.
+2. Runs that wait come before speeding up runs that already go.
+3. Macs left over go where measured speeds say they save the most time.
+4. They're given back as soon as somebody's run needs them.
+
+Each person's PostLab decides this for their own runs, and each Mac decides whose turn it is on it. There's no central planner that can fail.
+
+**Large data goes from Mac to Mac,** never all through one, so more Macs don't make the user's own connection the limit.
+
+**Tested with many:** every module that uses several Macs has a test with 8 engines on one computer, of different speeds, coming and going. Real Macs
+as many as our network has.
+
+Each is a release of its own, and useful if we stop there. Each gets its plan only when the one before it works on
+our real Macs, because what we measure there changes the next.
+
+**One rule for all of them:** PostLab may change where and when the work runs, never the maths the script asked for.
+Rounding between different chips is one exception, and the app says so. The loss `stable_reinforce` is the other: Tinker hasn't published
+its whole formula, so we use an open version and name it.
+
+Not planned: running people's own code on friends' Macs.
+
+## Everything asked for, and where it is
+
+| Asked for | Where |
+|---|---|
+| Use Tinker's own interface, `import tinker` | `gateway` |
+| Everything Tinker offers, RL included | `rl`, `parity` (its table names the few things that can't be done) |
+| Ready-made runs like Modal's Dojo, the same interface | `ready-runs` |
+| Tinker's own recipes: all nine on its page | `ready-runs`; the cookbook runs unchanged |
+| The rest of Tinker's cookbook: loops, chat formats, benchmarks, exporting | `parity` |
+| Start a run by asking a coding agent, as in Modal's introduction | `ready-runs` |
+| Tinker's "Train at scale": futures, `forward_backward` and `optim_step` together, many calls at once, retries, save and resume | `gateway`; thousands of calls at once: `rl` |
+| Tinker's "See every run": runs, live metrics, traces, controls, saved states, chat | `dashboard` for the pages, `parity` for the calls |
+| Complete control like Modal's Spindle | `gateway`, `parity`; several runs on one loaded model: `shared-models`; all weights: `full-training` |
+| People pick a recipe or go straight to their own code | `gateway`'s start page offers both |
+| PostLab does all the infrastructure and parallelism, unseen | "Many Macs, always", above |
+| Many Macs, not two | The same; a test with 8 engines in every module that uses several |
+| RL spread over many Macs, both halves | `rl` for writing answers, `shared-batches` for training |
+| Models no single Mac can hold | `split-model` |
+| Runs carry on when a Mac leaves | `movable-runs` |
+| Create a network, send one invite link, never mix | `networks` |
+| Macs find each other and who's idle by themselves | `networks` |
+| Several networks at once | Later, agreed 2026-12-28 |
+| The app as live telemetry, like an F1 dashboard | `dashboard` |
+| Popular models from small up | `models` |
+| Pre-training | `full-training`, for small models; useful general ones are out of reach |
+
+**Not specified yet,** because they come after everything else: `shared-models`, `full-training`. Each gets its spec before it's built.

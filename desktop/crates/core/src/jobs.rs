@@ -68,6 +68,8 @@ impl Default for TrainSettings {
 pub struct JobMeta {
     pub job_id: String,
     pub base_model: String,
+    /// Empty until a Mac has the run.
+    #[serde(default)]
     pub host_name: String,
     /// The host's endpoint ID: its name can change, and its localhost port does. None from 0.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]

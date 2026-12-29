@@ -328,6 +328,11 @@ describe("which Mac", () => {
     expect(read("new job, no host free")).toContain("Studio: offline");
     expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
   });
+  test("a run that has no Mac yet, or never got one, isn't somebody's", () => {
+    expect(read("run getting ready")).toContain("No Mac yet");
+    expect(read("job nobody took")).toContain("This run ended before a Mac took it.");
+    for (const name of ["run getting ready", "job nobody took"]) expect(read(name)).not.toMatch(/its owner|Does the work/);
+  });
   test("a pick from Advanced is said in Basic, where Reset undoes it", () => {
     expect(read("new job, picked by hand")).toContain("only on Asha's MacBook");
     expect(buttons("new job, picked by hand")).toContain("Reset");

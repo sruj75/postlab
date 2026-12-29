@@ -27,7 +27,8 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
               <b>{nameOf(job)}</b>
               <span className="cap">
                 {job.isCode && `${job.isRecipe ? "From a recipe" : "From your code"} · `}
-                {job.model} on {job.host} · {dateTime(job.createdAt)}
+                {job.model}
+                {job.host && ` on ${job.host}`} · {dateTime(job.createdAt)}
               </span>
               {job.unfinished && <span className="cap yellow">Its data is still on {job.host}. Open it to finish.</span>}
             </button>

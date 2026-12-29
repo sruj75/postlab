@@ -341,6 +341,7 @@ pub struct JobView {
     pub id: String,
     pub model: String,
     pub dataset: String,
+    /// Empty: no Mac has had it.
     pub host_name: String,
     /// The host as it is now, if its owner is still a connection.
     pub host_id: Option<String>,

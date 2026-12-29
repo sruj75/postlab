@@ -990,6 +990,33 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
     wait_until("the list too", || shown!(page, Jobs)[0].status == "Stopped by you");
 }
 
+/// It's getting ready, and then every Mac says no: it has a name and a time all along.
+#[test]
+fn a_run_without_a_mac_is_shown_with_its_name() {
+    let page = Window::with_friends(&[], &['a']);
+    let folder = AppPaths::new(&page.dir.join("home")).rent_jobs().join("j_run");
+    std::fs::create_dir_all(&folder).unwrap();
+    // As `gateway/journal.py` writes it before a Mac has the run.
+    let about = r#"{"job_id":"j_run","source":"code","created_at":"2026-12-29T10:00:00Z","training_run_id":"calm-lark-1","name":"Chat · calm-lark","base_model":"Qwen/Qwen3-0.6B"}"#;
+    std::fs::write(folder.join("job.json"), about).unwrap();
+    std::fs::write(folder.join("progress.jsonl"), "").unwrap();
+    wait_until("scripts can connect", || shown!(page, App).scripts.ready);
+    page.gateway_says(r#"{"event":"run","id":"j_run"}"#);
+    wait_until("it's on screen", || page.job().is_some_and(|job| job.running));
+    let named = |job: JobView| (job.name, job.host_name, job.created_at > 0.0, job.is_code);
+    let expected = (Some("Chat · calm-lark".to_string()), String::new(), true, true);
+    assert_eq!(named(page.job().unwrap()), expected);
+
+    let no = r#"{"event":"error","code":"no_mac","message":"No Mac could take this job."}"#;
+    std::fs::write(folder.join("progress.jsonl"), format!("{no}\n")).unwrap();
+    page.gateway_says(&format!(r#"{{"event":"progress","id":"j_run","progress":{no}}}"#));
+    wait_until("it's over", || page.job().is_some_and(|job| job.status == "Failed"));
+    assert_eq!(named(page.job().unwrap()), expected);
+    wait_until("it's in the list", || shown!(page, Jobs).first().is_some_and(|job| job.status == "Failed"));
+    let row = shown!(page, Jobs)[0].clone();
+    assert_eq!((row.name.as_deref(), row.host.as_str()), (Some("Chat · calm-lark"), ""));
+}
+
 #[test]
 fn a_done_run_can_be_tried_and_its_mac_is_already_free() {
     let page = Window::with_friends(&[], &['a']);

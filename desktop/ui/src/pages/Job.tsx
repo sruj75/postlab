@@ -30,7 +30,14 @@ export function JobPage({ job, hosts, chat, advanced }: Props) {
           <CurveTable job={job} />
         )}
       </div>
-      <HostCard name={job.hostName} host={host} advanced={advanced} />
+      {job.hostName ? (
+        <HostCard name={job.hostName} host={host} advanced={advanced} />
+      ) : (
+        <section className="panel stack" aria-label="Host: none">
+          <h2>{job.running ? "No Mac yet" : "No Mac"}</h2>
+          <p className="cap">{job.running ? "PostLab picks one once this run is ready to train." : "This run ended before a Mac took it."}</p>
+        </section>
+      )}
       <Dial step={job.step} total={job.totalSteps ?? job.settings.steps} running={job.running} />
     </div>
   );

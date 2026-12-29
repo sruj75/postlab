@@ -100,8 +100,10 @@ rm -rf "$APP"
 ditto "$TARGET/$CONFIG/bundle/macos/PostLab.app" "$APP"
 
 step "sign (inside out, hardened runtime)"
-codesign --force --options runtime --timestamp --identifier "$BUNDLE_ID.uv" \
+STAMP=--timestamp
+[[ "$POSTLAB_SIGN_IDENTITY" == - ]] && STAMP=--timestamp=none # on a cloud Mac there's no certificate
+codesign --force --options runtime "$STAMP" --identifier "$BUNDLE_ID.uv" \
   --sign "$POSTLAB_SIGN_IDENTITY" "$APP/Contents/Helpers/uv"
-codesign --force --options runtime --timestamp --sign "$POSTLAB_SIGN_IDENTITY" "$APP"
+codesign --force --options runtime "$STAMP" --sign "$POSTLAB_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 step "done: $APP"

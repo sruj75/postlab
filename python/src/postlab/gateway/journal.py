@@ -92,12 +92,49 @@ def _known(jobs: Path, training_run_id: str) -> dict[str, Any] | None:
     return None
 
 
+class Clock:
+    """Where a step's time goes. A call is open from when the script asks until it's answered."""
+
+    def __init__(self) -> None:
+        self._open = 0
+        self._busy, self._worked = 0.0, 0.0
+        self._from = self._busy_from = time.monotonic()  # stands still while this Mac sleeps
+
+    def start(self, worked: float | None) -> None:
+        """The Mac is ready. ``worked``: the seconds it computed until now."""
+        self._from = self._busy_from = time.monotonic()
+        self._busy, self._worked = 0.0, worked or 0.0
+
+    def asked(self) -> None:
+        if not self._open:
+            self._busy_from = time.monotonic()
+        self._open += 1
+
+    def answered(self, *_: Any) -> None:
+        self._open -= 1
+        if not self._open:
+            self._busy += time.monotonic() - self._busy_from
+
+    def step(self, worked: float | None) -> dict[str, float]:
+        """The parts of the step that ends now. None if the Mac doesn't say how long it worked."""
+        now = time.monotonic()
+        busy = self._busy + (now - self._busy_from if self._open else 0.0)
+        whole, before = now - self._from, self._worked
+        self.start(worked)
+        if worked is None:
+            return {}
+        mac = min(worked - before, busy)
+        parts = {"mac_s": mac, "sending_s": busy - mac, "script_s": max(whole - busy, 0.0)}
+        return {name: round(seconds, 3) for name, seconds in parts.items()}
+
+
 class Numbers:
     """What a run's calls mean: which ones were a step, and which ones only a check."""
 
     def __init__(self, journal: Journal, step: int = 0):
         self.journal = journal
         self.step = step
+        self.clock = Clock()
         losses = [s.get("loss") for s in journal.steps if s["step"] <= step]
         self.first: float | None = losses[0] if losses else None
         self.last: float | None = losses[-1] if losses else None
@@ -129,7 +166,7 @@ class Numbers:
         self.checked()
         self._trained += one
 
-    def stepped(self, lr: float) -> None:
+    def stepped(self, lr: float, worked: float | None = None) -> None:
         self.checked()
         self.step += 1
         t, self._trained = self._trained, _Sum()
@@ -144,6 +181,7 @@ class Numbers:
                 examples=t.examples,
                 lr=lr,
                 elapsed_s=self.journal.elapsed(),
+                **self.clock.step(worked),
             )
         )
 

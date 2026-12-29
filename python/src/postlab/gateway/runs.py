@@ -261,8 +261,9 @@ class Run:
 
     async def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
         self._check_whole()
-        out = await self._place().optim_step(self.session_id, params)
-        self.numbers.stepped(params.learning_rate)
+        place = self._place()
+        out = await place.optim_step(self.session_id, params)
+        self.numbers.stepped(params.learning_rate, place.worked)
         return out
 
     def _check_whole(self) -> None:
@@ -493,6 +494,7 @@ class Runs:
         run.journal.add(progress.Session(session_id=run.session_id))
         if run.journal.carried_on:
             run.journal.add(progress.Resumed(from_step=run.numbers.step))
+        run.numbers.clock.start(place.worked)
 
     async def _place_for(self, run: Run, saved: Saved | None, with_optimizer: bool) -> Place:
         """A Mac that has taken the run. Only one can carry on: the one with the saved state."""
@@ -640,6 +642,10 @@ class Runs:
 
             task = asyncio.create_task(in_turn())
             self._answers[request_id] = (of, task)
+            run = of if isinstance(of, Run) else self.active
+            if run is not None and run.numbers is not None:
+                run.numbers.clock.asked()
+                task.add_done_callback(run.numbers.clock.answered)
             if isinstance(of, Run):
                 of.last = task
             while (

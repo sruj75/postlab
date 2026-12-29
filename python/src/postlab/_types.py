@@ -29,6 +29,9 @@ _KEY_TO_TYPE: dict[str, TensorDtype] = {"target_tokens": "int64", "weights": "fl
 _NP_DTYPE = {"int64": np.int64, "float32": np.float32}
 
 
+COMPUTE_MS = "postlab-compute-ms"  # a header of the engine's answers: how long it computed
+
+
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

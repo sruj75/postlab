@@ -50,6 +50,10 @@ class Step(_Event):
     examples: int | None = None
     lr: float
     elapsed_s: float
+    # A run from code: where the time since the last step went. The three add up to it.
+    mac_s: float | None = None  # computing on the Mac
+    sending_s: float | None = None  # on the way there and back
+    script_s: float | None = None  # no call was open: PostLab waited for the script
 
 
 class HeldOut(_Event):

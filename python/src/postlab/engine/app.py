@@ -15,6 +15,7 @@ import traceback
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal
 
@@ -55,6 +56,7 @@ StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
 _PAUSES = ("on_battery", "low_battery")  # these keep the session's files, to carry on from later
 MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
 _GLOBAL = "_"
+_spent: ContextVar[list[float] | None] = ContextVar("spent", default=None)  # seconds computed
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
 
 
@@ -411,8 +413,18 @@ def create_app(
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 
     async def run(fn, *args):
+        spent = _spent.get()  # None: not for a request
+
+        def timed():
+            began = time.perf_counter()
+            try:
+                return fn(*args)
+            finally:
+                if spent is not None:
+                    spent.append(time.perf_counter() - began)
+
         try:
-            return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
+            return await asyncio.get_running_loop().run_in_executor(worker, timed)
         except (torch.AcceleratorError, torch.OutOfMemoryError) as e:
             traceback.print_exception(e)  # to the log: the renter gets it in plain words
             message = "The host's GPU gave up, most likely because its memory was full."
@@ -463,8 +475,11 @@ def create_app(
 
     @app.middleware("http")
     async def _log_requests(request: Request, call_next):
-        start = time.perf_counter()
+        start, spent = time.perf_counter(), []
+        _spent.set(spent)
         response = await call_next(request)
+        if spent:  # so the renter can tell this Mac's work from the time on the way
+            response.headers[types.COMPUTE_MS] = f"{sum(spent) * 1000:.1f}"
         log(
             event="request",
             method=request.method,

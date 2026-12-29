@@ -35,6 +35,7 @@ M = TypeVar("M", bound=BaseModel)
 class Place:
     def __init__(self, url: str, key: str, name: str = "a Mac", id: str = ""):
         self.url, self.key, self.name, self.id = url, key, name, id
+        self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
         # The Mac does one thing at a time. A script may ask 2,000 questions at once: these few
         # wait there, the rest here, so a training step gets its turn between them.
         self._samples = asyncio.Semaphore(4)
@@ -59,6 +60,8 @@ class Place:
                 why = f"{self.name} can't be reached ({type(e).__name__})."
                 error = APIError(503, "unavailable", why)
             else:
+                if (ms := r.headers.get(types.COMPUTE_MS)) is not None:
+                    self.worked = (self.worked or 0.0) + float(ms) / 1000
                 if r.status_code < 400:
                     return response.model_validate_json(r.content)
                 error = _error(r)

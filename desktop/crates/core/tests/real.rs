@@ -28,9 +28,11 @@ fn project() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python").canonicalize().unwrap()
 }
 
-/// The environment's own Python, not `uv run`, so killing a helper kills Python (as in the app).
+/// The environment's own Python (`POSTLAB_TEST_PYTHON` is another), not `uv run`, so killing a helper kills Python (as in the app).
 fn helpers(dir: &TempDir) -> Helpers {
-    let mode = Mode::Runtime { python: project().join(".venv/bin/python") };
+    let python =
+        std::env::var("POSTLAB_TEST_PYTHON").map_or_else(|_| project().join(".venv/bin/python"), PathBuf::from);
+    let mode = Mode::Runtime { python };
     let launcher = PythonLauncher { mode, parent_pid: std::process::id(), base_env: std::env::vars().collect() };
     let logs = dir.0.clone();
     Helpers {

@@ -197,8 +197,10 @@ is open. It doesn't load PyTorch. The engine keeps doing runs, and only those.
 |---|---|
 | A Mac comes online or wakes | It contacts everybody it knows, all at once. Those who are off needn't be asked again: they'll do the same |
 | Idle, training, on battery, sharing on or off | It tells everybody at once |
-| Nothing | A tiny "still here", every second. **After 3 seconds without one it's Offline** |
+| Nothing | One of the two sends an empty packet every second, and the other's network answers it by itself. **After 3 seconds without one it's Offline** |
 | It goes to sleep or quits | macOS says so before, so it says goodbye |
+| It wakes | It contacts everybody anew |
+| Another network | iroh moves the connections, and it contacts whoever wasn't there |
 | It crashes, or the Wi-Fi is gone | The 3 seconds above |
 | Anything that was missed | Every minute it tries again whoever it has no connection to |
 
@@ -218,19 +220,30 @@ never in the place of somebody we know.
 | | |
 |---|---|
 | Two entrances, on the ID in `uses` | `postlab/people/1` for Macs we know, `postlab/invite/1` for strangers. The engine keeps its own, on `lends` |
-| Between two we know | One stream, one JSON line each: `state` (everything the Network page shows of a Mac, or nothing with sharing off), `here`, `message` with a number, `took` with that number and `saved`, `ended` or `later`, `bye` |
+| Between two we know | One stream, one JSON line each: `state` (everything the Network page shows of a Mac, or nothing with sharing off), `message` with a number, `took` with that number and `saved`, `ended` or `later`, `bye` |
 | From a stranger | One `message`, one `took`, then it's closed |
-| App to helper | `peers` (who may talk, and which Mac IDs they have), `say` (the state for each person), `send` (a message), `took`, `sleep`, `wake` |
-| Helper to app | `peer` (there or gone, direct or relay), `state`, `message`, `took` |
+| App to helper | `peers` (the Macs we know), `say` (the state for each), `send` (a message to one that's there), `ask` (one to a Mac that may not know us, for as long as it takes) and `stop`, `took` and `answer` (what became of theirs), `sleep`, `wake` |
+| Helper to app | `listening`, `peer` (there or gone, direct or relay), `state`, `message`, `stranger`, `took`, `asleep` |
 
-A line it doesn't know is passed over, so versions can differ. At most 8 KB each.
+A line it doesn't know is passed over, so versions can differ. At most 8 KB each, and 5,500 characters for a sealed message.
 
 **The page behind a link** is one plain file on GitHub Pages, and on PostLab's own site once there is one ([backlog](../docs/backlog.md)). It contacts nothing, and what's after the `#` never reaches the hosting. It's in `page/`.
 
 **What's left of others' servers:** iroh's public ones help Macs find each other, and pass on encrypted data when two can't connect directly. Our own would be a setting (`--relay`), not a rebuild.
 
 **Tried on 2026-12-29** over iroh's public network, 12 pretend Macs on one computer: seen 1.5 to 2.1 s after PostLab's network starts; a change in 2 ms plus the way there; gone 0.3 s after quitting, and
-about 3 s after a crash or freeze (34 s without the "still here"). Not tried: real sleep, and two homes.
+about 3 s after a crash or freeze (34 s without the "still here"). The same when only a relay connects them. In 10 minutes, two of four in the background and two real trainings beside them,
+nobody ever looked offline. Not tried: real sleep, and two homes.
+
+**What it costs,** one helper with that many Macs connected:
+
+| Macs | Of one core | Memory |
+|---|---|---|
+| 1 | 0.05% | 46 MB |
+| 50 | 0.5% | 25 MB |
+| 300 | 3.8% | 66 MB |
+
+So it's the same on battery. ("Still here" as a line of text each way took 5% with 50.)
 
 **New dependencies:** Tauri's deep-link plugin, Apple's own framework for notifications (Tauri's plugin uses one that Apple gave up), and a small library for signing and sealing in the Rust core.
 

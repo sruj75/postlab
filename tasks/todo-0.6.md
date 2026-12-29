@@ -224,9 +224,9 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [x] Known Macs keep one connection, also when both start at once. A stranger can hand over one message of 4 KB and nothing else; many or slow ones never keep a known Mac out
 - Verify: `pytest tests/net`, `cargo test`. Files: `net/{peers,dial,endpoint}.py`, `link.py`, `core/src/{link,app}.rs`, tests. Size: L, as two commits: known Macs, strangers
 ### L2: Who's online, at once
-- [ ] Changes are told at once; Offline after 3 s without a beat; sharing off looks Offline; `yours` only to whose run it is
-- [ ] The app no longer asks anybody every 5 seconds; picking a Mac, scripts and jobs go by the live state, also with the window closed
-- [ ] Measured: battery and CPU with 1, 50 and 300 Macs, and nobody goes Offline during real training or in 10 minutes in the background
+- [x] Changes are told at once; Offline after 3 s without a beat; sharing off looks Offline; `yours` only to whose run it is
+- [x] The app no longer asks anybody every 5 seconds; picking a Mac, scripts and jobs go by the live state, also with the window closed
+- [x] Measured: battery and CPU with 1, 50 and 300 Macs, and nobody goes Offline during real training or in 10 minutes in the background
 - Verify: `pytest tests/net`, `cargo test`, the measurements written down in the spec. Files: `net/peers.py`, `core/src/{hosts,sharing,app,pick,view}.rs`, tests. Needs: L1. Size: L, as two commits: telling, using
 ### L3: Sleep, wake and Wi-Fi
 - [x] Goodbye before sleep and on quitting; after waking or a new network it contacts everybody again by itself

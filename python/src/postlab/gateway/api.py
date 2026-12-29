@@ -25,7 +25,7 @@ from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway import wire
 from postlab.gateway.runs import MAX_NEW_TOKENS, Runs, Saved, in_short
-from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, Refused, not_yet
+from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, STOPPED, Refused, not_yet
 
 NOT_SAMPLED_YET = (
     "topk_prompt_logprobs",
@@ -394,6 +394,21 @@ def create_app(
             return {"type": "optim_step", "metrics": (await run.optim_step(params)).metrics}
 
         return {"request_id": runs.later(run, b["seq_id"], work)}
+
+    @api.post("/postlab/coming")
+    async def coming(request: Request):
+        """Not in the SDK: a recipe's run is getting ready, or (``over``) ended before it began."""
+        b = await request.json()
+        if (over := b.get("over")) is None:
+            runs.announce(b["training_run_id"], b["name"], b["base_model"], b.get("pid"))
+        elif over == "interrupted":
+            runs.not_coming(b["training_run_id"], progress.Cancelled(step=0, why=STOPPED))
+        else:
+            error = progress.Error(
+                code="recipe_failed", message=b.get("why") or "Its log says why."
+            )
+            runs.not_coming(b["training_run_id"], error)
+        return {"status": "ok"}
 
     @api.post("/postlab/report")
     async def report(request: Request):

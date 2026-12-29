@@ -269,6 +269,22 @@ def postlab_is_there() -> None:
         raise PostLabError(why)
 
 
+def title(settings: dict[str, Any], run_id: str) -> str:
+    """For people: "Teacher · gentle-raven"."""
+    return settings["name"] or f"{settings['recipe']['name']} · {run_id.rsplit('-', 1)[0]}"
+
+
+def tell_postlab(run_id: str, **about: Any) -> None:
+    """That a run is getting ready, or that it ended before it began: the app shows it."""
+    url, key = _connect.find()
+    with contextlib.suppress(httpx.HTTPError):  # then it shows up once it has a Mac
+        httpx.post(
+            f"{url.rstrip('/')}/api/v1/postlab/coming",
+            json={"training_run_id": run_id, **about},
+            headers={"X-API-Key": key},
+        )
+
+
 def _about(dataset: Any) -> dict[str, str] | None:
     if dataset is None:
         return None
@@ -353,6 +369,14 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
     for line in (*say, NEEDS_THIS_MAC):
         print(line)
     start(run, {"WANDB_API_KEY": wandb.api_key()} if wandb else {})
+    if type(config.recipe).rows is Recipe.rows:  # else a run of its own may come first: Teacher's
+        pid = run.folder / "pid"
+        tell_postlab(
+            run.training_run_id,
+            name=title(settings, run.training_run_id),
+            base_model=model.model_name,
+            pid=int(pid.read_text()) if pid.exists() else None,
+        )
     if not show_output:
         run._show = None
     return run

@@ -23,6 +23,7 @@ from postlab.training.job import due, rate, shuffled
 from postlab.training.settings import Recipe, plan
 
 from ..conftest import KEY
+from ..gateway.conftest import BASE
 from .conftest import DATA, HELD_OUT, Chats, adapter, config, go, trained
 
 STATUS = run_module.TrainingRunStatus
@@ -264,8 +265,8 @@ def test_no_mac_at_the_start_is_the_answer(here):
 def until_over(gateway, how="done"):
     """The Mac is free, and what the run saved is on this one."""
     end = time.monotonic() + 15
-    while gateway.runs.active or gateway.progress()[-1]["event"] != how:
-        assert time.monotonic() < end, gateway.progress()[-1]
+    while gateway.runs.active or [e["event"] for e in gateway.progress()[-1:]] != [how]:
+        assert time.monotonic() < end, gateway.progress()[-1:]
         time.sleep(0.02)
 
 
@@ -383,3 +384,58 @@ def test_a_process_that_was_killed_is_resumed_from_the_command_line(process):
     assert process.progress("resumed")[0]["from_step"] == at
     run.close()
     assert run.status is STATUS.STOPPED
+
+
+def shown(gateway):
+    """What the app has been told of runs, newest last: each ID once."""
+    return list(dict.fromkeys(e["id"] for e in gateway.events if e["event"] == "run"))
+
+
+def test_a_run_is_in_the_app_as_soon_as_launch_is_back(here):
+    run = config(num_rollout=2).launch()
+    (there,) = shown(here)
+    about = json.loads((here.jobs / there / "job.json").read_text())
+    assert about["training_run_id"] == run.training_run_id
+    assert about["name"].startswith("Chat · ") and about["base_model"] == BASE
+    assert here.runs.active is None and here.progress() == []
+    assert go(run).status is STATUS.COMPLETED
+    until_over(here)
+    assert shown(here) == [there], "it goes on in the same place"
+
+
+def test_a_run_that_ends_before_it_begins_says_why(here, monkeypatch):
+    def broken(self, job, chat):
+        raise ValueError("no such role")
+
+    run = config(num_rollout=2).launch()
+    monkeypatch.setattr(recipes.Chat, "prepare", broken)
+    assert go(run).status is STATUS.FAILED
+    (end,) = here.progress()
+    assert (end["event"], end["code"]) == ("error", "recipe_failed")
+    assert end["message"] == "example 1: no such role"
+
+
+def test_a_run_that_is_killed_before_it_begins_doesnt_stay(process):
+    run = config(num_rollout=2).launch()
+    os.kill(int((run.folder / "pid").read_text()), signal.SIGKILL)
+    until_over(process, "error")
+    assert process.progress()[-1]["code"] == "cut_off"
+
+
+def test_stop_before_a_run_begins(process):
+    run = config(num_rollout=2).launch()
+    (there,) = shown(process)
+    process.runs.stop(there)
+    until_over(process, "cancelled")
+    end = time.monotonic() + 10
+    while not run.done():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert run.step == 0 and [e["event"] for e in process.progress()] == ["cancelled"]
+
+
+def test_a_second_run_doesnt_push_itself_before_the_one_thats_going(here):
+    client = here.client().create_lora_training_client(BASE, rank=4)
+    client.result()
+    config().launch()
+    assert len(shown(here)) == 1

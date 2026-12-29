@@ -202,9 +202,7 @@ class Job:
 
     @property
     def name(self) -> str:
-        """For people: "Teacher · gentle-raven"."""
-        short = self.run.training_run_id.rsplit("-", 1)[0]
-        return self.settings["name"] or f"{self.settings['recipe']['name']} · {short}"
+        return run_module.title(self.settings, self.run.training_run_id)
 
     def ask(
         self,
@@ -526,6 +524,8 @@ def main(folder: Path, tokenizer: Any = None) -> int:
         raise
     finally:
         training.leave(how, run.error_message)
+        if how != "success":
+            run_module.tell_postlab(run.training_run_id, over=how, why=run.error_message)
         run.framework_status = None
         run.ended_at = int(time.time())
         run.duration_seconds = run.ended_at - run.started_at

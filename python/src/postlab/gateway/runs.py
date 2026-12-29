@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import re
 import secrets
+import signal
 import time
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Coroutine
@@ -66,6 +68,7 @@ NO_LONGER_THERE = (
     "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
     "or when PostLab is restarted there."
 )
+CUT_OFF = "The run's process on this Mac ended early."
 FROM_THE_LAST = " Your script can start again from the last saved state."
 
 SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler"}
@@ -126,7 +129,7 @@ class Script:
             return progress.Cancelled(step=0, why=why)
         if said == "errored":
             return progress.Error(code="recipe_failed", message=detail or "Its log says why.")
-        return progress.Error(code="cut_off", message="The run's process on this Mac ended early.")
+        return progress.Error(code="cut_off", message=CUT_OFF)
 
 
 @dataclass
@@ -371,6 +374,7 @@ class Runs:
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
         self._ends: set[asyncio.Task] = set()
         self.stopped: set[str] = set()  # attempts of recipes: they try again by themselves
+        self.coming: dict[str, tuple[Journal, int | None]] = {}  # by ``training_run_id``
         for file in jobs.glob("*/states-*.json"):
             if time.time() - file.stat().st_mtime < KEPT_FOR_S:
                 with contextlib.suppress(ValueError, KeyError, TypeError):  # cut short: a full disk
@@ -452,6 +456,21 @@ class Runs:
         sampler = Sampler(f"{script_id}:sample:{number}", self.script_of(script_id), **what)
         return self.samplers.setdefault(sampler.id, sampler)
 
+    # A recipe's run that is getting ready: its libraries, and your data. It takes some seconds, and
+    # people should see at once that it's there.
+
+    def announce(self, run_id: str, name: str, base_model: str, pid: int | None) -> None:
+        if self.active is None and run_id not in self.coming:  # else it's likely to be refused
+            journal = Journal(self.jobs, self.say, run_id, name=name, base_model=base_model)
+            self.coming[run_id] = journal, pid
+
+    def not_coming(self, run_id: str, how: progress.Cancelled | progress.Error) -> None:
+        """It ended before it asked for a Mac."""
+        journal, _ = self.coming.pop(run_id, (None, None))
+        if journal is not None:
+            journal.add(how)
+            journal.close()
+
     async def start(
         self, run: Run, saved: Saved | None = None, with_optimizer: bool = False
     ) -> None:
@@ -488,6 +507,9 @@ class Runs:
                 await asyncio.sleep(0.2)
 
     async def _start(self, run: Run, saved: Saved | None, with_optimizer: bool) -> None:
+        announced, _ = self.coming.pop(run.script.metadata.get("training_run_id"), (None, None))
+        if announced is not None:
+            announced.close()  # the next one goes on in its folder
         run.journal = Journal(
             self.jobs,
             self.say,
@@ -631,6 +653,12 @@ class Runs:
             if attempt := run.script.metadata.get("attempt"):
                 self.stopped.add(attempt)
             self.finish_soon(run, progress.Cancelled(step=0, why=STOPPED))
+        for run_id, (journal, pid) in list(self.coming.items()):
+            if journal.id == journal_id:
+                self.not_coming(run_id, progress.Cancelled(step=0, why=STOPPED))
+                if pid is not None:
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, signal.SIGTERM)
 
     async def watch(self) -> None:
         """Ends a run whose script is no longer there."""
@@ -639,9 +667,14 @@ class Runs:
             run = self.active
             if run is not None and run.ended is None and (why := run.script.why_over()):
                 self.finish_soon(run, run.script.end(why))
+            for run_id, (_, pid) in list(self.coming.items()):
+                if pid is not None and not alive(pid):
+                    self.not_coming(run_id, progress.Error(code="cut_off", message=CUT_OFF))
 
     async def close(self) -> None:
         """PostLab is quitting."""
+        for run_id in list(self.coming):
+            self.not_coming(run_id, progress.Cancelled(step=0, why="PostLab was quit."))
         if (run := self.active) is not None and run.ended is None:
             self.finish_soon(run, progress.Cancelled(step=0, why="PostLab was quit."))
         await asyncio.gather(*self._ends, return_exceptions=True)

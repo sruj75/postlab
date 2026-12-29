@@ -142,6 +142,12 @@ pub enum EngineEvent {
         session: String,
         #[serde(default)]
         base_model: String,
+        /// The person, by their ID. None: a program on this Mac.
+        owner: Option<String>,
+    },
+    /// From a connected person's PostLab, still sealed.
+    Letter {
+        sealed: String,
     },
     TrainStep {
         session: String,

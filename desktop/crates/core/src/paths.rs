@@ -50,6 +50,10 @@ impl AppPaths {
         self.support.join("settings.json")
     }
 
+    pub fn connections(&self) -> PathBuf {
+        self.support.join("connections.json")
+    }
+
     pub fn setup_log(&self) -> PathBuf {
         self.logs.join("setup.log")
     }

@@ -99,6 +99,7 @@ fn open(down: &Arc<AtomicBool>) -> PostLab {
         version: "0.5.0".into(),
         probe: Arc::new(HttpProbe::default()),
         list: Some(Arc::new(Service { list: HttpList::new(&url), down: down.clone() })),
+        office: None,
         engine: Arc::new(LocalEngine),
         power: FakePower::new(PowerState::Ac, Some(80)),
         sleep: Arc::<FakeSleep>::default(),

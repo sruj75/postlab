@@ -81,6 +81,15 @@ pub struct Connection {
     their_stamp: String,
 }
 
+/// One of a connection's Macs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TheirMac {
+    /// Where runs are sent.
+    pub id: Id,
+    pub owner: String,
+    pub lending: bool,
+}
+
 /// Somebody asked to connect with me.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -115,6 +124,8 @@ pub struct Letter {
     pub pass: String,
     /// It asks to connect, so their Macs don't know us yet and only the mailbox will do.
     pub asks: bool,
+    /// Their Macs, where it can be brought as well.
+    pub macs: Vec<Id>,
     sealed: String,
     written: i64,
 }
@@ -134,6 +145,8 @@ struct Book {
     /// What the link lets others do: ask.
     link: String,
     card: Option<Card>,
+    /// This Mac doesn't lend at the moment.
+    not_lending: bool,
     connections: Vec<Connection>,
     requests: Vec<Request>,
     waiting: Vec<Waiting>,
@@ -309,7 +322,7 @@ impl Connections {
             let Some(at) = w.book.connections.iter().position(|c| c.card.person == *person) else { return Ok(()) };
             let ended = w.book.connections.remove(at);
             w.book.letters.retain(|letter| letter.to != *person);
-            w.write(person, ended.their_stamp.clone(), Says::Goodbye { stamp: ended.their_stamp }, false);
+            w.write(person, lends(&ended.card), ended.their_stamp.clone(), Says::Goodbye { stamp: ended.their_stamp });
             Ok(())
         })
     }
@@ -356,7 +369,37 @@ impl Connections {
         macs.collect()
     }
 
+    /// The Macs I may use.
+    pub fn macs(&self) -> Vec<TheirMac> {
+        let book = self.book.locked();
+        let macs = book.connections.iter().flat_map(|Connection { card, .. }| {
+            let owner = card.name.clone();
+            card.macs.iter().map(move |mac| TheirMac { id: mac.lends, owner: owner.clone(), lending: mac.lending })
+        });
+        macs.collect()
+    }
+
+    /// Whether this Mac is shared: they see it on their page.
+    pub fn set_lending(&self, lending: bool) -> Result<(), Problem> {
+        if self.book.locked().not_lending != lending {
+            return Ok(());
+        }
+        self.change(|w| {
+            w.book.not_lending = !lending;
+            if w.book.name.is_some() { w.my_card().map(drop) } else { Ok(()) }
+        })
+    }
+
     // For `mailbox`.
+
+    /// What there is to carry and to tell the service, to notice when that changes. None until the
+    /// keys were read: this never reads them.
+    pub fn to_carry(&self) -> Option<Vec<String>> {
+        self.me.locked().as_ref()?;
+        let book = self.book.locked();
+        let stamps = book.connections.iter().map(|c| &c.my_stamp).chain(book.waiting.iter().map(|w| &w.my_stamp));
+        Some(book.letters.iter().map(|l| &l.id).chain(stamps).chain([&book.link]).cloned().collect())
+    }
 
     /// My mailbox's ID and key, and what it should let in: requests with my link, and messages
     /// with a stamp I gave out. None until there's a name, since nobody can have the link.
@@ -429,7 +472,9 @@ impl Writer<'_> {
     /// Mine as it is now. If it changed, everybody I'm connected with is sent the new one.
     fn my_card(&mut self) -> Result<(u64, Signed), Problem> {
         let name = self.book.name.clone().ok_or(Problem::NoName)?;
-        let (person, macs) = (self.me.person.id(), vec![self.me.mac.clone()]);
+        let mut mac = self.me.mac.clone();
+        mac.lending = !self.book.not_lending;
+        let (person, macs) = (self.me.person.id(), vec![mac]);
         let old = self.book.card.take();
         let same = old.as_ref().is_some_and(|old| old.name == name && old.macs == macs);
         let number = match &old {
@@ -442,16 +487,17 @@ impl Writer<'_> {
         self.book.card = Some(card);
         if !same {
             for Connection { card, their_stamp: stamp, .. } in self.book.connections.clone() {
-                self.write(&card.person, stamp.clone(), Says::Card { stamp, card: signed.clone() }, false);
+                self.write(&card.person, lends(&card), stamp.clone(), Says::Card { stamp, card: signed.clone() });
             }
         }
         Ok((number, signed))
     }
 
-    fn write(&mut self, to: &Id, pass: String, says: Says, asks: bool) {
+    fn write(&mut self, to: &Id, macs: Vec<Id>, pass: String, says: Says) {
+        let asks = matches!(says, Says::Ask { .. });
         let message = Message { from: self.me.person.id(), to: *to, sent: self.now, says };
         let sealed = BASE64.encode(message.seal(&self.me.person));
-        self.book.letters.push(Letter { id: secret(), to: *to, pass, asks, sealed, written: self.now });
+        self.book.letters.push(Letter { id: secret(), to: *to, pass, asks, macs, sealed, written: self.now });
     }
 
     fn take_request(&mut self, person: &Id) -> Option<Request> {
@@ -482,7 +528,7 @@ impl Writer<'_> {
         self.book.letters.retain(|letter| letter.to != person);
         let my_stamp = secret();
         let says = Says::Ask { card: signed, link: link.pass.clone(), answer_with: my_stamp.clone() };
-        self.write(&person, link.pass, says, true);
+        self.write(&person, vec![], link.pass, says);
         let asked = Waiting { person, name: link.name, sent: self.now, number, ended: false, my_stamp, card };
         self.book.waiting.push(asked);
         Ok(Asked::Waiting)
@@ -502,7 +548,7 @@ impl Writer<'_> {
     fn answer(&mut self, Request { card, sent, their_stamp, .. }: Request, my_card: Signed, my_stamp: String) {
         let stamp = their_stamp.clone();
         let says = Says::Accept { stamp: stamp.clone(), card: my_card, answer_with: my_stamp.clone() };
-        self.write(&card.person, stamp.clone(), says, false);
+        self.write(&card.person, lends(&card), stamp.clone(), says);
         self.book.seen.push((stamp, sent));
         self.book.waiting.retain(|asked| asked.person != card.person);
         self.book.connections.push(Connection { card, since: self.now, my_stamp, their_stamp });
@@ -550,7 +596,7 @@ impl Writer<'_> {
                     return false;
                 }
                 let asked = self.book.waiting.remove(at);
-                let theirs = answer_with.clone();
+                let (theirs, macs) = (answer_with.clone(), lends(&card));
                 self.book.connections.push(Connection {
                     card,
                     since: self.now,
@@ -560,7 +606,7 @@ impl Writer<'_> {
                 if let Ok((number, card)) = self.my_card()
                     && number != asked.card
                 {
-                    self.write(&from, theirs.clone(), Says::Card { stamp: theirs, card }, false);
+                    self.write(&from, macs, theirs.clone(), Says::Card { stamp: theirs, card });
                 }
                 true
             }
@@ -636,6 +682,10 @@ impl LinkText {
         let good = pass.len() == 43 && pass.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         good.then_some(Self { person: person.try_into().ok()?, pass: pass.into(), name: tidy_name(&name)? })
     }
+}
+
+fn lends(card: &Card) -> Vec<Id> {
+    card.macs.iter().map(|mac| mac.lends).collect()
 }
 
 fn secret() -> String {

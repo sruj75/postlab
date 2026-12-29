@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::connections::TheirMac;
 use crate::group::ListedMac;
 use crate::helpers::Changed;
 use crate::keyfile;
@@ -35,6 +36,12 @@ pub struct HostInfo {
     #[serde(default)]
     pub battery_low: bool,
     pub max_model_gb: f64,
+    /// PostLab's, there. Empty before 0.6.
+    #[serde(default)]
+    pub version: String,
+    /// It's busy with a run of ours.
+    #[serde(default)]
+    pub yours: bool,
 }
 
 fn yes() -> bool {
@@ -52,6 +59,8 @@ pub enum HostStatus {
     Checking,
     Online(HostInfo),
     Offline(String),
+    /// Its owner has turned sharing off.
+    NotLending,
     /// The host answered, but not to this key (it was changed with New key).
     BadKey,
     /// Paired in 0.2, which reached hosts by address.
@@ -68,6 +77,7 @@ impl HostStatus {
             Self::Online(info) if info.on_battery => "Available (on battery)",
             Self::Online(_) => "Available",
             Self::Offline(_) => "Offline",
+            Self::NotLending => "Not lending",
             Self::BadKey => "Key not accepted: pair again",
             Self::PairAgain => "Pair again",
         }
@@ -223,7 +233,15 @@ pub struct SavedHost {
     /// The PostLab it runs, as the list says; None for one that isn't on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The connection whose Mac it is (SPEC-connections). Such a host needs no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_lending: bool,
 }
+
+/// Goes where a program wants a key and a connection's Mac doesn't.
+const NO_KEY: &str = "connected-so-no-key-needed";
 
 impl SavedHost {
     fn new(id: String, endpoint_id: &str) -> Self {
@@ -235,7 +253,11 @@ impl SavedHost {
     }
 
     pub fn display_name(&self) -> String {
-        self.name.clone().or_else(|| self.old_address.clone()).unwrap_or_else(|| "New host".into())
+        let name = self.name.clone().or_else(|| self.old_address.clone());
+        match &self.owner {
+            Some(owner) => format!("{owner}'s {}", name.as_deref().unwrap_or("Mac")),
+            None => name.unwrap_or_else(|| "New host".into()),
+        }
     }
 }
 
@@ -254,6 +276,8 @@ struct State {
     connected: bool,
     /// Keys as the list last said them, by endpoint ID: those in the Keychain already.
     followed: HashMap<String, String>,
+    /// Macs that aren't hosts any more, but still get a letter.
+    also: BTreeSet<String>,
 }
 
 impl Hosts {
@@ -294,7 +318,9 @@ impl Hosts {
 
     fn update_links(&self) {
         if self.state.locked().connected {
-            self.links.keep(self.all().into_iter().filter_map(|h| h.endpoint_id).collect());
+            let mut wanted = self.state.locked().also.clone();
+            wanted.extend(self.all().into_iter().filter_map(|h| h.endpoint_id));
+            self.links.keep(wanted);
         }
     }
 
@@ -302,7 +328,12 @@ impl Hosts {
         if self.get(id)?.endpoint_id.is_none() {
             return Some(HostStatus::PairAgain);
         }
-        self.state.locked().statuses.get(id).cloned()
+        let status = self.state.locked().statuses.get(id).cloned();
+        match status {
+            Some(HostStatus::Online(info)) => Some(HostStatus::Online(info)),
+            _ if self.get(id)?.not_lending => Some(HostStatus::NotLending),
+            status => status,
+        }
     }
 
     pub fn path(&self, id: &str) -> Option<HostPath> {
@@ -403,6 +434,46 @@ impl Hosts {
         }
     }
 
+    /// Makes the hosts exactly the Macs of my connections. `also`: Macs that a letter still has to
+    /// get to, whoever's they are by now.
+    pub fn follow_connections(&self, macs: &[TheirMac], also: BTreeSet<String>) {
+        let update = |hosts: &mut Vec<SavedHost>| {
+            for TheirMac { id, owner, lending } in macs {
+                let id = id.to_string();
+                let known = hosts.iter().position(|h| h.endpoint_id.as_ref() == Some(&id));
+                let place = known.unwrap_or_else(|| {
+                    hosts.push(SavedHost::new(keyfile::uuid(), &id));
+                    hosts.len() - 1
+                });
+                let host = &mut hosts[place];
+                (host.listed, host.away_since, host.version) = (true, None, None);
+                (host.owner, host.not_lending) = (Some(owner.clone()), !lending);
+            }
+            for host in hosts.iter_mut().filter(|h| h.away_since.is_none()) {
+                if !macs.iter().any(|mac| Some(mac.id.to_string()) == host.endpoint_id) {
+                    // Also those paired by hand, or from 0.5's list.
+                    (host.listed, host.away_since) = (true, Some(now()));
+                }
+            }
+            hosts.retain(|h| h.away_since.is_none_or(|since| now() - since < FORGOTTEN_AFTER));
+        };
+        let before = self.settings.get().hosts;
+        let mut after = before.clone();
+        update(&mut after);
+        let more = std::mem::replace(&mut self.state.locked().also, also.clone()) != also;
+        if after == before && !more {
+            return;
+        }
+        if after != before {
+            for gone in before.iter().filter(|h| h.owner.is_none()) {
+                let _ = self.keys.delete(&gone.key_account());
+            }
+            self.settings.update(|s| s.hosts = after);
+        }
+        self.update_links();
+        (self.changed)();
+    }
+
     /// An empty name goes back to the chip and memory.
     pub fn rename(&self, id: &str, name: &str) {
         self.settings.update(|s| {
@@ -439,6 +510,9 @@ impl Hosts {
     }
 
     fn key(&self, host: &SavedHost) -> Option<String> {
+        if host.owner.is_some() {
+            return Some(NO_KEY.into());
+        }
         self.keys.get(&host.key_account()).ok().flatten().filter(|key| !key.is_empty())
     }
 

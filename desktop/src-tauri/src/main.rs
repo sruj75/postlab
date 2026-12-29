@@ -9,6 +9,7 @@ use postlab_core::app::{App, Config};
 use postlab_core::applog;
 use postlab_core::group::HttpList;
 use postlab_core::login::{self, LoginItem};
+use postlab_core::mailbox::HttpOffice;
 use postlab_core::paths::AppPaths;
 use postlab_core::platform;
 use postlab_core::view::Part;
@@ -103,6 +104,10 @@ fn start_core(app: &AppHandle, held: bool) -> tauri::Result<App> {
     let other = std::env::var("POSTLAB_LIST_URL").ok().filter(|_| id != BUNDLE_ID);
     if let Some(url) = other.or(list) {
         config.list = Some(std::sync::Arc::new(HttpList::new(&url)));
+    }
+    // Connections, instead of the list. A build people get has them once they have their page.
+    if let Some(url) = std::env::var("POSTLAB_CONNECT_URL").ok().filter(|_| id != BUNDLE_ID) {
+        config.office = Some(std::sync::Arc::new(HttpOffice::new(&url)));
     }
     config.login = program.and_then(|program| LoginItem::new(&home, id, &program));
     let page = app.clone();

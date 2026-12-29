@@ -11,7 +11,7 @@ use postlab_core::hosts::HostInfo;
 use postlab_core::pairing::PairingCode;
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 use postlab_core::process::{Command, ProcessRunner};
-use postlab_core::sharing::{EngineClient, StopReason};
+use postlab_core::sharing::{EngineClient, People, StopReason};
 
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -181,6 +181,8 @@ impl SleepBlocker for FakeSleep {
 pub struct FakeEngine {
     pub deleted: Mutex<Vec<(String, String, u16, StopReason)>>,
     pub failure: Mutex<Option<String>>,
+    /// Who it was told may use this Mac, each time.
+    pub people: Mutex<Vec<People>>,
 }
 
 impl FakeEngine {
@@ -192,6 +194,11 @@ impl FakeEngine {
 impl EngineClient for FakeEngine {
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
         self.deleted.lock().unwrap().push((session.into(), key.into(), port, reason));
+        self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn set_people(&self, people: &People, _key: &str, _port: u16) -> Result<(), String> {
+        self.people.lock().unwrap().push(people.clone());
         self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
     }
 }

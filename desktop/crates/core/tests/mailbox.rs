@@ -3,73 +3,14 @@
 mod common;
 mod people;
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use common::*;
+use people::office::FakeOffice;
 use people::*;
-use postlab_core::connections::{Asked, Letter, Mailbox};
-use postlab_core::identity::Id;
+use postlab_core::connections::Asked;
 use postlab_core::mailbox::{Direct, HttpOffice, Mail, MailError, PostOffice};
-use sha2::{Digest, Sha256};
-
-#[derive(Default)]
-struct Boxed {
-    link: String,
-    stamps: Vec<String>,
-    waiting: Vec<(u64, Vec<u8>)>,
-}
-
-/// `service/`, as far as PostLab can tell.
-#[derive(Default)]
-struct FakeOffice {
-    boxes: Mutex<HashMap<Id, Boxed>>,
-    /// Everything it ever saw.
-    seen: Mutex<Vec<(Id, Vec<u8>)>>,
-    down: AtomicBool,
-}
-
-impl FakeOffice {
-    fn up(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Id, Boxed>>, MailError> {
-        if self.down.load(Ordering::Relaxed) { Err(MailError::Failed) } else { Ok(self.boxes.lock().unwrap()) }
-    }
-
-    fn waiting_for(&self, person: &Person) -> usize {
-        self.boxes.lock().unwrap().get(&person.id()).map_or(0, |b| b.waiting.len())
-    }
-}
-
-impl PostOffice for FakeOffice {
-    fn open(&self, mailbox: &Mailbox) -> Result<(), MailError> {
-        let mut boxes = self.up()?;
-        let mine = boxes.entry(mailbox.id()).or_default();
-        (mine.link, mine.stamps) = (mailbox.link.clone(), mailbox.stamps.clone());
-        Ok(())
-    }
-
-    fn waiting(&self, mailbox: &Mailbox) -> Result<Vec<(u64, Vec<u8>)>, MailError> {
-        self.up()?.get(&mailbox.id()).map(|b| b.waiting.clone()).ok_or(MailError::NoMailbox)
-    }
-
-    fn fetched(&self, mailbox: &Mailbox, through: u64) -> Result<(), MailError> {
-        self.up()?.get_mut(&mailbox.id()).unwrap().waiting.retain(|(n, _)| *n > through);
-        Ok(())
-    }
-
-    fn leave(&self, letter: &Letter) -> Result<(), MailError> {
-        let mut boxes = self.up()?;
-        let pass: String = Sha256::digest(&letter.pass).iter().map(|b| format!("{b:02x}")).collect();
-        let theirs = boxes.get_mut(&letter.to).ok_or(MailError::Ended)?;
-        if theirs.link != pass && !theirs.stamps.contains(&pass) {
-            return Err(MailError::Ended);
-        }
-        let mut seen = self.seen.lock().unwrap();
-        seen.push((letter.to, letter.bytes()));
-        theirs.waiting.push((seen.len() as u64, letter.bytes()));
-        Ok(())
-    }
-}
 
 fn no_way() -> Direct {
     Arc::new(|_| false)

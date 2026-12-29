@@ -31,6 +31,8 @@ pub struct CardMac {
     /// What it's known by when it uses somebody's Mac.
     pub uses: Id,
     uses_proof: String,
+    /// Its owner has sharing on.
+    pub lending: bool,
 }
 
 impl CardMac {
@@ -40,6 +42,7 @@ impl CardMac {
             lends_proof: lends.sign("lending Mac", person.to_string()).signature,
             uses: uses.id(),
             uses_proof: uses.sign("using Mac", person.to_string()).signature,
+            lending: true,
         }
     }
 

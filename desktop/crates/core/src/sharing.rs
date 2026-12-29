@@ -1,11 +1,17 @@
 //! Sharing this Mac (SPEC-app-host): the "Share this Mac" switch runs the engine, and the engine's
 //! log lines say what job, if any, is running.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde_json::json;
+
+use crate::applog;
 use crate::args;
 use crate::events::EngineEvent;
 use crate::helpers::{Changed, Helpers};
@@ -49,6 +55,21 @@ impl StopReason {
 /// The calls the host side makes to its own engine.
 pub trait EngineClient: Send + Sync {
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String>;
+    /// All who may use this Mac: each of their Macs' IDs, and whose it is.
+    fn set_people(&self, people: &People, key: &str, port: u16) -> Result<(), String>;
+}
+
+/// A Mac's ID: its person's.
+pub type People = BTreeMap<String, String>;
+
+pub type TakeLetter = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
+/// With connections (SPEC-connections) only the Macs of `people` get in, and they need no key.
+#[derive(Clone)]
+pub struct ForConnections {
+    pub people: Arc<dyn Fn() -> People + Send + Sync>,
+    /// Gets each sealed letter that one of them brought.
+    pub letter: TakeLetter,
 }
 
 /// Talks to the engine on 127.0.0.1, where it always listens.
@@ -75,6 +96,16 @@ impl EngineClient for LocalEngine {
             200..300 | 404 | 410 => Ok(()), // the last two: it had already ended, which is what we wanted
             status => Err(format!("the engine answered with an error ({status})")),
         }
+    }
+
+    fn set_people(&self, people: &People, key: &str, port: u16) -> Result<(), String> {
+        let answer = loopback_agent(Duration::from_secs(10))
+            .put(format!("http://127.0.0.1:{port}/v1/people"))
+            .header("Authorization", format!("Bearer {key}"))
+            .send_json(json!({ "macs": people }))
+            .map_err(|e| e.to_string())?;
+        let status = answer.status();
+        if status.is_success() { Ok(()) } else { Err(format!("the engine answered with an error ({status})")) }
     }
 }
 
@@ -167,6 +198,8 @@ pub struct FriendsJob {
     pub last_activity: f64,
     /// The finished adapter is saved, and no step came after it.
     pub trained: bool,
+    /// Whose it is, by their ID, if they're a connection.
+    pub owner: Option<String>,
 }
 
 impl FriendsJob {
@@ -181,6 +214,7 @@ impl FriendsJob {
             memory_gb: 0.0,
             last_activity: now(),
             trained: false,
+            owner: None,
         }
     }
 }
@@ -223,6 +257,8 @@ pub struct Parts {
     pub sleep: Arc<dyn SleepBlocker>,
     /// How long "Connecting…" lasts before it's called no internet: changing networks takes a moment.
     pub offline_after: Duration,
+    /// None: whoever has the key may use this Mac.
+    pub connections: Option<ForConnections>,
     pub changed: Changed,
 }
 
@@ -259,6 +295,8 @@ struct State {
     generation: u64,
     port: Option<u16>,
     key: Option<String>,
+    /// Who the running engine lets in.
+    told: Option<People>,
     /// The settings the running engine got, to tell whether a change needs a restart.
     launched_with: Option<Vec<String>>,
     job: Option<FriendsJob>,
@@ -285,6 +323,7 @@ impl State {
     fn forget_engine(&mut self, engine: Engine) {
         self.engine = engine;
         self.pid = None;
+        self.told = None;
         self.launched_with = None;
         self.job = None;
         self.loading = false;
@@ -309,6 +348,7 @@ impl Sharing {
             generation: 0,
             port: None,
             key: None,
+            told: None,
             launched_with: None,
             job: None,
             loading: false,
@@ -381,7 +421,7 @@ impl Sharing {
             reach: state.reach,
             endpoint_id: state.endpoint_id.clone(),
             relay: state.relay.clone(),
-            has_code: state.port.is_some() && state.endpoint_id.is_some(),
+            has_code: self.0.parts.connections.is_none() && state.port.is_some() && state.endpoint_id.is_some(),
             power: state.power,
             has_battery: self.0.parts.power.has_battery(),
             battery_percent: state.battery_percent,
@@ -444,6 +484,36 @@ impl Sharing {
         let job = self.state().job.clone();
         if let Some(job) = job {
             self.end_session(&job.session_id, StopReason::StoppedByHost);
+        }
+    }
+
+    /// Tells the engine who may use this Mac, if that changed. Until it's told, nobody may.
+    pub fn tell_people(&self) {
+        let Some(connections) = &self.0.parts.connections else { return };
+        let people = (connections.people)();
+        let (generation, port, key) = {
+            let state = self.state();
+            let (Some(port), Some(key)) = (state.port, state.key.clone()) else { return };
+            if state.told.as_ref() == Some(&people) {
+                return;
+            }
+            (state.generation, port, key)
+        };
+        match self.0.parts.client.set_people(&people, &key, port) {
+            Ok(()) => {
+                let mut state = self.state();
+                if state.generation == generation {
+                    state.told = Some(people);
+                }
+            }
+            Err(e) => {
+                applog::note(&format!("couldn't tell the engine who may use this Mac: {e}"));
+                let changed = self.0.parts.changed.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs(1));
+                    changed(); // which tries again
+                });
+            }
         }
     }
 
@@ -566,6 +636,9 @@ impl Sharing {
         };
         let limits = self.engine_args();
         let mut args = args!["--key-file", key_file.display(), "--identity-file", identity_file.display()];
+        if self.0.parts.connections.is_some() {
+            args.push("--connections".into());
+        }
         args.extend(limits.clone());
         let mut command = (helpers.command)("postlab.engine", args);
         command.delete_after_exit.extend([key_file, identity_file]);
@@ -640,6 +713,12 @@ impl Sharing {
     }
 
     fn apply(&self, generation: u64, event: EngineEvent) {
+        if let EngineEvent::Letter { sealed } = &event {
+            if let (Some(connections), Ok(sealed)) = (&self.0.parts.connections, BASE64.decode(sealed)) {
+                (connections.letter)(&sealed);
+            }
+            return;
+        }
         let started = matches!(event, EngineEvent::SessionStarted { .. });
         let restart = self.change(|s| {
             if s.generation != generation {
@@ -661,9 +740,10 @@ impl Sharing {
                     s.loading = false;
                     return std::mem::take(&mut s.settings_pending);
                 }
-                EngineEvent::SessionStarted { session, base_model } => {
+                EngineEvent::Letter { .. } => {}
+                EngineEvent::SessionStarted { session, base_model, owner } => {
                     s.loading = false;
-                    s.job = Some(FriendsJob::new(&session, &base_model));
+                    s.job = Some(FriendsJob { owner, ..FriendsJob::new(&session, &base_model) });
                     s.notice = None;
                 }
                 EngineEvent::TrainStep { session, step, tokens, loss, memory_gb } => {

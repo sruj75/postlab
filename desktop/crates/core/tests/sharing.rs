@@ -61,6 +61,7 @@ impl Mac {
             power: power.clone(),
             sleep: sleep.clone(),
             offline_after,
+            connections: None,
             changed: Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),

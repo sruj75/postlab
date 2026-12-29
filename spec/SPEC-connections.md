@@ -91,7 +91,7 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 - **IDs:** a person's ID is a key pair, kept in the main Mac's Keychain. Each Mac has two lasting ones, for lending and for using others, since those are two
   programs. Today the second is new at every start (`net/dial.py`), so a host can't recognise it.
 - **A card** says which Macs are a person's. It's signed with the person's key and numbered; the highest number counts. Every Mac on it has signed that it belongs
-  there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
+  there, so nobody can put somebody else's Mac on their card. It also says which of them are lent out right now. Connections keep each other's card.
 - **The 6-digit number** is made from both people's IDs, slowly: someone in between who wants the same number on both sides needs hours of computing. It's a good
   check, not a proof; no short number can be.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.

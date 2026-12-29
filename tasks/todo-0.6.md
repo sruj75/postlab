@@ -194,7 +194,8 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] Decline, New link and Disconnect do what the spec says, also with the other Mac off
 - Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: N2, N3, N4. Size: L
 ### N6: Instead of the list
-- [ ] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
+- [x] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
+  - Only in a build that's given a service to connect through (`POSTLAB_CONNECT_URL`, check builds only). Everybody else keeps today's list until N8
 - [ ] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open
 - Files: `core/src/{app,hosts,pick,sharing}.rs`, removes `core/src/{group,pairing}.rs` and `net/code.py`, tests. Needs: N5. Size: L
 ### N7: Mockup

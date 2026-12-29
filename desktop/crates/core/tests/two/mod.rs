@@ -81,6 +81,7 @@ pub fn open(scripts: bool) -> PostLab {
         version: "0.5.0".into(),
         probe: Arc::new(HttpProbe::default()),
         list: None,
+        office: None,
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),

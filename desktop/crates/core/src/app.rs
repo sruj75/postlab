@@ -16,11 +16,15 @@ use time::OffsetDateTime;
 
 use crate::applog;
 use crate::carryover;
+use crate::connections::{Connections, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::group::{Group, ListError, MacList, Offer};
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{HostConnection, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost};
+use crate::hosts::{
+    HostConnection, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost, loopback_agent,
+};
+use crate::identity::Id;
 use crate::jobs::{
     DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
 };
@@ -28,6 +32,7 @@ use crate::keyfile;
 use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
 use crate::login::LoginItem;
+use crate::mailbox::{Direct, Mail, PostOffice};
 use crate::pairing::PairingCode;
 use crate::paths::AppPaths;
 use crate::pick::{self, Candidate, Cant, Need};
@@ -40,7 +45,7 @@ use crate::secrets::{Keychain, Secrets};
 use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
 use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
-use crate::sharing::{EngineClient, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
+use crate::sharing::{EngineClient, ForConnections, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
 use crate::update::{InTheWay, Now, Update};
@@ -74,6 +79,8 @@ pub struct Config {
     pub probe: Arc<dyn HostProbe>,
     /// None: Macs are only paired by hand.
     pub list: Option<Arc<dyn MacList>>,
+    /// With it, Macs come from connections (SPEC-connections) and `list` isn't used.
+    pub office: Option<Arc<dyn PostOffice>>,
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
@@ -135,6 +142,7 @@ impl Config {
             version: version.into(),
             probe: Arc::new(HttpProbe::default()),
             list: None, // main.rs knows where it is
+            office: None,
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
@@ -144,6 +152,29 @@ impl Config {
             held: false,
             paths,
         }
+    }
+}
+
+/// Straight to one of the person's Macs, if we have a working connection to it.
+fn bring_directly(links: Arc<Links>) -> Direct {
+    let agent = loopback_agent(Duration::from_secs(5));
+    Arc::new(move |letter| {
+        letter.macs.iter().map(Id::to_string).any(|mac| {
+            let port = links.port(&mac).filter(|_| links.path(&mac).is_some());
+            let brought =
+                port.map(|port| agent.post(format!("http://127.0.0.1:{port}/v1/letters")).send(&letter.bytes()[..]));
+            brought.is_some_and(|answer| answer.is_ok_and(|answer| answer.status() == 200))
+        })
+    })
+}
+
+fn for_sharing(connected: &Connected) -> ForConnections {
+    let (connections, reader) = (connected.connections.clone(), connected.connections.clone());
+    ForConnections {
+        people: Arc::new(move || {
+            connections.people().iter().map(|(mac, person)| (mac.to_string(), person.to_string())).collect()
+        }),
+        letter: Arc::new(move |sealed| drop(reader.receive(sealed))),
     }
 }
 
@@ -206,6 +237,7 @@ struct Inner {
     links: Arc<Links>,
     hosts: Hosts,
     group: Group,
+    connected: Option<Connected>,
     jobs: Jobs,
     gateway: Gateway,
     sharing: Sharing,
@@ -217,6 +249,12 @@ struct Inner {
     ask_hosts: SyncSender<()>,
     /// Closing what an ended job left on its host: one at a time.
     freeing: AtomicBool,
+}
+
+/// The people this Mac is connected with, and what carries their letters.
+struct Connected {
+    connections: Arc<Connections>,
+    mail: Mail,
 }
 
 /// What only the window needs: what's open, filled in and in progress.
@@ -283,7 +321,15 @@ impl App {
             }
         };
         let links = Arc::new(Links::new(helpers.clone(), keys.clone(), changed.clone()));
+        let connected = config.office.map(|office| {
+            let path = Some(paths.connections());
+            let connections = Arc::new(Connections::open(path, keys.clone(), system_clock(), changed.clone()));
+            let direct = bring_directly(links.clone());
+            let mail = Mail::new(connections.clone(), office, direct, changed.clone());
+            Connected { connections, mail }
+        });
         let sharing = Sharing::new(SharingParts {
+            connections: connected.as_ref().map(for_sharing),
             helpers: helpers.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
@@ -297,8 +343,9 @@ impl App {
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
             gateway: Gateway::new(helpers.clone(), &paths, changed.clone()),
-            group: Group::new(config.list, keys.clone(), &version, changed.clone()),
+            group: Group::new(config.list.filter(|_| connected.is_none()), keys.clone(), &version, changed.clone()),
             hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
+            connected,
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             self_test: SelfTest::new(
                 helpers.clone(),
@@ -339,6 +386,7 @@ impl App {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
             let (mut sent, mut started, mut linked, mut connected): (Vec<Part>, _, _, _) = (Vec::new(), false, 0, 0);
+            let mut carried = None;
             for () in woken {
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
@@ -348,6 +396,7 @@ impl App {
                 }
                 app.resume();
                 app.0.group.offer(app.offer());
+                app.follow_connections(&mut carried);
                 let now_linked = app.0.hosts.linked_count();
                 let now_connected = app.0.hosts.connected_count();
                 // There's someone new to ask, or one that may have gone.
@@ -432,6 +481,33 @@ impl App {
         self.0.hosts.follow(&others, |endpoint_id| self.0.jobs.uses(endpoint_id));
     }
 
+    /// Whoever I'm connected with can use this Mac, and theirs are hosts here. `carried` is what
+    /// the mail was last told to look at.
+    fn follow_connections(&self, carried: &mut Option<Vec<String>>) {
+        let Some(Connected { connections, mail }) = &self.0.connected else { return };
+        self.0.sharing.tell_people(); // first: whoever is gone from it is refused from now on
+        let letters = connections.letters();
+        let also = letters.iter().flat_map(|letter| letter.macs.iter().map(Id::to_string)).collect();
+        self.0.hosts.follow_connections(&connections.macs(), also);
+        let to_carry = connections.to_carry();
+        if to_carry.is_some() && *carried != to_carry {
+            *carried = to_carry;
+            mail.look();
+        }
+    }
+
+    /// The people I'm connected with. None in a build without a service to connect through.
+    pub fn connections(&self) -> Option<&Connections> {
+        self.0.connected.as_ref().map(|connected| &*connected.connections)
+    }
+
+    /// Now, rather than within 5 minutes.
+    pub fn look_for_letters(&self) {
+        if let Some(connected) = &self.0.connected {
+            connected.mail.look();
+        }
+    }
+
     /// What the list should say about this Mac.
     fn offer(&self) -> Offer {
         let sharing = self.0.sharing.snapshot();
@@ -514,6 +590,7 @@ impl App {
         if settings.sharing {
             self.0.sharing.set_on(true);
         }
+        self.say_if_lending(settings.sharing);
         if let Some(login) = self.0.login.as_ref().filter(|_| !settings.login_offered)
             && login.set(true).is_ok()
         {
@@ -977,7 +1054,14 @@ impl App {
         self.stop_asking();
         self.0.settings.update(|s| s.sharing = on);
         self.0.sharing.set_on(on);
+        self.say_if_lending(on);
         true
+    }
+
+    fn say_if_lending(&self, on: bool) {
+        let Some(Connected { connections, .. }) = &self.0.connected else { return };
+        let connections = connections.clone();
+        thread::spawn(move || drop(connections.set_lending(on))); // it may have to read the keys
     }
 
     pub fn is_sharing(&self) -> bool {
@@ -1101,7 +1185,7 @@ impl App {
             HostStatus::BadKey => Some("The host made a new key. Ask for a new pairing code and add it again.".into()),
             HostStatus::PairAgain => Some("PostLab now connects a new way. Ask for a new pairing code.".into()),
             HostStatus::Checking => self.0.links.problem(),
-            HostStatus::Online(_) => None,
+            HostStatus::NotLending | HostStatus::Online(_) => None,
         };
         let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
         let fixes_itself = host.listed && status == HostStatus::BadKey;
@@ -1118,7 +1202,7 @@ impl App {
                 status.label()
             },
             tone: match &status {
-                HostStatus::Checking => Tone::Plain,
+                HostStatus::Checking | HostStatus::NotLending => Tone::Plain,
                 HostStatus::BadKey if fixes_itself => Tone::Plain,
                 HostStatus::Online(_) if status.can_take_jobs() => Tone::Good,
                 HostStatus::Online(_) | HostStatus::PairAgain => Tone::Warn,

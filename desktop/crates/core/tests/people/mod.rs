@@ -1,10 +1,12 @@
 //! People with a list each, and a clock they share.
 #![allow(dead_code)]
 
+pub mod office;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use postlab_core::connections::{Clock, Connections, Letter};
+use postlab_core::connections::{Clock, Connections, Letter, system_clock};
 use postlab_core::identity::{Id, Key};
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use sha2::{Digest, Sha256};
@@ -22,6 +24,11 @@ pub struct World(Arc<AtomicI64>);
 impl World {
     pub fn new() -> Self {
         Self(Arc::new(AtomicI64::new(1_800_000_000)))
+    }
+
+    /// For tests with a real App, which has a real clock.
+    pub fn now() -> Self {
+        Self(Arc::new(AtomicI64::new(system_clock()())))
     }
 
     pub fn clock(&self) -> Clock {

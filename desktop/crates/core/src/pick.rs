@@ -24,6 +24,7 @@ pub enum Cant {
     ThisMac,
     Connecting,
     Unreachable,
+    NotLending,
     KeyRefused,
     OldPairing,
     HoldsYourJob,
@@ -41,6 +42,7 @@ impl Cant {
             Self::ThisMac => "it's this Mac",
             Self::Connecting => "still connecting",
             Self::Unreachable => "can't be reached",
+            Self::NotLending => "its owner has turned sharing off",
             Self::KeyRefused => "didn't accept the key",
             Self::OldPairing => "needs to be paired again",
             Self::HoldsYourJob => "still has your last job. Finish it in Jobs to free this Mac",
@@ -77,6 +79,7 @@ impl Candidate {
             HostStatus::Online(info) => info,
             HostStatus::Checking => return Some(Cant::Connecting),
             HostStatus::Offline(_) => return Some(Cant::Unreachable),
+            HostStatus::NotLending => return Some(Cant::NotLending),
             HostStatus::BadKey => return Some(Cant::KeyRefused),
             HostStatus::PairAgain => return Some(Cant::OldPairing),
         };
@@ -87,13 +90,18 @@ impl Candidate {
             Some(Cant::OnBattery)
         } else if info.battery_low {
             Some(Cant::LowBattery)
-        } else if self.host.version.as_deref().is_some_and(|version| version != need.version) {
+        } else if self.version().is_some_and(|version| version != need.version) {
             Some(Cant::OtherVersion)
         } else if model.is_some_and(|model| !model.fits(info)) {
             Some(Cant::TooSmall)
         } else {
             None
         }
+    }
+
+    fn version(&self) -> Option<&str> {
+        let said = self.status.info().map(|info| info.version.as_str()).filter(|version| !version.is_empty());
+        said.or(self.host.version.as_deref())
     }
 
     fn room(&self) -> f64 {

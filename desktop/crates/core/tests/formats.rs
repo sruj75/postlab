@@ -65,8 +65,13 @@ fn engine_lines() {
         ),
         (
             r#"{"event":"session_started","session":"s_1","base_model":"m"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into() },
+            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: None },
         ),
+        (
+            r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12"}"#,
+            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: Some("ab12".into()) },
+        ),
+        (r#"{"event":"letter","sealed":"AQID"}"#, EngineEvent::Letter { sealed: "AQID".into() }),
         (
             r#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#,
             step(Some(1.5), 1.25),

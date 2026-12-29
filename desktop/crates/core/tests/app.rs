@@ -1,6 +1,7 @@
 //! PostLab put together, driven as the page and the menu bar drive it.
 
 mod common;
+mod people;
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
@@ -9,10 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::*;
+use people::World;
+use people::office::FakeOffice;
 use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
-use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus};
+use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus, SavedHost};
 use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
+use postlab_core::mailbox::{Direct, Mail, PostOffice};
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::{Command, ProcessRunner};
@@ -71,14 +75,20 @@ impl Window {
     }
 
     fn held(settings: Settings) -> Self {
-        Self::build(&[], SetupConfig::NotNeeded, settings, true)
+        Self::build(&[], SetupConfig::NotNeeded, settings, true, None)
     }
 
     fn open(env: &[(&str, &str)], setup: SetupConfig, settings: Settings) -> Self {
-        Self::build(env, setup, settings, false)
+        Self::build(env, setup, settings, false, None)
     }
 
-    fn build(env: &[(&str, &str)], setup: SetupConfig, settings: Settings, held: bool) -> Self {
+    fn build(
+        env: &[(&str, &str)],
+        setup: SetupConfig,
+        settings: Settings,
+        held: bool,
+        office: Option<Arc<dyn PostOffice>>,
+    ) -> Self {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
@@ -97,6 +107,7 @@ impl Window {
             version: "0.5.0".into(),
             probe: probe.clone(),
             list: Some(list.clone()),
+            office,
             engine: client.clone(),
             power: FakePower::new(PowerState::Ac, Some(80)),
             sleep: Arc::<FakeSleep>::default(),
@@ -957,4 +968,72 @@ fn a_cut_off_recipe_is_continued_with_the_python_it_ran_with() {
     let asked = std::fs::read_to_string(page.dir.join("asked")).unwrap();
     assert_eq!(asked.trim(), "-m postlab.training.cli run resume calm-lark-1");
     assert!(page.app.continue_job("j_other").is_err());
+}
+
+// Connections
+
+#[test]
+fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
+    let office = Arc::<FakeOffice>::default();
+    // A Mac from before connections goes.
+    let old = SavedHost { id: "OLD".into(), endpoint_id: Some(code('a').endpoint_id), ..SavedHost::default() };
+    let settings = Settings::in_memory(SettingsData { hosts: vec![old], ..SettingsData::default() });
+    let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, Some(office.clone()));
+    page.app.begin(Page::Hosts, true);
+    let connections = page.app.connections().unwrap();
+    connections.set_name("You").unwrap();
+    wait_until("the old host is gone", || shown!(page, Hosts).is_empty());
+    let told = || page.client.people.lock().unwrap().last().cloned();
+    wait_until("nobody may use this Mac yet", || told().is_some_and(|people| people.is_empty()));
+    assert!(recorded(&page.dir, ".engine").contains("--connections"));
+
+    let rahul = World::now().person("Rahul");
+    rahul.list.ask(&format!("#{}", connections.link().unwrap())).unwrap();
+    let nobody: Direct = Arc::new(|_| false);
+    let mail = Mail::new(rahul.list.clone(), office.clone(), nobody, unwatched());
+    let id = rahul.id();
+    wait_until("Rahul asks", || {
+        page.app.look_for_letters();
+        connections.requests().iter().any(|request| request.card.person == id)
+    });
+    assert!(shown!(page, Hosts).is_empty() && told().unwrap().is_empty());
+    connections.accept(&id).unwrap();
+    wait_until("his Mac is there", || {
+        shown!(page, Hosts).iter().any(|h| h.name == "Rahul's Apple M2, 8 GB" && h.can_take_jobs)
+    });
+    let uses = rahul.key("link-identity").id().to_string();
+    wait_until("and he may use this one", || {
+        told().is_some_and(|people| people == [(uses.clone(), id.to_string())].into())
+    });
+    let lending = || rahul.list.macs().first().map(|mac| mac.lending);
+    wait_until("he can use it", || {
+        mail.look();
+        lending() == Some(true)
+    });
+    page.app.set_sharing(false, true);
+    wait_until("he sees that it's off", || {
+        mail.look();
+        lending() == Some(false)
+    });
+    page.app.set_sharing(true, true);
+
+    // He turns his off, and then it ends.
+    rahul.list.set_lending(false).unwrap();
+    let endpoint = rahul.key("host-identity").id().to_string();
+    page.probe.1.lock().unwrap().insert(endpoint, HostStatus::Offline("away".into()));
+    wait_until("his is off", || {
+        mail.look();
+        page.app.look_for_letters();
+        shown!(page, Hosts).first().is_some_and(|host| host.status == "Not lending")
+    });
+    connections.disconnect(&id).unwrap();
+    wait_until("nothing of it is left", || {
+        shown!(page, Hosts).is_empty() && told().is_some_and(|people| people.is_empty())
+    });
+    wait_until("and he knows", || {
+        mail.look();
+        rahul.list.connections().is_empty()
+    });
+    let all = page.all.lock().unwrap().clone();
+    assert!(!all.contains(&page.keys.get("person").unwrap().unwrap()));
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -47,6 +48,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 CLEANUP_EVERY_S = 3600
+MAX_LETTER_BYTES = 4096
 IDLE_CHECK_EVERY_S = 60
 ARCHIVE_CHUNK = 256 * 1024
 IDLE_UNLOAD_S = 30 * 60  # an idle session leaves memory; its checkpoints stay
@@ -265,7 +267,12 @@ class EngineState:
         session.model_info["tokens_at_once"] = session.tokens_at_once()
         self.session = session
         self.loading = False
-        log(event="session_started", session=session.session_id, base_model=session.base_model)
+        log(
+            event="session_started",
+            session=session.session_id,
+            base_model=session.base_model,
+            owner=self.store.owner(session.session_id) or None,
+        )
         return types.CreateSessionResponse(
             session_id=session.session_id, model_info=session.model_info
         )
@@ -569,6 +576,18 @@ def create_app(
         task = asyncio.create_task(forget())
         forgetting.add(task)
         task.add_done_callback(forgetting.discard)
+        return {"ok": True}
+
+    @api.post("/letters")
+    async def letter(request: Request) -> dict[str, bool]:
+        """From a connected person's PostLab to this one, sealed: the app opens it. The other way
+        for one to get here is a mailbox (SPEC-connections: The service)."""
+        if who(request) == HERE:
+            raise StarletteHTTPException(404)
+        sealed = await request.body()
+        if not 0 < len(sealed) <= MAX_LETTER_BYTES:
+            raise APIError(413, "too_large", "A letter has at most 4 KB.")
+        log(event="letter", sealed=base64.b64encode(sealed).decode())
         return {"ok": True}
 
     @api.post("/sessions")

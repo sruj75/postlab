@@ -1,0 +1,27 @@
+# Plan: the modules after 0.6
+
+Approved 2026-12-30: "implement the remaining specs". Specs: [movable-runs](../spec/SPEC-movable-runs.md), [rl](../spec/SPEC-rl.md),
+[shared-batches](../spec/SPEC-shared-batches.md), [split-model](../spec/SPEC-split-model.md), [parity](../spec/SPEC-parity.md).
+Nothing is published, put online or sent to other people's Macs without a yes of its own.
+
+## Order
+
+```
+A movable-runs ─▶ B rl (losses, answers, helpers) ─▶ C a team of Macs: sharing and splitting ─▶ D parity
+```
+
+Each step ends with its tests passing, the whole fast suite passing, and a commit. One-Mac tests run here. What needs several Macs runs on
+three of GitHub's ([cloud-macs](../docs/cloud-macs.md)).
+
+## Choices made here
+
+- **Sharing and splitting are one thing** (the user, 2026-12-29: "one single hybrid strategy"). For each Mac, PostLab decides which layers in a row it holds: none, some or all. One Mac with all
+  of them is an ordinary run; several with all share batches; parts split the model; parts that overlap do both. So there's one session kind, one ring and one planner, not two features.
+- **The planner is one function without a network:** what each Mac can hold, its measured speed and its links go in; who holds what comes out.
+- **The gateway stays in charge of a run,** the engines never decide anything. Large data (gradients, numbers between layers, adapters) goes from Mac to Mac.
+- **Mac to Mac needs a pass** when the two aren't connected. Built with C, the first that needs it. Before that, only between a run's owner and their connections.
+
+## What decides if C goes on as written
+
+The spec asks for a rough try of a 14B on an 8 GB and a 16 GB Mac over Wi-Fi first. That needs real Macs. Until then C is proven with tiny models in 8 engines and the real 0.6B in two, and
+its criteria for real Macs stay open.

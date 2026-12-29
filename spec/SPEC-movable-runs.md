@@ -1,6 +1,6 @@
 # Spec: movable-runs — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `movable-runs` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `movable-runs` ([map](capability-map-0.6.md)). Builds on
 [SPEC-gateway](SPEC-gateway.md) and [SPEC-connections](SPEC-connections.md). Changes [SPEC-group](SPEC-group.md), where a job that has started is never moved.
 
 ## Objective

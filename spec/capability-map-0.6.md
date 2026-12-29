@@ -1,6 +1,6 @@
 # Capability map: 0.6 and after
 
-Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and approved the same day. `ready-runs`, the start page
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; `movable-runs`, `rl`, `shared-batches`, `split-model` and `parity` 2026-12-30 (plan: [plan-0.7](../tasks/plan-0.7.md)); the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and approved the same day. `ready-runs`, the start page
 and how own code connects were changed and approved again on 2026-12-29. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
 
 **Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
@@ -15,12 +15,12 @@ start. PostLab is the network behind both and the dashboard in front.
 | `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
 | `connections` | People connect with who they know, by link; PostLab uses their idle Macs by itself, and sees at once who's online. No server of ours | `network` | [SPEC-connections](SPEC-connections.md) | approved, in 0.6; replaces `networks` and 0.5's `group` |
-| `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
+| `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | approved 2026-12-30 |
 | `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
-| `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
-| `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | draft |
-| `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | draft |
-| `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | draft |
+| `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | approved 2026-12-30 |
+| `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | approved 2026-12-30 |
+| `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | approved 2026-12-30 |
+| `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | approved 2026-12-30 |
 
 ```
 0.6: gateway + models ─▶ connections ─▶ after it: movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity

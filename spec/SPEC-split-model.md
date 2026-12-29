@@ -1,6 +1,6 @@
 # Spec: split-model — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `split-model` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `split-model` ([map](capability-map-0.6.md)). Builds on
 [SPEC-movable-runs](SPEC-movable-runs.md) and [SPEC-models](SPEC-models.md).
 
 ## Objective

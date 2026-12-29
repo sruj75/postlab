@@ -271,7 +271,9 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 ### Checkpoint L: You try it
 - [x] Two real apps on this Mac with no service: invited, connected, disconnected; a second person with the same link is refused
   - After a crash the other one said Offline within 2.6 s, and everything was back a few seconds after opening it again
-- [ ] The user closes the lid once and turns Wi-Fi off once, and we see how fast it shows. Screenshots of every page for the user, **and their yes to how it looks and feels**, before L11
+- [x] Screenshots of every page for the user, and their yes before L11: "good for now" on 2026-12-30, so the look may still change
+- [x] A second Mac loses its network, freezes, quits and crashes, and we see how fast it shows. In a virtual Mac, as the user suggested; the numbers are in the spec
+  - A virtual Mac can't sleep, and it stands still when this Mac does. So closing the lid is tried in D2, on two real Macs
 
 ### L11: Docs
 - [ ] SPEC-app-window, SPEC-app-shell, SPEC-network, SPEC-engine, SPEC-group, the map, README and `docs/two-mac-0.6.md` say what's there now
@@ -286,6 +288,7 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 ### D2: On our real Macs
 - [ ] SPEC-gateway's success criteria 1–6, on every connected Mac; an 8B on the 16 GB one
 - [ ] SPEC-connections' success criteria 1–10, between real homes, everyone connecting by link
+- [ ] A lid closed and opened again: Offline within 2 s, back within 5 s of having internet
 - [ ] Before this: ask to put the page online, to build and to publish. Needs: the friend's Mac
 - [ ] Ask to delete the old list in Cloudflare (`postlab-list`)
 

@@ -6,7 +6,7 @@
 #   scripts/vm.sh new              # throw the test machine away, make a clean one, and start it
 #   scripts/vm.sh start | stop     # the same machine again
 #   scripts/vm.sh install [app]    # copy a PostLab.app into its Applications (default: build/PostLab.app)
-#   scripts/vm.sh open [args]      # open PostLab there; 127.0.0.1:8787 there is this Mac's local list
+#   scripts/vm.sh open [args]      # open PostLab there
 #   scripts/vm.sh ssh [command]    # a shell there
 #   scripts/vm.sh logs [folder]    # bring its logs and crash reports here
 set -euo pipefail
@@ -18,7 +18,6 @@ IMAGE_REPO=cirruslabs/macos-sequoia-vanilla # on ghcr.io
 CLEAN=postlab-clean-15
 NAME=postlab-test
 KEY="$ROOT/ssh/id_ed25519"
-LIST_PORT=8787
 
 fail() { printf 'vm: %s\n' "$*" >&2; exit 1; }
 [[ -d "$(dirname "$ROOT")" ]] || fail "$(dirname "$ROOT") isn't there: is the T9 plugged in?"
@@ -80,9 +79,6 @@ case "${1:-}" in
     remote "codesign --verify --deep --strict /Applications/PostLab.app && sw_vers -productVersion" ;;
   open)
     shift
-    # PostLab there reaches the list on this Mac through this connection.
-    pgrep -f "ssh .*-R $LIST_PORT:127.0.0.1:$LIST_PORT" >/dev/null ||
-      ssh "${OPTIONS[@]}" -i "$KEY" -f -N -R "$LIST_PORT:127.0.0.1:$LIST_PORT" "admin@$(address)"
     remote "open -a /Applications/PostLab.app ${*:+--args $*}" ;;
   ssh) shift; remote "$@" ;;
   logs)

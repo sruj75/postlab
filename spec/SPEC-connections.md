@@ -233,7 +233,19 @@ A line it doesn't know is passed over, so versions can differ. At most 8 KB each
 
 **Tried on 2026-12-29** over iroh's public network, 12 pretend Macs on one computer: seen 1.5 to 2.1 s after PostLab's network starts; a change in 2 ms plus the way there; gone 0.3 s after quitting, and
 about 3 s after a crash or freeze (34 s without the "still here"). The same when only a relay connects them. In 10 minutes, two of four in the background and two real trainings beside them,
-nobody ever looked offline. Not tried: real sleep, and two homes.
+nobody ever looked offline.
+
+**Tried on 2026-12-30** with the real app on a clean Mac in a virtual machine (`scripts/vm.sh`, `core/tests/vm_real.rs`), as another Mac saw it:
+
+| On that Mac | Seen after |
+|---|---|
+| First start with an invitation, install done | Connected in 9 s, usable after 30 s: PyTorch loads for the first time |
+| Its network goes, for 40 s | Offline after 2.7 s; back 0.7 s after the network |
+| It's frozen for 20 s | Offline after 3.9 s; back 0.1 s after it goes on |
+| PostLab quits, and is opened again | Offline after 0.5 s; back after 9 s |
+| The whole Mac crashes, and is started again | Offline after 2.9 s; back 50 s after the start, by itself |
+
+Not tried: real sleep, which a virtual Mac can't do, and two homes.
 
 **What it costs,** one helper with that many Macs connected:
 

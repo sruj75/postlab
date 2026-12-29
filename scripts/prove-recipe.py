@@ -4,8 +4,8 @@
     postlab start scripts/prove-recipe.py chat --model Qwen/Qwen3-1.7B --seeds 1
 
 Trains on public data and measures on data held back from it, before and after. The result goes to
-``proven.json``, which ``postlab recipes list`` and docs/recipes.md show. With ``--try`` it's only
-printed: for finding good settings.
+``proven.json``, which ``postlab recipes list`` and the app show, and to docs/recipes.md. With
+``--try`` it's only printed: for finding good settings.
 """
 
 import argparse
@@ -19,6 +19,7 @@ from postlab import HuggingFaceDataset, TrainConfig, recipes
 
 ROOT = Path(__file__).parents[1]
 PROVEN = ROOT / "python/src/postlab/training/recipes/proven.json"
+PAGE = ROOT / "docs/recipes.md"
 SMALLEST = "Qwen/Qwen3-0.6B"
 SHORT = "Answer in one short sentence, in plain words. No lists and no headings."
 
@@ -103,6 +104,27 @@ def one(name, model, seed, count, **settings):
     return found, run
 
 
+def table(proofs):
+    """The results for docs/recipes.md."""
+    what = {"eval/loss": "Loss", "eval/better": "Better answer likelier"}
+    rows = ["| Recipe | Model | Trained on | Measured | Before → after, each run | Date |"]
+    rows.append("|---|---|---|---|---|---|")
+    for p in proofs:
+        runs = "<br>".join(f"{r['before']:g} → {r['after']:g}" for r in p["runs"])
+        rows.append(
+            f"| `{p['recipe']}` | `{p['model']}` | {p['examples'] - p['held_back']} examples of "
+            f"`{p['data']}`, {p['steps']} steps | {what[p['measure']]} on {p['held_back']} "
+            f"held back | {runs} | {p['date']} |"
+        )
+    return "\n".join(rows)
+
+
+def write_page(proofs):
+    before, rest = PAGE.read_text().split("<!-- results -->\n")
+    after = rest.split("<!-- end -->\n")[1]
+    PAGE.write_text(f"{before}<!-- results -->\n{table(proofs)}\n<!-- end -->\n{after}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("recipe", choices=HOW)
@@ -144,6 +166,7 @@ def main():
     )
     known.sort(key=lambda k: (k["recipe"], k["model"] != SMALLEST, k["model"]))
     PROVEN.write_text(json.dumps(known, indent=2) + "\n")
+    write_page(known)
 
 
 if __name__ == "__main__":

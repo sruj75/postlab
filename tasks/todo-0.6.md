@@ -86,8 +86,12 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - Files: `engine/app.py`, `gateway/runs.py`, `core/src/{jobs,events}.rs`, `ui/src/pages/Job.tsx`, `ui/src/Curve.tsx`, tests. Needs: P0, T7. Size: L
 
 ### Checkpoint B: All together on this Mac
-- [ ] App, gateway, iroh and a real engine: a recipe and an unchanged `import tinker` script start, are seen live, survive a cut, end, and their adapters are here
-- [ ] Looked at in the real app, in light and dark
+- [x] App, gateway, iroh and a real engine: a recipe and an unchanged `import tinker` script start, are seen live, survive a cut, end, and their adapters are here
+  - `cargo test -p postlab-core --test scripts_real -- --ignored`, 2026-12-29, Qwen 3 0.6B: the recipe lost the network for 35 s, was killed and continued, and ended with the same 12 losses. The script ran calmly; only the recipe was cut
+  - It found: a killed or failed recipe said "Done". Fixed
+  - Open: a recipe is in the app 3.6–4.2 s after it's started, 2.5 s after `launch()` is back. The spec says 2 s
+- [ ] Looked at in the real app (it has one look, dark)
+  - The start page and Jobs: yes, 2026-12-29. A run's page: drawn from real runs outside the app, not clicked through; no live run watched in the window yet
 
 ## Phase 3: Models
 
@@ -116,7 +120,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 ### R3: Stopping and carrying on
 - [x] `resume_from_checkpoint` starts a new run with a fresh optimizer, schedule and count
 - [ ] An interrupted run carries on with everything kept, by itself after sleep, or with **Continue** and `postlab run resume`; same weights as one never stopped
-  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` after a kill. **Continue** is in the app. Open: pressing it after a real cut (Checkpoint B), and a real sleep, by hand
+  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` after a kill. and **Continue** after a kill, with the same losses (Checkpoint B). Open: a real sleep, by hand
 - [ ] `launch()` and the page say that the run needs this Mac; a state that's gone gives a clear message
   - Done, except a look at the page with a real run (Checkpoint B)
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R2, T5. Size: M
@@ -152,8 +156,10 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] The teacher answers each question once, with a long prompt or as another model; then it trains as Chat does; a break doesn't ask again
 - Files: `training/recipes/teacher.py`, tests. Needs: K4. Size: M
 ### K7: Proven
-- [ ] `scripts/prove-recipe.py` does the three runs of the spec's rule and writes the result to `docs/recipes.md`
+- [x] `scripts/prove-recipe.py` does the three runs of the spec's rule and writes the result to `docs/recipes.md`
 - [ ] Chat, Preferences and Teacher pass on Qwen 3 0.6B, or stay "later"; other models one run each, as far as they fit this Mac
+  - Proven: Chat and Teacher, 3 of 3 each. **Preferences stays "later":** with 180 pairs and a learning rate of 3e-4 the share ranked right stayed at 55%, and held-out loss rose from 0.69 to 1.08. It needs more pairs or gentler settings, and a Mac with more room
+  - Open: every other model
 - Files: `scripts/prove-recipe.py`, `docs/recipes.md`. Needs: K4–K6. Size: M
 
 ## Phase 5: Connections
@@ -212,6 +218,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 
 ### D1: Docs
 - [ ] README and a page on running your own code; how to test it on real Macs, step by step
+  - Written: `docs/training-from-code.md` (its code is what the real test runs), `docs/two-mac-0.6.md`, README. Open: connections, once they're approved and built
 - Needs: T9, M2, K7, Checkpoint N. Size: S
 ### D2: On our real Macs
 - [ ] SPEC-gateway's success criteria 1–6, on every connected Mac; an 8B on the 16 GB one

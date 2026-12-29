@@ -47,7 +47,7 @@ function Home({ view }: { view: View }) {
   }, []);
   // What had the focus may be gone, like a link that was cancelled. The next Tab goes on from here.
   useEffect(() => {
-    if (document.activeElement === document.body && focused.current?.isConnected === false) page.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body && focused.current?.isConnected === false) page.current?.focus({ preventScroll: true, focusVisible: false });
   });
   return (
     <div className="window">

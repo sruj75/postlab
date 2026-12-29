@@ -251,7 +251,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - Verify: `npm test` in `page/`; looked at in Safari, Chrome and at a phone's size. Files: `page/`, `scripts/{release,publish}.sh`. Needs: L5. Size: M
 ### L7: The invitation survives the install
 - [x] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again
-- [ ] Tried from nothing in Safari and Chrome, with and without an invitation
+- [x] Tried from nothing in Safari and Chrome, with and without an invitation
+  - With a real check build that installs itself, in Safari and in a browser built on Chrome (Dia): the invitation was there 5 s after the first start
 - Verify: tests, then by hand with a check build. Files: `page/`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L6. Size: M
 ### L8: The Network page
 - [x] **Network** in the sidebar and on the page. **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button
@@ -268,7 +269,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - Verify: all tests; a search for the old words finds nothing. Needs: L6–L9. Size: L, as two commits: the service and requests, then 0.5
 
 ### Checkpoint L: You try it
-- [ ] Two real apps on this Mac with no service: invited, connected, disconnected; a second person with the same link is refused
+- [x] Two real apps on this Mac with no service: invited, connected, disconnected; a second person with the same link is refused
+  - After a crash the other one said Offline within 2.6 s, and everything was back a few seconds after opening it again
 - [ ] The user closes the lid once and turns Wi-Fi off once, and we see how fast it shows. Screenshots of every page for the user, **and their yes to how it looks and feels**, before L11
 
 ### L11: Docs

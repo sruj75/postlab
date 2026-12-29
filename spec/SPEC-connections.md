@@ -94,8 +94,11 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
   Your other Macs get theirs from your main Mac.
 - **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
-- **No keys between people.** The network side and the engine are one program, so it tells the engine who each connection belongs to. The engine's key
-  is then only for programs on the same Mac. (Today everybody shares one key, and the engine can't tell people apart.)
+- **The app reads the cards, the engine doesn't.** The app gives it a list, Mac ID to person ID (`PUT /v1/people`). Until then nobody is let in, and
+  whoever is taken off it is cut off at once.
+- **No keys between people.** The network side and the engine are one program, so it tells the engine who each connection belongs to (`net/people.py`). The engine's key
+  is then only for programs on the same Mac. (In 0.5 everybody shares one key, and the engine can't tell people apart.)
+- **Signing and sealing:** `ed25519-dalek` and `crypto_box`. An ID is enough to seal a message for its owner, so there's no second key to hand around.
 - **Every session and saved state belongs to a person.** For anybody else it doesn't exist, also with the right ID.
 - **`/v1/info`** also gives PostLab's version, which `pick.rs` needs and gets from the old list today. How it picks doesn't change.
 - **32 open connections (`accept.py`) isn't enough** for 50 people with several Macs. The new limit comes from the test with many Macs.
@@ -130,11 +133,11 @@ Someone who watched it closely could guess who's connected from the times and in
 
 ## To try before building
 
-Shown to work on 2026-12-28, on one computer: a host sees who's calling and turns a stranger away; a signed list that was changed is noticed. Not tried:
+Shown to work on 2026-12-28, on one computer: a host sees who's calling and turns a stranger away; a signed list that was changed is noticed. And on 2026-12-29: a card
+signed in Rust checks out in Python under the same ID that iroh reports, and can be sealed with that ID alone; the engine is told who each connection
+belongs to, with 8 people at once and none mixed up.
 
-1. The same between two real homes. Only at the end, with the friend's Mac.
-2. Cards signed and sealed by the Rust side, and checked against iroh's IDs on the Python side.
-3. The engine being told who each connection belongs to, with 8 people at once.
+Not tried: the same between two real homes. Only at the end, with the friend's Mac.
 
 ## Coming from 0.5
 

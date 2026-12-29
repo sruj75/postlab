@@ -29,10 +29,11 @@ from postlab import __version__
 from postlab import _types as types
 from postlab.engine import device, sampling
 from postlab.engine import guards as host
-from postlab.engine.checkpoints import Store
+from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 from postlab.engine.session import ModelFactory, Session, load_model
+from postlab.net.people import People
 
 
 def log(**fields: Any) -> None:
@@ -104,14 +105,19 @@ class ReplayCache:
 
 
 class RequireKey:
-    """Every path except ``/v1/health`` needs the bearer key, even unknown paths."""
+    """Who's asking. A connection of the user's, as ``people`` knows from the network side, or a
+    program on this Mac, which needs the bearer key on every path except ``/v1/health``."""
 
-    def __init__(self, app, api_key: str):
-        self.app = app
+    def __init__(self, app, api_key: str, people: People | None):
+        self.app, self.people = app, people
         self.expected = f"Bearer {api_key}".encode()
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] != "/v1/health":
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        person = self.people.at(scope["client"][1]) if self.people is not None else None
+        scope["postlab.who"] = person or HERE
+        if person is None and scope["path"] != "/v1/health":
             given = dict(scope["headers"]).get(b"authorization", b"")
             if not hmac.compare_digest(given, self.expected):
                 response = _error(401, "unauthorized", "Missing or wrong API key.")
@@ -156,7 +162,10 @@ class EngineState:
     """The one active session plus the checkpoint store. Only the worker thread changes it;
     ``stopping`` is set from the event loop, and ``info`` reads from another thread."""
 
-    def __init__(self, factory: ModelFactory, store: Store, guards: Guards):
+    def __init__(
+        self, factory: ModelFactory, store: Store, guards: Guards, people: People | None = None
+    ):
+        self.people = people
         self.factory = factory
         self.store = store
         self.guards = guards
@@ -189,6 +198,18 @@ class EngineState:
                 "The host's battery is low; the job is paused until it's charged.",
             )
 
+    def check_owner(self, who: str, session_id: str) -> None:
+        """Somebody else's session doesn't exist, also with the right ID."""
+        if who != HERE and self.store.owner(session_id) != who:
+            raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+
+    def forget_strangers(self) -> None:
+        """Stops the runs of people who aren't connected any more, and deletes their data."""
+        for session_id, owner in self.store.owned().items():
+            if owner not in self.people:
+                with contextlib.suppress(APIError):
+                    self.delete(session_id, "stopped_by_host")
+
     def get(self, session_id: str) -> Session:
         self._check_not_stopped(session_id)
         if self.session is None or self.session.session_id != session_id:
@@ -210,7 +231,9 @@ class EngineState:
         )
         return out
 
-    def _start(self, req: types.CreateSessionRequest) -> Session:
+    def _start(self, req: types.CreateSessionRequest, who: str) -> Session:
+        if who != HERE and who not in self.people:  # disconnected while this waited its turn
+            raise APIError(403, "not_connected", "You aren't connected with this Mac's owner.")
         if self.session is not None:
             raise APIError(409, "busy", "This host is already running a session.")
         self.guards.check_power()
@@ -230,7 +253,7 @@ class EngineState:
             raise APIError(
                 422, "invalid_request", f"Could not load {req.base_model}: {type(e).__name__}: {e}"
             ) from e
-        self.store.open_session(session_id)
+        self.store.open_session(session_id, who)
         return session
 
     def _not_started(self) -> None:
@@ -247,15 +270,20 @@ class EngineState:
             session_id=session.session_id, model_info=session.model_info
         )
 
-    def create(self, req: types.CreateSessionRequest) -> types.CreateSessionResponse:
-        return self._started(self._start(req))
+    def create(
+        self, req: types.CreateSessionRequest, who: str = HERE
+    ) -> types.CreateSessionResponse:
+        return self._started(self._start(req, who))
 
-    def from_state(self, req: types.FromStateRequest) -> types.CreateSessionResponse:
+    def from_state(
+        self, req: types.FromStateRequest, who: str = HERE
+    ) -> types.CreateSessionResponse:
         """Resume from a checkpoint. The active session may rewind to one of its own."""
         self.guards.check_power()
-        owner = self.store.resolve(req.path).session_id
-        if self.stopped.get(owner) not in _PAUSES:
-            self._check_not_stopped(owner)
+        before = self.store.resolve(req.path).session_id
+        self.check_owner(who, before)
+        if self.stopped.get(before) not in _PAUSES:
+            self._check_not_stopped(before)
         ref, saved = self.store.read_request(req.path)
         if req.with_optimizer and ref.kind != "weights":  # sampler weights were saved without it
             raise APIError(
@@ -268,7 +296,7 @@ class EngineState:
             self.session = None  # its files stay: the checkpoint is about to be read
             device.free_unused()
         self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
-        session = self._start(types.CreateSessionRequest.model_validate(saved))
+        session = self._start(types.CreateSessionRequest.model_validate(saved), who)
         try:
             self.store.restore(session, ref, req.with_optimizer)
         except BaseException:
@@ -327,8 +355,9 @@ class EngineState:
         while len(self.stopped) > MAX_STOPPED_REMEMBERED:
             self.stopped.popitem(last=False)
 
-    def sample(self, req: types.SampleRequest) -> types.SampleResponse:
-        if self.session is None:
+    def sample(self, req: types.SampleRequest, who: str = HERE) -> types.SampleResponse:
+        theirs = self.session is not None and self._is_theirs(who, self.session.session_id)
+        if not theirs:
             raise APIError(
                 404, "session_not_found", "No model is loaded on this host. Start a session first."
             )
@@ -340,6 +369,7 @@ class EngineState:
                 )
             adapter = session.model.disable_adapter()
         else:
+            self.check_owner(who, self.store.resolve(req.model_path).session_id)
             config, weights = self.store.read_adapter(req.model_path)
             if config.get("base_model_name_or_path") != session.base_model:
                 raise APIError(
@@ -356,7 +386,11 @@ class EngineState:
                 req.prompt_logprobs,
             )
 
-    def info(self) -> types.InfoResponse:
+    def _is_theirs(self, who: str, session_id: str) -> bool:
+        return who == HERE or self.store.owner(session_id) == who
+
+    def info(self, who: str = HERE) -> types.InfoResponse:
+        session = self.session
         return types.InfoResponse(
             **host.host_info(),
             engine=f"torch {torch.__version__}",
@@ -365,6 +399,8 @@ class EngineState:
             only_on_power=self.guards.only_on_power,
             battery_low=self.guards.battery_low(),
             max_model_gb=self.guards.max_model_gb,
+            version=__version__,
+            yours=session is not None and self.store.owner(session.session_id) == who,
         )
 
     def keep_alive(self, path: str) -> None:
@@ -404,12 +440,14 @@ def create_app(
     *,
     sessions_dir: Path,
     guards: Guards | None = None,
+    people: People | None = None,
 ) -> FastAPI:
-    """The engine's app. ``guards`` defaults to no memory estimate and no battery rule;
+    """The engine's app. ``people``: who may use this Mac over the network, until then nobody;
+    without it, whoever has the key. ``guards`` defaults to no memory estimate and no battery rule;
     ``python -m postlab.engine`` passes the real ones."""
     if not api_key:
         raise ValueError("api_key must not be empty")
-    state = EngineState(factory, Store(sessions_dir), guards or Guards())
+    state = EngineState(factory, Store(sessions_dir), guards or Guards(), people)
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 
     async def run(fn, *args):
@@ -430,11 +468,22 @@ def create_app(
             message = "The host's GPU gave up, most likely because its memory was full."
             raise APIError(500, "gpu_failed", message) from e
 
+    forgetting: set[asyncio.Task] = set()
+
     async def once(request: Request, scope: str, fn, *args):
         """Run a mutating call at most once per Idempotency-Key."""
         key = request.headers.get("idempotency-key")
         route = f"{request.method} {request.url.path}"
+        scope = f"{who(request)}/{scope}"  # nobody gets the answer to another person's call
         return await run(state.replays.run, key, scope, route, lambda: fn(*args))
+
+    def who(request: Request) -> str:
+        return request.scope["postlab.who"]
+
+    def owner_only(request: Request, session_id: str) -> str:
+        """For every call about one session."""
+        state.check_owner(who(request), session_id)
+        return session_id
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -453,7 +502,7 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(LimitBody)  # inner: runs after the key check
-    app.add_middleware(RequireKey, api_key=api_key)
+    app.add_middleware(RequireKey, api_key=api_key, people=people)
 
     @app.exception_handler(APIError)
     async def _api_error(_: Request, exc: APIError):
@@ -496,21 +545,43 @@ def create_app(
     api = APIRouter(prefix="/v1")
 
     @api.get("/info")
-    async def info() -> types.InfoResponse:
+    async def info(request: Request) -> types.InfoResponse:
         # Not on the worker: it only reads, and must answer while a long step runs.
-        return await asyncio.to_thread(state.info)
+        return await asyncio.to_thread(state.info, who(request))
+
+    @api.put("/people")
+    async def set_people(request: Request, req: types.PeopleRequest) -> dict[str, bool]:
+        """From the app: every Mac that may use this one, with its person. Whoever is gone from it
+        is cut off at once; their run stops after the step it's in, and their data is deleted."""
+        if people is None or who(request) != HERE:
+            raise StarletteHTTPException(404)
+        people.set(req.macs)
+        strangers = [sid for sid, owner in state.store.owned().items() if owner not in people]
+        state.stopping.update(dict.fromkeys(strangers, "stopped_by_host"))
+
+        async def forget() -> None:
+            try:
+                await run(state.forget_strangers)
+            finally:
+                for sid in strangers:
+                    state.stopping.pop(sid, None)
+
+        task = asyncio.create_task(forget())
+        forgetting.add(task)
+        task.add_done_callback(forgetting.discard)
+        return {"ok": True}
 
     @api.post("/sessions")
     async def create_session(
         request: Request, req: types.CreateSessionRequest
     ) -> types.CreateSessionResponse:
-        return await once(request, _GLOBAL, state.create, req)
+        return await once(request, _GLOBAL, state.create, req, who(request))
 
     @api.post("/sessions/from_state")
     async def from_state(
         request: Request, req: types.FromStateRequest
     ) -> types.CreateSessionResponse:
-        return await once(request, _GLOBAL, state.from_state, req)
+        return await once(request, _GLOBAL, state.from_state, req, who(request))
 
     @api.delete("/sessions/{session_id}")
     async def delete_session(
@@ -524,6 +595,9 @@ def create_app(
         ``reason``: The app stopping a job (Stop job, unplugged, or battery at 30%). The
         renter's next call then gets 410 stopped_by_host, 503 on_battery or 503 low_battery.
         The battery ones only pause it: its files stay for from_state."""
+        owner_only(request, session_id)
+        if reason is not None and who(request) != HERE:
+            raise APIError(422, "invalid_request", "Only this Mac's app gives a reason.")
         if keep_saved:
             if reason is not None:
                 raise APIError(422, "invalid_request", "reason and keep_saved don't go together")
@@ -542,16 +616,20 @@ def create_app(
     async def save_state(
         request: Request, session_id: str, req: types.SaveRequest
     ) -> types.SaveWeightsResponse:
-        return await once(request, session_id, state.save, session_id, "weights", req.name)
+        sid = owner_only(request, session_id)
+        return await once(request, sid, state.save, sid, "weights", req.name)
 
     @api.post("/sessions/{session_id}/save_weights_for_sampler")
     async def save_weights_for_sampler(
         request: Request, session_id: str, req: types.SaveRequest
     ) -> types.SaveWeightsResponse:
-        return await once(request, session_id, state.save, session_id, "sampler_weights", req.name)
+        sid = owner_only(request, session_id)
+        return await once(request, sid, state.save, sid, "sampler_weights", req.name)
 
     @api.get("/weights/archive")
     async def archive(path: str, request: Request) -> Response:
+        owner_only(request, state.store.resolve(path).session_id)
+
         def build() -> tuple[str, bytes, str]:
             filename, data = state.store.archive(path)
             return filename, data, f'"{hashlib.sha256(data).hexdigest()}"'
@@ -584,18 +662,20 @@ def create_app(
 
     @api.post("/sample")
     async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:
-        return await once(request, _GLOBAL, state.sample, req)
+        return await once(request, _GLOBAL, state.sample, req, who(request))
 
     @api.post("/sessions/{session_id}/forward")
     async def forward(
-        session_id: str, req: types.ForwardBackwardRequest
+        request: Request, session_id: str, req: types.ForwardBackwardRequest
     ) -> types.ForwardBackwardOutput:
+        owner_only(request, session_id)
         return await run(lambda: state.get(session_id).forward(req.data))
 
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(
         request: Request, session_id: str, req: types.ForwardBackwardRequest
     ) -> types.ForwardBackwardOutput:
+        owner_only(request, session_id)
         return await once(
             request, session_id, lambda: state.get(session_id).forward_backward(req.data)
         )
@@ -604,6 +684,7 @@ def create_app(
     async def optim_step(
         request: Request, session_id: str, req: types.OptimStepRequest
     ) -> types.OptimStepResponse:
+        owner_only(request, session_id)
         return await once(
             request, session_id, lambda: state.optim_step(session_id, req.adam_params)
         )

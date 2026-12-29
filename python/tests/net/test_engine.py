@@ -79,6 +79,33 @@ def test_the_engine_is_reached_by_its_id_and_still_wants_the_key(start_engine, d
     assert httpx.get(f"{url}/info", headers=right).json()["busy"] is False
 
 
+def test_with_connections_only_named_macs_get_in_and_without_the_key(
+    start_engine, dialer, make_dialer
+):
+    proc, events = start_engine("--connections")
+    here = {
+        "base_url": f"http://127.0.0.1:{events['engine_ready']['port']}/v1",
+        "headers": {"Authorization": f"Bearer {KEY}"},
+    }
+    friend = make_dialer(identity=endpoint.new_identity())
+    mac = str(endpoint.run(friend.endpoint()).result(10).id())
+    with httpx.Client(**here) as app:
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{reach(friend, events['network'])}/health")
+        assert app.put("/people", json={"macs": {mac: "rahul-id"}}).is_success
+        url = reach(friend, events["network"])
+        assert httpx.get(f"{url}/info").json()["busy"] is False
+        assert httpx.put(f"{url}/people", json={"macs": {}}).status_code == 404
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{reach(dialer, events['network'])}/health", headers=here["headers"])
+        assert app.put("/people", json={"macs": {}}).is_success
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{url}/info")
+    proc.terminate()
+    out, err = proc.communicate(timeout=10)
+    assert "rahul-id" not in out + err and mac not in out + err
+
+
 def test_same_identity_same_id_after_a_restart(start_engine):
     first, events = start_engine()
     first.terminate()

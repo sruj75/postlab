@@ -1,14 +1,15 @@
 """Run the engine.
 
 ``python -m postlab.engine --key-file <path> [--port 8790] [--max-model-gb N]
-[--only-on-power] [--identity-file <path> [--relay public]] [--parent-pid N]``
+[--only-on-power] [--identity-file <path> [--relay public] [--connections]] [--parent-pid N]``
 
 Listens on 127.0.0.1 only. Prints ``{"event":"engine_ready","port":N,"addresses":[...]}`` on
 stdout once it accepts connections. ``--port 0`` picks a free port.
 
 ``--identity-file`` also makes it reachable over iroh (SPEC-network), and prints
 ``{"event":"network","endpoint_id":...,"online":...,"relay":...,"addresses":[...]}`` at the start
-and whenever that changes.
+and whenever that changes. With ``--connections`` only the Macs that ``PUT /v1/people`` names may
+use it over iroh, so nobody can until that was called.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from postlab._parent import watch_parent
 from postlab.engine import guards
 from postlab.engine.app import create_app, log
 from postlab.engine.checkpoints import default_root
+from postlab.net.people import People
 
 
 class _Server(uvicorn.Server):
@@ -62,6 +64,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--only-on-power", action="store_true", help="refuse new jobs on battery")
     ap.add_argument("--identity-file", type=Path, help="be reachable over iroh as this identity")
     ap.add_argument("--relay", default="public", help='"public", "off", or relay URLs')
+    ap.add_argument("--connections", action="store_true", help="only for connected people")
     ap.add_argument("--parent-pid", type=int)
     args = ap.parse_args(argv)
 
@@ -79,14 +82,19 @@ def main(argv: list[str] | None = None) -> None:
         battery_percent=guards.battery_percent,
         model_bytes=guards.hf_model_bytes,
     )
-    app = create_app(key, sessions_dir=default_root(), guards=engine_guards)
+    people = People() if args.connections else None
+    app = create_app(key, sessions_dir=default_root(), guards=engine_guards, people=people)
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     host = None
     if identity is not None:
         from postlab.net.host import Host  # imports iroh
 
         host = Host(
-            identity, port, args.relay, on_network=lambda **state: log(event="network", **state)
+            identity,
+            port,
+            args.relay,
+            on_network=lambda **state: log(event="network", **state),
+            people=people,
         )
     _Server(config, port, host).run(sockets=[sock])
 

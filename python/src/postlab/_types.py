@@ -225,6 +225,12 @@ class FromStateRequest(_Wire):
     with_optimizer: bool = False
 
 
+class PeopleRequest(_Wire):
+    """Which Macs may use this one, and whose they are. Only from the app on this Mac."""
+
+    macs: dict[str, str]
+
+
 class DeleteSessionResponse(_Wire):
     session_id: str
 
@@ -265,6 +271,8 @@ class HealthResponse(_Wire):
 
 
 class InfoResponse(_Wire):
+    model_config = ConfigDict(extra="ignore")  # a newer PostLab may say more
+
     chip: str
     memory_gb: float
     macos: str
@@ -274,6 +282,8 @@ class InfoResponse(_Wire):
     only_on_power: bool = True  # new jobs refused while on_battery (older engines: assume so)
     battery_low: bool = False  # on battery below 40% without only_on_power: new jobs refused
     max_model_gb: float
+    version: str = ""  # PostLab's, there
+    yours: bool = False  # it's busy with a run of whoever asks
 
 
 class ErrorDetail(_Wire):

@@ -3,6 +3,7 @@
 Layout, under the sessions root (``~/Library/Application Support/PostLab/host/sessions``)::
 
     <sid>/last_used                       mtime = when the session was last used
+    <sid>/owner                           whose it is: a person's ID, or empty for this Mac's own
     <sid>/weights/<name>/                 save_state: adapter + optimizer
     <sid>/sampler_weights/<name>/         save_weights_for_sampler: adapter only
 
@@ -24,6 +25,7 @@ import secrets
 import shutil
 import tarfile
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,8 +41,11 @@ ADAPTER_FILES = (ADAPTER_CONFIG, ADAPTER_WEIGHTS)
 OPTIMIZER = "optimizer.safetensors"
 CREATE_REQUEST = "postlab.json"
 LAST_USED = "last_used"
+OWNER = "owner"
+HERE = ""  # a program on this Mac, which may see everything
 KINDS = ("weights", "sampler_weights")
 TTL_SECONDS = 24 * 3600
+REMEMBERED = 64
 
 _NAME = re.compile(r"[\w.-]{1,64}", re.ASCII)
 _SESSION_ID = re.compile(r"s_[0-9a-f]{6,32}")
@@ -78,6 +83,7 @@ class Store:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(root, 0o700)
         self.root = root.resolve()
+        self._were: OrderedDict[str, str] = OrderedDict()  # whose the deleted ones were
 
     # --- paths ---
 
@@ -107,10 +113,23 @@ class Store:
 
     # --- session folders ---
 
-    def open_session(self, session_id: str) -> None:
+    def open_session(self, session_id: str, owner: str = HERE) -> None:
         d = self.session_dir(session_id)
         d.mkdir(mode=0o700, exist_ok=True)
+        (d / OWNER).write_text(owner)
         self.touch(session_id)
+
+    def owner(self, session_id: str) -> str | None:
+        """None: there's no such session, or it's from before they had owners."""
+        try:
+            return (self.session_dir(session_id) / OWNER).read_text()
+        except OSError:
+            return self._were.get(session_id)
+
+    def owned(self) -> dict[str, str]:
+        """The sessions of other people, with whose they are."""
+        ids = [d.name for d in self.root.iterdir() if is_session_id(d.name)]
+        return {sid: owner for sid in ids if (owner := self.owner(sid))}
 
     def touch(self, session_id: str) -> None:
         marker = self.session_dir(session_id) / LAST_USED
@@ -121,6 +140,10 @@ class Store:
         d = self.session_dir(session_id)
         if not d.is_dir():
             return False
+        if owner := self.owner(session_id):  # so they can still be told that it was stopped
+            self._were[session_id] = owner
+            while len(self._were) > REMEMBERED:
+                self._were.popitem(last=False)
         shutil.rmtree(d)
         return True
 

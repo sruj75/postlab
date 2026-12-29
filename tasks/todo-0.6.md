@@ -167,18 +167,18 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The pages (N8) wait for a yes to the mockup (N7).
 
 ### N0: Tries
-- [ ] Throwaway code: a card signed and sealed in Rust is checked and opened in Python, and its Mac IDs are the ones iroh reports
-- [ ] The engine is told who each connection belongs to, with 8 callers at once and none mixed up
+- [x] Throwaway code: a card signed in Rust is checked in Python, and its Mac IDs are the ones iroh reports. Sealing works with the ID alone; Python never has to open one
+- [x] The engine is told who each connection belongs to, with 8 callers at once and none mixed up
 - Files: `.context/tmp/` only; the result goes into the spec. Needs: the user's yes. Size: S
 ### N1: Who's calling
-- [ ] The borrowing side keeps its ID over restarts; both of a Mac's IDs are in the Keychain
-- [ ] A host closes a stranger's connection before the first request, and one that has just been removed within 5 seconds, without a restart
+- [x] The borrowing side keeps its ID over restarts; both of a Mac's IDs are in the Keychain
+- [x] A host closes a stranger's connection before the first request, and one that has just been removed within 5 seconds, without a restart
 - Files: `net/{accept,dial,endpoint,host}.py`, `postlab/link.py`, `tests/net/`. Needs: N0, Checkpoint B. Size: M
 ### N2: Whose run it is
-- [ ] Every session and saved state belongs to a person. For another person it doesn't exist, also with the right ID, for every call the engine has
-- [ ] Ending a connection stops that person's run and deletes its data; nobody else's is touched
-- [ ] After a run with a marked example, the mark is in no file or log of PostLab's on the host
-- [ ] `/v1/info` gives PostLab's version
+- [x] Every session and saved state belongs to a person. For another person it doesn't exist, also with the right ID, for every call the engine has
+- [x] Ending a connection stops that person's run and deletes its data; nobody else's is touched
+- [x] After a run with a marked example, the mark is in no file or log of PostLab's on the host
+- [x] `/v1/info` gives PostLab's version
 - Files: `engine/{app,checkpoints}.py`, `_types.py`, `net/accept.py`, `tests/engine/`. Needs: N1, T9. Size: M
 ### N3: IDs, cards and the list
 - [ ] A person's ID, cards and connections are kept over restarts. Refused: a forged card, an older one, one with somebody else's Mac

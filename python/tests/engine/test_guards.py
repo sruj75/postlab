@@ -368,6 +368,8 @@ def test_info(tmp_path):
         "only_on_power",
         "battery_low",
         "max_model_gb",
+        "version",
+        "yours",
     }
     assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
     assert info["engine"] == f"torch {torch.__version__}"

@@ -284,6 +284,43 @@ def test_strangers_that_only_hold_on_dont_keep_anybody_out(make_mac, monkeypatch
     assert a.sees(friend) and not a.heard("peer", there=False)
 
 
+def test_somebody_we_know_gets_through_however_many_strangers_there_are(make_mac, monkeypatch):
+    monkeypatch.setattr(peers, "MOST_STRANGERS", 0)
+    a, friend, stranger = make_mac(), make_mac(), make_mac()
+    a.knows(friend)  # and the friend has just ended it
+    friend.do("ask", a.id, 1, "goodbye", a.addresses)
+    stranger.do("ask", a.id, 1, "hello", a.addresses)
+    assert eventually(lambda: a.heard("stranger", id=friend.id), 5)
+    time.sleep(0.5)
+    assert not a.heard("stranger", id=stranger.id)
+
+
+def test_whoever_was_off_is_asked_as_soon_as_they_show_up(make_mac):
+    a = make_mac(ask_again_s=60)
+    b = make_mac()
+    addresses = b.addresses
+    b.quit()
+    a.do("ask", b.id, 1, "goodbye", addresses)
+    asking = a.peers._asks[1]
+    time.sleep(1)  # it's trying, and would for 20 s
+    b.start()
+    asking.addresses = b.addresses  # which iroh looks up
+    b.knows(a)  # a doesn't know b any more, so it's turned away
+    assert eventually(lambda: b.heard("stranger", id=a.id), 2)
+
+
+def test_numbers_of_strangers_arent_used_again_after_a_restart(two):
+    a, b = two
+    numbers = []
+    for _ in range(2):
+        b.do("ask", a.id, 1, "sealed", a.addresses)
+        assert eventually(lambda: a.heard("stranger"), 5)
+        numbers.append(a.heard("stranger")[0]["n"])
+        a.quit()
+        a.start()
+    assert abs(numbers[0] - numbers[1]) > 1
+
+
 # Sleep and wake
 
 

@@ -20,7 +20,7 @@ Everybody we know (``net/peers.py``):
 
 Strangers:
 
-    ask     id, n, sealed                  leave a message with somebody who doesn't know us;
+    ask     id, n, sealed, slowly          leave a message with somebody who may not know us;
                                            answered with ``took``, whenever they're there
     stop    n                              no longer
     answer  n, how                         what became of a stranger's
@@ -88,6 +88,7 @@ class Ask(Strict):
     id: EndpointId
     n: int
     sealed: str
+    slowly: bool = False
     addresses: list[str] = []
 
 
@@ -142,8 +143,8 @@ async def tell(net: peers.Peers, command: Any_) -> None:
             net.send(mac, n, sealed)
         case Took(id=mac, n=n, how=how):
             net.took(mac, n, how)
-        case Ask(id=mac, n=n, sealed=sealed, addresses=addresses):
-            net.ask(mac, n, sealed, addresses)
+        case Ask(id=mac, n=n, sealed=sealed, slowly=slowly, addresses=addresses):
+            net.ask(mac, n, sealed, addresses, slowly)
         case Stop(n=n):
             net.stop_asking(n)
         case Answer(n=n, how=how):

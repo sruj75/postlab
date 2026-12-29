@@ -45,6 +45,7 @@ MISSED = 3  # beats without a packet, and it's gone
 TIDY = 60  # beats, after which the packets that came are thrown away
 AGAIN_S = 60.0  # whoever is off comes by themselves; this is for what was missed
 ASK_AGAIN_S = 30.0
+SLOWLY = 20  # times as long, for what nobody waits for any more
 DIAL_S = 20.0
 HELLO_S = 5.0
 STRANGER_S = 10.0
@@ -132,6 +133,15 @@ class _Talk:
                     await self.conn.read_datagram()
 
 
+class _Ask:
+    """A message for somebody who may not know us."""
+
+    def __init__(self, mac: str, n: int, sealed: str, addresses: Sequence[str]):
+        self.id, self.n, self.sealed, self.addresses = mac, n, sealed, addresses
+        self.now = asyncio.Event()
+        self.task: asyncio.Task | None = None
+
+
 class _Known:
     """A Mac we know, connected or not."""
 
@@ -163,8 +173,9 @@ class Peers:
         self._last_dial = 0
         self._unknown: dict[asyncio.Task, None] = {}  # the oldest first
         self._strangers: dict[int, asyncio.Future[str]] = {}
-        self._numbers = itertools.count(1)
-        self._asks: dict[int, tuple[asyncio.Task, asyncio.Event]] = {}
+        # From anywhere, so an answer meant for before a restart fits nobody. JSON's limit is 2^53.
+        self._numbers = itertools.count(secrets.randbits(50))
+        self._asks: dict[int, _Ask] = {}
         self._asleep = False
         self._always: list[asyncio.Task] = []
 
@@ -196,16 +207,18 @@ class Peers:
         if (known := self._known.get(mac)) is not None and known.talk:
             known.talk.send({"took": n, "how": how})
 
-    def ask(self, mac: str, n: int, sealed: str, addresses: Sequence[str] = ()) -> None:
-        """Leaves a message with somebody who doesn't know us, as soon as they're there."""
+    def ask(
+        self, mac: str, n: int, sealed: str, addresses: Sequence[str] = (), slowly: bool = False
+    ) -> None:
+        """Leaves a message with somebody who may not know us, as soon as they're there."""
         self.stop_asking(n)
-        now = asyncio.Event()
-        task = asyncio.create_task(self._ask(mac, n, sealed, addresses, now))
-        self._asks[n] = (task, now)
+        ask = self._asks[n] = _Ask(mac, n, sealed, addresses)
+        again_s = self._ask_again_s * (SLOWLY if slowly else 1)
+        ask.task = asyncio.create_task(self._ask(ask, again_s))
 
     def stop_asking(self, n: int) -> None:
         if ask := self._asks.pop(n, None):
-            ask[0].cancel()
+            ask.task.cancel()
 
     def answer(self, n: int, how: str) -> None:
         """What became of a stranger's message."""
@@ -267,10 +280,15 @@ class Peers:
         try:
             async with asyncio.timeout(HELLO_S):
                 conn = await (await incoming.accept()).connect()
+                mac = str(conn.remote_id())
+                for ask in self._asks.values():
+                    if ask.id == mac:
+                        ask.now.set()  # they're there
                 if conn.alpn() == PEOPLE and await self._greet(conn):
                     conn = None  # it's a talk now
                     return
-            if conn.alpn() == INVITE and len(self._strangers) < MOST_STRANGERS:
+            known = mac in self._known
+            if conn.alpn() == INVITE and (known or len(self._strangers) < MOST_STRANGERS):
                 self._unknown.pop(asyncio.current_task(), None)  # it has its own limit from here
                 await self._stranger(conn)
         except ERRORS:
@@ -346,8 +364,8 @@ class Peers:
             if known.talk is None:
                 known.wait = 0.0
                 known.again.set()
-        for _, now in self._asks.values():
-            now.set()
+        for ask in self._asks.values():
+            ask.now.set()
 
     async def _follow(self, ep: iroh.Endpoint) -> None:
         """On a new network iroh moves the connections, and those it can't move are soon missed.
@@ -387,27 +405,34 @@ class Peers:
             if conn is not None:
                 conn.close(1, b"")
 
-    async def _ask(
-        self, mac: str, n: int, sealed: str, addresses: Sequence[str], now: asyncio.Event
-    ) -> None:
+    async def _ask(self, ask: _Ask, again_s: float) -> None:
         wait = 0.0
         while True:
-            now.clear()
-            if not self._asleep and (how := await self._asked(mac, n, sealed, addresses)):
-                del self._asks[n]
-                return self._on(event="took", id=mac, n=n, how=how)
-            wait = min(2 * wait or 1.0, self._ask_again_s)
+            ask.now.clear()
+            if not self._asleep and (how := await self._asked(ask)):
+                del self._asks[ask.n]
+                return self._on(event="took", id=ask.id, n=ask.n, how=how)
+            wait = min(2 * wait or 1.0, again_s)
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(wait * random.uniform(0.8, 1.2)):
-                    await now.wait()
+                    await ask.now.wait()
 
-    async def _asked(self, mac: str, n: int, sealed: str, addresses: Sequence[str]) -> str | None:
+    async def _asked(self, ask: _Ask) -> str | None:
         conn = None
         try:
-            conn = await self._connect(mac, addresses, INVITE)
+            dial = asyncio.create_task(self._connect(ask.id, ask.addresses, INVITE))
+            hurry = asyncio.create_task(ask.now.wait())
+            try:
+                await asyncio.wait({dial, hurry}, return_when=asyncio.FIRST_COMPLETED)
+                if not dial.done():
+                    return None  # it's to try anew
+                conn = dial.result()
+            finally:
+                dial.cancel()
+                hurry.cancel()
             async with asyncio.timeout(STRANGER_S):
                 bi = await conn.open_bi()
-                await bi.send().write_all(_line({"message": n, "sealed": sealed}))
+                await bi.send().write_all(_line({"message": ask.n, "sealed": ask.sealed}))
                 how = (await _Lines(bi.recv()).next()).get("how")
             return how if how in HOW and how != "later" else None
         except ERRORS:

@@ -154,5 +154,6 @@ class Dialer:
         for host_id in list(self._links):
             await self.close(host_id)
         if self._endpoint:
-            with contextlib.suppress(*ERRORS):
-                await (await self._endpoint).close()
+            with contextlib.suppress(TimeoutError, *ERRORS):
+                async with asyncio.timeout(1):  # for longer it only waits for who's gone already
+                    await (await self._endpoint).close()

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { App } from "./App";
 import type { View } from "./api";
 import { ticks } from "./Curve";
-import { clock, roughly, shortId } from "./format";
+import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
 import { copyCommands, FIRST_MODEL, isReady, MODELS, proofOf, RECIPES, script } from "./recipes";
 import { HTML, states } from "./states";
@@ -87,7 +87,7 @@ describe("Basic never hides", () => {
   test("that a host is still held", () => {
     expect(read("job done")).toContain("takes no other job, until you finish");
     expect(read("jobs")).toContain("Its data is still on Asha's MacBook");
-    expect(buttons("connections")).toContain("Open job");
+    expect(buttons("network")).toContain("Open job");
   });
   test("that settings from Advanced are in use", () => {
     expect(read("new job, custom")).toContain("unsloth/Other-bnb-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
@@ -104,8 +104,8 @@ describe("Advanced adds", () => {
     ["job running", "Checkpoint at step 25"],
     ["job done", "s_1a2b3c"],
     ["start", "New key…"],
-    ["connections", "endpoint 7f3a…c91e"],
-    ["connections", "goes through a relay · 96 ms"],
+    ["network", "endpoint 7f3a…c91e"],
+    ["network", "goes through a relay · 96 ms"],
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
     ["share on", "home relay"],
@@ -131,9 +131,9 @@ describe("what can be pressed", () => {
     expect(buttons("update waiting")).not.toContain("Update now");
     expect(read("update waiting")).toContain("when your friend's job on this Mac is over");
   });
-  test("the first page wants a name, and sharing is on where it can be seen", () => {
-    expect(draw(states.welcome)).toContain("As your friends know you");
-    expect(buttons("welcome")).toEqual([""]);
+  test("the first page wants nothing filled in, and sharing is on where it can be seen", () => {
+    expect(draw(states.welcome)).not.toContain("<input");
+    expect(buttons("welcome")).toContain("Get started");
     expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
   });
 });
@@ -231,90 +231,78 @@ test("the list says how far each run is, and which are from your code", () => {
   expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
 });
 
-describe("connections", () => {
-  test("no codes or keys, and it's said who can see what", () => {
-    for (const name of ["new job", "new job, nothing yet", "no connections", "connections", "share on"]) expect(read(name)).not.toMatch(/pair|\bcode\b|\bkey\b/i);
+describe("the network", () => {
+  test("no codes, keys or numbers to compare, and it's said who can see what", () => {
+    for (const name of Object.keys(states).filter((name) => states[name].app.page === "network" || /^(welcome|new job|share)/.test(name))) {
+      expect(read(name)).not.toMatch(/\bpair|\bcode\b|\bkey\b|the number|accept/i);
+      expect(draw(states[name])).not.toContain("<input");
+    }
     expect(read("new job")).toContain("that Mac's owner could read them");
-    expect(read("connections")).toContain("The owner of a Mac that works on your run could read your examples.");
+    expect(read("network")).toContain("The owner of a Mac that works on your run could read your examples.");
     expect(read("share on")).toContain("Your 2 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
   });
-  test("before anybody is connected there's only the link, whole, and a place for theirs", () => {
-    const page = read("no connections");
-    expect(page).toContain("https://connect.example/connect#1.");
-    expect(page).toContain("nobody is connected until you accept");
+  test("before anybody is there it's how to invite somebody, and under which name", () => {
+    const page = read("nobody yet");
+    expect(page).toContain("They press your link and you're connected.");
+    expect(page).toContain("They see you as Srujan .");
     expect(page).not.toContain("0 connections");
-    expect(buttons("no connections")).toEqual(expect.arrayContaining(["Copy link", "New link…", "Connect with a link…"]));
+    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy invite link", "Change"]));
   });
-  test("a request says what a yes means and has the number to compare", () => {
-    const page = read("connections");
-    expect(page).toContain("Chen wants to connect You could then use each other's Macs while they're idle.");
-    expect(page).toContain("Yours is 482 913");
-    expect(buttons("connections")).toEqual(expect.arrayContaining(["Accept", "Decline"]));
-    expect(draw(states.connections)).toContain('aria-label="Accept Chen"');
-  });
-  test("a request shows in the sidebar", () => {
-    expect(read("connections")).toContain("Connections 1 new");
-    expect(read("no connections")).not.toContain("new Share");
+  test("the links that nobody has used, for how long they work, and that the first one gets it", () => {
+    const page = read("network");
+    expect(page).toMatch(/Link from \d+:\d+.*? For one person · 7 days left/);
+    expect(page).toContain("For one person · 12 hours left");
+    expect(page).toContain("Whoever presses a link first is connected");
+    expect(buttons("network").filter((b) => b === "Copy again")).toHaveLength(2);
+    expect(read("nobody yet")).not.toContain("Whoever presses a link first");
   });
   test("everybody's Macs, how they're reached and when they were there", () => {
-    const page = read("connections");
+    const page = read("network");
     expect(page).toContain("2 connections · 1 idle Mac for your runs right now");
     expect(page).toContain("Apple M1 Pro, 16 GB Direct · 18 ms");
     expect(page).toContain("Apple M4, 24 GB Slower: it goes through a relay");
     expect(page).toMatch(/Apple M2 Max, 64 GB Last seen/);
-    expect(read("connections, all busy")).toContain("1 connection · no idle Mac right now");
+    expect(read("network, all busy")).toContain("1 connection · no idle Mac right now");
   });
-  test("whom I asked, with the same number, and when their link had ended", () => {
-    expect(read("connections")).toContain("If Dina wonders whether it's you, your number is 071 204");
-    expect(read("connections")).toContain("link had ended, so they never saw that you asked");
+  test("whose link I pressed is there at once: offline, or why it came to nothing", () => {
+    expect(read("network")).toContain("Dina You're connected once both your Macs are on. Offline Cancel");
+    expect(read("network")).toContain("for a new one. Not connected Remove");
+    expect(read("only waiting")).not.toContain("0 connections");
   });
-  test("a link opened anywhere asks first, and for a name if there's none", () => {
-    expect(read("link opened")).toContain("Connect with Farid? If Farid accepts, you can use each other's Macs");
-    expect(buttons("link opened")).toContain("Ask to connect");
-    expect(read("link opened, no name")).toContain("Your name");
-    expect(buttons("link opened, no name")).not.toContain("Ask to connect");
-    expect(read("link opened, no good")).toContain("This isn't a whole PostLab link.");
-    expect(buttons("link opened, no good")).not.toContain("Ask to connect");
+  test("a link opened anywhere asks once, with one button", () => {
+    expect(read("link opened")).toContain("Connect with Farid? You can then use each other's Macs while they're idle. You can disconnect at any time.");
+    expect(buttons("link opened")).toContain("Connect");
+    expect(read("link opened, no good")).toContain("This link isn't complete.");
+    expect(buttons("link opened, no good")).not.toContain("Connect");
     expect(read("welcome, by a link")).toContain("PostLab asks whether to connect with Farid");
   });
-  test("a Mac from before connections asks for a name first", () => {
-    expect(read("no connections, no name")).toContain("Nobody else can use this Mac any more");
-    expect(buttons("no connections, no name")).not.toContain("Get your link");
-  });
-  test("why nobody new can be connected", () => expect(read("no connections, no service")).toContain("PostLab keeps trying."));
-  test("the link can be sent while PostLab sets itself up", () => {
-    expect(buttons("setup")).toContain("Copy link");
-    expect(buttons("setup")).not.toContain("Connect with a link…");
-  });
-  test("a new job without connections leads to them", () => {
-    expect(buttons("new job, nothing yet")).toContain("Open Connections");
-    expect(buttons("new job")).not.toContain("Open Connections");
+  test("why nobody can be reached, if it's this Mac", () => expect(read("nobody yet, no internet")).toContain("This Mac isn't connected to the internet."));
+  test("a new job without connections leads there", () => {
+    expect(buttons("new job, nothing yet")).toContain("Open Network");
+    expect(buttons("new job")).not.toContain("Open Network");
   });
   test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
 });
 
 describe("your other Macs", () => {
-  test("a link that works once, then the number to compare", () => {
+  test("a link that works once, and that whoever opens it is in", () => {
     expect(read("adding a Mac")).toContain("Open this link on your other Mac within 10 minutes. It works once");
+    expect(read("adding a Mac")).toContain("send it only to yourself");
     expect(buttons("adding a Mac")).toContain("Copy link");
-    expect(read("a Mac to confirm")).toContain("739 204");
-    expect(buttons("a Mac to confirm")).toEqual(expect.arrayContaining(["It's the same", "It's another number"]));
-    expect(read("asked the main Mac")).toContain("asks whether the number is the same. This Mac's is: 739 204");
-    expect(read("asked the main Mac too late")).toContain("It works once, for 10 minutes.");
+    expect(read("becoming one of my Macs")).toContain("This Mac is added once your main Mac is on too.");
+    expect(read("becoming one of my Macs, too late")).toContain("It works once, for 10 minutes.");
   });
-  test("a link that adds this Mac says what that means, and wants no name", () => {
-    expect(read("Mac link opened")).toContain("Only if you are Srujan.");
+  test("a link that adds this Mac says what that means", () => {
+    expect(read("Mac link opened")).toContain("Only if you made this link yourself, on your main Mac, in the last 10 minutes.");
     expect(read("Mac link opened")).toContain("What this Mac is connected with by itself ends.");
     expect(buttons("Mac link opened")).toContain("Add this Mac");
-    expect(buttons("welcome, by a Mac link")).toContain("Get started");
-    expect(read("welcome, by a Mac link")).not.toContain("Your name");
   });
   test("they're removed on the main Mac, and take themselves out elsewhere", () => {
     expect(buttons("several Macs")).toEqual(expect.arrayContaining(["Add another Mac…", "Remove…"]));
     const other = buttons("on another Mac");
     expect(other).toContain("Take this Mac out…");
-    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy link", "Connect with a link…"]) expect(other).not.toContain(only);
-    expect(read("on another Mac, nobody yet")).toContain("Connect on your main Mac");
+    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy invite link", "Change"]) expect(other).not.toContain(only);
+    expect(read("on another Mac, nobody yet")).toContain("Invite people on your main Mac");
   });
 });
 
@@ -338,6 +326,13 @@ test("the numbers beside the curve are round", () => {
   expect(ticks(0, 100, 5)).toEqual([0, 20, 40, 60, 80, 100]);
   expect(ticks(0, 1, 5).filter(Number.isInteger)).toEqual([0, 1]);
   expect(ticks(3, 3, 4)).toEqual([3]);
+});
+
+test("until when a link works", () => {
+  const now = new Date(2026, 11, 22, 14, 40).getTime();
+  expect([left(now + 7 * 864e5, now), left(now + 864e5 + 1, now), left(now + 864e5, now), left(now + 1, now)]).toEqual(["7 days left", "2 days left", "24 hours left", "1 hour left"]);
+  expect(since(now, now + 864e5)).toBe(date(now));
+  expect(since(now, now)).toMatch(/40/);
 });
 
 test("times and ids", () => {

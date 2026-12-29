@@ -10,13 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::*;
-use people::office::FakeOffice;
+use people::wire::Wire;
 use people::{Person, World};
 use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
 use postlab_core::hosts::{HostInfo, SavedHost};
+use postlab_core::identity::Key;
 use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
-use postlab_core::mailbox::{Direct, Mail, Service};
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::{Command, ProcessRunner};
@@ -26,6 +26,8 @@ use postlab_core::setup::{Layout, Stamp, Step};
 use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
+
+const LINK_PAGE: &str = "https://example.test/connect/";
 
 /// The app, and the page as the parts it was sent left it.
 struct Window {
@@ -65,21 +67,14 @@ impl Window {
     }
 
     fn held(settings: Settings) -> Self {
-        Self::build(&[], SetupConfig::NotNeeded, settings, true, None, Some("You"))
+        Self::build(&[], SetupConfig::NotNeeded, settings, true, Some("You"))
     }
 
     fn open(env: &[(&str, &str)], setup: SetupConfig, settings: Settings) -> Self {
-        Self::build(env, setup, settings, false, None, Some("You"))
+        Self::build(env, setup, settings, false, Some("You"))
     }
 
-    fn build(
-        env: &[(&str, &str)],
-        setup: SetupConfig,
-        settings: Settings,
-        held: bool,
-        service: Option<Service>,
-        name: Option<&str>,
-    ) -> Self {
+    fn build(env: &[(&str, &str)], setup: SetupConfig, settings: Settings, held: bool, name: Option<&str>) -> Self {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
@@ -96,7 +91,8 @@ impl Window {
             sample,
             package: "/Applications/PostLab.app/postlab.whl".into(),
             version: "0.5.0".into(),
-            service,
+            link_page: LINK_PAGE.into(),
+            account: Some("Srujan Rao".into()),
             engine: client.clone(),
             power: power.clone(),
             sleep: Arc::<FakeSleep>::default(),
@@ -208,7 +204,7 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
     };
     let page = Window::with(&[], setup);
     page.app.set_sharing(true, false); // nothing to share with yet
-    page.app.begin(Page::Connections, false);
+    page.app.begin(Page::Network, false);
     page.meets('a');
     wait_until("setup failed", || shown!(page, App).setup.is_some_and(|s| s.problem.is_some()));
     let view = shown!(page, App);
@@ -228,7 +224,7 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
 #[test]
 fn an_incomplete_copy_says_so() {
     let page = Window::with(&[], SetupConfig::Impossible("it's missing its Python files".into()));
-    page.app.begin(Page::Connections, false);
+    page.app.begin(Page::Network, false);
     wait_until("it said so", || shown!(page, App).screen == Screen::Setup);
     assert_eq!(shown!(page, App).broken.as_deref(), Some("it's missing its Python files"));
 }
@@ -447,7 +443,7 @@ fn whatever_happens_on_a_friends_mac_shows_at_once() {
     let shows = |status: &str, idle: u32| {
         let start = Instant::now();
         wait_until(status, || shown!(page, Hosts)[0].status == status);
-        wait_until("they're counted", || shown!(page, Connections).idle == idle);
+        wait_until("they're counted", || shown!(page, Network).idle == idle);
         assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
         shown!(page, Hosts)[0].clone()
     };
@@ -514,7 +510,7 @@ fn trying_a_job_and_finishing_it() {
             .is_some_and(|chat| chat.exchanges.len() == 1 && chat.exchanges[0].base.is_some() && chat.running)
     });
     page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
-    page.app.show_page(Page::Connections); // leaving the job closes the chat
+    page.app.show_page(Page::Network); // leaving the job closes the chat
     wait_until("Hosts says which job holds it", || shown!(page, Hosts)[0].held_by.as_ref() == Some(&id));
     assert_eq!(shown!(page, Hosts)[0].status, "Waiting for you to finish");
     wait_until("the chat is gone", || shown!(page, Chat).is_none()); // sent after Hosts
@@ -572,11 +568,11 @@ fn a_cancelled_job_says_so_and_can_be_deleted() {
 fn the_page_asks_in_json() {
     let page = Window::new(&[]);
     let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
-    act(r#"{"do":"begin","page":"connections","share":false}"#).unwrap().unwrap();
+    act(r#"{"do":"begin","page":"network","share":false}"#).unwrap().unwrap();
     act(r#"{"do":"changeDraft","change":{"baseModel":" me/tiny "}}"#).unwrap().unwrap();
     wait_until("the model changed", || shown!(page, Draft).base_model == "me/tiny");
-    let bad_link = act(r#"{"do":"openLink","text":"https://example.test/"}"#).unwrap();
-    assert!(bad_link.unwrap_err().starts_with("That isn't"));
+    let nobody = act(r#"{"do":"disconnect","person":"x"}"#).unwrap();
+    assert_eq!(nobody.unwrap_err(), "PostLab doesn't know that person.");
     for json in
         [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"changeDraft","change":{"dataset":"/etc/passwd"}}"#]
     {
@@ -636,7 +632,7 @@ fn opening_at_login_is_turned_on_once() {
 #[test]
 fn stopping_during_a_friends_job_asks_first() {
     let page = Window::new(&[("FAKE_ENGINE_JOB", "1")]);
-    page.app.begin(Page::Connections, false);
+    page.app.begin(Page::Network, false);
     wait_until("it's home", || shown!(page, App).screen == Screen::Home);
     page.app.set_sharing(true, false);
     wait_until("a job runs", || shown!(page, Share).job.is_some_and(|job| job.step == 2));
@@ -1039,55 +1035,66 @@ fn a_cut_off_recipe_is_continued_with_the_python_it_ran_with() {
 
 // Connections
 
-fn through(office: &Arc<FakeOffice>) -> Service {
-    Service { office: office.clone(), page: "https://example.test/connect".into() }
+fn act(page: &Window, action: serde_json::Value) -> Result<(), String> {
+    page.app.act(serde_json::from_value(action).unwrap())
+}
+
+fn says(action: &str) -> serde_json::Value {
+    serde_json::json!({ "do": action })
+}
+
+fn about(action: &str, person: &str) -> serde_json::Value {
+    serde_json::json!({ "do": action, "person": person })
+}
+
+/// Each with PostLab, on its Network page, and a wire between them.
+fn wired(names: &[Option<&str>]) -> (Wire, Vec<Window>) {
+    let wire = Wire::new();
+    let open = |name: &Option<&str>| {
+        let settings = Settings::in_memory(SettingsData::default());
+        let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, *name);
+        page.app.begin(Page::Network, true);
+        let key = || page.keys.get("link-identity").unwrap();
+        wait_until("it has its ID", || key().is_some());
+        wire.app(Key::of(&key().unwrap()).unwrap().id(), page.dir.0.clone());
+        page
+    };
+    let pages = names.iter().map(open).collect();
+    (wire, pages)
 }
 
 #[test]
 fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
-    let office = Arc::<FakeOffice>::default();
     // A Mac from before connections goes.
     let old = SavedHost { id: "OLD".into(), endpoint_id: Some(id('a')), ..SavedHost::default() };
     let settings = Settings::in_memory(SettingsData { hosts: vec![old], ..SettingsData::default() });
-    let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, Some(through(&office)), Some("You"));
-    page.app.begin(Page::Connections, true);
+    let page = Window::open(&[], SetupConfig::NotNeeded, settings);
+    page.app.begin(Page::Network, true);
     let connections = page.app.connections();
     wait_until("the old host is gone", || shown!(page, Hosts).is_empty());
     let told = || page.client.people.lock().unwrap().last().cloned();
     wait_until("nobody may use this Mac yet", || told().is_some_and(|people| people.is_empty()));
     assert!(recorded(&page.dir, ".engine").contains("--connections"));
 
-    let rahul = World::now().person("Rahul");
-    rahul.list.ask(&format!("#{}", connections.link().unwrap())).unwrap();
-    let nobody: Direct = Arc::new(|_| false);
-    let mail = Mail::new(rahul.list.clone(), office.clone(), nobody, unwatched());
-    let id = rahul.id();
-    wait_until("Rahul asks", || {
-        page.app.look_for_letters();
-        connections.requests().iter().any(|request| request.card.person == id)
-    });
+    let (rahul, priya) = (World::now().person("Rahul"), World::now().person("Priya"));
+    let wire = Wire::new();
+    wire.app(Key::of(&page.keys.get("link-identity").unwrap().unwrap()).unwrap().id(), page.dir.0.clone());
+    [&rahul, &priya].iter().for_each(|person| wire.person(person));
+    let link = page.app.invite().unwrap();
     assert!(shown!(page, Hosts).is_empty() && told().unwrap().is_empty());
-    connections.accept(&id).unwrap();
+    rahul.list.connect(&link).unwrap();
     wait_until("his Mac is there", || {
         shown!(page, Hosts).iter().any(|h| h.name == "Rahul's Apple M2, 8 GB" && h.can_take_jobs)
     });
     // Somebody else's, of the same kind: it isn't "(2)" of anything.
-    let priya = World::now().person("Priya");
-    priya.list.ask(&format!("#{}", connections.link().unwrap())).unwrap();
-    let hers = Mail::new(priya.list.clone(), office.clone(), Arc::new(|_| false), unwatched());
-    wait_until("Priya asks", || {
-        page.app.look_for_letters();
-        !connections.requests().is_empty()
-    });
-    connections.accept(&priya.id()).unwrap();
+    priya.list.connect(&page.app.invite().unwrap()).unwrap();
     wait_until("both are there", || {
         let names: Vec<_> = shown!(page, Hosts).into_iter().map(|host| host.name).collect();
         names == ["Rahul's Apple M2, 8 GB", "Priya's Apple M2, 8 GB"]
     });
     connections.disconnect(&priya.id()).unwrap();
-    drop(hers);
     wait_until("only his is left", || shown!(page, Hosts).len() == 1);
-    let uses = rahul.key("link-identity").id().to_string();
+    let (uses, id) = (rahul.mac().to_string(), rahul.id());
     wait_until("and he may use this one", || {
         told().is_some_and(|people| people == [(uses.clone(), id.to_string())].into())
     });
@@ -1095,6 +1102,8 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     page.app.set_sharing(false, true);
     wait_until("and that he can't", || page.told_to(&rahul).is_none());
     page.app.set_sharing(true, true);
+    wait_until("both know that they're connected", || rahul.list.connections().len() == 1);
+    wait_until("nothing is on its way", || connections.letters().is_empty());
 
     // He turns his off, and then it ends.
     page.say_of(&rahul, serde_json::json!({"event": "state", "state": null}));
@@ -1103,10 +1112,7 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     wait_until("nothing of it is left", || {
         shown!(page, Hosts).is_empty() && told().is_some_and(|people| people.is_empty())
     });
-    wait_until("and he knows", || {
-        mail.look();
-        rahul.list.connections().is_empty()
-    });
+    wait_until("and he knows", || rahul.list.connections().is_empty());
     let all = page.all.lock().unwrap().clone();
     assert!(!all.contains(&page.keys.get("person").unwrap().unwrap()));
 }
@@ -1114,120 +1120,110 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
 /// Two people, each with PostLab, as the page has it.
 #[test]
 fn two_people_connect_from_the_page() {
-    let office = Arc::<FakeOffice>::default();
-    let open = |name: &str| {
-        let settings = Settings::in_memory(SettingsData::default());
-        let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, Some(through(&office)), Some(name));
-        page.app.begin(Page::Connections, true);
-        page
-    };
-    let (you, rahul) = (open("Srujan"), open("Rahul"));
-    let act = |page: &Window, action: serde_json::Value| page.app.act(serde_json::from_value(action).unwrap());
-    let says = |action: &str| serde_json::json!({ "do": action });
-    wait_until("there's a link", || shown!(you, Connections).link.is_some());
-    let view = shown!(you, Connections);
-    let link = view.link.unwrap();
-    assert!(link.starts_with("https://example.test/connect#1."), "{link}");
-    assert_eq!((view.name.as_deref(), view.problem, view.idle), (Some("Srujan"), None, 0));
+    let (_wire, pages) = wired(&[Some("Srujan"), Some("Rahul"), Some("Eve")]);
+    let [you, rahul, eve] = &pages[..] else { panic!() };
+    let link = you.app.invite().unwrap();
+    assert!(link.starts_with("https://example.test/connect/#1."), "{link}");
+    let cancelled = you.app.invite().unwrap();
+    wait_until("both links are there", || shown!(you, Network).invitations.len() == 2);
+    let view = shown!(you, Network);
+    assert_eq!((view.name.as_str(), view.problem, view.idle), ("Srujan", None, 0));
+    let (newest, first) = (&view.invitations[0], &view.invitations[1]);
+    assert_eq!((&newest.link, &first.link), (&cancelled, &link));
+    assert_eq!(first.until - first.made, 7.0 * 24.0 * 3600.0 * 1000.0);
+    act(you, serde_json::json!({ "do": "cancelInvitation", "id": newest.id })).unwrap();
+    wait_until("one is left", || shown!(you, Network).invitations.len() == 1);
 
-    // Your own link, and one that was cut off, from a click: it says so in place of the question.
-    let open = |page: &Window, link: &str| act(page, serde_json::json!({ "do": "openLink", "text": link }));
-    assert!(open(&you, &link).unwrap_err().contains("your own"));
-    rahul.app.open_link_from_outside(&link[..60]);
-    wait_until("it says so", || {
-        shown!(rahul, Connections).asking.is_some_and(|asking| asking.problem.unwrap().contains("isn't a whole"))
-    });
-    act(&rahul, says("closeLink")).unwrap();
+    // Your own link, and one that was cut off: it says so in place of the question.
+    let problem = |page: &Window| shown!(page, Network).asking.and_then(|asking| asking.problem);
+    you.app.open_link(&link);
+    wait_until("it's yours", || problem(you).is_some_and(|why| why.contains("your own")));
+    act(you, says("closeLink")).unwrap();
+    rahul.app.open_link(&link[..60]);
+    wait_until("it says so", || problem(rahul).is_some_and(|why| why.contains("isn't complete")));
+    act(rahul, says("closeLink")).unwrap();
 
-    rahul.app.open_link_from_outside(&link.replace("https://example.test/connect", "postlab://connect"));
+    rahul.app.open_link(&link.replace("https://example.test/connect/", "postlab://connect"));
     wait_until("it asks", || {
-        shown!(rahul, Connections).asking == Some(AskingView { name: "Srujan".into(), adds_mac: false, problem: None })
+        shown!(rahul, Network).asking == Some(AskingView { name: "Srujan".into(), adds_mac: false, problem: None })
     });
-    act(&rahul, says("askToConnect")).unwrap();
-    wait_until("he waits", || shown!(rahul, Connections).waiting.len() == 1);
-    let waiting = shown!(rahul, Connections).waiting[0].clone();
-    assert!(shown!(rahul, Connections).asking.is_none() && !waiting.ended);
-    wait_until("you're asked", || {
-        you.app.look_for_letters();
-        shown!(you, Menu).requests.iter().any(|(_, name)| name == "Rahul") && shown!(you, App).requests == 1
-    });
-    let request = shown!(you, Connections).requests[0].clone();
-    assert_eq!((request.name.as_str(), &request.number), ("Rahul", &waiting.number));
-    act(&you, serde_json::json!({ "do": "accept", "person": request.person })).unwrap();
+    act(rahul, says("connect")).unwrap();
     wait_until("you're connected, and see his Mac", || {
-        let view = shown!(you, Connections);
+        let view = shown!(you, Network);
         view.people.len() == 1 && view.idle == 1 && view.people[0].macs == [shown!(you, Hosts)[0].id.clone()]
     });
-    assert!(shown!(you, App).requests == 0 && shown!(you, Connections).people[0].your_run.is_none());
-    wait_until("so does he", || {
-        rahul.app.look_for_letters();
-        shown!(rahul, Connections).people.first().is_some_and(|person| person.name == "Srujan")
+    wait_until("so does he", || shown!(rahul, Network).people.iter().any(|person| person.name == "Srujan"));
+    let view = shown!(rahul, Network);
+    assert!(view.waiting.is_empty() && view.asking.is_none());
+    let view = shown!(you, Network);
+    assert!(view.invitations.is_empty() && view.people[0].your_run.is_none());
+    let person = view.people[0].person.clone();
+    wait_until("and macOS can say so", || {
+        let news = shown!(you, Menu).network;
+        news.len() == 1 && news[0].id == person && news[0].title == "Rahul is connected"
     });
-    assert!(shown!(rahul, Connections).waiting.is_empty());
-    assert_eq!(open(&rahul, &link).unwrap_err(), "You're connected with Srujan already.");
+    rahul.app.open_link(&link);
+    wait_until("once is enough", || problem(rahul) == Some("You're connected with Srujan already.".into()));
 
-    let end = serde_json::json!({ "do": "disconnect", "person": request.person });
-    act(&you, end).unwrap();
-    wait_until("nobody is left", || shown!(you, Connections).people.is_empty() && shown!(you, Hosts).is_empty());
-    wait_until("on his side too", || {
-        rahul.app.look_for_letters();
-        shown!(rahul, Connections).people.is_empty()
-    });
+    // The same link, and the cancelled one, for somebody else.
+    for (link, why) in [(&link, "was already used"), (&cancelled, "has ended")] {
+        eve.app.open_link(link);
+        act(eve, says("connect")).unwrap();
+        wait_until("she's told", || {
+            let waiting = shown!(eve, Network).waiting;
+            let why = format!("This invitation {why}. Ask Srujan for a new one.");
+            waiting.len() == 1 && waiting[0].problem.as_ref() == Some(&why)
+        });
+        act(eve, about("stopWaiting", &shown!(eve, Network).waiting[0].person)).unwrap();
+        wait_until("it's cleared away", || shown!(eve, Network).waiting.is_empty());
+    }
+
+    act(you, about("disconnect", &person)).unwrap();
+    wait_until("nobody is left", || shown!(you, Network).people.is_empty() && shown!(you, Hosts).is_empty());
+    wait_until("on his side too", || shown!(rahul, Network).people.is_empty());
 }
 
 /// One person's two Macs, as their pages have it.
 #[test]
 fn another_mac_is_added_from_the_page() {
-    let office = Arc::<FakeOffice>::default();
-    let open = |name: Option<&str>| {
-        let settings = Settings::in_memory(SettingsData::default());
-        let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, Some(through(&office)), name);
-        page.app.begin(Page::Connections, true);
-        page
-    };
-    let (main, mini) = (open(Some("Srujan")), open(None));
-    let act = |page: &Window, action: serde_json::Value| page.app.act(serde_json::from_value(action).unwrap());
-    let says = |action: &str| serde_json::json!({ "do": action });
-    let about = |action: &str, person: &str| serde_json::json!({ "do": action, "person": person });
-    act(&main, says("addMac")).unwrap();
-    wait_until("the link works", || shown!(main, Connections).adding.is_some_and(|adding| adding.link.is_some()));
-    let adding = shown!(main, Connections).adding.unwrap();
-    let link = adding.link.unwrap();
-    assert!(link.starts_with("https://example.test/connect#mac1.") && adding.until > 1.7e12, "{link}");
-    assert_eq!(
-        act(&main, serde_json::json!({ "do": "openLink", "text": link })),
-        Err("Open this link on your other Mac.".into())
-    );
-
-    mini.app.open_link_from_outside(&link.replace("https://example.test/connect", "postlab://connect"));
-    wait_until("it asks", || shown!(mini, Connections).asking.is_some_and(|asking| asking.adds_mac));
-    act(&mini, says("askToConnect")).unwrap(); // without a name
-    wait_until("the main Mac asks", || {
-        main.app.look_for_letters();
-        shown!(main, Connections).new_mac.is_some() && shown!(main, App).requests == 1
+    let (_wire, pages) = wired(&[Some("Srujan"), None]);
+    let [main, mini] = &pages[..] else { panic!() };
+    act(main, says("addMac")).unwrap();
+    wait_until("there's a link", || shown!(main, Network).adding.is_some());
+    let AddingView { link, until } = shown!(main, Network).adding.unwrap();
+    assert!(link.starts_with("https://example.test/connect/#mac1.") && until > 1.7e12, "{link}");
+    main.app.open_link(&link);
+    wait_until("not here", || {
+        let asking = shown!(main, Network).asking;
+        asking.is_some_and(|asking| asking.problem == Some("Open this link on your other Mac.".into()))
     });
-    let new = shown!(main, Connections).new_mac.unwrap();
-    assert_eq!(shown!(mini, Connections).joining.unwrap().number, new.number);
-    act(&main, about("confirmMac", &new.person)).unwrap();
+
+    mini.app.open_link(&link);
+    wait_until("it asks", || shown!(mini, Network).asking.is_some_and(|asking| asking.adds_mac));
+    act(mini, says("connect")).unwrap(); // without a name
     wait_until("the main Mac has it", || {
-        let view = shown!(main, Connections);
-        view.my_macs.len() == 1 && view.my_macs[0].host == shown!(main, Hosts)[0].id && view.idle == 1
+        let view = shown!(main, Network);
+        view.adding.is_none() && view.my_macs.len() == 1 && view.idle == 1
+    });
+    let mac = shown!(main, Network).my_macs[0].clone();
+    assert_eq!(mac.host, shown!(main, Hosts)[0].id);
+    let person = mac.person.unwrap();
+    wait_until("and macOS can say so", || {
+        let news = shown!(main, Menu).network;
+        news.len() == 1 && news[0].id == person && news[0].title.ends_with("is now one of your Macs")
     });
     wait_until("it follows the main Mac", || {
-        mini.app.look_for_letters();
-        let view = shown!(mini, Connections);
+        let view = shown!(mini, Network);
         !view.is_main && view.joining.is_none() && view.my_macs.len() == 1 && view.idle == 1
     });
-    let view = shown!(mini, Connections);
-    assert!(view.link.is_none() && view.my_macs[0].person.is_none() && view.name.as_deref() == Some("Srujan"));
-    assert!(act(&mini, says("newLink")).unwrap_err().contains("main Mac"));
+    let view = shown!(mini, Network);
+    assert!(view.my_macs[0].person.is_none() && view.name == "Srujan");
+    assert!(shown!(mini, Menu).network.is_empty());
+    assert!(mini.app.invite().unwrap_err().contains("main Mac"));
 
-    act(&main, about("removeMac", &new.person)).unwrap();
-    wait_until("it's gone", || shown!(main, Connections).my_macs.is_empty() && shown!(main, Hosts).is_empty());
-    wait_until("and on its own", || {
-        mini.app.look_for_letters();
-        shown!(mini, Connections).is_main && shown!(mini, Hosts).is_empty()
-    });
+    act(main, about("removeMac", &person)).unwrap();
+    wait_until("it's gone", || shown!(main, Network).my_macs.is_empty() && shown!(main, Hosts).is_empty());
+    wait_until("and on its own", || shown!(mini, Network).is_main && shown!(mini, Hosts).is_empty());
 }
 
 #[test]
@@ -1236,7 +1232,7 @@ fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
     page.script_asks(1, None, None);
     page.run_goes('b', &[STARTED, SESSION, STEP]);
     wait_until("it's named", || {
-        let people = shown!(page, Connections).people;
+        let people = shown!(page, Network).people;
         people.iter().map(|person| person.your_run.as_deref()).collect::<Vec<_>>() == [None, Some("my first")]
     });
     page.says('b', |info| (info.busy, info.yours) = (true, true));
@@ -1247,12 +1243,10 @@ fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
 
 /// From 0.5: there are no connections yet, and nobody was asked for a name.
 #[test]
-fn a_mac_without_a_name_starts_on_the_page_that_asks_for_it() {
-    let settings = SettingsData { started: true, page: Page::Jobs, ..SettingsData::default() };
-    let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(settings), false, None, None);
-    wait_until("that page is open", || shown!(page, App).page == Page::Connections);
-    let view = shown!(page, Connections);
-    assert!(view.name.is_none() && view.link.is_none() && view.problem.is_some(), "and nowhere to send a link");
+fn everybody_has_a_name_before_they_say_one() {
+    let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(SettingsData::default()), false, None);
+    wait_until("it's the account's", || shown!(page, Network).name == "Srujan Rao");
+    page.app.invite().unwrap();
     page.app.set_name("Srujan").unwrap();
-    wait_until("it's named", || shown!(page, Connections).name.is_some());
+    wait_until("it's changed", || shown!(page, Network).name == "Srujan");
 }

@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { ConnectionsView, DraftView, HostView, JobView, NumberView, PersonView, ShareView } from "./core";
+import type { DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -39,26 +39,27 @@ const offline: HostView = { ...asha, id: "h3", name: "Studio", mac: "Apple M2 Ma
 const holding: HostView = { ...asha, status: "Waiting for you to finish", tone: "warn", canTakeJobs: false, yours: true, heldBy: "j1" };
 
 const ben: PersonView = { person: "p2", name: "Ben", macs: ["h2", "h3"], yourRun: null };
-const connections: ConnectionsView = {
+const network: NetworkView = {
   name: "Srujan",
-  link: "https://connect.example/connect#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu",
   problem: null,
-  requests: [{ person: "p3", name: "Chen", number: "482 913" }],
+  invitations: [
+    { id: "i2", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.k9.U3J1amFu", made: Date.now(), until: Date.now() + 7 * 864e5 },
+    { id: "i1", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h2.U3J1amFu", made: Date.now() - 6.5 * 864e5, until: Date.now() + 0.5 * 864e5 },
+  ],
   people: [{ person: "p1", name: "Asha", macs: ["h1"], yourRun: "Qwen 2.5 · 0.5B" }, ben],
   waiting: [
-    { person: "p4", name: "Dina", number: "071 204", ended: false },
-    { person: "p5", name: HTML, number: "555 001", ended: true },
+    { person: "p4", name: "Dina", problem: null },
+    { person: "p5", name: HTML, problem: `This invitation was already used. Ask ${HTML} for a new one.` },
   ],
   asking: null,
   idle: 1,
   isMain: true,
   myMacs: [],
   adding: null,
-  newMac: null,
   joining: null,
 };
 const mini: HostView = { ...asha, id: "h5", name: "Srujan's Apple M4, 24 GB", mac: "Apple M4, 24 GB" };
-const alone: ConnectionsView = { ...connections, requests: [], people: [], waiting: [], idle: 0 };
+const alone: NetworkView = { ...network, invitations: [], people: [], waiting: [], idle: 0 };
 
 const draft: DraftView = {
   hostId: "h1",
@@ -203,8 +204,8 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, requests: 0, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
-  connections,
+  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
+  network,
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -220,9 +221,9 @@ const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hos
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
-  welcome: on("start", { hosts: [], connections: { ...alone, name: null, link: null } }, { screen: "welcome" }),
-  "welcome, by a link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", addsMac: false, problem: null } } }, { screen: "welcome" }),
-  setup: on("newJob", { hosts: [], connections: alone }, { screen: "setup", setup }),
+  welcome: on("start", { hosts: [], network: { ...alone } }, { screen: "welcome" }),
+  "welcome, by a link": on("start", { hosts: [], network: { ...alone, asking: { name: "Farid", addsMac: false, problem: null } } }, { screen: "welcome" }),
+  setup: on("newJob", { hosts: [], network: alone }, { screen: "setup", setup }),
   "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   updating: on("newJob", {}, { updating: true }),
   "update ready": on("newJob", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
@@ -236,7 +237,7 @@ export const states: Record<string, View> = {
   "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "You're not connected with anyone yet." } }),
   "new job, picked by hand": on("newJob", { draft: { ...draft, any: false, custom: true } }),
   "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, whyNot: ["Ben's Mac mini: busy with a job", "Studio: offline"], missing: "No Mac can take this job right now." } }),
-  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Connections for why." } }),
+  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Network for why." } }),
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
@@ -260,7 +261,7 @@ export const states: Record<string, View> = {
   "run done, nothing saved": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", heldOut: [], saved: [], result: { ...done.result!, canTry: false } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
   "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, canTry: false, finished: true } } }),
-  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Connections for why." } } }),
+  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Network for why." } } }),
   chat: on("jobs", {
     hosts: [holding],
     job: done,
@@ -276,24 +277,22 @@ export const states: Record<string, View> = {
   }),
   "chat ended": on("jobs", { hosts: [holding], job: done, chat: { jobId: "j1", running: false, problem: "The chat ended: the host can't be reached.", exchanges: [{ id: 1, prompt: "Hi", base: null, finetuned: null, problem: "No answer." }] } }),
 
-  "no connections": on("connections", { hosts: [], connections: alone }),
-  "no connections, no service": on("connections", { hosts: [], connections: { ...alone, problem: "Can't connect with anybody new right now. PostLab keeps trying." } }),
-  "no connections, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null } }),
-  connections: on("connections", { hosts: [holding, busy, offline] }, { requests: 1 }),
-  "connections, all busy": on("connections", { hosts: [busy], connections: { ...connections, requests: [], waiting: [], people: [ben], idle: 0 } }),
-  "link opened": on("start", { connections: { ...connections, asking: { name: "Farid", addsMac: false, problem: null } } }),
-  "link opened, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", addsMac: false, problem: null } } }),
-  "link opened, no good": on("connections", { connections: { ...connections, asking: { name: "", addsMac: false, problem: "This isn't a whole PostLab link. Ask for it again." } } }),
+  "nobody yet": on("network", { hosts: [], network: alone }),
+  network: on("network", { hosts: [holding, busy, offline] }),
+  "nobody yet, no internet": on("network", { hosts: [], network: { ...alone, problem: "This Mac isn't connected to the internet." } }),
+  "only waiting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p4", name: "Dina", problem: null }] } }),
+  "network, all busy": on("network", { hosts: [busy], network: { ...network, invitations: [], waiting: [], people: [ben], idle: 0 } }),
+  "link opened": on("start", { network: { ...network, asking: { name: "Farid", addsMac: false, problem: null } } }),
+  "link opened, no good": on("network", { network: { ...network, asking: { name: "", addsMac: false, problem: "This link isn't complete. Copy the whole link." } } }),
 
-  "adding a Mac": on("connections", { connections: { ...connections, adding: { link: "https://connect.example/connect#mac1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.T7xb2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu", until: NOW + 6e5 } } }),
-  "a Mac to confirm": on("connections", { connections: { ...connections, newMac: { person: "p9", number: "739 204" } } }, { requests: 2 }),
-  "several Macs": on("connections", { hosts: [holding, busy, offline, mini], connections: { ...connections, myMacs: [{ host: "h5", person: "p9" }] } }),
-  "on another Mac": on("connections", { hosts: [asha, busy, offline, mini], connections: { ...connections, link: null, requests: [], waiting: [], isMain: false, myMacs: [{ host: "h5", person: null }] } }),
-  "on another Mac, nobody yet": on("connections", { hosts: [mini], connections: { ...alone, link: null, isMain: false, myMacs: [{ host: "h5", person: null }] } }),
-  "asked the main Mac": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, joining: { person: "p1", name: "Srujan", number: "739 204", ended: false } } }),
-  "asked the main Mac too late": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, joining: { person: "p1", name: "Srujan", number: "739 204", ended: true } } }),
-  "Mac link opened": on("connections", { connections: { ...connections, asking: { name: "Srujan", addsMac: true, problem: null } } }),
-  "welcome, by a Mac link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Srujan", addsMac: true, problem: null } } }, { screen: "welcome" }),
+  "adding a Mac": on("network", { network: { ...network, adding: { link: "https://example.test/connect/#mac1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.T7xb2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu", until: NOW + 6e5 } } }),
+  "several Macs": on("network", { hosts: [holding, busy, offline, mini], network: { ...network, myMacs: [{ host: "h5", person: "p9" }] } }),
+  "on another Mac": on("network", { hosts: [asha, busy, offline, mini], network: { ...network, invitations: [], waiting: [], isMain: false, myMacs: [{ host: "h5", person: null }] } }),
+  "on another Mac, nobody yet": on("network", { hosts: [mini], network: { ...alone, isMain: false, myMacs: [{ host: "h5", person: null }] } }),
+  "becoming one of my Macs": on("network", { hosts: [], network: { ...alone, joining: { person: "p1", name: "Srujan", problem: null } } }),
+  "becoming one of my Macs, too late": on("network", { hosts: [], network: { ...alone, joining: { person: "p1", name: "Srujan", problem: "This invitation has ended. Ask Srujan for a new one." } } }),
+  "Mac link opened": on("network", { network: { ...network, asking: { name: "Srujan", addsMac: true, problem: null } } }),
+  "welcome, by a Mac link": on("start", { hosts: [], network: { ...alone, asking: { name: "Srujan", addsMac: true, problem: null } } }, { screen: "welcome" }),
 
   "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let your connections use this Mac.", tone: "plain", on: false, reach: null, endpointId: null, relay: null } }),
   "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),

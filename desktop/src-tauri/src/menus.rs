@@ -15,7 +15,7 @@ use crate::{open_window, quit};
 const PAGES: [(&str, &str, Page); 5] = [
     ("page1", "Start training", Page::Start),
     ("page2", "Jobs", Page::Jobs),
-    ("page3", "Connections", Page::Connections),
+    ("page3", "Network", Page::Network),
     ("page4", "Share this Mac", Page::Share),
     ("page5", "Self-test", Page::SelfTest),
 ];

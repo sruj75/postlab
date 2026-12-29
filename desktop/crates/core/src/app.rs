@@ -15,11 +15,11 @@ use time::OffsetDateTime;
 
 use crate::applog;
 use crate::carryover;
-use crate::connections::{self, Connections, Opened, system_clock};
+use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{HostConnection, HostInfo, HostLinks, HostStatus, Hosts, PathKind, SavedHost, loopback_agent};
+use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
 use crate::jobs::{
     DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
@@ -28,7 +28,7 @@ use crate::keyfile;
 use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
 use crate::login::LoginItem;
-use crate::mailbox::{Direct, Mail, MailError, Service};
+use crate::mail::{Carrier, Mail};
 use crate::paths::AppPaths;
 use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
@@ -59,6 +59,9 @@ const FREE_WITHIN: Duration = Duration::from_secs(3);
 /// Enough for any screen, and a job can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
+/// `page/`, on GitHub Pages.
+const LINK_PAGE: &str = "https://sruj75.github.io/postlab/connect/";
+
 /// Everything `App` is made of. Tests put fakes in.
 pub struct Config {
     pub helpers: Helpers,
@@ -70,8 +73,10 @@ pub struct Config {
     /// What `pip` puts in the user's own Python: the app's wheel, or the repo's project.
     pub package: PathBuf,
     pub version: String,
-    /// None: nobody new can be connected with this copy.
-    pub service: Option<Service>,
+    /// The page behind my links, without what comes after the `#`.
+    pub link_page: String,
+    /// What the user is called until they change it, if the account has a name.
+    pub account: Option<String>,
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
@@ -132,7 +137,8 @@ impl Config {
             sample,
             package,
             version: version.into(),
-            service: None, // main.rs knows where it is
+            link_page: LINK_PAGE.into(),
+            account: platform::account_name(),
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
@@ -146,26 +152,12 @@ impl Config {
     }
 }
 
-/// Straight to one of the person's Macs, if we have a working connection to it.
-fn bring_directly(links: Arc<Links>) -> Direct {
-    let agent = loopback_agent(Duration::from_secs(5));
-    Arc::new(move |letter| {
-        letter.macs.iter().map(Id::to_string).any(|mac| {
-            let port = links.port(&mac);
-            let brought =
-                port.map(|port| agent.post(format!("http://127.0.0.1:{port}/v1/letters")).send(&letter.bytes()[..]));
-            brought.is_some_and(|answer| answer.is_ok_and(|answer| answer.status() == 200))
-        })
-    })
-}
-
 fn for_sharing(connections: &Arc<Connections>) -> ForConnections {
-    let (connections, reader) = (connections.clone(), connections.clone());
+    let connections = connections.clone();
     ForConnections {
         people: Arc::new(move || {
             connections.people().iter().map(|(mac, person)| (mac.to_string(), person.to_string())).collect()
         }),
-        letter: Arc::new(move |sealed| drop(reader.receive(sealed))),
     }
 }
 
@@ -230,10 +222,9 @@ struct Inner {
     hosts: Hosts,
     /// The people this Mac is connected with.
     connections: Arc<Connections>,
-    /// What carries their letters. None without a service.
-    mail: Option<Mail>,
-    /// The page behind my link.
-    link_page: Option<String>,
+    /// What carries their letters.
+    mail: Arc<Mail>,
+    link_page: String,
     jobs: Jobs,
     gateway: Gateway,
     sharing: Sharing,
@@ -302,7 +293,7 @@ impl Default for Draft {
 impl App {
     /// `send` gets each part that has changed, on a thread of its own.
     pub fn new(config: Config, send: impl FnMut(Part) + Send + 'static) -> Self {
-        let Config { helpers, paths, settings, keys, version, memory_gb, .. } = config;
+        let Config { helpers, paths, settings, keys, version, memory_gb, account, .. } = config;
         keyfile::sweep(&helpers.run_dir); // left behind only if the app crashed
         let (wake, woken) = mpsc::sync_channel(1);
         let (tidy, untidy) = mpsc::sync_channel(1);
@@ -319,11 +310,12 @@ impl App {
         };
         let links = Arc::new(Links::new(helpers.clone(), keys.clone(), changed.clone()));
         let book = Some(paths.connections());
-        let connections = Arc::new(Connections::open(book, keys.clone(), system_clock(), changed.clone()));
-        let link_page = config.service.as_ref().map(|service| service.page.clone());
-        let mail = config.service.map(|service| {
-            Mail::new(connections.clone(), service.office, bring_directly(links.clone()), changed.clone())
-        });
+        let called = account.as_deref();
+        let connections = Arc::new(Connections::open(book, keys.clone(), system_clock(), changed.clone(), called));
+        let carrier: Weak<dyn Carrier> = Arc::<Links>::downgrade(&links);
+        let mail = Arc::new(Mail::new(connections.clone(), carrier));
+        let post = Arc::downgrade(&mail);
+        links.on_post(move |news| post.upgrade().into_iter().for_each(|mail| mail.take(news.clone())));
         let for_sleep = links.clone();
         config.power.watch_sleep(Box::new(move |asleep| if asleep { for_sleep.sleep() } else { for_sleep.wake() }));
         let sharing = Sharing::new(SharingParts {
@@ -344,7 +336,7 @@ impl App {
             hosts: Hosts::new(settings.clone(), keys, links.clone(), changed.clone()),
             connections,
             mail,
-            link_page,
+            link_page: config.link_page,
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             self_test: SelfTest::new(
                 helpers.clone(),
@@ -385,7 +377,7 @@ impl App {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
             let (mut sent, mut started) = (Vec::<Part>::new(), false);
-            let (mut carried, mut left) = (None, Vec::new());
+            let mut left = Vec::new();
             for () in woken {
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
@@ -394,8 +386,7 @@ impl App {
                     app.0.gateway.start(Arc::new(ForScripts { app: weak.clone(), searches: Mutex::default() }));
                 }
                 app.resume();
-                app.follow_connections(&mut carried);
-                app.watch_letters();
+                app.follow_connections();
                 let now_left: Vec<_> = app.0.jobs.past().into_iter().filter_map(|job| job.left_session).collect();
                 if app.0.hosts.look() || now_left != left {
                     let _ = app.0.tidy.try_send(()); // full: it's about to look anyway
@@ -444,20 +435,13 @@ impl App {
         Some(!matches!(result, Finished::Failed(_)))
     }
 
-    /// Whoever I'm connected with can use this Mac, and theirs are hosts here. `carried` is what
-    /// the mail was last told to look at.
-    fn follow_connections(&self, carried: &mut Option<Vec<String>>) {
-        let connections = &self.0.connections;
-        self.0.sharing.tell_people(); // first: whoever is gone from it is refused from now on
+    /// Whoever I'm connected with can use this Mac, and theirs are hosts here.
+    fn follow_connections(&self) {
+        let Inner { connections, hosts, sharing, mail, .. } = &*self.0;
+        sharing.tell_people(); // first: whoever is gone from it is refused from now on
         self.tell_about_this_mac();
-        let letters = connections.letters();
-        let also = letters.iter().flat_map(|letter| letter.macs.iter().map(Id::to_string)).collect();
-        self.0.hosts.follow_connections(&connections.macs(), also);
-        let to_carry = connections.to_carry();
-        if to_carry.is_some() && *carried != to_carry {
-            *carried = to_carry;
-            self.look_for_letters();
-        }
+        hosts.follow_connections(&connections.macs());
+        mail.look();
     }
 
     /// Everybody's Macs hear how this one is doing. Only they hear that the run on it is theirs.
@@ -482,20 +466,6 @@ impl App {
 
     pub fn connections(&self) -> &Connections {
         &self.0.connections
-    }
-
-    /// Now, rather than within 5 minutes.
-    pub fn look_for_letters(&self) {
-        if let Some(mail) = &self.0.mail {
-            mail.look();
-        }
-    }
-
-    /// Somebody may be waiting for somebody while the page that shows it is open.
-    fn watch_letters(&self) {
-        if let Some(mail) = &self.0.mail {
-            mail.watch(self.ui().visible && self.0.settings.get().page == Page::Connections);
-        }
     }
 
     fn ui(&self) -> MutexGuard<'_, Ui> {
@@ -562,10 +532,6 @@ impl App {
                 return;
             }
         }
-        if self.0.connections.name().is_none() {
-            // From before connections: that page asks for it.
-            self.0.settings.update(|s| s.page = Page::Connections);
-        }
         let settings = self.0.settings.get();
         if settings.sharing {
             self.0.sharing.set_on(true);
@@ -621,9 +587,6 @@ impl App {
 
     pub fn set_visible(&self, visible: bool) {
         self.ui().visible = visible;
-        if visible {
-            self.look_for_letters();
-        }
     }
 
     pub fn is_visible(&self) -> bool {
@@ -707,50 +670,43 @@ impl App {
         self.0.connections.set_name(name).map_err(|e| e.words())
     }
 
-    pub fn new_link(&self) -> Result<(), String> {
-        self.0.connections.new_link().map_err(|e| e.words())
+    /// Makes a link for one person, and gives it whole.
+    pub fn invite(&self) -> Result<String, String> {
+        self.0.connections.invite().map(|link| self.whole_link(&link)).map_err(|e| e.words())
     }
 
-    /// Asks whether to connect with whoever the link belongs to.
-    pub fn open_link(&self, text: &str) -> Result<(), String> {
-        let Opened { person, name, adds_mac } = self.0.connections.read_link(text).map_err(|e| e.words())?;
-        if !adds_mac && self.0.connections.everyone().iter().any(|known| known.id == person) {
-            return Err(format!("You're connected with {name} already."));
-        }
-        self.change(|ui| ui.asking = Some(Asking { name, adds_mac, link: Ok(text.into()) }));
-        Ok(())
+    fn whole_link(&self, link: &str) -> String {
+        format!("{}#{link}", self.0.link_page)
     }
 
-    /// A link that was clicked somewhere else. What's wrong with it shows in place of the question,
-    /// and it waits until PostLab is set up.
-    pub fn open_link_from_outside(&self, text: &str) {
-        self.show_page(Page::Connections);
-        if let Err(why) = self.open_link(text) {
-            self.change(|ui| ui.asking = Some(Asking { name: String::new(), adds_mac: false, link: Err(why) }));
-        }
+    pub fn cancel_invitation(&self, id: &str) -> Result<(), String> {
+        self.0.connections.cancel_invitation(id).map_err(|e| e.words())
+    }
+
+    /// A link that was pressed. Asks whether to connect with whoever made it, or shows what's wrong
+    /// with it.
+    pub fn open_link(&self, text: &str) {
+        self.show_page(Page::Network);
+        let asking = match self.0.connections.read_link(text) {
+            Ok(Opened { name, adds_mac, .. }) => Asking { name, adds_mac, link: Ok(text.into()) },
+            Err(e) => Asking { name: String::new(), adds_mac: false, link: Err(e.words()) },
+        };
+        self.change(|ui| ui.asking = Some(asking));
     }
 
     pub fn close_link(&self) {
         self.change(|ui| ui.asking = None);
     }
 
-    pub fn ask_to_connect(&self) -> Result<(), String> {
+    /// Yes, with whoever that link is from.
+    pub fn connect(&self) -> Result<(), String> {
         let asking = self.ui().asking.as_ref().and_then(|a| Some((a.link.clone().ok()?, a.adds_mac)));
         let Some((link, adds_mac)) = asking else { return Ok(()) };
         let connections = &self.0.connections;
-        let asked = if adds_mac { connections.join(&link) } else { connections.ask(&link).map(drop) };
-        asked.map_err(|e| e.words())?;
+        if adds_mac { connections.join(&link) } else { connections.connect(&link) }.map_err(|e| e.words())?;
         self.close_link();
-        self.show_page(Page::Connections); // where it's waiting for an answer
+        self.show_page(Page::Network);
         Ok(())
-    }
-
-    pub fn accept(&self, person: &str) -> Result<(), String> {
-        self.about(person, Connections::accept)
-    }
-
-    pub fn decline(&self, person: &str) -> Result<(), String> {
-        self.about(person, Connections::decline)
     }
 
     pub fn stop_waiting(&self, person: &str) -> Result<(), String> {
@@ -770,15 +726,11 @@ impl App {
         self.0.connections.stop_adding().map_err(|e| e.words())
     }
 
-    pub fn confirm_mac(&self, person: &str) -> Result<(), String> {
-        self.about(person, Connections::confirm_mac)
-    }
-
     pub fn remove_mac(&self, person: &str) -> Result<(), String> {
         self.about(person, Connections::remove_mac)
     }
 
-    /// This Mac is on its own again, or doesn't ask any more to be somebody's.
+    /// This Mac is on its own again, or doesn't wait any more to be somebody's.
     pub fn leave_main(&self) -> Result<(), String> {
         let connections = &self.0.connections;
         connections.stop_joining().and_then(|()| connections.leave()).map_err(|e| e.words())
@@ -899,7 +851,7 @@ impl App {
         let (host, _) = self.draft_host(picked.as_deref(), &base_model);
         let connection = host.as_ref().and_then(|host| self.0.hosts.connection(&host.id));
         let (Some(host), Some(connection)) = (host, connection) else {
-            return Err("No Mac can take this job right now. See Connections for why.".into());
+            return Err("No Mac can take this job right now. See Network for why.".into());
         };
         let host_name = host.display_name();
         let next = picked.is_none().then(|| self.next_hosts(host.clone(), base_model.clone()));
@@ -1062,7 +1014,7 @@ impl App {
             let problem = match app.target(&id).map(|target| app.0.jobs.finish(&id, &target)) {
                 Some(Finished::Deleted | Finished::AlreadyGone) => None,
                 Some(Finished::Failed(why)) => Some(format!("Couldn't finish: {why}")),
-                None => Some("Couldn't finish: the host can't be reached right now. See Connections for why.".into()),
+                None => Some("Couldn't finish: the host can't be reached right now. See Network for why.".into()),
             };
             app.change(|ui| {
                 ui.finishing = None;
@@ -1074,7 +1026,7 @@ impl App {
     // Try it
 
     pub fn open_chat(&self, id: &str) -> Result<(), String> {
-        let target = self.target(id).ok_or("The host can't be reached right now. See Connections for why.")?;
+        let target = self.target(id).ok_or("The host can't be reached right now. See Network for why.")?;
         if target.sampler_path.is_empty() {
             return Err("Your script saved no weights to try. Call save_weights_for_sampler with a name.".into());
         }
@@ -1162,7 +1114,7 @@ impl App {
     pub fn parts(&self) -> Vec<Part> {
         vec![
             Part::App(self.app_view()),
-            Part::Connections(self.connections_view()),
+            Part::Network(self.network_view()),
             Part::Hosts(self.0.hosts.all().iter().map(|host| self.host_view(host)).collect()),
             Part::Draft(self.draft_view()),
             Part::Jobs(self.job_rows()),
@@ -1187,15 +1139,30 @@ impl App {
             can_share: ready,
             sharing: sharing.on,
             friends_job: sharing.job.is_some(),
-            requests: self
-                .0
-                .connections
-                .requests()
-                .into_iter()
-                .map(|r| (r.card.person.to_string(), r.card.name))
-                .collect(),
+            network: self.network_news(),
             beside_icon: sharing.status.menu_bar_text(),
         }
+    }
+
+    fn network_news(&self) -> Vec<News> {
+        let Inner { connections, hosts, .. } = &*self.0;
+        if !connections.is_main() {
+            return vec![]; // it hears of everybody at once
+        }
+        let people = connections.everyone().into_iter().map(|person| News {
+            id: person.id.to_string(),
+            title: format!("{} is connected", person.name),
+            text: "You can use each other's Macs while they're idle.",
+        });
+        let mine = connections.my_macs().into_iter().filter_map(|mac| {
+            let name = hosts.with_endpoint_id(&mac.lends.to_string()).and_then(|host| host.name);
+            Some(News {
+                id: mac.person?.to_string(),
+                title: format!("{} is now one of your Macs", name.as_deref().unwrap_or("Another Mac")),
+                text: "Everybody you're connected with can use it while it's idle.",
+            })
+        });
+        people.chain(mine).collect()
     }
 
     fn app_view(&self) -> AppView {
@@ -1209,7 +1176,6 @@ impl App {
             version: self.0.version.clone(),
             job_running: self.0.jobs.current().is_some(),
             share_badge: self.0.sharing.snapshot().status.badge(),
-            requests: (self.0.connections.requests().len() + self.0.connections.new_mac().iter().len()) as u32,
             self_test_running: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
@@ -1232,8 +1198,8 @@ impl App {
         }
     }
 
-    fn connections_view(&self) -> ConnectionsView {
-        let Inner { connections, hosts, jobs, mail, link_page, .. } = &*self.0;
+    fn network_view(&self) -> NetworkView {
+        let Inner { connections, hosts, jobs, links, .. } = &*self.0;
         let running = jobs.current().and_then(|job| jobs.meta(&job.id));
         let person = |person: connections::Person| {
             let lends: Vec<_> = person.macs.iter().map(|mac| mac.lends.to_string()).collect();
@@ -1249,30 +1215,27 @@ impl App {
         };
         let waiting = |w: connections::Waiting| WaitingView {
             person: w.person.to_string(),
+            problem: w.failed.map(|why| {
+                let what = if why == Taken::Used { "was already used" } else { "has ended" };
+                format!("This invitation {what}. Ask {} for a new one.", w.name)
+            }),
             name: w.name,
-            number: w.number,
-            ended: w.ended,
-        };
-        let mac_link = |text: String| {
-            let works = mail.as_ref().is_some_and(Mail::mac_link_works);
-            link_page.as_ref().filter(|_| works).map(|page| format!("{page}#{text}"))
         };
         let my_mac = |mac: connections::MyMac| {
             let host = hosts.with_endpoint_id(&mac.lends.to_string())?.id;
             Some(MyMacView { host, person: mac.person.map(|id| id.to_string()) })
         };
-        ConnectionsView {
+        let ms = |seconds: i64| seconds as f64 * 1000.0;
+        let invitation = |i: connections::Invitation| InvitationView {
+            link: self.whole_link(&i.link),
+            id: i.secret,
+            made: ms(i.made),
+            until: ms(i.until),
+        };
+        NetworkView {
             name: connections.name(),
-            link: link_page.as_ref().and_then(|page| Some(format!("{page}#{}", connections.known_link()?))),
-            problem: match mail {
-                Some(mail) => mail.problem().map(MailError::words),
-                None => Some("This copy of PostLab has no way to connect with new people."),
-            },
-            requests: connections
-                .requests()
-                .into_iter()
-                .map(|r| RequestView { person: r.card.person.to_string(), name: r.card.name, number: r.number })
-                .collect(),
+            problem: links.problem(),
+            invitations: connections.invitations().into_iter().map(invitation).collect(),
             people: connections.everyone().into_iter().map(person).collect(),
             waiting: connections.waiting().into_iter().map(waiting).collect(),
             asking: self.ui().asking.as_ref().map(|asking| AskingView {
@@ -1285,8 +1248,7 @@ impl App {
             my_macs: connections.my_macs().into_iter().filter_map(my_mac).collect(),
             adding: connections
                 .mac_link()
-                .map(|(text, until)| AddingView { link: mac_link(text), until: until as f64 * 1000.0 }),
-            new_mac: connections.new_mac().map(|mac| NewMacView { person: mac.person.to_string(), number: mac.number }),
+                .map(|(link, until)| AddingView { link: self.whole_link(&link), until: ms(until) }),
             joining: connections.joining().map(waiting),
         }
     }

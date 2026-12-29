@@ -9,7 +9,8 @@ Everybody we know (``net/peers.py``):
     peers   macs: {"<id>": []}             all of them; whoever isn't on it is cut off
     say     id, state: {…} or null         what this one is told about this Mac
     send    id, n, sealed                  a message, if it's there
-    took    id, n, how                     what became of one of theirs: saved, ended or later
+    took    id, n, how                     what became of one of theirs: saved, ended,
+                                           used (somebody else did) or later
     sleep · wake                           goodbye to everybody, then ``asleep`` · back
 
     listening id                           once, when others can reach us, with our own ID
@@ -51,7 +52,7 @@ from postlab.net.dial import Dialer
 EndpointId = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
-How = Literal["saved", "ended", "later"]
+How = Literal["saved", "ended", "used", "later"]
 
 
 class Strict(BaseModel):

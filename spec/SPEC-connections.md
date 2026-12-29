@@ -220,7 +220,7 @@ never in the place of somebody we know.
 | | |
 |---|---|
 | Two entrances, on the ID in `uses` | `postlab/people/1` for Macs we know, `postlab/invite/1` for strangers. The engine keeps its own, on `lends` |
-| Between two we know | One stream, one JSON line each: `state` (everything the Network page shows of a Mac, or nothing with sharing off), `message` with a number, `took` with that number and `saved`, `ended` or `later`, `bye` |
+| Between two we know | One stream, one JSON line each: `state` (everything the Network page shows of a Mac, or nothing with sharing off), `message` with a number, `took` with that number and `saved`, `ended`, `used` or `later`, `bye` |
 | From a stranger | One `message`, one `took`, then it's closed |
 | App to helper | `peers` (the Macs we know), `say` (the state for each), `send` (a message to one that's there), `ask` (one to a Mac that may not know us, for as long as it takes) and `stop`, `took` and `answer` (what became of theirs), `sleep`, `wake` |
 | Helper to app | `listening`, `peer` (there or gone, direct or relay), `state`, `message`, `stranger`, `took`, `asleep` |

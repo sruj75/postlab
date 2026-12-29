@@ -233,12 +233,12 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [x] Killed, or frozen for 8 and 38 s (iroh itself gives up after 30): Offline within 5 s, back within 5 s
 - Verify: tests with real iroh. Real sleep at Checkpoint L. Files: `core/src/platform/macos_power.rs`, `core/src/power.rs`, `net/peers.py`, tests. Needs: L2. Size: M
 ### L4: Messages that arrive
-- [ ] Every message goes from Mac to Mac, to the main Mac, and is kept until the app there has saved it: with either off, the wrong Mac on, a crash before saving, months later
+- [x] Every message goes from Mac to Mac, to the main Mac, and is kept until the app there has saved it: with either off, the wrong Mac on, a crash before saving, months later
 - Verify: `cargo test`, `three_real`. Files: `core/src/{connections,mailbox,link}.rs`, `core/src/connections/own.rs`, `core/tests/people/`, tests. Needs: L1. Size: M
 ### L5: Press, and connected
-- [ ] The link names the Mac to reach. Connect on an open invitation connects both without another yes; it works once, for 7 days, at most 20 open; Offline until both are on
-- [ ] Two at once, used, ended, cancelled, your own, both inviting each other: each does what the spec's table says
-- [ ] Another Mac of yours joins the same way, without a number
+- [x] The link names the Mac to reach. Connect on an open invitation connects both without another yes; it works once, for 7 days, at most 20 open; Offline until both are on
+- [x] Two at once, used, ended, cancelled, your own, both inviting each other: each does what the spec's table says
+- [x] Another Mac of yours joins the same way, without a number
 - Verify: `cargo test`, `three_real`. Files: `core/src/connections.rs`, `core/src/connections/own.rs`, tests. Needs: L4. Size: M
 
 ### Checkpoint L-a: The core
@@ -253,9 +253,9 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [ ] Tried from nothing in Safari and Chrome, with and without an invitation
 - Verify: tests, then by hand with a check build. Files: `page/`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L6. Size: M
 ### L8: The Network page
-- [ ] **Network** in the sidebar and on the page. **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button
-- [ ] People are there at once, **Offline** until connected. A notification says who is connected. Every message in the spec's table can be seen
-- [ ] **Add another Mac…** needs no number; the main Mac says which Mac was added
+- [x] **Network** in the sidebar and on the page. **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button
+- [x] People are there at once, **Offline** until connected. A notification says who is connected. Every message in the spec's table can be seen
+- [x] **Add another Mac…** needs no number; the main Mac says which Mac was added
 - Verify: `npm test`, `cargo test`, accessibility check. Files: `ui/src/pages/Network.tsx`, `ui/src/App.tsx`, `core/src/{app,view,action}.rs`, `src-tauri/src/{notify,menus}.rs`, tests. Needs: L2, L5. Size: L, as two commits: people, then your own Macs
 ### L9: The welcome page
 - [ ] A new Mac installs by itself and gets to **Start** with no question; an invitation can be answered meanwhile. After an update it says "Setting up PostLab"

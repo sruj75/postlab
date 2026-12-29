@@ -9,10 +9,9 @@ mod updates;
 use postlab_core::app::{App, Config};
 use postlab_core::applog;
 use postlab_core::login::{self, LoginItem};
-use postlab_core::mailbox::Service;
 use postlab_core::paths::AppPaths;
 use postlab_core::platform;
-use postlab_core::view::Part;
+use postlab_core::view::{News, Part};
 use postlab_core::window::Screen;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -47,6 +46,7 @@ fn main() {
             commands::show_job,
             commands::show_log,
             commands::copy_text,
+            commands::copy_invite_link,
             commands::log_tail,
             commands::update_now,
         ])
@@ -97,7 +97,7 @@ fn main() {
 
 fn open_links(app: &AppHandle, urls: &[tauri::Url]) {
     if let Some(url) = urls.last() {
-        app.state::<App>().open_link_from_outside(url.as_str());
+        app.state::<App>().open_link(url.as_str());
         open_window(app);
     }
 }
@@ -111,25 +111,24 @@ fn start_core(app: &AppHandle, held: bool) -> tauri::Result<App> {
     let mut config = Config::real(&home, env, &resources, uv, id, &version);
     config.held = held;
     let program = std::env::current_exe().ok().filter(|_| id == BUNDLE_ID);
-    // The service that this build connects people through (`scripts/build-app.sh`). Only a check
-    // build can be sent to another one.
-    let service = option_env!("POSTLAB_CONNECT_URL").filter(|url| !url.is_empty()).map(str::to_string);
-    let other = std::env::var("POSTLAB_CONNECT_URL").ok().filter(|_| id != BUNDLE_ID);
-    config.service = other.or(service).map(|url| Service::at(&url));
+    // Only a check build can have another page behind its links.
+    if let Some(page) = std::env::var("POSTLAB_LINK_PAGE").ok().filter(|_| id != BUNDLE_ID) {
+        config.link_page = page;
+    }
     config.login = program.and_then(|program| LoginItem::new(&home, id, &program));
     let page = app.clone();
-    // Who asked already. Those that waited when PostLab was opened are on the page.
-    let mut asked: Option<Vec<String>> = None;
+    // Whoever was there when PostLab was opened is no news.
+    let mut known: Option<Vec<String>> = None;
     // Nothing to do about an error here: the page or the menu bar is gone.
     Ok(App::new(config, move |part| {
         let _ = match part {
             Part::Menu(view) => {
-                for (person, name) in &view.requests {
-                    if asked.as_ref().is_some_and(|asked| !asked.contains(person)) {
-                        notify::wants_to_connect(person, name);
+                for News { id, title, text } in &view.network {
+                    if known.as_ref().is_some_and(|known| !known.contains(id)) {
+                        notify::show(id, title, text);
                     }
                 }
-                asked = Some(view.requests.iter().map(|(person, _)| person.clone()).collect());
+                known = Some(view.network.iter().map(|news| news.id.clone()).collect());
                 // Menus belong to the main thread. Waiting for it here could wait for a click there.
                 let app = page.clone();
                 page.run_on_main_thread(move || {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use postlab_core::connections::Connections;
+use postlab_core::connections::{Connections, Taken};
 use postlab_core::helpers::{Changed, Helpers};
 use postlab_core::hosts::HostInfo;
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
@@ -122,17 +122,16 @@ pub fn unwatched() -> Changed {
     Arc::new(|| {})
 }
 
-/// `b` opens `a`'s link, and `a` accepts. The messages are brought by hand.
+/// `b` presses a link of `a`'s. The messages are brought by hand.
 pub fn connect(a: &Connections, b: &Connections) {
     let bring = |from: &Connections, to: &Connections| {
         for letter in from.letters() {
-            assert!(to.receive(&letter.bytes()).unwrap());
-            from.letter_done(&letter, false);
+            assert_eq!(to.receive(letter.sealed()), Taken::Saved);
+            from.letter_done(&letter, Taken::Saved);
         }
     };
-    b.ask(&format!("#{}", a.link().unwrap())).unwrap();
+    b.connect(&a.invite().unwrap()).unwrap();
     bring(b, a);
-    a.accept(&a.requests()[0].card.person).unwrap();
     bring(a, b);
 }
 

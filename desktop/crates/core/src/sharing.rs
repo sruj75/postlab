@@ -7,8 +7,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::json;
 
 use crate::applog;
@@ -61,14 +59,10 @@ pub trait EngineClient: Send + Sync {
 /// A Mac's ID: its person's.
 pub type People = BTreeMap<String, String>;
 
-pub type TakeLetter = Arc<dyn Fn(&[u8]) + Send + Sync>;
-
 /// Only the Macs of `people` get in, and they need no key (SPEC-connections).
 #[derive(Clone)]
 pub struct ForConnections {
     pub people: Arc<dyn Fn() -> People + Send + Sync>,
-    /// Gets each sealed letter that one of them brought.
-    pub letter: TakeLetter,
 }
 
 /// Talks to the engine on 127.0.0.1, where it always listens.
@@ -688,12 +682,6 @@ impl Sharing {
     }
 
     fn apply(&self, generation: u64, event: EngineEvent) {
-        if let EngineEvent::Letter { sealed } = &event {
-            if let Ok(sealed) = BASE64.decode(sealed) {
-                (self.0.parts.connections.letter)(&sealed);
-            }
-            return;
-        }
         let started = matches!(event, EngineEvent::SessionStarted { .. });
         let restart = self.change(|s| {
             if s.generation != generation {
@@ -715,7 +703,6 @@ impl Sharing {
                     s.loading = false;
                     return std::mem::take(&mut s.settings_pending);
                 }
-                EngineEvent::Letter { .. } => {}
                 EngineEvent::SessionStarted { session, base_model, owner } => {
                     s.loading = false;
                     s.job = Some(FriendsJob { owner, ..FriendsJob::new(&session, &base_model) });

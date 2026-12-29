@@ -86,7 +86,7 @@ fn mac(letter: char) -> TheirMac {
 
 /// I'm connected with whoever has these.
 fn follow(f: &Fixture, letters: &str) -> Vec<SavedHost> {
-    f.hosts.follow_connections(&letters.chars().map(mac).collect::<Vec<_>>(), BTreeSet::new());
+    f.hosts.follow_connections(&letters.chars().map(mac).collect::<Vec<_>>());
     f.hosts.all()
 }
 
@@ -128,16 +128,6 @@ fn a_mac_goes_with_its_connection_and_returns_as_it_was() {
     f.settings.update(|s| s.hosts.iter_mut().filter(|h| h.id == a.id).for_each(|h| h.away_since = Some(1.0)));
     follow(&f, "b");
     assert_eq!(f.settings.get().hosts.len(), 1);
-}
-
-#[test]
-fn a_letter_still_gets_to_a_mac_thats_no_host_any_more() {
-    let f = new_fixture();
-    follow(&f, "a");
-    f.hosts.follow_connections(&[], [id('a')].into());
-    assert!(f.hosts.all().is_empty() && *f.links.kept.locked() == [id('a')].into());
-    follow(&f, "");
-    assert!(f.links.kept.locked().is_empty());
 }
 
 #[test]

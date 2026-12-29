@@ -1,9 +1,9 @@
-//! "Rahul wants to connect", from macOS while the window is closed or behind others. Tauri's plugin
+//! "Rahul is connected", from macOS, also while the window is closed or behind others. Tauri's plugin
 //! for this uses the old kind, which Apple gave up in macOS 11.
 
 use tauri::AppHandle;
 
-/// Asks the user, once, whether PostLab may. Their click on a notification opens Connections.
+/// Asks the user, once, whether PostLab may. Their click on a notification opens Network.
 pub fn prepare(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     mac::prepare(app);
@@ -11,15 +11,12 @@ pub fn prepare(app: &AppHandle) {
     let _ = app;
 }
 
-pub fn wants_to_connect(person: &str, name: &str) {
+/// A newer one with the same `id` takes its place.
+pub fn show(id: &str, title: &str, text: &str) {
     #[cfg(target_os = "macos")]
-    mac::show(
-        person,
-        &format!("{name} wants to connect"),
-        "You could then use each other's Macs while they're idle. Accept or decline in PostLab.",
-    );
+    mac::show(id, title, text);
     #[cfg(not(target_os = "macos"))]
-    let _ = (person, name);
+    let _ = (id, title, text);
 }
 
 #[cfg(target_os = "macos")]
@@ -62,7 +59,7 @@ mod mac {
             #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
             fn clicked(&self, _: &UNUserNotificationCenter, _: &UNNotificationResponse, done: &DynBlock<dyn Fn()>) {
                 let app = self.ivars().clone();
-                let _ = self.ivars().run_on_main_thread(move || menus::show(&app, Page::Connections));
+                let _ = self.ivars().run_on_main_thread(move || menus::show(&app, Page::Network));
                 done.call(());
             }
         }
@@ -94,7 +91,6 @@ mod mac {
         });
     }
 
-    /// A newer one with the same `id` takes its place.
     pub fn show(id: &str, title: &str, text: &str) {
         if DELEGATE.get().is_none() {
             return;

@@ -22,7 +22,7 @@ pub enum Page {
     Jobs,
     #[default]
     #[serde(alias = "hosts")]
-    Connections,
+    Network,
     Share,
     SelfTest,
 }

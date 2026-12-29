@@ -1,5 +1,5 @@
-//! My other Macs (SPEC-connections: Your other Macs). Only the main Mac has my key: it answers
-//! requests, says on my card which Macs are mine, and tells the others who I'm connected with.
+//! My other Macs (SPEC-connections: Your other Macs). Only the main Mac has my key: it invites
+//! people, says on my card which Macs are mine, and tells the others who I'm connected with.
 //! Each of those keeps its own key only to be written to.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,7 +8,7 @@ use super::*;
 
 /// A link for one more Mac works this long.
 const LINK_LASTS: i64 = 10 * 60;
-/// Of the text in one message, so it fits in a mailbox.
+/// Of the text in one message, so that it can be carried.
 const MOST_IN_ONE: usize = 3300;
 
 /// Somebody and their Macs, as far as a run needs to know.
@@ -47,22 +47,13 @@ pub struct MyMac {
     pub lends: Id,
 }
 
-/// The link for one more Mac was made.
+/// The link for one more Mac.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Adding {
-    pub(super) pass: String,
+    secret: String,
+    link: String,
     until: i64,
-}
-
-/// A Mac that opened it, and waits for a yes.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct NewMac {
-    pub person: Id,
-    /// The same on both Macs.
-    pub number: String,
-    sent: i64,
-    mac: CardMac,
-    their_stamp: String,
+    used_by: Option<Id>,
 }
 
 /// On the main Mac: one of the others.
@@ -70,18 +61,20 @@ pub struct NewMac {
 pub(super) struct OtherMac {
     person: Id,
     pub(super) mac: CardMac,
-    pub(super) my_stamp: String,
+    my_stamp: String,
     their_stamp: String,
     told: BTreeMap<Id, Person>,
-    /// Something it was told ran out before it was read.
-    again: bool,
+    /// It has heard from us, so it lets us in.
+    knows_us: bool,
 }
 
 /// On every other Mac: whose it is, and what the main Mac said.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Main {
     person: Id,
-    pub(super) my_stamp: String,
+    /// The main Mac itself, from its link: it's let in before its first message says who it is.
+    mac: Id,
+    my_stamp: String,
     their_stamp: String,
     /// This Mac, so it isn't taken for one of the others.
     lends: Id,
@@ -90,6 +83,11 @@ pub(super) struct Main {
 }
 
 impl Main {
+    /// And whose it is.
+    pub(super) fn mac(&self) -> (Id, Id) {
+        (self.mac, self.person)
+    }
+
     pub(super) fn myself(&self) -> Option<&Person> {
         self.people.get(&self.person).map(|(_, person)| person)
     }
@@ -100,7 +98,7 @@ impl Main {
 }
 
 impl Connections {
-    /// Requests are answered here, and Macs added and removed.
+    /// People are invited here, and Macs added and removed.
     pub fn is_main(&self) -> bool {
         self.book.locked().main.is_none()
     }
@@ -112,7 +110,7 @@ impl Connections {
 
     /// Whose Macs mine are, on whichever of them.
     pub fn me_and_name(&self) -> Option<(Id, String)> {
-        self.book.locked().myself()
+        self.book.locked().myself(&self.called)
     }
 
     pub fn my_macs(&self) -> Vec<MyMac> {
@@ -129,54 +127,28 @@ impl Connections {
     pub fn add_mac(&self) -> Result<(), Problem> {
         self.change(|w| {
             w.on_the_main_mac()?;
-            w.my_card()?; // there's a name
             if w.book.others.len() + 1 >= MOST_MACS {
                 return Err(Problem::MacsFull);
             }
-            w.book.adding = Some(Adding { pass: secret(), until: w.now + LINK_LASTS });
-            w.book.new_mac = None;
+            let secret = secret();
+            let link = w.link(MAC_LINK, &secret);
+            w.book.adding = Some(Adding { secret, link, until: w.now + LINK_LASTS, used_by: None });
             Ok(())
         })
     }
 
-    /// That link, like `known_link`, and until when it works.
+    /// What comes after the address, and until when it works.
     pub fn mac_link(&self) -> Option<(String, i64)> {
-        let me = self.me.try_lock().ok()?.as_ref()?.person.id();
         let book = self.book.locked();
-        let adding = book.adding.as_ref().filter(|adding| adding.until > (self.clock)() && book.me == Some(me))?;
-        Some((link_text(MAC_LINK, &me, &adding.pass, book.name.as_ref()?), adding.until))
+        let adding = book.adding.as_ref().filter(|a| a.used_by.is_none() && a.until > (self.clock)())?;
+        Some((adding.link.clone(), adding.until))
     }
 
-    pub fn new_mac(&self) -> Option<NewMac> {
-        self.book.locked().new_mac.clone().filter(|mac| mac.sent > (self.clock)() - DAY)
-    }
-
-    /// No link, and no to whichever Mac opened it. It isn't told.
+    /// No link any more.
     pub fn stop_adding(&self) -> Result<(), Problem> {
         self.change(|w| {
-            (w.book.adding, w.book.new_mac) = (None, None);
+            w.book.adding.take_if(|adding| adding.used_by.is_none());
             Ok(())
-        })
-    }
-
-    /// The numbers are the same, so it's mine.
-    pub fn confirm_mac(&self, person: &Id) -> Result<(), Problem> {
-        let known = self.new_mac().is_some_and(|mac| mac.person == *person);
-        self.change(|w| {
-            w.on_the_main_mac()?;
-            let mac = w.book.new_mac.take_if(|_| known).ok_or(Problem::NoRequest)?;
-            // Until now it may have been somebody of its own, whom I was connected with.
-            w.book.connections.retain(|c| c.card.person != *person);
-            w.book.requests.retain(|r| r.card.person != *person);
-            w.book.others.push(OtherMac {
-                person: *person,
-                mac: mac.mac,
-                my_stamp: secret(),
-                their_stamp: mac.their_stamp,
-                told: BTreeMap::new(),
-                again: false,
-            });
-            w.my_card().map(drop)
         })
     }
 
@@ -185,38 +157,36 @@ impl Connections {
             let Some(at) = w.book.others.iter().position(|o| o.person == *person) else { return Ok(()) };
             let gone = w.book.others.remove(at);
             w.book.letters.retain(|letter| letter.to != *person);
-            let says = Says::Goodbye { stamp: gone.their_stamp.clone() };
-            w.write(person, vec![gone.mac.lends], gone.their_stamp, says);
-            w.my_card().map(drop)
+            w.write(person, gone.mac.uses, Says::Goodbye { stamp: gone.their_stamp });
+            w.my_card();
+            Ok(())
         })
     }
 
     // On the others.
 
-    /// Asks the main Mac, whose link this is, to take this one. It ends the connections this Mac has
-    /// of its own, but only once the main Mac agrees.
+    /// Makes this one of the Macs of whoever made the link. The connections it has of its own end once
+    /// the main Mac has heard.
     pub fn join(&self, link: &str) -> Result<(), Problem> {
         let link = LinkText::parse(link).filter(|link| link.kind == MAC_LINK).ok_or(Problem::NotALink)?;
-        let number = shared_number(&self.me()?.person.id(), &link.person);
         self.change(|w| {
             w.on_the_main_mac()?;
-            if link.person == w.me.person.id() {
+            let LinkText { person, mac, secret, name, .. } = link;
+            if person == w.me.person.id() {
                 return Err(Problem::OwnMacLink);
             }
             w.stop_joining();
-            let mac = w.me.mac_of(&link.person);
-            let my_stamp = secret();
-            let says = Says::Join { mac, link: link.pass.clone(), answer_with: my_stamp.clone() };
-            w.write(&link.person, vec![], link.pass, says);
-            let (person, name, sent) = (link.person, link.name, w.now);
-            w.book.joining = Some(Waiting { person, name, sent, number, ended: false, my_stamp, card: 0 });
+            let my_stamp = self::secret();
+            let says = Says::Join { secret: secret.clone(), mac: w.me.mac_of(&person), answer_with: my_stamp.clone() };
+            w.write(&person, mac, says);
+            w.book.joining = Some(Waiting { person, name, failed: None, mac, secret, my_stamp, card: 0 });
             Ok(())
         })
     }
 
-    /// The main Mac that hasn't agreed yet.
+    /// The main Mac that hasn't answered yet.
     pub fn joining(&self) -> Option<Waiting> {
-        self.book.locked().joining.clone().filter(|asked| asked.sent > (self.clock)() - DAY)
+        self.book.locked().joining.clone()
     }
 
     pub fn stop_joining(&self) -> Result<(), Problem> {
@@ -229,11 +199,9 @@ impl Connections {
     /// This Mac is on its own again.
     pub fn leave(&self) -> Result<(), Problem> {
         self.change(|w| {
-            let macs = w.book.main_macs();
             let Some(main) = w.book.main.take() else { return Ok(()) };
             w.book.letters.retain(|letter| letter.to != main.person);
-            let stamp = main.their_stamp;
-            w.write(&main.person, macs, stamp.clone(), Says::Goodbye { stamp });
+            w.write(&main.person, main.mac, Says::Goodbye { stamp: main.their_stamp });
             Ok(())
         })
     }
@@ -269,25 +237,11 @@ impl Book {
     }
 
     /// Whose Macs `my_others` are, and my name.
-    pub(super) fn myself(&self) -> Option<(Id, String)> {
+    pub(super) fn myself(&self, called: &str) -> Option<(Id, String)> {
         match &self.main {
             Some(main) => main.myself().map(|me| (me.id, me.name.clone())),
-            None => Some((self.me?, self.name.clone()?)),
+            None => Some((self.me?, self.my_name(called))),
         }
-    }
-
-    /// Where a message to the main Mac can be brought: it's the first on my card.
-    fn main_macs(&self) -> Vec<Id> {
-        let myself = self.main.as_ref().and_then(Main::myself);
-        myself.and_then(|me| me.macs.first()).map(|mac| mac.lends).into_iter().collect()
-    }
-
-    /// What lets my Macs into each other's mailboxes.
-    pub(super) fn my_macs_stamps(&self, now: i64) -> Vec<&String> {
-        let adding = self.adding.as_ref().filter(|adding| adding.until > now).map(|adding| &adding.pass);
-        let joining = self.joining.as_ref().map(|asked| &asked.my_stamp);
-        let main = self.main.as_ref().map(|main| &main.my_stamp);
-        self.others.iter().map(|other| &other.my_stamp).chain(adding).chain(joining).chain(main).collect()
     }
 }
 
@@ -297,8 +251,8 @@ impl Writer<'_> {
     }
 
     fn stop_joining(&mut self) {
-        if let Some(asked) = self.book.joining.take() {
-            self.book.letters.retain(|letter| !letter.asks || letter.to != asked.person);
+        if self.book.joining.take().is_some() {
+            self.book.letters.retain(|letter| letter.kind != Kind::Join);
         }
     }
 
@@ -314,56 +268,73 @@ impl Writer<'_> {
             let all: Vec<_> =
                 all.into_iter().map(|id| now.get(&id).cloned().unwrap_or_else(|| Person::gone(id))).collect();
             let is_news = |person: &Person| other.told.get(&person.id) != Some(person);
-            if !other.again && !all.iter().any(is_news) {
+            if !all.iter().any(is_news) {
                 continue;
             }
             // What it hasn't got yet is out of date, so it gets everything instead.
             let unread = self.book.letters.iter().any(|letter| letter.to == to);
-            let news: Vec<_> = all.iter().filter(|p| other.again || unread || is_news(p)).cloned().collect();
-            let (macs, stamp, answer_with) = (vec![other.mac.lends], other.their_stamp.clone(), other.my_stamp.clone());
+            let news: Vec<_> = all.iter().filter(|p| unread || is_news(p)).cloned().collect();
+            let (mac, stamp, answer_with) = (other.mac.uses, other.their_stamp.clone(), other.my_stamp.clone());
+            let asks = !other.knows_us;
             self.book.letters.retain(|letter| letter.to != to);
             self.book.list_number = (self.now.max(0) as u64).max(self.book.list_number + 1);
             let number = self.book.list_number;
             for people in in_pieces(news) {
                 let (stamp, answer_with) = (stamp.clone(), answer_with.clone());
-                let says = Says::List { stamp: stamp.clone(), number, people, answer_with };
-                self.write(&to, macs.clone(), stamp, says);
+                self.write(&to, mac, Says::List { stamp, number, people, answer_with });
+                self.book.letters.last_mut().expect("just written").asks = asks;
             }
-            let other = &mut self.book.others[at];
-            other.told = all.into_iter().map(|person| (person.id, person)).collect();
-            other.again = false;
+            self.book.others[at].told = all.into_iter().map(|person| (person.id, person)).collect();
         }
     }
 
-    /// Letters that ran out: whoever they were for has to hear it again.
-    pub(super) fn tell_again(&mut self, since: i64) {
-        let Book { letters, others, .. } = &mut *self.book;
-        let missed = |other: &OtherMac| letters.iter().any(|l| l.written < since && l.to == other.person);
-        others.iter_mut().filter(|other| missed(other)).for_each(|other| other.again = true);
+    /// One of my other Macs took the list. From now on it lets us in.
+    pub(super) fn knows_us(&mut self, person: &Id) {
+        self.book.others.iter_mut().filter(|other| other.person == *person).for_each(|other| other.knows_us = true);
+        self.book.letters.iter_mut().filter(|l| l.to == *person && l.kind == Kind::List).for_each(|l| l.asks = false);
     }
 
-    pub(super) fn new_mac_asks(
-        &mut self,
-        from: Id,
-        mac: CardMac,
-        link: &str,
-        their_stamp: String,
-        number: String,
-    ) -> bool {
-        let good = self.book.adding.as_ref().is_some_and(|adding| adding.pass == *link && adding.until > self.now);
-        let mine = || self.book.others.iter().map(|other| &other.mac).chain([&self.me.mac]);
-        let known = |id: Id| mine().any(|mac| mac.lends == id || mac.uses == id);
-        if !good
-            || !mac.belongs_to(&self.me.person.id())
-            || known(mac.lends)
-            || known(mac.uses)
-            || mac.lends == mac.uses
-        {
-            return false;
+    /// One of my other Macs says that it isn't.
+    pub(super) fn isnt_ours(&mut self, person: &Id) {
+        self.book.others.retain(|other| other.person != *person);
+        self.book.letters.retain(|letter| letter.to != *person);
+        self.my_card();
+    }
+
+    /// Somebody opened the link for another Mac: whoever does is me.
+    pub(super) fn new_mac(&mut self, from: Id, mac: CardMac, secret: &str, their_stamp: String) -> Taken {
+        let known = self.book.others.iter().position(|other| other.person == from);
+        if known.is_some_and(|at| self.book.others[at].their_stamp == their_stamp) {
+            return Taken::Saved; // said twice
         }
-        self.book.adding = None; // it works once
-        self.book.new_mac = Some(NewMac { person: from, number, sent: self.now, mac, their_stamp });
-        true
+        let now = self.now;
+        let Some(adding) = self.book.adding.as_ref().filter(|a| a.secret == *secret && a.until > now) else {
+            return Taken::Ended;
+        };
+        if adding.used_by.is_some_and(|by| by != from || known.is_none()) {
+            return Taken::Used;
+        }
+        let rest = self.book.others.iter().filter(|other| other.person != from).map(|other| &other.mac);
+        let ids: Vec<_> = rest.chain([&self.me.mac]).flat_map(|mac| [mac.lends, mac.uses]).collect();
+        let taken = ids.contains(&mac.lends) || ids.contains(&mac.uses) || mac.lends == mac.uses;
+        if taken || !mac.belongs_to(&self.me.person.id()) || (known.is_none() && ids.len() / 2 >= MOST_MACS) {
+            return Taken::Ended;
+        }
+        self.book.adding.iter_mut().for_each(|adding| adding.used_by = Some(from));
+        // Until now it may have been somebody of its own, whom I was connected with.
+        self.book.connections.retain(|c| c.card.person != from);
+        self.book.letters.retain(|letter| letter.to != from);
+        self.book.others.retain(|other| other.person != from);
+        self.book.others.push(OtherMac {
+            person: from,
+            mac,
+            my_stamp: self::secret(),
+            their_stamp,
+            told: BTreeMap::new(),
+            knows_us: false,
+        });
+        self.my_card();
+        Taken::Saved
     }
 
     pub(super) fn hears_from_main(
@@ -393,22 +364,22 @@ impl Writer<'_> {
     /// The main Mac agreed. What this Mac had of its own ends.
     fn becomes_one_of(&mut self, person: Id) {
         let Some(asked) = self.book.joining.take() else { return };
-        self.book.letters.retain(|letter| !letter.asks && letter.to != person);
+        self.book.letters.retain(|letter| letter.kind == Kind::Goodbye && letter.to != person);
         for Connection { card, their_stamp: stamp, .. } in std::mem::take(&mut self.book.connections) {
             if card.person != person {
-                self.write(&card.person, lends(&card), stamp.clone(), Says::Goodbye { stamp });
+                self.write(&card.person, main_mac(&card), Says::Goodbye { stamp });
             }
         }
         for OtherMac { person, mac, their_stamp: stamp, .. } in std::mem::take(&mut self.book.others) {
-            self.write(&person, vec![mac.lends], stamp.clone(), Says::Goodbye { stamp });
+            self.write(&person, mac.uses, Says::Goodbye { stamp });
         }
-        self.book.requests.clear();
+        self.book.invitations.clear();
         self.book.waiting.clear();
-        (self.book.adding, self.book.new_mac, self.book.card) = (None, None, None);
-        self.book.link = secret(); // the old one connects nobody now
+        (self.book.adding, self.book.card) = (None, None);
         self.book.name.get_or_insert(asked.name);
         self.book.main = Some(Main {
             person,
+            mac: asked.mac,
             my_stamp: asked.my_stamp,
             their_stamp: String::new(),
             lends: self.me.mac.lends,
@@ -421,14 +392,16 @@ impl Writer<'_> {
         let before = self.book.others.len();
         self.book.others.retain(|other| other.person != from || other.my_stamp != *stamp);
         if self.book.others.len() != before {
-            return self.my_card().is_ok();
+            self.my_card();
+            return true;
         }
         let ended = |person: Id, my_stamp: &str| person == from && my_stamp == stamp;
         if self.book.main.take_if(|main| ended(main.person, &main.my_stamp)).is_some() {
             self.book.letters.retain(|letter| letter.to != from);
             return true;
         }
-        self.book.joining.take_if(|asked| ended(asked.person, &asked.my_stamp)).is_some()
+        let mut joining = self.book.joining.iter_mut().filter(|asked| ended(asked.person, &asked.my_stamp));
+        joining.next().map(|asked| asked.failed = Some(Taken::Ended)).is_some()
     }
 }
 

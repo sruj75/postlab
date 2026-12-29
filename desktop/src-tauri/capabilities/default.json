@@ -15,6 +15,7 @@
     "allow-show-job",
     "allow-show-log",
     "allow-copy-text",
+    "allow-copy-invite-link",
     "allow-log-tail",
     "allow-update-now"
   ]

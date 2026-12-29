@@ -257,7 +257,7 @@ impl Hosts {
 
     /// Makes the hosts exactly the Macs of my connections. `also`: Macs that a letter still has to
     /// get to, whoever's they are by now.
-    pub fn follow_connections(&self, macs: &[TheirMac], also: BTreeSet<String>) {
+    pub fn follow_connections(&self, macs: &[TheirMac]) {
         let update = |hosts: &mut Vec<SavedHost>| {
             for TheirMac { id, owner, .. } in macs {
                 let id = id.to_string();
@@ -283,8 +283,8 @@ impl Hosts {
         let uses: HashMap<_, _> = macs.iter().map(|mac| (mac.id.to_string(), mac.uses)).collect();
         let more = {
             let mut state = self.state.locked();
-            let same = state.also == also && state.uses == uses;
-            (state.also, state.uses) = (also, uses);
+            let same = state.uses == uses;
+            state.uses = uses;
             !same
         };
         if after == before && !more {

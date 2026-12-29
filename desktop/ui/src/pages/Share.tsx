@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { act } from "../api";
-import type { ConnectionsView, FriendsJobView, SelfTestView, ShareView } from "../core";
+import type { NetworkView, FriendsJobView, SelfTestView, ShareView } from "../core";
 import { ago, date, gb, loss, shortId } from "../format";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-export function Share({ share, selfTest, connections, advanced }: { share: ShareView; selfTest: SelfTestView; connections: ConnectionsView; advanced: boolean }) {
-  const { people, myMacs } = connections;
+export function Share({ share, selfTest, network, advanced }: { share: ShareView; selfTest: SelfTestView; network: NetworkView; advanced: boolean }) {
+  const { people, myMacs } = network;
   const who = [people.length === 1 ? "one connection" : people.length && `${people.length} connections`, myMacs.length && "other Macs"].filter(Boolean);
   return (
     <div className="grid">
@@ -45,8 +45,8 @@ export function Share({ share, selfTest, connections, advanced }: { share: Share
             </p>
           )}
           <div className="buttons">
-            <button type="button" onClick={() => act({ do: "showPage", page: "connections" })}>
-              Open Connections
+            <button type="button" onClick={() => act({ do: "showPage", page: "network" })}>
+              Open Network
             </button>
           </div>
         </Panel>

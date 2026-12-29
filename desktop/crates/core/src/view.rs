@@ -17,7 +17,7 @@ use crate::window::Screen;
 #[serde(tag = "part", content = "view", rename_all = "camelCase")]
 pub enum Part {
     App(AppView),
-    Connections(ConnectionsView),
+    Network(NetworkView),
     /// Their Macs.
     Hosts(Vec<HostView>),
     Draft(DraftView),
@@ -32,6 +32,14 @@ pub enum Part {
     Menu(MenuView),
 }
 
+/// What a notification says once this one is there.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct News {
+    pub id: String,
+    pub title: String,
+    pub text: &'static str,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MenuView {
     /// Of sharing, in words.
@@ -40,8 +48,8 @@ pub struct MenuView {
     pub can_share: bool,
     pub sharing: bool,
     pub friends_job: bool,
-    /// Who asks to connect, by their ID and name. Somebody new gets a notification.
-    pub requests: Vec<(String, String)>,
+    /// Everybody I'm connected with, and my other Macs. Empty on a Mac that follows the main one.
+    pub network: Vec<News>,
     /// The one word worth seeing without opening the menu.
     pub beside_icon: Option<&'static str>,
 }
@@ -68,8 +76,6 @@ pub struct AppView {
     /// The badges of the navigation.
     pub job_running: bool,
     pub share_badge: Option<&'static str>,
-    /// How many people ask to connect.
-    pub requests: u32,
     pub self_test_running: bool,
     pub setup: Option<SetupView>,
     /// This copy of PostLab can't work, and why.
@@ -119,34 +125,44 @@ pub struct SetupView {
     pub log: String,
 }
 
-/// The people I'm connected with, and how to connect with more.
+/// The people I'm connected with, and how to invite more.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
-pub struct ConnectionsView {
-    /// What others see. None: it has to be asked first.
-    pub name: Option<String>,
-    /// None until there's a name, and while the keys are being read.
-    pub link: Option<String>,
-    /// Why nobody new can be connected right now.
-    pub problem: Option<&'static str>,
-    pub requests: Vec<RequestView>,
+pub struct NetworkView {
+    /// What others see.
+    pub name: String,
+    /// Why nobody can be reached right now, if that's up to this Mac.
+    pub problem: Option<String>,
+    /// Links that nobody has used yet, the newest first.
+    pub invitations: Vec<InvitationView>,
     pub people: Vec<PersonView>,
+    /// Whose links I pressed, and who haven't answered.
     pub waiting: Vec<WaitingView>,
-    /// A link was opened, and it's not settled whether to ask.
+    /// A link was opened, and it's not settled whether to connect.
     pub asking: Option<AskingView>,
     /// Macs that could take a run right now.
     pub idle: u32,
-    /// Requests are answered and Macs added here. On my other Macs there's only what this one says.
+    /// People are invited and Macs added here. On my other Macs there's only what this one says.
     pub is_main: bool,
     /// My Macs other than this one.
     pub my_macs: Vec<MyMacView>,
-    /// The link for one more was made.
+    /// The link for one more, until it's used.
     pub adding: Option<AddingView>,
-    /// A Mac opened it, and waits for a yes.
-    pub new_mac: Option<NewMacView>,
-    /// This Mac asked to be one of somebody's.
+    /// This Mac opened such a link, and waits for the main one.
     pub joining: Option<WaitingView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationView {
+    /// What to cancel it by.
+    pub id: String,
+    pub link: String,
+    /// In milliseconds since 1970, as `until`.
+    pub made: f64,
+    pub until: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -163,30 +179,9 @@ pub struct MyMacView {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct AddingView {
-    /// None until it works.
-    pub link: Option<String>,
+    pub link: String,
     /// In milliseconds since 1970.
     pub until: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct NewMacView {
-    pub person: String,
-    /// The same on both Macs, to be compared.
-    pub number: String,
-}
-
-/// Somebody who asks to connect.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct RequestView {
-    pub person: String,
-    pub name: String,
-    /// The same on both sides, to be compared.
-    pub number: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -207,9 +202,8 @@ pub struct PersonView {
 pub struct WaitingView {
     pub person: String,
     pub name: String,
-    pub number: String,
-    /// Their link had ended, so they never got it.
-    pub ended: bool,
+    /// It won't come to anything, and why.
+    pub problem: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

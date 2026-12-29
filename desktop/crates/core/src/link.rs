@@ -4,7 +4,7 @@
 //! a running job only sees a dropped connection, which it retries.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,10 +12,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::args;
+use crate::connections::Taken;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostInfo, HostLinks, HostPath, PathKind};
 use crate::identity::Id;
 use crate::keyfile;
+use crate::mail::{Carrier, Post};
 use crate::process::{Command, ProcessFailure, ProcessInput};
 use crate::secrets::{Secrets, load_or_create};
 use crate::sync::LockExt;
@@ -37,6 +39,8 @@ struct Inner {
     keys: Arc<dyn Secrets>,
     retry_after: Duration,
     changed: Changed,
+    /// Takes what's for `mail`.
+    post: OnceLock<Box<dyn Fn(Post) + Send + Sync>>,
     state: Mutex<State>,
 }
 
@@ -101,6 +105,43 @@ impl State {
             input.send(&command.to_string());
         }
     }
+
+    /// What the helper said. True when something changed.
+    fn take(&mut self, line: Line) -> bool {
+        match line.event.as_str() {
+            "listening" => (self.problem, self.listening) = (None, Some(Instant::now())),
+            "asleep" => self.quiet = true,
+            "peer" | "state" => {
+                let Some(mac) = line.id.parse().ok().filter(|mac| self.known.contains_key(mac)) else { return false };
+                if line.event == "state" {
+                    match line.state.and_then(HostInfo::from_afar) {
+                        Some(info) => self.states.insert(mac, info),
+                        None => self.states.remove(&mac),
+                    };
+                } else if let Some(path) = line.path().filter(|_| line.there == Some(true)) {
+                    self.peers.insert(mac, path);
+                } else {
+                    self.peers.remove(&mac);
+                    self.states.remove(&mac);
+                }
+            }
+            _ if !self.wanted.contains(&line.id) => return false,
+            "link_open" => {
+                if let Some(port) = line.port {
+                    self.ports.insert(line.id, port);
+                }
+                self.problem = None;
+            }
+            // Another app took the port while the helper was down: any other one will do.
+            "link_error" if self.ports.remove(&line.id).is_some() => self.open(&line.id),
+            "link_error" => {
+                let why = line.message.unwrap_or_else(|| "no details".into());
+                self.problem = Some(format!("Couldn't make a connection to this host: {why}"));
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
 #[derive(Deserialize)]
@@ -115,9 +156,26 @@ struct Line {
     kind: Option<String>,
     rtt_ms: Option<f64>,
     message: Option<String>,
+    n: Option<u64>,
+    sealed: Option<String>,
+    how: Option<Taken>,
 }
 
 impl Line {
+    /// What it says that's for `mail`, if it does.
+    fn post(&self) -> Option<Post> {
+        let from = self.id.parse();
+        Some(match self.event.as_str() {
+            "listening" => Post::Fresh,
+            "peer" if self.there == Some(true) => Post::There(from.ok()?),
+            "peer" => Post::Gone(from.ok()?),
+            "message" => Post::Message { from: from.ok()?, n: self.n?, sealed: self.sealed.clone()? },
+            "stranger" => Post::Stranger { n: self.n?, sealed: self.sealed.clone()? },
+            "took" => Post::Took { from: from.ok()?, n: self.n?, how: self.how? },
+            _ => return None,
+        })
+    }
+
     fn path(&self) -> Option<HostPath> {
         let kind = PathKind::named(self.kind.as_deref()?)?;
         Some(HostPath { kind, rtt_ms: self.rtt_ms })
@@ -130,7 +188,12 @@ impl Links {
     }
 
     pub fn with_retry(helpers: Helpers, keys: Arc<dyn Secrets>, changed: Changed, retry_after: Duration) -> Self {
-        Self(Arc::new(Inner { helpers, keys, retry_after, changed, state: Mutex::default() }))
+        Self(Arc::new(Inner { helpers, keys, retry_after, changed, post: OnceLock::new(), state: Mutex::default() }))
+    }
+
+    /// Before `start`: who gets the letters. It's called in order, and must not wait.
+    pub fn on_post(&self, take: impl Fn(Post) + Send + Sync + 'static) {
+        let _ = self.0.post.set(Box::new(take));
     }
 
     /// From now on, until `stop`. Called once PostLab's Python is installed.
@@ -276,43 +339,43 @@ impl Links {
     /// True when something changed.
     fn receive(&self, generation: u64, line: &str) -> bool {
         let Ok(line) = serde_json::from_str::<Line>(line) else { return false };
+        let post = line.post();
         let mut state = self.0.state.locked();
         if state.generation != generation {
             return false;
         }
-        match line.event.as_str() {
-            "listening" => (state.problem, state.listening) = (None, Some(Instant::now())),
-            "asleep" => state.quiet = true,
-            "peer" | "state" => {
-                let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains_key(mac)) else { return false };
-                if line.event == "state" {
-                    match line.state.and_then(HostInfo::from_afar) {
-                        Some(info) => state.states.insert(mac, info),
-                        None => state.states.remove(&mac),
-                    };
-                } else if let Some(path) = line.path().filter(|_| line.there == Some(true)) {
-                    state.peers.insert(mac, path);
-                } else {
-                    state.peers.remove(&mac);
-                    state.states.remove(&mac);
-                }
-            }
-            _ if !state.wanted.contains(&line.id) => return false,
-            "link_open" => {
-                if let Some(port) = line.port {
-                    state.ports.insert(line.id, port);
-                }
-                state.problem = None;
-            }
-            // Another app took the port while the helper was down: any other one will do.
-            "link_error" if state.ports.remove(&line.id).is_some() => state.open(&line.id),
-            "link_error" => {
-                let why = line.message.unwrap_or_else(|| "no details".into());
-                state.problem = Some(format!("Couldn't make a connection to this host: {why}"));
-            }
-            _ => return false,
+        let changed = state.take(line);
+        drop(state);
+        if let (Some(post), Some(take)) = (post, self.0.post.get()) {
+            take(post); // after the change, so `is_there` knows
         }
-        true
+        changed
+    }
+}
+impl Carrier for Links {
+    fn is_there(&self, mac: &Id) -> bool {
+        self.0.state.locked().peers.contains_key(mac)
+    }
+
+    fn send(&self, mac: &Id, n: u64, sealed: &str) {
+        self.0.state.locked().send(&json!({"cmd": "send", "id": mac, "n": n, "sealed": sealed}));
+    }
+
+    fn ask(&self, mac: &Id, n: u64, sealed: &str, slowly: bool) {
+        let ask = json!({"cmd": "ask", "id": mac, "n": n, "sealed": sealed, "slowly": slowly});
+        self.0.state.locked().send(&ask);
+    }
+
+    fn stop_asking(&self, n: u64) {
+        self.0.state.locked().send(&json!({"cmd": "stop", "n": n}));
+    }
+
+    fn took(&self, mac: &Id, n: u64, how: Taken) {
+        self.0.state.locked().send(&json!({"cmd": "took", "id": mac, "n": n, "how": how}));
+    }
+
+    fn answer(&self, n: u64, how: Taken) {
+        self.0.state.locked().send(&json!({"cmd": "answer", "n": n, "how": how}));
     }
 }
 

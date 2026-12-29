@@ -1,4 +1,5 @@
-//! Asking, accepting and ending, between Connections that only get each other's sealed letters.
+//! Inviting, pressing the link and ending it, between Connections that only get each other's sealed
+//! letters.
 
 mod common;
 mod people;
@@ -7,123 +8,180 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use common::*;
-use people::*;
+use people::{connect, *};
 use postlab_core::card::{Card, CardMac, MOST_MACS, tidy_name};
-use postlab_core::connections::{Asked, Connections, MOST_CONNECTIONS, Problem};
+use postlab_core::connections::{Connections, MOST_CONNECTIONS, MOST_OPEN, Problem, Taken};
 use postlab_core::identity::{Key, Signed};
 use postlab_core::keyfile;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 
 const DAY: i64 = 24 * 3600;
 
-/// Both sides, by hand: no service.
-fn connect(one: &Person, two: &Person) {
-    assert_eq!(one.list.ask(&two.link()), Ok(Asked::Waiting));
-    one.send(two);
-    two.list.accept(&one.id()).unwrap();
-    two.send(one);
-    assert!(one.knows(two) && two.knows(one));
-}
-
 #[test]
-fn one_asks_the_other_accepts() {
+fn pressing_a_link_connects_both() {
     let world = World::new();
     let (you, rahul) = (world.person("Srujan"), world.person("  Rahul   K "));
-    let opened = rahul.list.read_link(&you.link()).unwrap();
+    let link = you.link();
+    assert_eq!(you.list.invitations().len(), 1);
+    let opened = rahul.list.read_link(&link).unwrap();
     assert_eq!((opened.person, opened.name.as_str(), opened.adds_mac), (you.id(), "Srujan", false));
-    assert_eq!(rahul.list.ask(&you.link()), Ok(Asked::Waiting));
+    assert!(rahul.list.waiting().is_empty() && rahul.list.letters().is_empty()); // only reading does nothing
+    rahul.list.connect(&link).unwrap();
+    assert_eq!(rahul.list.waiting()[0].name, "Srujan");
+    assert!(!rahul.knows(&you)); // your Mac decides
     rahul.send(&you);
-    let request = &you.list.requests()[0];
-    assert_eq!((request.card.name.as_str(), request.card.person), ("Rahul K", rahul.id()));
-    let number = &rahul.list.waiting()[0].number;
-    assert!(request.number == *number && number.len() == 7, "{number}");
-    assert!(!you.knows(&rahul) && !rahul.knows(&you)); // nothing without an Accept
-    you.list.accept(&rahul.id()).unwrap();
-    assert!(you.knows(&rahul) && you.list.requests().is_empty());
+    assert!(you.knows(&rahul) && you.list.invitations().is_empty());
+    assert_eq!(you.list.connections()[0].card.name, "Rahul K");
     you.send(&rahul);
     assert!(rahul.knows(&you) && rahul.list.waiting().is_empty());
     assert_eq!(rahul.list.connections()[0].card.name, "Srujan");
-    assert_eq!(rahul.list.ask(&you.link()), Ok(Asked::Connected));
     assert!(rahul.list.letters().is_empty() && you.list.letters().is_empty());
 }
 
 #[test]
-fn two_who_ask_each_other_are_connected_at_once_in_any_order() {
-    for order in 0..3 {
+fn a_link_is_for_one_person_also_when_two_press_at_once() {
+    let world = World::new();
+    let (you, rahul, eve) = (world.person("You"), world.person("Rahul"), world.person("Eve"));
+    let link = you.link();
+    rahul.list.connect(&link).unwrap();
+    eve.list.connect(&link).unwrap();
+    rahul.send(&you);
+    eve.send(&you);
+    you.send(&rahul);
+    you.send(&eve);
+    assert!(you.knows(&rahul) && rahul.knows(&you) && !you.knows(&eve) && !eve.knows(&you));
+    assert_eq!((eve.failed(&you), eve.list.letters().len()), (Some(Taken::Used), 0));
+    eve.list.connect(&you.link()).unwrap(); // but a new one works, and takes the old one's place
+    assert_eq!((eve.list.waiting().len(), eve.failed(&you)), (1, None));
+    eve.send(&you);
+    you.send(&eve);
+    assert!(eve.knows(&you) && eve.list.waiting().is_empty());
+}
+
+#[test]
+fn a_link_works_for_seven_days_or_until_its_cancelled() {
+    let world = World::new();
+    let (you, rahul, priya) = (world.person("You"), world.person("Rahul"), world.person("Priya"));
+    let (old, cancelled) = (you.link(), you.link());
+    rahul.list.connect(&old).unwrap();
+    priya.list.connect(&cancelled).unwrap();
+    let newest = &you.list.invitations()[0];
+    assert!(cancelled.ends_with(&newest.link) && newest.until - newest.made == 7 * DAY);
+    you.list.cancel_invitation(&newest.secret).unwrap();
+    assert_eq!(you.list.invitations().len(), 1);
+    priya.send(&you);
+    assert_eq!(priya.failed(&you), Some(Taken::Ended));
+    world.pass(7 * DAY);
+    assert!(you.list.invitations().is_empty());
+    rahul.send(&you);
+    assert_eq!(rahul.failed(&you), Some(Taken::Ended));
+    assert!(you.list.connections().is_empty() && you.list.letters().is_empty());
+    rahul.list.stop_waiting(&you.id()).unwrap();
+    assert!(rahul.list.waiting().is_empty());
+}
+
+#[test]
+fn one_moment_before_it_ends_it_still_works() {
+    let world = World::new();
+    let (you, rahul) = (world.person("You"), world.person("Rahul"));
+    rahul.list.connect(&you.link()).unwrap();
+    world.pass(7 * DAY - 1);
+    rahul.send(&you);
+    world.pass(300 * DAY); // your Mac, or theirs, was off for long
+    you.send(&rahul);
+    assert!(rahul.knows(&you) && you.knows(&rahul));
+}
+
+#[test]
+fn two_who_invited_each_other_are_connected_once_in_any_order() {
+    for order in 0..4 {
         let world = World::new();
         let (a, b) = (world.person("A"), world.person("B"));
-        a.list.ask(&b.link()).unwrap();
-        b.list.ask(&a.link()).unwrap();
+        a.list.connect(&b.link()).unwrap();
+        b.list.connect(&a.link()).unwrap();
         let (to_b, to_a) = (a.list.letters(), b.list.letters());
         if order == 0 {
-            b.list.receive(&to_b[0].bytes()).unwrap();
-            a.list.receive(&to_a[0].bytes()).unwrap();
+            // They cross.
+            assert_eq!(b.list.receive(to_b[0].sealed()), Taken::Saved);
+            assert_eq!(a.list.receive(to_a[0].sealed()), Taken::Saved);
+            a.list.letter_done(&to_b[0], Taken::Saved);
+            b.list.letter_done(&to_a[0], Taken::Saved);
         } else {
-            a.list.receive(&to_a[0].bytes()).unwrap();
+            b.send(&a);
             assert!(a.knows(&b));
-            let mut letters = a.list.letters(); // the request, then the acceptance of theirs
-            assert_eq!(letters.len(), 2);
             if order == 2 {
-                letters.reverse();
+                b.list.receive(to_b[0].sealed()); // was on its way already
             }
-            letters.iter().for_each(|letter| assert!(b.list.receive(&letter.bytes()).unwrap() || order > 0));
         }
+        if order != 3 {
+            a.send(&b);
+        }
+        b.send(&a);
+        a.send(&b);
         assert!(a.knows(&b) && b.knows(&a), "order {order}");
-        assert!(a.list.requests().is_empty() && b.list.requests().is_empty(), "order {order}");
-        a.list.letters().iter().for_each(|letter| a.list.letter_done(letter, false));
-        b.list.letters().iter().for_each(|letter| b.list.letter_done(letter, false));
+        assert!(a.list.waiting().is_empty() && b.list.waiting().is_empty(), "order {order}");
+        assert!(a.list.letters().is_empty() && b.list.letters().is_empty(), "order {order}");
         a.list.disconnect(&b.id()).unwrap(); // and each has the other's stamp
-        assert!(b.lets_in(&a.list.letters()[0]));
         a.send(&b);
         assert!(!b.knows(&a), "order {order}");
     }
 }
 
 #[test]
-fn opening_the_link_of_someone_who_asked_accepts_them() {
-    let world = World::new();
-    let (a, b) = (world.person("A"), world.person("B"));
-    a.list.ask(&b.link()).unwrap();
-    a.send(&b);
-    assert_eq!(b.list.ask(&a.link()), Ok(Asked::Connected));
-    b.send(&a);
-    assert!(a.knows(&b) && b.knows(&a));
-}
-
-#[test]
-fn declining_isnt_told_and_the_same_request_never_comes_back() {
+fn whoever_lost_the_answer_gets_the_same_one() {
     let world = World::new();
     let (you, rahul) = (world.person("You"), world.person("Rahul"));
-    rahul.list.ask(&you.link()).unwrap();
-    let sent = rahul.send(&you);
-    you.list.decline(&rahul.id()).unwrap();
-    assert!(you.list.letters().is_empty() && rahul.list.waiting().len() == 1);
-    assert!(!you.list.receive(&sent[0].bytes()).unwrap());
-    assert!(you.list.requests().is_empty());
-    assert_eq!(you.list.accept(&rahul.id()), Err(Problem::NoRequest));
-    rahul.list.ask(&you.link()).unwrap(); // but they may ask again
+    let link = you.link();
+    rahul.list.connect(&link).unwrap();
+    let asked = rahul.list.letters();
+    rahul.list.connect(&link).unwrap(); // pressed twice
+    assert_eq!(rahul.list.letters(), asked);
+    for _ in 0..3 {
+        assert_eq!(you.list.receive(asked[0].sealed()), Taken::Saved); // it came, and nobody heard so
+    }
+    assert!(you.list.connections().len() == 1 && you.list.letters().len() == 1);
+    // Rahul gives up, and presses again.
+    rahul.list.stop_waiting(&you.id()).unwrap();
+    assert!(rahul.list.letters().is_empty());
+    rahul.list.connect(&link).unwrap();
     rahul.send(&you);
-    assert_eq!(you.list.requests().len(), 1);
+    assert!(you.list.connections().len() == 1 && you.list.letters().len() == 1);
+    you.send(&rahul);
+    assert!(rahul.knows(&you) && you.knows(&rahul));
 }
 
 #[test]
-fn disconnecting_ends_it_on_both_sides_and_old_messages_dont_bring_it_back() {
+fn taking_it_back_after_the_other_said_yes_ends_it_there_too() {
     let world = World::new();
     let (you, rahul) = (world.person("You"), world.person("Rahul"));
-    rahul.list.ask(&you.link()).unwrap();
+    rahul.list.connect(&you.link()).unwrap();
+    rahul.send(&you);
+    rahul.list.stop_waiting(&you.id()).unwrap();
+    assert!(you.knows(&rahul));
+    you.send(&rahul); // and Rahul's Mac says that there's no such thing
+    assert!(!you.knows(&rahul) && !rahul.knows(&you) && you.list.letters().is_empty());
+}
+
+#[test]
+fn disconnecting_ends_it_on_both_sides_and_nothing_old_brings_it_back() {
+    let world = World::new();
+    let (you, rahul) = (world.person("You"), world.person("Rahul"));
+    let link = you.link();
+    rahul.list.connect(&link).unwrap();
     let mut old = rahul.send(&you);
-    you.list.accept(&rahul.id()).unwrap();
-    let accepted = you.send(&rahul);
+    let welcome = you.send(&rahul);
     you.list.disconnect(&rahul.id()).unwrap();
     assert!(!you.knows(&rahul)); // at once, whatever happens to the message
+    old.clear();
     let goodbye = you.send(&rahul);
     assert!(goodbye.len() == 1 && !rahul.knows(&you));
-    old.iter().for_each(|letter| assert!(!you.list.receive(&letter.bytes()).unwrap()));
-    accepted.iter().for_each(|letter| assert!(!rahul.list.receive(&letter.bytes()).unwrap()));
-    assert!(you.list.requests().is_empty() && !rahul.knows(&you) && !you.knows(&rahul));
+    assert_ne!(rahul.list.receive(welcome[0].sealed()), Taken::Saved);
+    rahul.list.connect(&link).unwrap(); // the link was for once
+    rahul.send(&you);
+    assert_eq!(rahul.failed(&you), Some(Taken::Used));
+    assert!(!rahul.knows(&you) && !you.knows(&rahul));
     connect(&you, &rahul); // again, the other way round
-    old = goodbye;
-    old.iter().for_each(|letter| assert!(!rahul.list.receive(&letter.bytes()).unwrap()));
+    assert_ne!(rahul.list.receive(goodbye[0].sealed()), Taken::Saved);
     assert!(rahul.knows(&you));
 }
 
@@ -140,51 +198,43 @@ fn both_disconnecting_at_once_is_fine() {
 }
 
 #[test]
-fn a_goodbye_that_overtakes_the_acceptance_wins() {
+fn connected_and_ended_before_they_heard_of_either() {
     let world = World::new();
     let (you, rahul) = (world.person("You"), world.person("Rahul"));
-    rahul.list.ask(&you.link()).unwrap();
+    rahul.list.connect(&you.link()).unwrap();
     rahul.send(&you);
-    you.list.accept(&rahul.id()).unwrap();
-    let accepted = you.list.letters();
+    let welcome = you.list.letters();
     you.list.disconnect(&rahul.id()).unwrap();
     you.send(&rahul);
-    rahul.list.receive(&accepted[0].bytes()).unwrap();
-    assert!(!rahul.knows(&you) && rahul.list.waiting().is_empty());
+    assert_eq!(rahul.failed(&you), Some(Taken::Ended));
+    assert_eq!(rahul.list.receive(welcome[0].sealed()), Taken::Ended); // overtaken
+    assert!(!rahul.knows(&you));
 }
 
 #[test]
-fn someone_who_lost_their_list_has_to_be_accepted_again() {
+fn someone_who_lost_their_list_needs_a_new_link() {
     let world = World::new();
     let (you, rahul) = (world.person("You"), world.person("Rahul"));
     connect(&rahul, &you);
-    let fresh = Connections::open(None, rahul.keys.clone(), world.clock(), unwatched());
-    fresh.set_name("Rahul").unwrap();
-    fresh.ask(&you.link()).unwrap();
-    you.list.receive(&fresh.letters()[0].bytes()).unwrap();
-    assert!(!you.knows(&rahul) && you.list.requests().len() == 1);
-}
-
-#[test]
-fn a_new_link_ends_the_old_one_and_drops_requests_but_not_connections() {
-    let world = World::new();
-    let (you, rahul, priya) = (world.person("You"), world.person("Rahul"), world.person("Priya"));
-    connect(&rahul, &you);
-    let old = you.link();
-    priya.list.ask(&old).unwrap();
-    let late = priya.list.letters();
-    priya.send(&you);
-    assert_eq!(you.list.requests().len(), 1);
-    you.list.new_link().unwrap();
-    assert!(you.list.requests().is_empty() && you.knows(&rahul) && you.link() != old);
-    assert!(!you.list.receive(&late[0].bytes()).unwrap());
-    let sam = world.person("Sam");
-    sam.list.ask(&old).unwrap();
-    let refused = sam.send(&you); // a service that lets it in anyway changes nothing
-    assert!(!you.list.receive(&refused[0].bytes()).unwrap() && you.list.requests().is_empty());
-    assert!(sam.list.waiting()[0].ended);
-    sam.list.ask(&you.link()).unwrap();
-    assert!(!sam.list.waiting()[0].ended);
+    let again = |link: &str| {
+        let list = Arc::new(Connections::open(None, rahul.keys.clone(), world.clock(), unwatched(), None));
+        list.set_name("Rahul").unwrap();
+        list.connect(link).unwrap();
+        Person { list, keys: rahul.keys.clone() }
+    };
+    let fresh = again(&you.link());
+    fresh.send(&you);
+    you.send(&fresh);
+    assert!(fresh.knows(&you) && you.knows(&fresh) && you.list.connections().len() == 1);
+    // Without one, whoever still has them hears it at the next message.
+    let lost = Person {
+        list: Arc::new(Connections::open(None, rahul.keys.clone(), world.clock(), unwatched(), None)),
+        keys: rahul.keys.clone(),
+    };
+    you.list.set_name("Yours").unwrap();
+    let card = you.list.letters().remove(0);
+    you.list.letter_done(&card, lost.list.receive(card.sealed()));
+    assert!(!you.knows(&lost));
 }
 
 #[test]
@@ -195,58 +245,62 @@ fn links_that_dont_work() {
     let bare = link.split_once('#').unwrap().1;
     let sam = world.person("Sam");
     assert!(sam.list.read_link(bare).is_ok() && sam.list.read_link(&format!("  {link}\n")).is_ok());
-    assert_eq!(you.list.read_link(&link), Err(Problem::OwnLink));
-    assert_eq!(you.list.ask(&link), Err(Problem::OwnLink));
-    let damaged = [link[..link.len() - 30].to_string(), format!("{link}.x"), String::new(), "hello".into()];
-    let zeros = format!("1.{}.{}.WW91", "A".repeat(43), "a".repeat(43)); // no such ID
-    for text in damaged.iter().chain([&zeros, &link.replace("#1.", "#2.")]) {
-        assert_eq!(you.list.ask(text), Err(Problem::NotALink), "{text}");
+    for read in [you.list.read_link(&link).map(drop), you.list.connect(&link)] {
+        assert_eq!(read, Err(Problem::OwnLink));
     }
-    let nobody = Connections::open(None, Arc::new(MemorySecrets::default()), world.clock(), unwatched());
-    assert_eq!((nobody.link(), nobody.ask(&link)), (Err(Problem::NoName), Err(Problem::NoName)));
-    assert!(nobody.mailbox().unwrap().is_none());
+    let damaged = [link[..link.len() - 30].to_string(), format!("{link}.x"), String::new(), "hello".into()];
+    let zeros = format!("1.{0}.{0}.{1}.WW91", "A".repeat(43), "a".repeat(43)); // no such ID
+    for text in damaged.iter().chain([&zeros, &link.replace("#1.", "#2.")]) {
+        assert_eq!(sam.list.read_link(text), Err(Problem::NotALink), "{text}");
+        assert_eq!(sam.list.connect(text), Err(Problem::NotALink), "{text}");
+    }
+    connect(&sam, &you);
+    for read in [sam.list.read_link(&link).map(drop), sam.list.connect(&link)] {
+        assert_eq!(read, Err(Problem::Connected("You".into())));
+    }
+    assert_eq!(you.list.invitations().len(), 1); // so it's still for somebody
 }
 
 #[test]
-fn a_dishonest_service_connects_nobody() {
+fn a_mac_has_a_name_before_anybody_says_one() {
+    let world = World::new();
+    let open = |account| Connections::open(None, Arc::<MemorySecrets>::default(), world.clock(), unwatched(), account);
+    let called = |account| open(account).name();
+    assert_eq!((called(Some(" Srujan  Rao\n")).as_str(), called(Some(" \n")).as_str()), ("Srujan Rao", "My Mac"));
+    let (you, sam) = (open(Some("Srujan Rao")), world.person("Sam"));
+    let link = whole(&you.invite().unwrap());
+    assert_eq!(sam.list.read_link(&link).unwrap().name, "Srujan Rao");
+    you.set_name("Srujan").unwrap();
+    assert_eq!(you.name(), "Srujan");
+}
+
+#[test]
+fn nobody_gets_in_without_a_link() {
     let world = World::new();
     let (you, rahul, mallory) = (world.person("You"), world.person("Rahul"), world.person("Mallory"));
-    rahul.list.ask(&you.link()).unwrap();
-    let request = rahul.list.letters().remove(0);
-    let mut changed = request.bytes();
-    changed[60] ^= 1;
-    assert!(!you.list.receive(&changed).unwrap() && !you.list.receive(b"hello").unwrap());
-    assert!(!mallory.list.receive(&request.bytes()).unwrap()); // can't be opened, so not passed on either
-    for _ in 0..3 {
-        you.list.receive(&request.bytes()).unwrap(); // repeated: one request
+    let link = you.link();
+    rahul.list.connect(&link).unwrap();
+    let asked = rahul.list.letters().remove(0);
+    let mut changed = asked.sealed().to_string();
+    changed.replace_range(80..81, if &changed[80..81] == "A" { "B" } else { "A" });
+    for nonsense in [&changed, "hello", "", "%%%"] {
+        assert_eq!(you.list.receive(nonsense), Taken::Ended);
     }
-    assert_eq!(you.list.requests().len(), 1);
-    // Mallory, whom Rahul asked as well, can't answer for you, nor use what Rahul wrote.
-    rahul.list.ask(&mallory.link()).unwrap();
-    rahul.send(&mallory);
-    mallory.list.accept(&rahul.id()).unwrap();
-    for letter in mallory.list.letters() {
-        assert!(!you.list.receive(&letter.bytes()).unwrap());
+    assert_eq!(mallory.list.receive(asked.sealed()), Taken::Ended); // sealed for somebody else
+    // With a secret she made up, though she has everything else.
+    let secret = you.list.invitations()[0].secret.clone();
+    mallory.list.connect(&link.replace(&secret, &keyfile::generate())).unwrap();
+    mallory.send(&you);
+    assert_eq!(mallory.failed(&you), Some(Taken::Ended));
+    // Whom Rahul is waiting for as well, she can't answer for you, nor use what he wrote.
+    rahul.list.connect(&mallory.link()).unwrap();
+    for letter in rahul.send(&mallory).iter().chain(&mallory.list.letters()) {
+        assert_eq!(you.list.receive(letter.sealed()), Taken::Ended);
     }
     mallory.send(&rahul);
     assert!(rahul.knows(&mallory) && !rahul.knows(&you) && !you.knows(&rahul) && !you.knows(&mallory));
-    assert_eq!(rahul.list.waiting().len(), 1);
-}
-
-#[test]
-fn a_request_waits_thirty_days() {
-    let world = World::new();
-    let (you, rahul, priya) = (world.person("You"), world.person("Rahul"), world.person("Priya"));
-    rahul.list.ask(&you.link()).unwrap();
-    priya.list.ask(&you.link()).unwrap();
-    let late = rahul.list.letters();
-    priya.send(&you);
-    world.pass(29 * DAY);
-    assert_eq!((you.list.requests().len(), rahul.list.letters().len(), rahul.list.waiting().len()), (1, 1, 1));
-    world.pass(2 * DAY);
-    assert_eq!((you.list.requests().len(), rahul.list.letters().len(), rahul.list.waiting().len()), (0, 0, 0));
-    assert!(!you.list.receive(&late[0].bytes()).unwrap());
-    assert_eq!(you.list.accept(&priya.id()), Err(Problem::NoRequest));
+    assert_eq!(rahul.failed(&you), None);
+    assert_eq!(you.list.invitations().len(), 1);
 }
 
 #[test]
@@ -254,19 +308,15 @@ fn a_new_name_reaches_everybody_and_an_older_card_doesnt_count() {
     let world = World::new();
     let (you, rahul, sam) = (world.person("You"), world.person("Rahul"), world.person("Sam"));
     connect(&rahul, &you);
-    sam.list.ask(&you.link()).unwrap();
+    rahul.list.set_name("Rahul K").unwrap();
+    let older = rahul.list.letters().remove(0);
+    rahul.list.set_name("Rahul Kumar").unwrap();
+    assert_eq!(rahul.send(&you).len(), 1); // only the last one matters
+    you.list.receive(older.sealed());
+    assert_eq!(you.list.connections()[0].card.name, "Rahul Kumar");
+    sam.list.connect(&you.link()).unwrap();
     sam.send(&you);
-    let mut cards = vec![];
-    for name in ["Rahul K", "Rahul Kumar"] {
-        rahul.list.set_name(name).unwrap();
-        cards.extend(rahul.list.letters());
-        rahul.send(&you);
-    }
-    assert_eq!(you.list.connections()[0].card.name, "Rahul Kumar");
-    assert!(cards.len() == 2 && !you.list.receive(&cards[0].bytes()).unwrap());
-    assert_eq!(you.list.connections()[0].card.name, "Rahul Kumar");
     sam.list.set_name("Samira").unwrap(); // while the answer is on its way
-    you.list.accept(&sam.id()).unwrap();
     you.send(&sam);
     sam.send(&you);
     assert_eq!(you.list.connections()[1].card.name, "Samira");
@@ -307,7 +357,7 @@ fn names() {
 }
 
 #[test]
-fn the_largest_message_fits_in_a_mailbox() {
+fn the_largest_message_can_be_carried() {
     let new = || Key::of(&keyfile::generate()).unwrap();
     let person = new();
     let macs = (0..MOST_MACS).map(|_| CardMac::new(&person.id(), &new(), &new())).collect();
@@ -323,18 +373,37 @@ fn the_largest_message_fits_in_a_mailbox() {
 fn fifty_connections_and_no_more() {
     let world = World::new();
     let you = world.person("You");
-    let others: Vec<_> = (0..MOST_CONNECTIONS).map(|n| world.person(&format!("Person {n}"))).collect();
+    let others: Vec<_> = (0..MOST_CONNECTIONS - 1).map(|n| world.person(&format!("Person {n}"))).collect();
     others.iter().for_each(|other| connect(other, &you));
-    let (late, macs) = (world.person("Late"), you.list.people());
-    assert_eq!(macs.values().collect::<BTreeSet<_>>().len(), MOST_CONNECTIONS);
-    assert_eq!(you.list.ask(&late.link()), Err(Problem::Full));
-    late.list.ask(&you.link()).unwrap();
-    late.send(&you);
-    assert_eq!(you.list.accept(&late.id()), Err(Problem::Full));
+    let (last, late) = (world.person("Last"), world.person("Late"));
+    let link = you.link();
+    assert_eq!(you.list.invite(), Err(Problem::Full)); // that one may be used
+    you.list.connect(&late.link()).unwrap();
+    last.list.connect(&link).unwrap();
+    last.send(&you);
+    assert_eq!(you.list.people().values().collect::<BTreeSet<_>>().len(), MOST_CONNECTIONS);
+    assert_eq!(you.list.connect(&world.person("No").link()), Err(Problem::Full));
+    // There was one link too many: Late has to wait, and isn't turned away.
+    you.list.letters().iter().filter(|l| l.mac == late.mac()).for_each(|letter| {
+        you.list.letter_done(letter, late.list.receive(letter.sealed()));
+    });
+    let welcome = late.list.letters().remove(0);
+    assert_eq!(you.list.receive(welcome.sealed()), Taken::Later);
     you.list.disconnect(&others[0].id()).unwrap();
-    you.list.accept(&late.id()).unwrap(); // the request is still there
-    you.send(&late);
-    assert!(late.knows(&you));
+    late.send(&you);
+    assert!(late.knows(&you) && you.knows(&late));
+}
+
+#[test]
+fn twenty_open_links_and_no_more() {
+    let world = World::new();
+    let you = world.person("You");
+    (0..MOST_OPEN).for_each(|_| drop(you.link()));
+    assert_eq!(you.list.invite(), Err(Problem::TooManyLinks));
+    you.list.cancel_invitation(&you.list.invitations()[3].secret).unwrap();
+    assert!(you.list.invite().is_ok());
+    world.pass(8 * DAY);
+    assert!(you.list.invitations().is_empty() && you.list.invite().is_ok());
 }
 
 #[test]
@@ -343,15 +412,16 @@ fn the_list_is_kept_and_private_and_holds_no_key() {
     let rahul = world.person("Rahul");
     let (path, keys) = (dir.join("connections.json"), Arc::new(MemorySecrets::default()));
     let open = |keys: &Arc<MemorySecrets>| {
-        let list = Arc::new(Connections::open(Some(path.clone()), keys.clone(), world.clock(), unwatched()));
+        let list = Arc::new(Connections::open(Some(path.clone()), keys.clone(), world.clock(), unwatched(), None));
         Person { list, keys: keys.clone() }
     };
     let you = open(&keys);
     you.list.set_name("You").unwrap();
     connect(&rahul, &you);
-    you.list.ask(&world.person("Priya").link()).unwrap();
+    let link = you.link();
+    you.list.connect(&world.person("Priya").link()).unwrap();
     let again = open(&keys);
-    assert!(again.knows(&rahul) && again.link() == you.link() && again.id() == you.id());
+    assert!(again.knows(&rahul) && link.ends_with(&again.list.invitations()[0].link) && again.id() == you.id());
     assert_eq!((again.list.waiting(), again.list.letters()), (you.list.waiting(), you.list.letters()));
     let text = std::fs::read_to_string(&path).unwrap();
     for account in ["person", "host-identity", "link-identity"] {
@@ -364,9 +434,32 @@ fn the_list_is_kept_and_private_and_holds_no_key() {
     }
     // On another Mac's Keychain it's somebody else's list.
     let stranger = open(&Arc::new(MemorySecrets::default()));
-    assert_eq!((stranger.list.link(), stranger.list.name().as_deref()), (Err(Problem::NoName), Some("You")));
     stranger.list.set_name("You").unwrap();
-    assert!(stranger.list.connections().is_empty() && stranger.link() != you.link());
+    assert!(stranger.list.connections().is_empty() && stranger.list.invitations().is_empty());
     std::fs::write(&path, "{").unwrap();
     assert!(open(&keys).list.connections().is_empty() && dir.join("connections.json.broken").exists());
+}
+
+/// "Saved" is a promise: whoever sent it deletes it then.
+#[cfg(unix)]
+#[test]
+fn what_cant_be_saved_has_to_come_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (world, dir) = (World::new(), TempDir::new());
+    let (folder, keys) = (dir.join("list"), Arc::new(MemorySecrets::default()));
+    let may = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let open = || Connections::open(Some(folder.join("c.json")), keys.clone(), world.clock(), unwatched(), None);
+    let (you, rahul) = (Person { list: Arc::new(open()), keys: keys.clone() }, world.person("Rahul"));
+    you.list.set_name("You").unwrap();
+    connect(&rahul, &you);
+    rahul.list.disconnect(&you.id()).unwrap();
+    let goodbye = rahul.list.letters().remove(0);
+    may(0o500);
+    assert_eq!(you.list.receive(goodbye.sealed()), Taken::Later);
+    assert_eq!(you.list.receive(goodbye.sealed()), Taken::Later);
+    assert_eq!(open().connections().len(), 1);
+    may(0o700);
+    assert_ne!(you.list.receive(goodbye.sealed()), Taken::Later);
+    assert!(open().connections().is_empty());
 }

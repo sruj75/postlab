@@ -145,10 +145,6 @@ pub enum EngineEvent {
         /// The person, by their ID. None: a program on this Mac.
         owner: Option<String>,
     },
-    /// From a connected person's PostLab, still sealed.
-    Letter {
-        sealed: String,
-    },
     TrainStep {
         session: String,
         step: u32,

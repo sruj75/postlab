@@ -259,8 +259,8 @@ def test_a_stranger_reaches_the_app_and_hears_its_answer(make_friend):
     a, b = make_friend(), make_friend()
     b.send("ask", id=a.id, n=9, sealed="c2VhbGVk", addresses=[f"127.0.0.1:{a.port}"])
     _, asked = a.hears("stranger", id=b.id, sealed="c2VhbGVk", timeout=10)
-    a.send("answer", n=asked["n"], how="ended")
-    b.hears("took", id=a.id, n=9, how="ended")
+    a.send("answer", n=asked["n"], how="used")
+    b.hears("took", id=a.id, n=9, how="used")
 
 
 def test_a_killed_one_is_gone_within_seconds_and_back_at_once(friends):

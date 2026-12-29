@@ -1,6 +1,5 @@
 """Whose run it is: for anybody else, a session and what it saved don't exist."""
 
-import base64
 import json
 import struct
 import tempfile
@@ -88,7 +87,6 @@ ABOUT_NO_SESSION = {
     ("GET", "/v1/health"),
     ("GET", "/v1/info"),
     ("PUT", "/v1/people"),
-    ("POST", "/v1/letters"),
     ("POST", "/v1/sessions"),
 }
 
@@ -154,16 +152,6 @@ def test_only_this_mac_says_who_is_connected_or_stops_a_job(mac):
         "stopped_by_host",
     )
     assert code(mac.priya.post(f"/v1/sessions/{sid}/optim_step", json={}))[0] == 404
-
-
-def test_a_letter_from_a_connected_person_reaches_the_app_as_it_is(mac, capsys):
-    capsys.readouterr()
-    assert mac.rahul.post("/v1/letters", content=bytes(range(256))).is_success
-    said = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    letter = next(line for line in said if line["event"] == "letter")
-    assert base64.b64decode(letter["sealed"]) == bytes(range(256))
-    assert mac.rahul.post("/v1/letters", content=b"x" * 4097).status_code == 413
-    assert mac.here.post("/v1/letters", content=b"x").status_code == 404
 
 
 def test_the_app_is_told_whose_run_it_is(mac, capsys):

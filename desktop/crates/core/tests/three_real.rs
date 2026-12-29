@@ -1,8 +1,6 @@
-//! You, Rahul and Priya, each a whole PostLab with the real engine, link and iroh, connected through
-//! the real service on this Mac (SPEC-connections). You're connected with both, and they don't know
-//! of each other.
+//! You, Rahul and Priya, each a whole PostLab with the real engine, link and iroh, and nothing in
+//! between (SPEC-connections). You're connected with both, and they don't know of each other.
 //!
-//!     (cd service && npx wrangler dev --port 8799)
 //!     cargo test -p postlab-core --test three_real -- --ignored --nocapture
 //!
 //! Needs the internet, for iroh and the model.
@@ -12,15 +10,12 @@ mod common;
 mod two;
 
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use postlab_core::app::DraftChange;
-use postlab_core::connections::{Asked, Connections, Letter, Mailbox};
+use postlab_core::connections::{Connections, Taken};
 use postlab_core::identity::Id;
 use postlab_core::jobs::TrainSettings;
-use postlab_core::mailbox::{HttpOffice, MailError, PostOffice};
 use postlab_core::paths::AppPaths;
 use postlab_core::settings::Page;
 use postlab_core::view::HostView;
@@ -28,39 +23,12 @@ use two::*;
 
 const STEPS: u32 = 4;
 
-/// The service, until it's "down".
-struct Service {
-    office: HttpOffice,
-    down: Arc<AtomicBool>,
-}
-
-impl Service {
-    fn up(&self) -> Result<&HttpOffice, MailError> {
-        if self.down.load(Ordering::SeqCst) { Err(MailError::Failed) } else { Ok(&self.office) }
-    }
-}
-
-impl PostOffice for Service {
-    fn open(&self, mailbox: &Mailbox) -> Result<(), MailError> {
-        self.up()?.open(mailbox)
-    }
-    fn waiting(&self, mailbox: &Mailbox) -> Result<Vec<(u64, Vec<u8>)>, MailError> {
-        self.up()?.waiting(mailbox)
-    }
-    fn fetched(&self, mailbox: &Mailbox, through: u64) -> Result<(), MailError> {
-        self.up()?.fetched(mailbox, through)
-    }
-    fn leave(&self, letter: &Letter) -> Result<(), MailError> {
-        self.up()?.leave(letter)
-    }
-}
-
 fn list(who: &PostLab) -> &Connections {
     who.app.connections()
 }
 
 fn id(who: &PostLab) -> Id {
-    list(who).mailbox().unwrap().unwrap().id()
+    list(who).me_and_name().unwrap().0
 }
 
 fn hosts(who: &PostLab) -> Vec<HostView> {
@@ -104,19 +72,17 @@ fn train(who: &PostLab, meanwhile: impl FnOnce()) -> String {
 }
 
 #[test]
-#[ignore = "runs three real engines, and needs the internet and service/ on port 8799"]
+#[ignore = "runs three real engines, and needs the internet"]
 fn your_people_and_nobody_elses() {
-    let down = Arc::new(AtomicBool::new(false));
     let start = Instant::now();
     let say = |what: &str| println!("{:6.1} s  {what}", start.elapsed().as_secs_f64());
-    let open = |name: &str| {
-        let office = HttpOffice::new("http://127.0.0.1:8799");
-        let postlab = open_with(false, Some(Arc::new(Service { office, down: down.clone() })));
+    let named = |name: &str| {
+        let postlab = open(false);
         list(&postlab).set_name(name).unwrap();
-        postlab.app.begin(Page::Connections, true);
+        postlab.app.begin(Page::Network, true);
         postlab
     };
-    let (you, rahul, priya) = (open("You"), open("Rahul"), open("Priya"));
+    let (you, rahul, priya) = (named("You"), named("Rahul"), named("Priya"));
     let all = [&you, &rahul, &priya];
     within(60, "all three are reachable", || {
         all.iter().all(|who| {
@@ -125,24 +91,29 @@ fn your_people_and_nobody_elses() {
     });
     say("all three are reachable");
 
-    let link = format!("https://example.test/connect#{}", list(&you).link().unwrap());
-    let look = || all.iter().for_each(|who| who.app.look_for_letters());
-    for (name, friend) in [("Rahul", &rahul), ("Priya", &priya)] {
-        let asked = list(friend).ask(&link).unwrap();
-        assert!(matches!(asked, Asked::Waiting), "{name}");
-        within(30, "the request is there", || {
-            look();
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            list(&you).requests().iter().any(|request| request.card.name == name)
+    let links = [you.app.invite().unwrap(), you.app.invite().unwrap()];
+    for (name, friend, link) in [("Rahul", &rahul, &links[0]), ("Priya", &priya, &links[1])] {
+        let pressed = Instant::now();
+        if name == "Priya" {
+            list(friend).connect(&links[0]).unwrap(); // the one that Rahul used
+            within(20, "she's told", || list(friend).waiting()[0].failed == Some(Taken::Used));
+            println!("  {:5.1} s  until Priya knows that a link was used", pressed.elapsed().as_secs_f64());
+            assert!(hosts(friend).is_empty() && list(&you).connections().len() == 1);
+        }
+        let pressed = Instant::now();
+        list(friend).connect(link).unwrap();
+        within(20, "both are connected, and see each other's Mac", || {
+            let there =
+                |who: &PostLab, name: &str| hosts(who).iter().any(|h| h.name.starts_with(name) && h.can_take_jobs);
+            there(&you, name) && there(friend, "You")
         });
-        assert_eq!(list(&you).requests()[0].number, list(friend).waiting()[0].number);
-        assert!(hosts(friend).is_empty(), "nothing before Accept");
-        list(&you).accept(&id(friend)).unwrap();
+        println!(
+            "  {:5.1} s  from Connect to a Mac that {name} can use, and theirs for you",
+            pressed.elapsed().as_secs_f64()
+        );
     }
-    say("both asked, and you accepted");
+    say("both pressed their link");
     let ready = |who: &PostLab, count: usize| {
-        look();
-        std::thread::sleep(std::time::Duration::from_millis(200));
         let hosts = hosts(who);
         hosts.len() == count && hosts.iter().all(|host| host.can_take_jobs)
     };
@@ -154,11 +125,7 @@ fn your_people_and_nobody_elses() {
     let first = train(&you, || {});
     let (off, on) = if first.starts_with("Rahul") { (&rahul, "Priya") } else { (&priya, "Rahul") };
     off.app.set_sharing(false, true);
-    within(30, "its owner turned it off", || {
-        look();
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        hosts(&you).iter().any(|host| host.status == "Offline")
-    });
+    within(5, "its owner turned it off", || hosts(&you).iter().any(|host| host.status == "Offline"));
     assert!(train(&you, || {}).starts_with(on));
     off.app.set_sharing(true, true);
     say("your runs went to both");
@@ -171,7 +138,7 @@ fn your_people_and_nobody_elses() {
     });
     assert!(place.starts_with("You"), "{place}");
     let run = rahul.job().session_id.unwrap();
-    let macs = |who: &PostLab| list(who).mailbox().unwrap().unwrap().id().to_string();
+    let macs = |who: &PostLab| id(who).to_string();
     for (mine, others) in [(&rahul, &priya), (&priya, &rahul)] {
         let name = if std::ptr::eq(others, &rahul) { "Rahul" } else { "Priya" };
         for secret in [macs(others), name.to_string()] {
@@ -181,15 +148,11 @@ fn your_people_and_nobody_elses() {
     assert_eq!(files_with(&priya.dir.0, &run), Vec::<String>::new());
     say("nothing of Rahul's reached Priya, or the other way round");
 
-    // Without the service, everything but new people.
-    down.store(true, Ordering::SeqCst);
-    within(60, "your Macs are still there", || ready(&you, 2));
-    train(&you, || {});
     list(&you).disconnect(&id(&priya)).unwrap();
-    within(30, "Priya is gone, and knows", || hosts(&you).len() == 1 && hosts(&priya).is_empty());
+    within(5, "Priya is gone, and knows", || hosts(&you).len() == 1 && hosts(&priya).is_empty());
     assert!(list(&priya).connections().is_empty());
     assert!(ready(&rahul, 1), "and Rahul noticed nothing");
-    say("the service was down: a run, and disconnecting, straight to the Mac");
+    say("Priya is disconnected");
     for who in all {
         let sessions = AppPaths::new(&who.dir.0).support.join("host/sessions");
         let left = std::fs::read_dir(&sessions).map_or(0, |entries| entries.count());

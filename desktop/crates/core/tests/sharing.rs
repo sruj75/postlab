@@ -62,7 +62,7 @@ impl Mac {
             power: power.clone(),
             sleep: sleep.clone(),
             offline_after,
-            connections: ForConnections { people: Arc::new(People::new), letter: Arc::new(|_| {}) },
+            connections: ForConnections { people: Arc::new(People::new) },
             changed: Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),

@@ -28,6 +28,15 @@ export const lastSeen = (at: number, now: number) => (now - at < 864e5 ? ago(at,
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const dayAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+/** Today it's the time, and later the day. */
+export const since = (at: number, now: number) => (new Date(at).toDateString() === new Date(now).toDateString() ? time : day).format(at);
+/** Rounded up, so a new link for a week has 7 days. */
+export function left(until: number, now: number) {
+  const hours = Math.max(1, Math.ceil((until - now) / 36e5));
+  const [n, unit] = hours > 24 ? [Math.ceil(hours / 24), "day"] : [hours, "hour"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} left`;
+}
 export const date = (ms: number) => day.format(ms);
 export const dateTime = (ms: number) => dayAndTime.format(ms);
 

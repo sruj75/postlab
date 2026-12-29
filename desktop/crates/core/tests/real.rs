@@ -106,7 +106,7 @@ fn connect_train_try_and_finish_over_iroh() {
     links.start();
     let id = endpoint_id.parse().unwrap();
     let mac = TheirMac { id, uses: id, owner: "Asha".into() };
-    hosts.follow_connections(&[mac], Default::default());
+    hosts.follow_connections(&[mac]);
     let id = hosts.all()[0].id.clone();
     within(30, "it's linked", &mut || hosts.connection(&id).is_some());
     let host_name = hosts.get(&id).unwrap().display_name();

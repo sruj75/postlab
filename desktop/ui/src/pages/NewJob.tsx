@@ -133,8 +133,8 @@ function TrainOn({ draft, hosts, app }: { draft: DraftView; hosts: HostView[]; a
         </p>
       )}
       {!hosts.length && (
-        <button type="button" className="primary" onClick={() => act({ do: "showPage", page: "connections" })}>
-          Open Connections
+        <button type="button" className="primary" onClick={() => act({ do: "showPage", page: "network" })}>
+          Open Network
         </button>
       )}
       {whyNot.length > 0 && (

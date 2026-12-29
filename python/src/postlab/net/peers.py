@@ -7,7 +7,7 @@ carries it. Between two that know each other goes one JSON object a line:
     {"hello": {"start": "…", "dial": 3}}     first, both ways
     {"state": {…}}                           how this Mac is doing, or null: nothing to say
     {"message": 7, "sealed": "…"}            for the app there
-    {"took": 7, "how": "saved"}              what became of it: saved, ended or later
+    {"took": 7, "how": "saved"}              what became of it: saved, ended, used or later
     {"bye": 1}                               going to sleep, or quitting
 
 A line with none of these is passed over, so two versions can talk.
@@ -50,10 +50,11 @@ DIAL_S = 20.0
 HELLO_S = 5.0
 STRANGER_S = 10.0
 MOST_STRANGERS = 5
+MOST_OF_ONE = 3  # at the door at once, from a Mac we know
 MOST_UNKNOWN = 64  # connections that haven't said yet who they are
 MOST_LINE = 8 * 1024
 MOST_SEALED = 5500  # 4 KB in base64
-HOW = ("saved", "ended", "later")
+HOW = ("saved", "ended", "used", "later")
 
 OnEvent = Callable[..., None]  # on_event(event=…, …), as `postlab.link` prints them
 
@@ -173,6 +174,7 @@ class Peers:
         self._last_dial = 0
         self._unknown: dict[asyncio.Task, None] = {}  # the oldest first
         self._strangers: dict[int, asyncio.Future[str]] = {}
+        self._at_door: list[str] = []  # the Macs of those
         # From anywhere, so an answer meant for before a restart fits nobody. JSON's limit is 2^53.
         self._numbers = itertools.count(secrets.randbits(50))
         self._asks: dict[int, _Ask] = {}
@@ -287,8 +289,7 @@ class Peers:
                 if conn.alpn() == PEOPLE and await self._greet(conn):
                     conn = None  # it's a talk now
                     return
-            known = mac in self._known
-            if conn.alpn() == INVITE and (known or len(self._strangers) < MOST_STRANGERS):
+            if conn.alpn() == INVITE and self._has_room(mac):
                 self._unknown.pop(asyncio.current_task(), None)  # it has its own limit from here
                 await self._stranger(conn)
         except ERRORS:
@@ -296,6 +297,12 @@ class Peers:
         finally:
             if conn is not None:
                 conn.close(1, b"")
+
+    def _has_room(self, mac: str) -> bool:
+        """At the door. Those we know don't wait for strangers, nor strangers for them."""
+        if mac in self._known:
+            return self._at_door.count(mac) < MOST_OF_ONE
+        return sum(mac not in self._known for mac in self._at_door) < MOST_STRANGERS
 
     async def _greet(self, conn: iroh.Connection) -> bool:
         """True if this is now the connection with a Mac we know."""
@@ -319,7 +326,8 @@ class Peers:
         return True
 
     async def _stranger(self, conn: iroh.Connection) -> None:
-        n = next(self._numbers)
+        n, mac = next(self._numbers), str(conn.remote_id())
+        self._at_door.append(mac)
         waiting = self._strangers[n] = asyncio.get_running_loop().create_future()
         try:
             async with asyncio.timeout(STRANGER_S):
@@ -328,13 +336,14 @@ class Peers:
                 if "message" not in said:
                     return
                 theirs, sealed = _sealed(said)
-                self._on(event="stranger", n=n, id=str(conn.remote_id()), sealed=sealed)
+                self._on(event="stranger", n=n, id=mac, sealed=sealed)
                 how = await waiting
                 await bi.send().write_all(_line({"took": theirs, "how": how}))
                 await bi.send().finish()
                 await conn.closed()  # they close it when they've read it
         finally:
             del self._strangers[n]
+            self._at_door.remove(mac)
 
     # Contacting others
 

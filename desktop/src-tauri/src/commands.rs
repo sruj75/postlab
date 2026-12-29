@@ -57,10 +57,16 @@ pub fn show_log(core: Core) {
     }
 }
 
-/// Your link, and code and commands from the start page.
+/// A link again, and code and commands from the start page.
 #[tauri::command(async)]
 pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| format!("Couldn't copy it: {e}"))
+}
+
+/// A new one, for one person.
+#[tauri::command(async)]
+pub fn copy_invite_link(core: Core, app: AppHandle) -> Result<(), String> {
+    copy_text(app, core.invite()?)
 }
 
 /// Although the window is open. Never during a job.

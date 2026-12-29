@@ -53,4 +53,6 @@ export const showJob = (id: string) => invoke<void>("show_job", { id });
 export const showLog = () => invoke<void>("show_log");
 export const updateNow = () => invoke<void>("update_now");
 export const copyText = (text: string) => invoke<void>("copy_text", { text });
+/** Makes one, for one person. */
+export const copyInviteLink = () => invoke<void>("copy_invite_link");
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });

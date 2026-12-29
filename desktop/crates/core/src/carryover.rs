@@ -22,7 +22,7 @@ fn convert(old: &Dictionary) -> SettingsData {
     let page = text("section").and_then(|page| serde_json::from_value(page.into()).ok());
     let mut settings = SettingsData {
         started: flag("started").unwrap_or(false) || mode.is_some(),
-        page: page.unwrap_or(if mode == Some("host") { Page::Share } else { Page::Connections }),
+        page: page.unwrap_or(if mode == Some("host") { Page::Share } else { Page::Network }),
         only_on_power: flag("host.onlyOnPower").unwrap_or(new.only_on_power),
         lid_notice_shown: flag("host.lidNoticeShown").unwrap_or(false),
         hosts: old.get("rent.hosts").and_then(Value::as_data).map(hosts).unwrap_or_default(),

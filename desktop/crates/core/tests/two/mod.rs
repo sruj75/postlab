@@ -9,7 +9,6 @@ use std::time::Duration;
 use postlab_core::app::{App, Config, SetupConfig};
 use postlab_core::helpers::Helpers;
 use postlab_core::launcher::{Env, Mode, PythonLauncher};
-use postlab_core::mailbox::{PostOffice, Service};
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
@@ -43,10 +42,6 @@ fn engine(unplugged: &Path) -> String {
 
 /// `scripts`: whether it listens where scripts look. Only one on a Mac can.
 pub fn open(scripts: bool) -> PostLab {
-    open_with(scripts, None)
-}
-
-pub fn open_with(scripts: bool, office: Option<Arc<dyn PostOffice>>) -> PostLab {
     let dir = TempDir::new();
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python").canonicalize().unwrap();
     let python = std::env::var("POSTLAB_TEST_PYTHON").map_or_else(|_| project.join(".venv/bin/python"), PathBuf::from);
@@ -83,7 +78,8 @@ pub fn open_with(scripts: bool, office: Option<Arc<dyn PostOffice>>) -> PostLab 
         sample: project.join("src/postlab/recipes/data/pirate_toy.jsonl"),
         package: project.clone(),
         version: "0.5.0".into(),
-        service: office.map(|office| Service { office, page: "https://example.test/connect".into() }),
+        link_page: "https://example.test/connect/".into(),
+        account: Some("Srujan Rao".into()),
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),
@@ -153,7 +149,7 @@ pub fn two() -> (PostLab, PostLab) {
     within(60, "the host is reachable", || {
         shown!(host, Share).and_then(|share| share.reach).is_some_and(|reach| reach.text == "Reachable from anywhere")
     });
-    renter.app.begin(Page::Connections, false);
+    renter.app.begin(Page::Network, false);
     connect(host.app.connections(), renter.app.connections());
     within(60, "the host is available", || {
         shown!(renter, Hosts).is_some_and(|hosts| hosts.iter().any(|h| h.can_take_jobs))

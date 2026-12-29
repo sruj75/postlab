@@ -2,9 +2,9 @@ import { act, updateNow, type View } from "./api";
 import type { AppView, Page, Tone } from "./core";
 import { nameOf } from "./format";
 import { Icon } from "./icons";
-import { AskToConnect, Connections } from "./pages/Connections";
 import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
+import { AskToConnect, Network } from "./pages/Network";
 import { NewJob } from "./pages/NewJob";
 import { SelfTest } from "./pages/SelfTest";
 import { Broken, Setup, Updating, Welcome } from "./pages/Setup";
@@ -15,7 +15,7 @@ import { Confirm, Note } from "./ui";
 const PAGES: { page: Exclude<Page, "newJob">; name: string; title: string }[] = [
   { page: "start", name: "Start", title: "Start training" },
   { page: "jobs", name: "Jobs", title: "Jobs" },
-  { page: "connections", name: "Connections", title: "Connections" },
+  { page: "network", name: "Network", title: "Network" },
   { page: "share", name: "Share", title: "Share this Mac" },
   { page: "selfTest", name: "Self-test", title: "Self-test" },
 ];
@@ -28,8 +28,8 @@ export function App({ view }: { view: View }) {
   const { app } = view;
   if (app.updating) return <Updating />;
   if (app.broken) return <Broken why={app.broken} />;
-  if (app.screen === "welcome") return <Welcome asking={view.connections.asking} />;
-  if (app.screen === "setup" && app.setup) return <Setup setup={app.setup} connections={view.connections} />;
+  if (app.screen === "welcome") return <Welcome asking={view.network.asking} />;
+  if (app.screen === "setup" && app.setup) return <Setup setup={app.setup} asking={view.network.asking} />;
   return <Home view={view} />;
 }
 
@@ -84,7 +84,7 @@ function Home({ view }: { view: View }) {
 }
 
 function Current({ view }: { view: View }) {
-  const { app, connections, hosts, draft, jobs, job, chat, share, selfTest } = view;
+  const { app, network, hosts, draft, jobs, job, chat, share, selfTest } = view;
   const { advanced } = app;
   switch (app.page) {
     case "start":
@@ -93,10 +93,10 @@ function Current({ view }: { view: View }) {
       return <NewJob draft={draft} hosts={hosts} app={app} />;
     case "jobs":
       return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
-    case "connections":
-      return <Connections connections={connections} hosts={hosts} advanced={advanced} />;
+    case "network":
+      return <Network network={network} hosts={hosts} advanced={advanced} />;
     case "share":
-      return <Share share={share} selfTest={selfTest} connections={connections} advanced={advanced} />;
+      return <Share share={share} selfTest={selfTest} network={network} advanced={advanced} />;
     case "selfTest":
       return <SelfTest test={selfTest} advanced={advanced} />;
   }
@@ -105,7 +105,6 @@ function Current({ view }: { view: View }) {
 function Rail({ app, tone }: { app: AppView; tone: Tone }) {
   const badges: Partial<Record<Page, string | null>> = {
     jobs: app.jobRunning ? "Running" : null,
-    connections: app.requests ? `${app.requests} new` : null,
     share: app.shareBadge,
     selfTest: app.selfTestRunning ? "Running" : null,
   };
@@ -115,7 +114,7 @@ function Rail({ app, tone }: { app: AppView; tone: Tone }) {
         <button type="button" key={page} aria-current={app.page === page || (page === "start" && app.page === "newJob") ? "page" : undefined} onClick={() => show(page)}>
           <Icon name={page} />
           {name}
-          {badges[page] && <span className={`tag ${page === "connections" ? "warn" : page === "share" && tone !== "plain" ? tone : ""}`}>{badges[page]}</span>}
+          {badges[page] && <span className={`tag ${page === "share" && tone !== "plain" ? tone : ""}`}>{badges[page]}</span>}
         </button>
       ))}
     </nav>
@@ -123,7 +122,7 @@ function Rail({ app, tone }: { app: AppView; tone: Tone }) {
 }
 
 /** What a link, the menu bar or the switch wants a yes for. */
-function Asked({ view: { app, connections, share } }: { view: View }) {
+function Asked({ view: { app, network, share } }: { view: View }) {
   const close = () => void act({ do: "stopAsking" });
   if (app.ask === "stopSharing")
     return (
@@ -137,6 +136,6 @@ function Asked({ view: { app, connections, share } }: { view: View }) {
         They'll see that you stopped it. This Mac stays shared and can take another job.
       </Confirm>
     );
-  if (connections.asking) return <AskToConnect asking={connections.asking} connections={connections} />;
+  if (network.asking) return <AskToConnect asking={network.asking} network={network} />;
   return null;
 }

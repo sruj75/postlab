@@ -27,10 +27,10 @@ fn quitting_asks_only_when_a_job_would_be_lost() {
 
 #[test]
 fn the_last_page_is_remembered() {
-    assert_eq!(serde_json::from_str::<Page>(r#""hosts""#).unwrap(), Page::Connections); // as 0.5 called it
+    assert_eq!(serde_json::from_str::<Page>(r#""hosts""#).unwrap(), Page::Network); // as 0.5 called it
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"), SettingsData::default);
-    assert!(!open().get().started && open().get().page == Page::Connections);
+    assert!(!open().get().started && open().get().page == Page::Network);
     open().update(|s| (s.started, s.page) = (true, Page::Share));
     assert!(open().get().started && open().get().page == Page::Share);
 }
@@ -73,7 +73,7 @@ fn old_settings_and_hosts_carry_over() {
 
 #[test]
 fn a_mac_that_chose_a_mode_skips_the_question() {
-    for (mode, page) in [("host", Page::Share), ("rent", Page::Connections)] {
+    for (mode, page) in [("host", Page::Share), ("rent", Page::Network)] {
         let settings = carried(&[("mode", mode.into())]);
         assert!(settings.started && settings.page == page, "{mode}");
         let settings = carried(&[("mode", mode.into()), ("section", "jobs".into())]);

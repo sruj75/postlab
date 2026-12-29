@@ -61,6 +61,22 @@ pub fn show_in_folder(path: &Path) {
     }
 }
 
+/// The full name of the user's account, if it has one.
+pub fn account_name() -> Option<String> {
+    let mut found = std::ptr::null_mut();
+    let mut buffer = [0; 4096];
+    // SAFETY: a passwd is numbers and pointers, so zeros are one.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    // SAFETY: every pointer is to something that outlives the call, and the length is the buffer's.
+    unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
+    if found.is_null() || entry.pw_gecos.is_null() {
+        return None;
+    }
+    // SAFETY: it was found, so this is a text that ends with a zero, inside the buffer.
+    let name = unsafe { std::ffi::CStr::from_ptr(entry.pw_gecos) }.to_str().ok()?;
+    name.split(',').next().filter(|name| !name.trim().is_empty()).map(Into::into) // then rooms and phones
+}
+
 /// e.g. "Apple M2".
 pub fn chip() -> String {
     system_text(c"machdep.cpu.brand_string").unwrap_or_else(|| "Mac".into())

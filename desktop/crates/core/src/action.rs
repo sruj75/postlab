@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::app::{App, DraftChange};
 use crate::settings::Page;
 
-// Not Debug: OpenLink carries what's in somebody's link.
+// Not Debug: a link's secret mustn't get into a log.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
@@ -30,23 +30,15 @@ pub enum Action {
     SetName {
         name: String,
     },
-    /// The old link stops working.
-    NewLink,
-    /// Somebody's link, as pasted. Asks whether to connect with them.
-    OpenLink {
-        text: String,
+    /// Whoever has that link can't use it any more.
+    CancelInvitation {
+        id: String,
     },
-    /// The answer to that is yes.
-    AskToConnect,
+    /// A link was opened, and the answer to "Connect with …?" is yes.
+    Connect,
     /// Or no.
     CloseLink,
-    Accept {
-        person: String,
-    },
-    Decline {
-        person: String,
-    },
-    /// Takes back what was asked.
+    /// Takes that back, or clears it away once it has failed.
     StopWaiting {
         person: String,
     },
@@ -55,16 +47,12 @@ pub enum Action {
     },
     /// Makes a link that adds one more Mac to mine.
     AddMac,
-    /// No link any more, and no to a Mac that opened it.
+    /// No link any more.
     StopAdding,
-    /// The number is the same on both, so it's mine.
-    ConfirmMac {
-        person: String,
-    },
     RemoveMac {
         person: String,
     },
-    /// This Mac is on its own again, or doesn't ask any more to be somebody's.
+    /// This Mac is on its own again, or doesn't wait any more to be somebody's.
     LeaveMain,
 
     ChangeDraft {
@@ -133,17 +121,13 @@ impl App {
             Action::StopAsking => self.stop_asking(),
 
             Action::SetName { name } => return self.set_name(&name),
-            Action::NewLink => return self.new_link(),
-            Action::OpenLink { text } => return self.open_link(&text),
-            Action::AskToConnect => return self.ask_to_connect(),
+            Action::CancelInvitation { id } => return self.cancel_invitation(&id),
+            Action::Connect => return self.connect(),
             Action::CloseLink => self.close_link(),
-            Action::Accept { person } => return self.accept(&person),
-            Action::Decline { person } => return self.decline(&person),
             Action::StopWaiting { person } => return self.stop_waiting(&person),
             Action::Disconnect { person } => return self.disconnect(&person),
             Action::AddMac => return self.add_mac(),
             Action::StopAdding => return self.stop_adding(),
-            Action::ConfirmMac { person } => return self.confirm_mac(&person),
             Action::RemoveMac { person } => return self.remove_mac(&person),
             Action::LeaveMain => return self.leave_main(),
 

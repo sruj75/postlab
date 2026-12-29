@@ -240,9 +240,10 @@ def test_a_stranger_goes_on_asking_until_it_gets_through(make_mac):
     assert len(a.heard("stranger")) == asked
 
 
-async def _knock(to, alpn, line):
+async def _knock(to, alpn, line, dialer=None):
     """What somebody with a program of their own could send. Returns what came back."""
-    dialer = Dialer(relay="off", identity=endpoint.new_identity())
+    its_own = dialer is None
+    dialer = dialer or Dialer(relay="off", identity=endpoint.new_identity())
     try:
         ep = await dialer.endpoint()
         addr = iroh.EndpointAddr(iroh.EndpointId.from_string(to.id), None, to.addresses)
@@ -254,7 +255,8 @@ async def _knock(to, alpn, line):
     except (iroh.IrohError, TimeoutError):
         return b""
     finally:
-        await dialer.shutdown()
+        if its_own:
+            await dialer.shutdown()
 
 
 @pytest.mark.parametrize(
@@ -293,6 +295,21 @@ def test_somebody_we_know_gets_through_however_many_strangers_there_are(make_mac
     assert eventually(lambda: a.heard("stranger", id=friend.id), 5)
     time.sleep(0.5)
     assert not a.heard("stranger", id=stranger.id)
+
+
+def test_somebody_we_know_cant_fill_the_door_either(make_mac):
+    a, stranger = make_mac(), make_mac()
+    one = Dialer(relay="off", identity=endpoint.new_identity())
+    run(one.endpoint())
+    a.do("know", {one.id: []})
+    crowd = [endpoint.run(_knock(a, peers.INVITE, b'{"mess', one)) for _ in range(12)]
+    assert eventually(lambda: len(a.peers._strangers) == peers.MOST_OF_ONE)
+    stranger.do("ask", a.id, 1, "hello", a.addresses)
+    assert eventually(lambda: a.heard("stranger", id=stranger.id), 5)
+    assert len(a.peers._strangers) <= peers.MOST_OF_ONE + 1
+    for asked in crowd:
+        asked.result(20)
+    run(one.shutdown())
 
 
 def test_whoever_was_off_is_asked_as_soon_as_they_show_up(make_mac):

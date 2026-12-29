@@ -149,6 +149,15 @@ def test_blank_lines_are_ignored(tmp_path):
     assert len(load_examples(p)) == 1
 
 
+def test_only_a_newline_ends_a_line(tmp_path):
+    """JSON allows these inside text, and Python's splitlines() cuts there."""
+    text = "one\u2028two\u2029three\x85four"
+    p = tmp_path / "d.jsonl"
+    row = json.dumps({"prompt": text, "completion": "y"}, ensure_ascii=False)
+    p.write_text(f"{row}\r\n{row}\n", encoding="utf-8")
+    assert [chat[0]["content"] for chat in load_examples(p)] == [text, text]
+
+
 def test_pirate_dataset_is_valid_and_eval_prompts_are_held_out():
     examples = load_examples(pirate.TRAIN_PATH)
     assert 100 <= len(examples) <= 150

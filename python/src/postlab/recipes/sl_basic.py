@@ -64,7 +64,7 @@ def load_examples(path: Path) -> list[list[dict[str, str]]]:
     Errors name the line number. Prompt/completion becomes a user turn and an assistant turn.
     """
     examples = []
-    for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
+    for n, line in enumerate(Path(path).read_text("utf-8").split("\n"), start=1):
         if not line.strip():
             continue
         try:

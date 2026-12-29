@@ -177,6 +177,10 @@ test("no outside brands", () => {
   for (const r of RECIPES) expect(`${JSON.stringify(r)} ${script(r, FIRST_MODEL, true)}`).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
 });
 
+test("the start page's own code keeps what it trained", () => {
+  expect(draw(states["start"])).toContain("save_weights_for_sampler");
+});
+
 describe("a run's page", () => {
   test("no made-up total, percentage or time left when only the script knows", () => {
     for (const advanced of [false, true]) expect(read("run from code", advanced).replace(/\d+%<\/b>/g, "")).not.toMatch(/Time left|of \d+ Loss|Step 62 of/);

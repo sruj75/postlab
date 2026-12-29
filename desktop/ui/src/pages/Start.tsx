@@ -13,7 +13,9 @@ trainer = client.create_lora_training_client(
 adam = types.AdamParams(learning_rate=1e-4)
 for batch in my_batches:
     trainer.forward_backward(batch, "cross_entropy")
-    trainer.optim_step(adam)`;
+    trainer.optim_step(adam)
+
+trainer.save_weights_for_sampler("mine").result()`;
 
 export function Start({ draft, app }: { draft: DraftView; app: AppView }) {
   return (

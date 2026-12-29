@@ -362,6 +362,20 @@ fn from_a_friends_mac_to_a_done_job() {
     wait_until("the list shows", || page.job().is_none());
 }
 
+/// The others see at once that it's back, and can leave it messages.
+#[test]
+fn it_listens_with_nobody_connected_and_nothing_shared() {
+    let page = Window::new(&[]);
+    page.app.begin(Page::Share, false);
+    let told = |n: usize| recorded(&page.dir, ".link").lines().nth(n).map(String::from);
+    wait_until("it listens", || told(0).as_deref() == Some(r#"{"cmd":"peers","macs":{}}"#));
+    let uses = |page: &Window| page.friends.lock().unwrap()[&'a'].key("link-identity").id();
+    page.meets('a');
+    wait_until("its helper knows Asha's Mac", || told(1).is_some_and(|line| line.contains(&uses(&page).to_string())));
+    page.app.shut_down();
+    assert!(page.runner.pids().is_empty() && recorded(&page.dir, ".link-starts").lines().count() == 1);
+}
+
 /// Two Macs, 2026-12-24: the renter said a host was free for up to 15 more seconds.
 #[test]
 fn a_host_is_asked_again_as_soon_as_its_connection_drops() {

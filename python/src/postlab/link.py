@@ -12,6 +12,7 @@ Everybody we know (``net/peers.py``):
     took    id, n, how                     what became of one of theirs: saved, ended or later
     sleep · wake                           goodbye to everybody, then ``asleep`` · back
 
+    listening id                           once, when others can reach us, with our own ID
     peer    id, there, kind, rtt_ms        connected ("direct" or "relay"), or gone
     state   id, state                      how it's doing
     message id, n, sealed                  one of theirs

@@ -38,6 +38,8 @@ class Mac:
         self.peers = Peers(self.dialer, lambda **event: self.events.append(event), **self.how)
         self.addresses = run(self.dialer.endpoint()).addr().direct_addresses()
         self.running = endpoint.run(self.peers.run())
+        assert eventually(lambda: self.events == [{"event": "listening", "id": self.id}])
+        self.events.clear()
 
     def knows(self, *macs):
         run(call(self.peers.know, {mac.id: mac.addresses for mac in macs}))

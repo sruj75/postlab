@@ -50,6 +50,7 @@ fn whose(one: &Person, other: &Person) -> Option<Id> {
     let (uses, lends) = (other.key("link-identity").id(), other.key("host-identity").id());
     let owner = one.list.people().get(&uses).copied();
     assert_eq!(owner.is_some(), one.list.macs().iter().any(|mac| mac.id == lends));
+    assert_eq!(owner.is_some(), one.list.known().contains(&uses));
     owner
 }
 

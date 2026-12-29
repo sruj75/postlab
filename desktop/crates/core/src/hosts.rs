@@ -252,7 +252,6 @@ pub struct Hosts {
 #[derive(Default)]
 struct State {
     statuses: HashMap<String, HostStatus>,
-    connected: bool,
     /// Macs that aren't hosts any more, but still get a letter.
     also: BTreeSet<String>,
 }
@@ -281,24 +280,10 @@ impl Hosts {
         self.all().into_iter().find(|h| h.endpoint_id.as_deref() == Some(endpoint_id))
     }
 
-    /// Links to every host from now on. Called once PostLab's Python is installed.
-    pub fn connect(&self) {
-        self.state.locked().connected = true;
-        self.update_links();
-    }
-
-    /// Before quitting, so the helper isn't started again.
-    pub fn disconnect(&self) {
-        self.state.locked().connected = false;
-        self.links.keep(BTreeSet::new());
-    }
-
     fn update_links(&self) {
-        if self.state.locked().connected {
-            let mut wanted = self.state.locked().also.clone();
-            wanted.extend(self.all().into_iter().filter_map(|h| h.endpoint_id));
-            self.links.keep(wanted);
-        }
+        let mut wanted = self.state.locked().also.clone();
+        wanted.extend(self.all().into_iter().filter_map(|h| h.endpoint_id));
+        self.links.keep(wanted);
     }
 
     pub fn status(&self, id: &str) -> Option<HostStatus> {

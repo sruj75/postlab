@@ -1,17 +1,20 @@
-//! Runs `postlab.link` while there's any host (SPEC-network): it gives each host a localhost
-//! port, which status, jobs, Try it and Finish all go through. If it dies it's started again with
-//! the same ports, so a running job only sees a dropped connection, which it retries.
+//! Runs `postlab.link` as long as PostLab runs (SPEC-connections: From Mac to Mac). It keeps a
+//! connection to every Mac we know, and gives each host a localhost port, which jobs, Try it and
+//! Finish go through. If it dies it's started again and told everything again, with the same ports:
+//! a running job only sees a dropped connection, which it retries.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
 use crate::args;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostLinks, HostPath, PathKind};
+use crate::identity::Id;
 use crate::keyfile;
 use crate::process::{Command, ProcessFailure, ProcessInput};
 use crate::secrets::{Secrets, load_or_create};
@@ -19,6 +22,8 @@ use crate::sync::LockExt;
 
 /// What hosts know this Mac by, so it's the same at every start.
 pub const IDENTITY_ACCOUNT: &str = "link-identity";
+/// One that ran this long didn't stop because of how it was started.
+const RAN_WELL: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub struct Links(Arc<Inner>);
@@ -33,6 +38,9 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
+    known: BTreeSet<Id>,
+    /// Those of them that are there.
+    peers: HashMap<Id, HostPath>,
     wanted: BTreeSet<String>,
     ports: HashMap<String, u16>,
     paths: HashMap<String, HostPath>,
@@ -41,24 +49,34 @@ struct State {
     /// Bumped on every stop, so a helper we've let go of can't touch the new one's links.
     generation: u64,
     helper: Option<(u32, ProcessInput)>,
-    /// Helpers in a row that ended before opening a link.
+    /// Helpers in a row that didn't last.
     failures: u32,
 }
 
 impl State {
-    // An ID is 64 hex digits (`Id`), so it needs no escaping.
+    /// All that a new helper has to know.
+    fn tell_everything(&self) {
+        self.tell_known();
+        self.wanted.iter().for_each(|id| self.open(id));
+    }
+
+    fn tell_known(&self) {
+        // Without addresses: iroh finds them.
+        let macs: Map<String, Value> = self.known.iter().map(|id| (id.to_string(), json!([]))).collect();
+        self.send(&json!({"cmd": "peers", "macs": macs}));
+    }
+
     fn open(&self, id: &str) {
-        let port = self.ports.get(id).copied().unwrap_or(0);
-        self.send(&format!(r#"{{"cmd":"open","id":"{id}","port":{port}}}"#));
+        self.send(&json!({"cmd": "open", "id": id, "port": self.ports.get(id).copied().unwrap_or(0)}));
     }
 
     fn close(&self, id: &str) {
-        self.send(&format!(r#"{{"cmd":"close","id":"{id}"}}"#));
+        self.send(&json!({"cmd": "close", "id": id}));
     }
 
-    fn send(&self, line: &str) {
+    fn send(&self, command: &Value) {
         if let Some((_, input)) = &self.helper {
-            input.send(line);
+            input.send(&command.to_string());
         }
     }
 }
@@ -67,11 +85,19 @@ impl State {
 struct Line {
     event: String,
     id: String,
+    there: Option<bool>,
     port: Option<u16>,
     /// "direct", "relay" or "none".
     kind: Option<String>,
     rtt_ms: Option<f64>,
     message: Option<String>,
+}
+
+impl Line {
+    fn path(&self) -> Option<HostPath> {
+        let kind = PathKind::named(self.kind.as_deref()?)?;
+        Some(HostPath { kind, rtt_ms: self.rtt_ms })
+    }
 }
 
 impl Links {
@@ -81,6 +107,49 @@ impl Links {
 
     pub fn with_retry(helpers: Helpers, keys: Arc<dyn Secrets>, changed: Changed, retry_after: Duration) -> Self {
         Self(Arc::new(Inner { helpers, keys, retry_after, changed, state: Mutex::default() }))
+    }
+
+    /// From now on, until `stop`. Called once PostLab's Python is installed.
+    pub fn start(&self) {
+        let mut state = self.0.state.locked();
+        if !std::mem::replace(&mut state.running, true) {
+            let (links, generation) = (self.clone(), state.generation);
+            thread::spawn(move || links.run(generation));
+        }
+    }
+
+    /// Before quitting. Returns when the helper has said goodbye to everybody, or after 2 seconds.
+    pub fn stop(&self) {
+        let runner = &self.0.helpers.runner;
+        let helper = {
+            let mut state = self.0.state.locked();
+            let (known, wanted) = (std::mem::take(&mut state.known), std::mem::take(&mut state.wanted));
+            let (generation, helper) = (state.generation + 1, state.helper.take());
+            *state = State { known, wanted, generation, ..State::default() };
+            helper
+        };
+        let Some((pid, input)) = helper else { return };
+        input.close();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while runner.pids().contains(&pid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        runner.stop(pid, None);
+    }
+
+    /// Everybody's Macs, by what they're known by. Whoever isn't on it any more is cut off.
+    pub fn know(&self, macs: BTreeSet<Id>) {
+        let mut state = self.0.state.locked();
+        if state.known != macs {
+            state.peers.retain(|id, _| macs.contains(id));
+            state.known = macs;
+            state.tell_known();
+        }
+    }
+
+    /// How a Mac we know is reached. None: it isn't there.
+    pub fn peer(&self, mac: &Id) -> Option<HostPath> {
+        self.0.state.locked().peers.get(mac).copied()
     }
 
     fn command(&self) -> Result<Command, ProcessFailure> {
@@ -98,7 +167,7 @@ impl Links {
     fn run(&self, generation: u64) {
         let Inner { helpers, retry_after, changed, state, .. } = &*self.0;
         loop {
-            let command = self.command();
+            let (command, began) = (self.command(), Instant::now());
             let started = {
                 let mut state = state.locked();
                 if state.generation != generation {
@@ -107,7 +176,7 @@ impl Links {
                 let started = command.and_then(|command| helpers.runner.start(command));
                 if let Ok(child) = &started {
                     state.helper = Some((child.pid, child.input.clone()));
-                    state.wanted.iter().for_each(|id| state.open(id));
+                    state.tell_everything();
                 }
                 started
             };
@@ -126,7 +195,8 @@ impl Links {
                 }
                 state.helper = None;
                 state.paths.clear();
-                state.failures += 1;
+                state.peers.clear();
+                state.failures = if began.elapsed() < RAN_WELL { state.failures + 1 } else { 1 };
                 // Once can be bad luck; more often is worth saying.
                 if state.failures > 1 {
                     let why = ended.err().map_or_else(|| "it stopped".into(), |e| e.reason());
@@ -144,15 +214,23 @@ impl Links {
     fn receive(&self, generation: u64, line: &str) -> bool {
         let Ok(line) = serde_json::from_str::<Line>(line) else { return false };
         let mut state = self.0.state.locked();
-        if state.generation != generation || !state.wanted.contains(&line.id) {
+        if state.generation != generation {
             return false;
         }
         match line.event.as_str() {
+            "listening" => state.problem = None,
+            "peer" => {
+                let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains(mac)) else { return false };
+                match line.path().filter(|_| line.there == Some(true)) {
+                    Some(path) => state.peers.insert(mac, path),
+                    None => state.peers.remove(&mac),
+                };
+            }
+            _ if !state.wanted.contains(&line.id) => return false,
             "link_open" => {
                 if let Some(port) = line.port {
                     state.ports.insert(line.id, port);
                 }
-                state.failures = 0;
                 state.problem = None;
             }
             // Another app took the port while the helper was down: any other one will do.
@@ -161,9 +239,9 @@ impl Links {
                 let why = line.message.unwrap_or_else(|| "no details".into());
                 state.problem = Some(format!("Couldn't make a connection to this host: {why}"));
             }
-            "path" => match line.kind.as_deref().and_then(PathKind::named) {
-                Some(kind) => {
-                    state.paths.insert(line.id, HostPath { kind, rtt_ms: line.rtt_ms });
+            "path" => match line.path() {
+                Some(path) => {
+                    state.paths.insert(line.id, path);
                 }
                 None => {
                     state.paths.remove(&line.id);
@@ -177,30 +255,14 @@ impl Links {
 
 impl HostLinks for Links {
     fn keep(&self, endpoint_ids: BTreeSet<String>) {
-        let Inner { helpers, state, .. } = &*self.0;
-        let mut state = state.locked();
+        let mut state = self.0.state.locked();
         let before = std::mem::replace(&mut state.wanted, endpoint_ids);
         for id in before.difference(&state.wanted.clone()) {
             state.ports.remove(id);
             state.paths.remove(id);
             state.close(id);
         }
-        if state.wanted.is_empty() {
-            state.generation += 1;
-            state.running = false;
-            state.failures = 0;
-            state.problem = None;
-            if let Some((pid, input)) = state.helper.take() {
-                input.close();
-                helpers.runner.stop(pid, None);
-            }
-        } else if state.running {
-            state.wanted.difference(&before).for_each(|id| state.open(id));
-        } else {
-            state.running = true;
-            let (links, generation) = (self.clone(), state.generation);
-            thread::spawn(move || links.run(generation));
-        }
+        state.wanted.difference(&before).for_each(|id| state.open(id));
     }
 
     fn port(&self, endpoint_id: &str) -> Option<u16> {

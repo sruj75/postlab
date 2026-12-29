@@ -391,7 +391,7 @@ impl App {
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
                     started = true;
-                    app.0.hosts.connect();
+                    app.0.links.start();
                     app.0.gateway.start(Arc::new(ForScripts { app: weak.clone(), searches: Mutex::default() }));
                 }
                 app.resume();
@@ -466,6 +466,7 @@ impl App {
     fn follow_connections(&self, carried: &mut Option<Vec<String>>) {
         let connections = &self.0.connections;
         self.0.sharing.tell_people(); // first: whoever is gone from it is refused from now on
+        self.0.links.know(connections.known());
         let letters = connections.letters();
         let also = letters.iter().flat_map(|letter| letter.macs.iter().map(Id::to_string)).collect();
         self.0.hosts.follow_connections(&connections.macs(), also);
@@ -510,7 +511,7 @@ impl App {
 
     /// Before the app exits: nothing it started stays behind.
     pub fn shut_down(&self) {
-        self.0.hosts.disconnect();
+        self.0.links.stop();
         self.0.helpers.runner.stop_all(Duration::from_secs(2));
     }
 

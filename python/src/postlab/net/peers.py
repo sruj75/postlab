@@ -231,6 +231,7 @@ class Peers:
                 break
             except ERRORS:
                 await asyncio.sleep(5)
+        self._on(event="listening", id=self._me())
         while (incoming := await ep.accept_next()) is not None:
             if len(self._unknown) >= MOST_UNKNOWN:
                 next(iter(self._unknown)).cancel()  # whoever means it is through in a moment

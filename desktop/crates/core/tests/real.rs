@@ -108,8 +108,8 @@ fn connect_train_try_and_finish_over_iroh() {
     LocalEngine.set_people(&[(me, "f".repeat(64))].into(), &key, port).unwrap();
     let links = Arc::new(Links::new(link_helpers.clone(), secrets.clone(), unwatched()));
     let settings = Settings::in_memory(SettingsData::default());
-    let hosts = Hosts::new(settings, secrets, links, Arc::new(HttpProbe::default()), unwatched());
-    hosts.connect();
+    let hosts = Hosts::new(settings, secrets, links.clone(), Arc::new(HttpProbe::default()), unwatched());
+    links.start();
     let mac = TheirMac { id: endpoint_id.parse().unwrap(), owner: "Asha".into(), lending: true };
     hosts.follow_connections(&[mac], Default::default());
     let id = hosts.all()[0].id.clone();
@@ -168,7 +168,7 @@ fn connect_train_try_and_finish_over_iroh() {
     hosts.refresh();
     assert!(hosts.status(&id).unwrap().can_take_jobs());
     assert_eq!(jobs.finish(&job_id, &target), Finished::AlreadyGone); // twice is fine
-    hosts.disconnect();
-    within(10, "the link is gone", &mut || link_helpers.runner.pids().is_empty());
+    links.stop();
+    assert!(link_helpers.runner.pids().is_empty());
     helpers.runner.stop_all(Duration::from_secs(3));
 }

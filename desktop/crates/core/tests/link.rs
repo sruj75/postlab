@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::*;
 use postlab_core::hosts::{HostLinks, PathKind};
+use postlab_core::identity::Id;
 use postlab_core::link::Links;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::MemorySecrets;
@@ -15,11 +16,17 @@ fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
     let dir = TempDir::new();
     let helpers = fake_helpers(&dir, env);
     let runner = helpers.runner.clone();
-    (
-        Links::with_retry(helpers, Arc::new(MemorySecrets::default()), unwatched(), Duration::from_millis(20)),
-        runner,
-        dir,
-    )
+    let links = Links::with_retry(helpers, Arc::new(MemorySecrets::default()), unwatched(), Duration::from_millis(20));
+    links.start();
+    (links, runner, dir)
+}
+
+fn real_ids(letters: &str) -> BTreeSet<Id> {
+    letters.chars().map(real_id).collect()
+}
+
+fn real_id(letter: char) -> Id {
+    id(letter).parse().unwrap()
 }
 
 fn ids(letters: &str) -> BTreeSet<String> {
@@ -35,42 +42,66 @@ fn lines(dir: &TempDir, suffix: &str) -> Vec<String> {
 }
 
 fn end(links: &Links, runner: &ProcessRunner) {
-    links.keep(ids(""));
-    wait_until("no helper is left", || runner.pids().is_empty());
+    links.stop();
+    assert!(runner.pids().is_empty()); // it has had the time to say goodbye
+}
+
+fn kill(runner: &ProcessRunner) {
+    unsafe { libc::kill(runner.pids()[0] as i32, libc::SIGKILL) };
 }
 
 #[test]
-fn the_helper_runs_only_while_theres_a_host() {
-    let (links, runner, dir) = setup(&[]);
-    links.keep(ids(""));
-    assert!(runner.pids().is_empty());
+fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
+    let dir = TempDir::new();
+    let helpers = fake_helpers(&dir, &[]);
+    let runner = helpers.runner.clone();
+    let links = Links::new(helpers, Arc::new(MemorySecrets::default()), unwatched());
     links.keep(ids("a"));
+    links.know(real_ids("c"));
+    assert!(runner.pids().is_empty()); // PostLab's Python may not be there yet
+    links.start();
+    links.start();
     wait_until("a has a port and a path", || links.port(&id('a')) == Some(45_001) && direct(&links, 'a'));
     links.keep(ids("ab"));
     wait_until("b has a port", || links.port(&id('b')) == Some(45_002));
-    assert_eq!((runner.pids().len(), lines(&dir, ".link-starts").len()), (1, 1)); // one helper for all hosts
     links.keep(ids("b"));
     assert!(links.port(&id('a')).is_none() && links.path(&id('a')).is_none());
     assert_eq!(links.port(&id('b')), Some(45_002));
-    let close = format!(r#"{{"cmd":"close","id":"{}"}}"#, id('a'));
-    wait_until("a is closed", || lines(&dir, ".link").last() == Some(&close));
+    links.keep(ids(""));
+    links.know(real_ids(""));
+    wait_until("it's told", || lines(&dir, ".link").last().is_some_and(|l| l == r#"{"cmd":"peers","macs":{}}"#));
+    assert!(lines(&dir, ".link").contains(&format!(r#"{{"cmd":"close","id":"{}"}}"#, id('a'))));
+    assert_eq!((runner.pids().len(), lines(&dir, ".link-starts").len()), (1, 1)); // still the first one
     end(&links, &runner);
+    links.keep(ids("a"));
+    links.know(real_ids("c"));
     thread::sleep(Duration::from_millis(150));
     assert!(runner.pids().is_empty()); // ended on purpose: not started again
 }
 
 #[test]
-fn connecting_again_while_the_old_helper_is_leaving_works() {
+fn the_macs_we_know_are_there_or_gone() {
     let (links, runner, _dir) = setup(&[]);
-    links.keep(ids("a"));
-    wait_until("a has a port", || links.port(&id('a')).is_some());
-    links.keep(ids(""));
-    links.keep(ids("a"));
-    wait_until("one helper is left", || direct(&links, 'a') && runner.pids().len() == 1);
-    thread::sleep(Duration::from_millis(100));
-    assert!(direct(&links, 'a')); // the old one's end didn't disturb the new one
-    links.keep(ids("ab"));
-    wait_until("the new helper still listens", || links.port(&id('b')).is_some());
+    links.know(real_ids("ab"));
+    let there = |letter| links.peer(&real_id(letter)).is_some_and(|p| p.kind == PathKind::Relay);
+    wait_until("both are there", || there('a') && there('b'));
+    links.know(real_ids("b"));
+    assert!(!there('a') && there('b'));
+    links.know(real_ids("bf")); // f is off
+    wait_until("nothing else changes", || there('b') && links.peer(&real_id('f')).is_none());
+    end(&links, &runner);
+    assert!(!there('b'));
+}
+
+#[test]
+fn a_new_helper_is_told_everything_again() {
+    let (links, runner, dir) = setup(&[]);
+    links.know(real_ids("ab"));
+    wait_until("a is there", || links.peer(&real_id('a')).is_some());
+    kill(&runner);
+    wait_until("another one was told", || lines(&dir, ".link").len() == 2);
+    assert_eq!(lines(&dir, ".link")[0], lines(&dir, ".link")[1]);
+    wait_until("a is there again", || links.peer(&real_id('a')).is_some());
     end(&links, &runner);
 }
 
@@ -81,11 +112,11 @@ fn a_killed_helper_comes_back_on_the_same_ports() {
     wait_until("a has a port", || links.port(&id('a')).is_some());
     links.keep(ids("ab"));
     wait_until("b has a port", || links.port(&id('b')).is_some());
-    unsafe { libc::kill(runner.pids()[0] as i32, libc::SIGKILL) };
-    wait_until("a second helper has both", || lines(&dir, ".link").len() == 4);
+    kill(&runner);
+    wait_until("a second helper has both", || lines(&dir, ".link").len() == 6);
     assert_eq!((links.port(&id('a')), links.port(&id('b'))), (Some(45_001), Some(45_002)));
     let asked = |c, port| format!(r#"{{"cmd":"open","id":"{}","port":{port}}}"#, id(c));
-    assert_eq!(lines(&dir, ".link")[2..], [asked('a', 45_001), asked('b', 45_002)]);
+    assert_eq!(lines(&dir, ".link")[4..], [asked('a', 45_001), asked('b', 45_002)]);
     wait_until("the path is known again", || direct(&links, 'a'));
     let identities = lines(&dir, ".link-identity"); // what hosts know this Mac by
     assert!(identities.len() == 2 && identities[0].len() == 43 && identities[0] == identities[1]);
@@ -99,7 +130,7 @@ fn a_port_taken_meanwhile_is_replaced() {
     let (links, runner, _dir) = setup(&[("FAKE_LINK_TAKEN", "45001")]);
     links.keep(ids("a"));
     wait_until("a has a port", || links.port(&id('a')) == Some(45_001));
-    unsafe { libc::kill(runner.pids()[0] as i32, libc::SIGKILL) };
+    kill(&runner);
     wait_until("a has another port", || links.port(&id('a')) == Some(46_001));
     end(&links, &runner);
 }
@@ -110,8 +141,18 @@ fn a_helper_that_keeps_stopping_says_why() {
     links.keep(ids("a"));
     wait_until("there's a problem", || links.problem().is_some_and(|p| p.ends_with("No module named 'iroh'")));
     assert!(links.port(&id('a')).is_none() && lines(&dir, ".link-starts").len() >= 2);
-    links.keep(ids(""));
+    end(&links, &runner);
     assert_eq!(links.problem(), None);
+}
+
+#[test]
+fn a_helper_that_listens_again_is_no_problem() {
+    let (links, runner, dir) = setup(&[]);
+    for starts in 1..=3 {
+        wait_until("it has started", || lines(&dir, ".link-starts").len() == starts && !runner.pids().is_empty());
+        kill(&runner);
+    }
+    wait_until("it listens", || lines(&dir, ".link-starts").len() == 4 && links.problem().is_none());
     end(&links, &runner);
 }
 
@@ -124,7 +165,8 @@ fn a_change_is_announced() {
         Arc::new(MemorySecrets::default()),
         Arc::new(move || tell.send(()).unwrap_or(())),
     );
-    links.keep(ids("a"));
+    links.know(real_ids("a"));
+    links.start();
     told.recv_timeout(Duration::from_secs(5)).unwrap();
-    links.keep(ids(""));
+    links.stop();
 }

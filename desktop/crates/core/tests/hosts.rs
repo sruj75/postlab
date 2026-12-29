@@ -71,16 +71,14 @@ struct Fixture {
     probe: Arc<FakeProbe>,
 }
 
-fn unconnected(settings: Settings, keys: Arc<MemorySecrets>, links: FakeLinks, probe: FakeProbe) -> Fixture {
+fn fixture_of(settings: Settings, keys: Arc<MemorySecrets>, links: FakeLinks, probe: FakeProbe) -> Fixture {
     let (links, probe) = (Arc::new(links), Arc::new(probe));
     let hosts = Hosts::new(settings.clone(), keys.clone(), links.clone(), probe.clone(), unwatched());
     Fixture { hosts, settings, keys, links, probe }
 }
 
 fn fixture_with(settings: Settings, keys: Arc<MemorySecrets>) -> Fixture {
-    let f = unconnected(settings, keys, FakeLinks::default(), FakeProbe::default());
-    f.hosts.connect();
-    f
+    fixture_of(settings, keys, FakeLinks::default(), FakeProbe::default())
 }
 
 fn new_fixture() -> Fixture {
@@ -158,26 +156,10 @@ fn a_letter_still_gets_to_a_mac_thats_no_host_any_more() {
 }
 
 #[test]
-fn nothing_is_linked_before_connect() {
-    // PostLab's Python may still be installing: hosts are listed, but no helper starts.
-    let settings = Settings::in_memory(SettingsData::default());
-    let f = unconnected(settings, Arc::default(), FakeLinks::default(), FakeProbe::default());
-    let a = follow(&f, "a")[0].clone();
-    assert!(f.links.kept.locked().is_empty() && f.hosts.connection(&a.id).is_none());
-    assert_eq!(f.hosts.linked_count(), 0);
-    f.hosts.connect();
-    assert!(f.hosts.connection(&a.id).is_some());
-    assert_eq!(f.hosts.linked_count(), 1);
-    f.hosts.disconnect();
-    assert!(f.links.kept.locked().is_empty());
-}
-
-#[test]
 fn refresh_asks_every_host_at_once() {
     let probe = FakeProbe { delay: Duration::from_millis(200), ..FakeProbe::default() };
     let settings = Settings::in_memory(SettingsData::default());
-    let f = unconnected(settings, Arc::default(), FakeLinks::default(), probe);
-    f.hosts.connect();
+    let f = fixture_of(settings, Arc::default(), FakeLinks::default(), probe);
     let hosts = follow(&f, "abcef");
     f.probe.set('a', idle());
     let start = std::time::Instant::now();
@@ -191,8 +173,7 @@ fn refresh_asks_every_host_at_once() {
 fn a_host_without_its_link_yet_is_still_being_checked() {
     let links = FakeLinks { closed: true, ..FakeLinks::default() };
     let settings = Settings::in_memory(SettingsData::default());
-    let f = unconnected(settings, Arc::default(), links, FakeProbe::default());
-    f.hosts.connect();
+    let f = fixture_of(settings, Arc::default(), links, FakeProbe::default());
     let a = follow(&f, "a")[0].clone();
     f.hosts.refresh();
     assert_eq!(f.hosts.status(&a.id), Some(HostStatus::Checking));
@@ -263,8 +244,7 @@ fn hosts_from_before_connections_go_with_their_keys() {
 fn a_host_removed_during_a_refresh_stays_removed() {
     let probe = FakeProbe { delay: Duration::from_millis(200), ..FakeProbe::default() };
     let settings = Settings::in_memory(SettingsData::default());
-    let f = unconnected(settings, Arc::default(), FakeLinks::default(), probe);
-    f.hosts.connect();
+    let f = fixture_of(settings, Arc::default(), FakeLinks::default(), probe);
     let a = follow(&f, "a")[0].clone();
     f.probe.set('a', idle());
     thread::scope(|s| {

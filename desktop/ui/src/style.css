@@ -659,6 +659,8 @@ th {
 /* Job page */
 .hero {
   position: relative;
+  display: grid; /* as tall as what it says beside the curve */
+  justify-items: start;
   padding: 0;
   overflow: hidden;
   background: linear-gradient(165deg, #23303b, #17191d 60%);
@@ -724,8 +726,7 @@ circle.held {
   stroke-dasharray: 4 4;
 }
 .side {
-  position: absolute;
-  inset: 0 auto 0 0;
+  position: relative;
   width: 166px;
   padding: 20px 18px;
   background: #ffffff14;

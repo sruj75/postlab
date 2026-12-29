@@ -8,14 +8,15 @@ const OWN_CODE = `from postlab import ServiceClient, types
 
 client = ServiceClient()
 trainer = client.create_lora_training_client(
-    base_model="${FIRST_MODEL}", rank=32).result()
+    base_model="${FIRST_MODEL}").result()
 
 adam = types.AdamParams(learning_rate=1e-4)
 for batch in my_batches:
-    trainer.forward_backward(batch, "cross_entropy")
+    trainer.forward_backward(
+        batch, "cross_entropy")
     trainer.optim_step(adam)
 
-trainer.save_weights_for_sampler("mine").result()`;
+trainer.save_weights_for_sampler("v1").result()`;
 
 export function Start({ draft, app }: { draft: DraftView; app: AppView }) {
   return (

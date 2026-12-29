@@ -75,7 +75,7 @@ pub fn error_text(code: &str, detail: &str) -> String {
         "low_battery" => "The host Mac's battery got low.",
         "stopped_by_host" => "The host's owner stopped this job.",
         "busy" => "The host is busy with another job. Try again when it's free.",
-        "unauthorized" => "The host didn't accept the key: it may have a new one. Try again in a minute.",
+        "unauthorized" => "The Mac didn't let you in: you may not be connected with its owner any more.",
         "unavailable" => "Can't reach the host. Check that it's awake, online and sharing.",
         "session_not_found" => "The host no longer has this job (it may have restarted). Start it again.",
         "checkpoint_not_found" => "The host no longer has that checkpoint. Start the job again.",

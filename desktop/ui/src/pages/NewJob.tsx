@@ -3,8 +3,7 @@ import { act, chooseDataset } from "../api";
 import type { AppView, DraftView, HostView, TrainSettings } from "../core";
 import { rate } from "../format";
 import { HostCard } from "../HostCard";
-import { Note, NumberField, Panel, Problem } from "../ui";
-import { AddHost } from "./Hosts";
+import { NumberField, Panel, Problem } from "../ui";
 
 const LENGTHS = [
   { name: "Quick", steps: 50 },
@@ -16,7 +15,6 @@ const STANDARD: TrainSettings = { steps: 100, batchSize: 4, learningRate: 1e-4, 
 export function NewJob({ draft, hosts, app }: { draft: DraftView; hosts: HostView[]; app: AppView }) {
   const { advanced } = app;
   const { settings, dataset, models } = draft;
-  const [adding, setAdding] = useState(false);
   const host = hosts.find((h) => h.id === draft.hostId);
   const set = (change: Partial<TrainSettings>) => void act({ do: "changeDraft", change: { settings: { ...settings, ...change } } });
   const chosen = models.find((m) => m.id === draft.baseModel);
@@ -98,15 +96,14 @@ export function NewJob({ draft, hosts, app }: { draft: DraftView; hosts: HostVie
       </Panel>
 
       <div className="stack wide">
-        <TrainOn draft={draft} hosts={hosts} app={app} add={() => setAdding(true)} />
+        <TrainOn draft={draft} hosts={hosts} app={app} />
         {host && <HostCard name={host.name} host={host} advanced={advanced} />}
       </div>
-      {adding && <AddHost replacing={null} close={() => setAdding(false)} />}
     </div>
   );
 }
 
-function TrainOn({ draft, hosts, app, add }: { draft: DraftView; hosts: HostView[]; app: AppView; add: () => void }) {
+function TrainOn({ draft, hosts, app }: { draft: DraftView; hosts: HostView[]; app: AppView }) {
   const { any, hostId, whyNot } = draft;
   const host = hosts.find((h) => h.id === hostId);
   return (
@@ -132,15 +129,12 @@ function TrainOn({ draft, hosts, app, add }: { draft: DraftView; hosts: HostView
             ? `Right now that's ${host.name}. If it's taken when you press Train, the job goes to the next one.`
             : hosts.length
               ? "None of them can take this job right now."
-              : app.findsMacs
-                ? "Macs show up by themselves while their owners share them."
-                : "Pair with another Mac first."}
+              : "Your jobs run on the Macs of people you're connected with."}
         </p>
       )}
-      {app.listProblem && <Note>{app.listProblem}</Note>}
-      {!app.findsMacs && !host && (
-        <button type="button" className={hosts.length ? "" : "primary"} onClick={add}>
-          Add host…
+      {!hosts.length && (
+        <button type="button" className="primary" onClick={() => act({ do: "showPage", page: "connections" })}>
+          Open Connections
         </button>
       )}
       {whyNot.length > 0 && (

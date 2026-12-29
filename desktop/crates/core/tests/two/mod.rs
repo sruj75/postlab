@@ -10,7 +10,7 @@ use postlab_core::app::{App, Config, SetupConfig};
 use postlab_core::helpers::Helpers;
 use postlab_core::hosts::HttpProbe;
 use postlab_core::launcher::{Env, Mode, PythonLauncher};
-use postlab_core::mailbox::PostOffice;
+use postlab_core::mailbox::{PostOffice, Service};
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
@@ -85,8 +85,7 @@ pub fn open_with(scripts: bool, office: Option<Arc<dyn PostOffice>>) -> PostLab 
         package: project.clone(),
         version: "0.5.0".into(),
         probe: Arc::new(HttpProbe::default()),
-        list: None,
-        office,
+        service: office.map(|office| Service { office, page: "https://example.test/connect".into() }),
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),
@@ -146,15 +145,17 @@ pub fn within(seconds: u64, what: &str, condition: impl FnMut() -> bool) {
     wait_up_to(Duration::from_secs(seconds), what, condition);
 }
 
-/// A friend's Mac and the user's, connected by code.
+/// Asha's Mac and the user's, connected.
 pub fn two() -> (PostLab, PostLab) {
     let (host, renter) = (open(false), open(true));
+    host.app.set_name("Asha").unwrap();
+    renter.app.set_name("You").unwrap();
     host.app.begin(Page::Share, true);
     within(60, "the host is reachable", || {
         shown!(host, Share).and_then(|share| share.reach).is_some_and(|reach| reach.text == "Reachable from anywhere")
     });
-    renter.app.begin(Page::Hosts, false);
-    renter.app.add_host(&host.app.pairing_code().unwrap(), "Studio", None).unwrap();
+    renter.app.begin(Page::Connections, false);
+    connect(host.app.connections(), renter.app.connections());
     within(60, "the host is available", || {
         shown!(renter, Hosts).is_some_and(|hosts| hosts.iter().any(|h| h.can_take_jobs))
     });

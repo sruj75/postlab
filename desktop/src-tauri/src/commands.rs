@@ -6,7 +6,7 @@ use postlab_core::action::Action;
 use postlab_core::app::{App, LogName};
 use postlab_core::platform;
 use postlab_core::view::Part;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -57,17 +57,7 @@ pub fn show_log(core: Core) {
     }
 }
 
-#[tauri::command(async)]
-pub fn copy_code(app: AppHandle) -> Result<(), String> {
-    copy_pairing_code(&app)
-}
-
-pub fn copy_pairing_code(app: &AppHandle) -> Result<(), String> {
-    let code = app.state::<App>().pairing_code().ok_or("There's no code yet. Turn on sharing first.")?;
-    app.clipboard().write_text(code).map_err(|e| format!("Couldn't copy the code: {e}"))
-}
-
-/// Code and commands from the start page.
+/// Your link, and code and commands from the start page.
 #[tauri::command(async)]
 pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| format!("Couldn't copy it: {e}"))

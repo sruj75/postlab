@@ -23,6 +23,9 @@ export function ago(from: number, now: number) {
   return seconds < 5 ? "just now" : `${roughly(seconds)} ago`;
 }
 
+/** After "Last seen": today it's how long ago, and later the day. */
+export const lastSeen = (at: number, now: number) => (now - at < 864e5 ? ago(at, now) : date(at));
+
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const dayAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const date = (ms: number) => day.format(ms);

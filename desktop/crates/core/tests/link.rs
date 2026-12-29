@@ -6,11 +6,10 @@ use std::thread;
 use std::time::Duration;
 
 use common::*;
-use postlab_core::hosts::{HostLinks, Hosts, HttpProbe, PathKind};
+use postlab_core::hosts::{HostLinks, PathKind};
 use postlab_core::link::Links;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::MemorySecrets;
-use postlab_core::settings::{Settings, SettingsData};
 
 fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
     let dir = TempDir::new();
@@ -21,10 +20,6 @@ fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
         runner,
         dir,
     )
-}
-
-fn id(letter: char) -> String {
-    code(letter).endpoint_id
 }
 
 fn ids(letters: &str) -> BTreeSet<String> {
@@ -45,7 +40,7 @@ fn end(links: &Links, runner: &ProcessRunner) {
 }
 
 #[test]
-fn the_helper_runs_only_while_a_host_is_paired() {
+fn the_helper_runs_only_while_theres_a_host() {
     let (links, runner, dir) = setup(&[]);
     links.keep(ids(""));
     assert!(runner.pids().is_empty());
@@ -65,7 +60,7 @@ fn the_helper_runs_only_while_a_host_is_paired() {
 }
 
 #[test]
-fn pairing_again_while_the_old_helper_is_leaving_works() {
+fn connecting_again_while_the_old_helper_is_leaving_works() {
     let (links, runner, _dir) = setup(&[]);
     links.keep(ids("a"));
     wait_until("a has a port", || links.port(&id('a')).is_some());
@@ -118,22 +113,6 @@ fn a_helper_that_keeps_stopping_says_why() {
     links.keep(ids(""));
     assert_eq!(links.problem(), None);
     end(&links, &runner);
-}
-
-#[test]
-fn the_helper_never_sees_a_key() {
-    let (links, runner, dir) = setup(&[]);
-    let settings = Settings::in_memory(SettingsData::default());
-    let (keys, probe) = (Arc::new(MemorySecrets::default()), Arc::new(HttpProbe::default()));
-    let hosts = Hosts::new(settings, keys, Arc::new(links), probe, unwatched());
-    hosts.connect();
-    let host = hosts.add(&code('a'), None, None).unwrap();
-    wait_until("the link is up", || hosts.linked_count() == 1 && hosts.path(&host.id).is_some());
-    assert_eq!(hosts.connection(&host.id).unwrap().port, 45_001);
-    let seen = recorded(&dir, ".link") + &recorded(&dir, ".link-args");
-    assert!(seen.contains(&code('a').endpoint_id) && !seen.contains(&code('a').key));
-    hosts.disconnect();
-    wait_until("no helper is left", || runner.pids().is_empty());
 }
 
 #[test]

@@ -17,7 +17,6 @@ use crate::events::EngineEvent;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{loopback_agent, now};
 use crate::keyfile;
-use crate::pairing::{PairingCode, is_key_text};
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessFailure;
 use crate::secrets::{Secrets, load_or_create};
@@ -26,7 +25,7 @@ use crate::sync::LockExt;
 
 pub const PORT: u16 = 8790;
 const KEY_ACCOUNT: &str = "host-key";
-/// The secret half of this Mac's endpoint ID. Kept for good, so codes work on any network.
+/// The secret half of this Mac's endpoint ID. Kept for good: connections know this Mac by it.
 pub const IDENTITY_ACCOUNT: &str = "host-identity";
 
 /// Taking jobs on battery ("Only when plugged in" off) stops a job at 30% and takes new ones from
@@ -64,7 +63,7 @@ pub type People = BTreeMap<String, String>;
 
 pub type TakeLetter = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
-/// With connections (SPEC-connections) only the Macs of `people` get in, and they need no key.
+/// Only the Macs of `people` get in, and they need no key (SPEC-connections).
 #[derive(Clone)]
 pub struct ForConnections {
     pub people: Arc<dyn Fn() -> People + Send + Sync>,
@@ -81,7 +80,7 @@ impl EngineClient for LocalEngine {
     /// The battery ones only pause the job: the engine keeps its saves.
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
         // Engine IDs look like `s_1a2b3c`; anything else could reach another path, so refuse it.
-        if session.is_empty() || !is_key_text(session) {
+        if session.is_empty() || !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err("the job has a name PostLab doesn't know".into());
         }
         let url = format!("http://127.0.0.1:{port}/v1/sessions/{session}?reason={}", reason.code());
@@ -130,10 +129,10 @@ pub enum Status {
 impl Status {
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Off => "Not sharing",
+            Self::Off => "Not lending",
             Self::Starting => "Starting…",
             Self::Available => "Ready for a job",
-            Self::Training => "Working on a friend's job",
+            Self::Training => "In use",
             Self::Trained => "Done: waiting for your friend to finish",
             Self::Paused => "Paused: on battery",
             Self::LowBattery => "Paused: battery low",
@@ -144,10 +143,10 @@ impl Status {
 
     pub fn detail(&self) -> &str {
         match self {
-            Self::Off => "Turn this on to let others run fine-tune jobs on this Mac.",
+            Self::Off => "Your connections can't use this Mac. You can still use theirs.",
             Self::Starting => "This takes a few seconds.",
-            Self::Available => "Someone can start a job here at any time.",
-            Self::Training => "This Mac stays awake until the job ends.",
+            Self::Available => "Your connections can use it at any time.",
+            Self::Training => "A connection's run is on this Mac, which stays awake until it ends.",
             Self::Trained => {
                 "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use."
             }
@@ -198,7 +197,7 @@ pub struct FriendsJob {
     pub last_activity: f64,
     /// The finished adapter is saved, and no step came after it.
     pub trained: bool,
-    /// Whose it is, by their ID, if they're a connection.
+    /// Whose it is, by their ID.
     pub owner: Option<String>,
 }
 
@@ -231,8 +230,6 @@ pub struct Snapshot {
     pub reach: Option<Reach>,
     pub endpoint_id: Option<String>,
     pub relay: Option<String>,
-    /// There's a pairing code to copy.
-    pub has_code: bool,
     pub power: PowerState,
     pub has_battery: bool,
     pub battery_percent: Option<u32>,
@@ -257,15 +254,14 @@ pub struct Parts {
     pub sleep: Arc<dyn SleepBlocker>,
     /// How long "Connecting…" lasts before it's called no internet: changing networks takes a moment.
     pub offline_after: Duration,
-    /// None: whoever has the key may use this Mac.
-    pub connections: Option<ForConnections>,
+    pub connections: ForConnections,
     pub changed: Changed,
 }
 
 struct Inner {
     parts: Parts,
     state: Mutex<State>,
-    /// Switching, restarts and new keys run one after another, never interleaved.
+    /// Switching and restarts run one after another, never interleaved.
     transitions: Sender<Transition>,
 }
 
@@ -274,7 +270,6 @@ enum Transition {
     Shutdown,
     /// Applies changed settings, if the engine is up.
     Restart,
-    NewKey,
     /// Only when there's no job, and says whether it did.
     ShutdownIfIdle(Sender<bool>),
 }
@@ -421,7 +416,6 @@ impl Sharing {
             reach: state.reach,
             endpoint_id: state.endpoint_id.clone(),
             relay: state.relay.clone(),
-            has_code: self.0.parts.connections.is_none() && state.port.is_some() && state.endpoint_id.is_some(),
             power: state.power,
             has_battery: self.0.parts.power.has_battery(),
             battery_percent: state.battery_percent,
@@ -429,13 +423,6 @@ impl Sharing {
             settings_pending: state.settings_pending,
             notice: state.notice.clone(),
         }
-    }
-
-    /// Only while the engine is up. It works from any network until **New key…**.
-    pub fn pairing_code(&self) -> Option<PairingCode> {
-        let state = self.state();
-        state.port?;
-        Some(PairingCode { endpoint_id: state.endpoint_id.clone()?, key: state.key.clone()? })
     }
 
     pub fn set_on(&self, on: bool) {
@@ -452,11 +439,6 @@ impl Sharing {
         let (done, answer) = mpsc::channel();
         self.enqueue(Transition::ShutdownIfIdle(done));
         answer.recv().unwrap_or(false)
-    }
-
-    /// Changes the key; a running engine restarts with it, and renters must pair again.
-    pub fn new_key(&self) {
-        self.enqueue(Transition::NewKey);
     }
 
     pub fn dismiss_lid_notice(&self) {
@@ -489,8 +471,7 @@ impl Sharing {
 
     /// Tells the engine who may use this Mac, if that changed. Until it's told, nobody may.
     pub fn tell_people(&self) {
-        let Some(connections) = &self.0.parts.connections else { return };
-        let people = (connections.people)();
+        let people = (self.0.parts.connections.people)();
         let (generation, port, key) = {
             let state = self.state();
             let (Some(port), Some(key)) = (state.port, state.key.clone()) else { return };
@@ -536,16 +517,6 @@ impl Sharing {
             Transition::Restart => {
                 if is_up() {
                     self.shutdown();
-                    self.launch();
-                }
-            }
-            Transition::NewKey => {
-                let was_up = is_up();
-                self.shutdown();
-                if let Err(e) = self.0.parts.keys.set(KEY_ACCOUNT, &keyfile::generate()) {
-                    let why = format!("Couldn't save the new key in the Keychain: {e}");
-                    self.change(|s| s.engine = Engine::Error(why));
-                } else if was_up {
                     self.launch();
                 }
             }
@@ -636,9 +607,7 @@ impl Sharing {
         };
         let limits = self.engine_args();
         let mut args = args!["--key-file", key_file.display(), "--identity-file", identity_file.display()];
-        if self.0.parts.connections.is_some() {
-            args.push("--connections".into());
-        }
+        args.push("--connections".into());
         args.extend(limits.clone());
         let mut command = (helpers.command)("postlab.engine", args);
         command.delete_after_exit.extend([key_file, identity_file]);
@@ -714,8 +683,8 @@ impl Sharing {
 
     fn apply(&self, generation: u64, event: EngineEvent) {
         if let EngineEvent::Letter { sealed } = &event {
-            if let (Some(connections), Ok(sealed)) = (&self.0.parts.connections, BASE64.decode(sealed)) {
-                (connections.letter)(&sealed);
+            if let Ok(sealed) = BASE64.decode(sealed) {
+                (self.0.parts.connections.letter)(&sealed);
             }
             return;
         }

@@ -1,11 +1,7 @@
 mod common;
 
-use std::collections::HashSet;
-
 use common::*;
 use postlab_core::events::{EngineEvent, ProgressEvent};
-use postlab_core::keyfile;
-use postlab_core::pairing::{PairingCode, PairingProblem};
 use postlab_core::pirate;
 use postlab_core::words::{MODELS, error_text, model_name};
 use serde_json::Value;
@@ -85,46 +81,6 @@ fn engine_lines() {
     }
     assert_eq!(EngineEvent::parse(r#"{"event":"request","route":"/v1/health","status":200}"#), None);
     assert_eq!(EngineEvent::parse("not json"), None);
-}
-
-#[test]
-fn pairing_codes_follow_the_shared_fixture() {
-    let cases: Value = serde_json::from_str(&shared_fixture("pairing_codes.json")).unwrap();
-    let text = |v: &Value, name: &str| v[name].as_str().unwrap().to_string();
-    let good = cases["good"].as_array().unwrap();
-    assert!(good.len() >= 3);
-    for c in good {
-        let expected = PairingCode { endpoint_id: text(c, "id"), key: text(c, "key") };
-        assert_eq!(PairingCode::check(&text(c, "code")), Ok(expected), "{c}");
-    }
-    let made = PairingCode { endpoint_id: text(&cases["text"], "id"), key: text(&cases["text"], "key") };
-    assert_eq!(made.text(), text(&cases["text"], "code"));
-    assert!(!format!("{made:?}").contains(&made.key));
-
-    let mut seen = HashSet::new();
-    for c in cases["bad"].as_array().unwrap() {
-        let problem = PairingCode::check(&text(c, "code")).unwrap_err();
-        assert_eq!(problem.code(), text(c, "problem"), "{c}");
-        seen.insert(problem);
-    }
-    assert_eq!(seen.len(), PairingProblem::ALL.len());
-}
-
-#[test]
-fn a_generated_key_makes_a_good_code() {
-    let code = PairingCode { endpoint_id: "0a".repeat(32), key: keyfile::generate() };
-    assert_eq!(PairingCode::check(&code.text()), Ok(code));
-}
-
-#[test]
-fn every_pairing_problem_has_a_plain_message() {
-    for p in PairingProblem::ALL {
-        let text = p.message();
-        assert!(text.len() > 20 && text.ends_with('.') && !text.contains("  "), "{text}");
-        assert!(!["None", "URL", "endpoint"].iter().any(|word| text.contains(word)), "{text}");
-    }
-    assert!(PairingProblem::NotAPairingCode.message().contains("postlab://pair"));
-    assert!(PairingProblem::OlderPostLab.message().contains("Update PostLab on the other Mac"));
 }
 
 #[test]

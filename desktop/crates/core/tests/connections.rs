@@ -29,7 +29,7 @@ fn connect(one: &Person, two: &Person) {
 fn one_asks_the_other_accepts() {
     let world = World::new();
     let (you, rahul) = (world.person("Srujan"), world.person("  Rahul   K "));
-    let (person, name) = Connections::read_link(&you.link()).unwrap();
+    let (person, name) = rahul.list.read_link(&you.link()).unwrap();
     assert_eq!((person, name.as_str()), (you.id(), "Srujan"));
     assert_eq!(rahul.list.ask(&you.link()), Ok(Asked::Waiting));
     rahul.send(&you);
@@ -193,7 +193,9 @@ fn links_that_dont_work() {
     let you = world.person("You");
     let link = you.link();
     let bare = link.split_once('#').unwrap().1;
-    assert!(Connections::read_link(bare).is_ok() && Connections::read_link(&format!("  {link}\n")).is_ok());
+    let sam = world.person("Sam");
+    assert!(sam.list.read_link(bare).is_ok() && sam.list.read_link(&format!("  {link}\n")).is_ok());
+    assert_eq!(you.list.read_link(&link), Err(Problem::OwnLink));
     assert_eq!(you.list.ask(&link), Err(Problem::OwnLink));
     let damaged = [link[..link.len() - 30].to_string(), format!("{link}.x"), String::new(), "hello".into()];
     let zeros = format!("1.{}.{}.WW91", "A".repeat(43), "a".repeat(43)); // no such ID

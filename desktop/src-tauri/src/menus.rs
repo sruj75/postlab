@@ -9,13 +9,13 @@ use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, Predefin
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 
-use crate::{commands, open_window, quit};
+use crate::{open_window, quit};
 
 /// The first five are the pages, in the order of the window.
 const PAGES: [(&str, &str, Page); 5] = [
     ("page1", "Start training", Page::Start),
     ("page2", "Jobs", Page::Jobs),
-    ("page3", "Hosts", Page::Hosts),
+    ("page3", "Connections", Page::Connections),
     ("page4", "Share this Mac", Page::Share),
     ("page5", "Self-test", Page::SelfTest),
 ];
@@ -50,9 +50,6 @@ pub fn chosen(app: &AppHandle, event: &MenuEvent) {
                 open_window(app);
             }
         }
-        "copy" => {
-            let _ = commands::copy_pairing_code(app); // it's off while there's no code
-        }
         "stop" => {
             core.ask(Ask::StopJob);
             open_window(app);
@@ -68,7 +65,7 @@ pub fn chosen(app: &AppHandle, event: &MenuEvent) {
     }
 }
 
-fn show(app: &AppHandle, page: Page) {
+pub fn show(app: &AppHandle, page: Page) {
     app.state::<App>().show_page(page);
     open_window(app);
 }
@@ -83,7 +80,6 @@ struct Items {
     state: MenuItem<tauri::Wry>,
     own_job: Option<MenuItem<tauri::Wry>>,
     share: CheckMenuItem<tauri::Wry>,
-    copy: Option<MenuItem<tauri::Wry>>,
 }
 
 impl Status {
@@ -95,7 +91,7 @@ impl Status {
     /// On the main thread.
     pub fn show(&self, app: &AppHandle, view: MenuView) -> tauri::Result<()> {
         let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
-        let lines = |view: &MenuView| (view.own_job.is_some(), view.sharing, view.friends_job);
+        let lines = |view: &MenuView| (view.own_job.is_some(), view.friends_job);
         // A new menu closes the open one, so only when it has other lines.
         let items = match shown.take() {
             Some((old, items)) if lines(&old) == lines(&view) => {
@@ -124,7 +120,6 @@ impl Status {
             state: item("state", &view.state, false)?,
             own_job: view.own_job.as_ref().map(|text| item("own", text, false)).transpose()?,
             share: CheckMenuItem::with_id(app, "share", "Share this Mac", view.can_share, view.sharing, None::<&str>)?,
-            copy: view.sharing.then(|| item("copy", "Copy pairing code", view.has_code)).transpose()?,
         };
         let stop = view.friends_job.then(|| item("stop", "Stop job…", true)).transpose()?;
         let (open, quit) = (item("open", "Open PostLab", true)?, item("quit", "Quit PostLab", true)?);
@@ -133,7 +128,7 @@ impl Status {
         let mut all: Vec<&dyn IsMenuItem<_>> = vec![&items.state];
         all.extend(items.own_job.iter().map(|item| item as &dyn IsMenuItem<_>));
         all.extend([&first as &dyn IsMenuItem<_>, &items.share]);
-        all.extend(stop.iter().chain(&items.copy).map(|item| item as &dyn IsMenuItem<_>));
+        all.extend(stop.iter().map(|item| item as &dyn IsMenuItem<_>));
         all.extend([&second as &dyn IsMenuItem<_>, &open, &quit]);
         self.icon.set_menu(Some(Menu::with_items(app, &all)?))?;
         Ok(items)
@@ -147,10 +142,6 @@ impl Items {
             item.set_text(text)?;
         }
         self.share.set_enabled(view.can_share)?;
-        self.share.set_checked(view.sharing)?;
-        if let Some(copy) = &self.copy {
-            copy.set_enabled(view.has_code)?;
-        }
-        Ok(())
+        self.share.set_checked(view.sharing)
     }
 }

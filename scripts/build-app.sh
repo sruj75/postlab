@@ -34,16 +34,19 @@ if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$UPDATE_URL" ]]; then
   UPDATE_URL="https://github.com/sruj75/postlab/releases/latest/download/latest.json"
   UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-auto-update" >&2; exit 1; }
 fi
-# The list of Macs (service/), as an https address. A check build has none unless it's given one, and
-# then finds nobody by itself.
-export POSTLAB_LIST_URL="${POSTLAB_LIST_URL:-}"
-if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$POSTLAB_LIST_URL" ]]; then
-  POSTLAB_LIST_URL="$(cat "$REPO/desktop/list.url")" || { echo "no desktop/list.url: see SPEC-group" >&2; exit 1; }
+# The service that people connect through (service/), as an https address. A check build has none
+# unless it's given one, and then can't connect with anybody new.
+export POSTLAB_CONNECT_URL="${POSTLAB_CONNECT_URL:-}"
+if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$POSTLAB_CONNECT_URL" ]]; then
+  POSTLAB_CONNECT_URL="$(cat "$REPO/desktop/connect.url")" || { echo "no desktop/connect.url: deploy service/ first" >&2; exit 1; }
 fi
-case "$POSTLAB_LIST_URL" in
+case "$POSTLAB_CONNECT_URL" in
   ""|https://*|http://127.0.0.1:*) ;;
-  *) echo "the list of Macs needs https" >&2; exit 1 ;;
+  *) echo "the service needs https" >&2; exit 1 ;;
 esac
+# What opens links. Another one for check builds, or a click could open the wrong PostLab.
+SCHEME=postlab
+[[ "$BUNDLE_ID" == com.srujan.postlab ]] || SCHEME=postlab-check
 ENDPOINTS="[]"
 [[ -n "$UPDATE_URL" ]] && ENDPOINTS="[\"$UPDATE_URL\"]"
 INSECURE=false
@@ -89,7 +92,7 @@ cat > "$OUT/tauri.json" <<JSON
   "identifier": "$BUNDLE_ID",
   "plugins": { "updater": {
     "endpoints": $ENDPOINTS, "pubkey": "$UPDATE_PUBKEY", "dangerousInsecureTransportProtocol": $INSECURE
-  } },
+  }, "deep-link": { "desktop": { "schemes": ["$SCHEME"] } } },
   "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",

@@ -8,6 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::*;
+use postlab_core::connections::TheirMac;
 use postlab_core::hosts::*;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::{Settings, SettingsData};
@@ -21,7 +22,7 @@ struct FakeProbe {
 
 impl FakeProbe {
     fn set(&self, letter: char, status: HostStatus) {
-        self.answers.locked().insert(code(letter).endpoint_id, status);
+        self.answers.locked().insert(mac(letter).id.to_string(), status);
     }
 }
 
@@ -94,49 +95,66 @@ fn idle() -> HostStatus {
     HostStatus::Online(host_info("info_idle.json"))
 }
 
+/// Asha's Mac, a, or somebody else's.
+fn mac(letter: char) -> TheirMac {
+    let owner = if letter == 'a' { "Asha" } else { "Ben" };
+    TheirMac { id: id(letter).parse().unwrap(), owner: owner.into(), lending: true }
+}
+
+/// I'm connected with whoever has these.
+fn follow(f: &Fixture, letters: &str) -> Vec<SavedHost> {
+    f.hosts.follow_connections(&letters.chars().map(mac).collect::<Vec<_>>(), BTreeSet::new());
+    f.hosts.all()
+}
+
 #[test]
-fn added_hosts_are_saved_with_the_key_only_in_the_keychain() {
+fn a_connections_macs_are_hosts_also_after_a_restart() {
     let dir = TempDir::new();
-    let file = dir.join("settings.json");
-    let open = || Settings::open(file.clone(), SettingsData::default);
+    let open = || Settings::open(dir.join("settings.json"), SettingsData::default);
     let f = fixture_with(open(), Arc::default());
-    let host = f.hosts.add(&code('a'), Some("Studio"), None).unwrap();
-    assert_eq!(f.keys.get(&format!("rent-host-{}", host.id)).unwrap(), Some(code('a').key));
-    assert!(!std::fs::read_to_string(&file).unwrap().contains(&code('a').key));
-    // A new launch sees the same host, and can reach it.
-    let again = fixture_with(open(), f.keys.clone());
-    assert_eq!(again.hosts.all(), std::slice::from_ref(&host));
-    assert_eq!(names(&again), ["Studio"]);
-    let connection = again.hosts.connection(&host.id).unwrap();
-    assert_eq!(connection, HostConnection { endpoint_id: code('a').endpoint_id, port: 50_001, key: code('a').key });
-    assert_eq!(connection.base_url(), "http://127.0.0.1:50001");
-    assert!(!format!("{connection:?}").contains(&connection.key));
-}
-
-#[test]
-fn pairing_again_with_the_same_mac_replaces_the_key() {
-    let f = new_fixture();
-    let first = f.hosts.add(&code('a'), Some("Studio"), None).unwrap();
-    let mut rotated = code('a');
-    rotated.key = "rotated-0123456789abcdef".into();
-    let second = f.hosts.add(&rotated, None, None).unwrap();
-    assert_eq!(second.id, first.id);
-    assert_eq!(names(&f), ["Studio"]);
-    assert_eq!(f.hosts.connection(&first.id).unwrap().key, rotated.key);
-}
-
-#[test]
-fn removing_a_host_deletes_its_key_and_its_link() {
-    let f = new_fixture();
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
-    let b = f.hosts.add(&code('b'), None, None).unwrap();
+    f.probe.set('a', idle());
+    let hosts = follow(&f, "ab");
     assert_eq!(f.links.kept.locked().len(), 2);
-    f.hosts.remove(&a.id);
-    assert_eq!(*f.links.kept.locked(), [code('b').endpoint_id].into());
-    assert_eq!(f.hosts.all(), std::slice::from_ref(&b));
-    assert_eq!(f.keys.get(&format!("rent-host-{}", a.id)).unwrap(), None);
-    assert!(f.keys.get(&format!("rent-host-{}", b.id)).unwrap().is_some());
-    assert_eq!(f.hosts.status(&a.id), None);
+    assert_eq!(names(&f), ["Asha's Mac", "Ben's Mac"]);
+    f.hosts.refresh();
+    assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
+    let connection = f.hosts.connection(&hosts[0].id).unwrap();
+    assert_eq!((&connection.endpoint_id, connection.base_url()), (&id('a'), "http://127.0.0.1:50001".into()));
+    assert!(!format!("{connection:?}").contains(&connection.key));
+    let again = fixture_with(open(), Arc::default());
+    assert_eq!(names(&again), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
+    // Nothing new changes nothing.
+    let before = again.settings.get();
+    follow(&again, "ab");
+    assert_eq!(again.settings.get(), before);
+}
+
+#[test]
+fn a_mac_goes_with_its_connection_and_returns_as_it_was() {
+    let f = new_fixture();
+    f.probe.set('a', idle());
+    let a = follow(&f, "ab")[0].clone();
+    f.hosts.refresh();
+    follow(&f, "b");
+    assert_eq!(*f.links.kept.locked(), [id('b')].into());
+    assert!(f.hosts.status(&a.id).is_none() && f.hosts.connection(&a.id).is_none() && names(&f) == ["Ben's Mac"]);
+    let back = follow(&f, "ab").into_iter().find(|h| h.id == a.id).unwrap();
+    assert_eq!(back.display_name(), "Asha's Apple M2, 8 GB");
+    // After a month away it's forgotten.
+    follow(&f, "b");
+    f.settings.update(|s| s.hosts.iter_mut().filter(|h| h.id == a.id).for_each(|h| h.away_since = Some(1.0)));
+    follow(&f, "b");
+    assert_eq!(f.settings.get().hosts.len(), 1);
+}
+
+#[test]
+fn a_letter_still_gets_to_a_mac_thats_no_host_any_more() {
+    let f = new_fixture();
+    follow(&f, "a");
+    f.hosts.follow_connections(&[], [id('a')].into());
+    assert!(f.hosts.all().is_empty() && *f.links.kept.locked() == [id('a')].into());
+    follow(&f, "");
+    assert!(f.links.kept.locked().is_empty());
 }
 
 #[test]
@@ -144,7 +162,7 @@ fn nothing_is_linked_before_connect() {
     // PostLab's Python may still be installing: hosts are listed, but no helper starts.
     let settings = Settings::in_memory(SettingsData::default());
     let f = unconnected(settings, Arc::default(), FakeLinks::default(), FakeProbe::default());
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
+    let a = follow(&f, "a")[0].clone();
     assert!(f.links.kept.locked().is_empty() && f.hosts.connection(&a.id).is_none());
     assert_eq!(f.hosts.linked_count(), 0);
     f.hosts.connect();
@@ -160,7 +178,7 @@ fn refresh_asks_every_host_at_once() {
     let settings = Settings::in_memory(SettingsData::default());
     let f = unconnected(settings, Arc::default(), FakeLinks::default(), probe);
     f.hosts.connect();
-    let hosts: Vec<_> = "abcde".chars().map(|c| f.hosts.add(&code(c), None, None).unwrap()).collect();
+    let hosts = follow(&f, "abcef");
     f.probe.set('a', idle());
     let start = std::time::Instant::now();
     f.hosts.refresh();
@@ -175,7 +193,7 @@ fn a_host_without_its_link_yet_is_still_being_checked() {
     let settings = Settings::in_memory(SettingsData::default());
     let f = unconnected(settings, Arc::default(), links, FakeProbe::default());
     f.hosts.connect();
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
+    let a = follow(&f, "a")[0].clone();
     f.hosts.refresh();
     assert_eq!(f.hosts.status(&a.id), Some(HostStatus::Checking));
     *f.links.problem.locked() = Some("The connection helper stopped.".into());
@@ -184,80 +202,61 @@ fn a_host_without_its_link_yet_is_still_being_checked() {
 }
 
 #[test]
-fn a_host_is_named_after_its_chip_once_it_answers() {
+fn two_of_the_same_kind_are_numbered_only_if_theyre_the_same_persons() {
     let f = new_fixture();
-    f.hosts.add(&code('a'), None, None).unwrap();
-    assert_eq!(names(&f), ["New host"]);
-    f.probe.set('a', idle());
-    f.hosts.refresh();
-    assert_eq!(names(&f), ["Apple M2, 8 GB"]);
-    // Kept while it's offline, also after a restart.
-    assert_eq!(names(&fixture_with(f.settings.clone(), Arc::default())), ["Apple M2, 8 GB"]);
-    // Two alike can still be told apart.
-    f.hosts.add(&code('b'), None, None).unwrap();
-    f.probe.set('b', idle());
-    f.hosts.refresh();
-    assert_eq!(names(&f), ["Apple M2, 8 GB", "Apple M2, 8 GB (2)"]);
+    "abc".chars().for_each(|letter| f.probe.set(letter, idle()));
+    for letters in ["a", "ab", "abc"] {
+        follow(&f, letters);
+        f.hosts.refresh();
+    }
+    assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Apple M2, 8 GB", "Ben's Apple M2, 8 GB (2)"]);
+    assert_eq!(f.hosts.all()[2].mac(), "Apple M2, 8 GB (2)");
 }
 
 #[test]
-fn a_host_can_be_named_and_renamed() {
+fn a_mac_says_when_it_was_last_there() {
     let f = new_fixture();
     f.probe.set('a', idle());
-    let a = f.hosts.add(&code('a'), Some("  Studio \n"), None).unwrap();
+    follow(&f, "a");
+    assert_eq!(f.hosts.all()[0].seen, None);
     f.hosts.refresh();
-    assert_eq!(names(&f), ["Studio"]); // a name given by hand is never overwritten
-    f.hosts.rename(&a.id, "Attic");
-    assert_eq!(names(&f), ["Attic"]);
-    f.hosts.rename(&a.id, "   "); // cleared: back to the chip and memory
-    assert_eq!(names(&f), ["Apple M2, 8 GB"]);
+    let seen = f.hosts.all()[0].seen.unwrap();
+    f.settings.update(|s| s.hosts[0].seen = Some(seen - 60.0));
+    f.hosts.refresh();
+    assert_eq!(f.hosts.all()[0].seen, Some(seen - 60.0), "not saved every few seconds");
+    f.settings.update(|s| s.hosts[0].seen = Some(seen - 7200.0));
+    f.hosts.refresh();
+    assert!(f.hosts.all()[0].seen.unwrap() >= seen);
 }
 
-const OLD_ID: &str = "0D9C5B52-6B0B-4C0F-9D32-0B9B5B3F2A11";
+#[test]
+fn one_that_isnt_lent_says_so_unless_it_answers() {
+    let f = new_fixture();
+    f.hosts.follow_connections(&[TheirMac { lending: false, ..mac('a') }], BTreeSet::new());
+    let a = f.hosts.all()[0].clone();
+    f.hosts.refresh();
+    assert_eq!(f.hosts.status(&a.id), Some(HostStatus::NotLending));
+    f.probe.set('a', idle()); // it's on again, and the news is still on its way
+    f.hosts.refresh();
+    assert_eq!(f.hosts.status(&a.id), Some(idle()));
+}
 
-/// A host paired in 0.2: an address, no endpoint ID.
-fn from_02() -> (Settings, Arc<MemorySecrets>) {
-    let old = SavedHost {
-        id: OLD_ID.into(),
-        added_at: 1.0,
-        old_address: Some("192.168.1.20:8790".into()),
+#[test]
+fn hosts_from_before_connections_go_with_their_keys() {
+    let old = |n: u32, letter: Option<char>| SavedHost {
+        id: format!("OLD-{n}"),
+        endpoint_id: letter.map(id),
+        name: Some("Studio".into()),
         ..SavedHost::default()
     };
+    let hosts = vec![old(1, None), old(2, Some('a')), old(3, Some('b'))];
     let keys = Arc::new(MemorySecrets::default());
-    keys.set(&format!("rent-host-{OLD_ID}"), "old-key-0123456789abcdef").unwrap();
-    (Settings::in_memory(SettingsData { hosts: vec![old], ..SettingsData::default() }), keys)
-}
-
-#[test]
-fn a_host_from_02_stays_listed_and_its_key_is_kept() {
-    let (settings, keys) = from_02();
-    let f = fixture_with(settings, keys);
-    f.hosts.refresh();
-    assert_eq!(names(&f), ["192.168.1.20:8790"]);
-    assert_eq!(f.hosts.status(OLD_ID), Some(HostStatus::PairAgain));
-    assert!(f.links.kept.locked().is_empty() && f.hosts.connection(OLD_ID).is_none());
-    assert!(f.keys.get(&format!("rent-host-{OLD_ID}")).unwrap().is_some());
-}
-
-#[test]
-fn pairing_an_old_host_again_keeps_its_place() {
-    let (settings, keys) = from_02();
-    let f = fixture_with(settings, keys);
-    f.probe.set('b', idle());
-    f.hosts.add(&code('a'), None, None).unwrap();
-    let paired = f.hosts.add(&code('b'), None, Some(OLD_ID)).unwrap();
-    assert_eq!(paired.id, OLD_ID);
-    assert_eq!(f.hosts.all().iter().map(|h| h.id == OLD_ID).collect::<Vec<_>>(), [true, false]);
-    assert_eq!(f.hosts.connection(OLD_ID).unwrap().key, code('b').key);
-    f.hosts.refresh();
-    assert_eq!(names(&f)[0], "Apple M2, 8 GB"); // not its old address
-
-    // The code turns out to be for a Mac that's already listed: one entry is left, not two.
-    let (settings, keys) = from_02();
-    let f = fixture_with(settings, keys);
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
-    assert_eq!(f.hosts.add(&code('a'), None, Some(OLD_ID)).unwrap().id, a.id);
-    assert_eq!(f.hosts.all().len(), 1);
+    let accounts = ["rent-host-OLD-1", "rent-host-OLD-2", "rent-host-OLD-3", "list-token"];
+    accounts.iter().for_each(|account| keys.set(account, "old-key").unwrap());
+    let f = fixture_with(Settings::in_memory(SettingsData { hosts, ..SettingsData::default() }), keys);
+    let kept = follow(&f, "a"); // the same Mac, by now of a connection
+    assert_eq!((kept.len(), kept[0].id.as_str(), kept[0].owner.as_deref()), (1, "OLD-2", Some("Asha")));
+    assert!(accounts.iter().all(|account| f.keys.get(account).unwrap().is_none()));
 }
 
 #[test]
@@ -266,41 +265,31 @@ fn a_host_removed_during_a_refresh_stays_removed() {
     let settings = Settings::in_memory(SettingsData::default());
     let f = unconnected(settings, Arc::default(), FakeLinks::default(), probe);
     f.hosts.connect();
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
+    let a = follow(&f, "a")[0].clone();
     f.probe.set('a', idle());
     thread::scope(|s| {
         s.spawn(|| f.hosts.refresh());
         thread::sleep(Duration::from_millis(50));
-        f.hosts.remove(&a.id);
+        follow(&f, "");
     });
     assert!(f.hosts.status(&a.id).is_none() && f.hosts.all().is_empty());
 }
 
 #[test]
-fn a_host_without_its_key_needs_pairing() {
-    let f = new_fixture();
-    let a = f.hosts.add(&code('a'), None, None).unwrap();
-    f.keys.delete(&format!("rent-host-{}", a.id)).unwrap(); // e.g. deleted by hand in Keychain Access
-    f.hosts.refresh();
-    assert_eq!(f.hosts.status(&a.id), Some(HostStatus::BadKey));
-}
-
-#[test]
 fn status_labels() {
     for (file, label, takes_jobs) in [
-        ("info_idle.json", "Available", true),
-        ("info_busy.json", "Busy with a job", false),
-        ("info_battery.json", "On battery: not taking jobs", false), // no only_on_power: an older engine
-        ("info_battery_allowed.json", "Available (on battery)", true),
-        ("info_battery_low.json", "Battery low: not taking jobs", false),
+        ("info_idle.json", "Idle", true),
+        ("info_busy.json", "Training", false),
+        ("info_battery.json", "On battery", false), // no only_on_power: an older engine
+        ("info_battery_allowed.json", "Idle (on battery)", true),
+        ("info_battery_low.json", "Battery low", false),
     ] {
         let status = HostStatus::Online(host_info(file));
         assert_eq!((status.label(), status.can_take_jobs()), (label, takes_jobs), "{file}");
     }
     assert!(!host_info("info_battery_allowed.json").battery_low);
     for (status, label) in [
-        (HostStatus::BadKey, "Key not accepted: pair again"),
-        (HostStatus::PairAgain, "Pair again"),
+        (HostStatus::NotLending, "Not lending"),
         (HostStatus::Offline("x".into()), "Offline"),
         (HostStatus::Checking, "Checking…"),
     ] {
@@ -340,7 +329,7 @@ fn serve(routes: &[(&str, u16, &str)]) -> (u16, Arc<Mutex<Vec<String>>>) {
 }
 
 fn probe(port: u16) -> HostStatus {
-    HttpProbe::default().status(&HostConnection { endpoint_id: code('a').endpoint_id, port, key: code('a').key })
+    HttpProbe::default().status(&HostConnection { endpoint_id: id('a'), port, key: "the-key".into() })
 }
 
 const HEALTHY: (&str, u16, &str) = ("/v1/health", 200, "health.json");
@@ -350,8 +339,8 @@ fn an_idle_host_is_online_and_the_key_goes_only_to_info() {
     let (port, asked) = serve(&[HEALTHY, ("/v1/info", 200, "info_idle.json")]);
     assert_eq!(probe(port), idle());
     let asked = asked.locked();
-    assert!(asked[0].starts_with("GET /v1/health ") && !asked[0].contains("key-a"));
-    assert!(asked[1].starts_with("GET /v1/info ") && asked[1].contains(&format!("Bearer {}", code('a').key)));
+    assert!(asked[0].starts_with("GET /v1/health ") && !asked[0].contains("the-key"));
+    assert!(asked[1].starts_with("GET /v1/info ") && asked[1].contains("Bearer the-key"));
 }
 
 /// The engine closes a connection that's idle for 5 s, and we ask every 5 s: a question on the last
@@ -377,9 +366,9 @@ fn a_host_that_closes_used_connections_is_online() {
 }
 
 #[test]
-fn a_wrong_key_is_bad_key() {
+fn a_mac_that_doesnt_let_us_in_says_so() {
     let (port, _) = serve(&[HEALTHY, ("/v1/info", 401, "error_unauthorized.json")]);
-    assert_eq!(probe(port), HostStatus::BadKey);
+    assert_eq!(probe(port), HostStatus::Offline("It didn't let this Mac in.".into()));
 }
 
 #[test]
@@ -425,76 +414,4 @@ fn settings_that_cant_be_read_are_kept_beside_the_new_ones() {
     std::fs::write(&file, r#"{"started":true,"new":1,"memory_cap_percent":200}"#).unwrap();
     let data = Settings::open(file, || panic!("the file is there")).get();
     assert!(data.started && data.only_on_power && data.memory_cap_percent() == 90);
-}
-
-// Following the list of Macs
-
-fn free(_: &str) -> bool {
-    false
-}
-
-#[test]
-fn listed_macs_become_hosts_with_their_keys_in_the_keychain() {
-    let f = new_fixture();
-    f.probe.set('a', idle());
-    f.hosts.follow(&[listed('a'), listed('b')], free);
-    let ids: Vec<_> = f.hosts.all().iter().map(|h| h.endpoint_id.clone().unwrap()).collect();
-    assert_eq!(ids, [code('a').endpoint_id, code('b').endpoint_id]);
-    assert_eq!(f.links.kept.locked().len(), 2);
-    let a = f.hosts.all()[0].clone();
-    assert_eq!((a.listed, a.version.as_deref()), (true, Some("0.5.0")));
-    assert_eq!(f.hosts.connection(&a.id).unwrap().key, code('a').key);
-    f.hosts.refresh();
-    assert_eq!(names(&f)[0], "Apple M2, 8 GB");
-    assert!(!serde_json::to_string(&f.settings.get()).unwrap().contains("key-a"));
-}
-
-#[test]
-fn a_new_key_is_followed_and_nothing_new_changes_nothing() {
-    let f = new_fixture();
-    f.hosts.follow(&[listed('a')], free);
-    let before = f.settings.get();
-    f.hosts.follow(&[listed('a')], free);
-    assert_eq!(f.settings.get(), before);
-    let mut new = listed('a');
-    new.code.key = "new-key-0123456789abcdef".into();
-    f.hosts.follow(&[new.clone()], free);
-    assert_eq!(f.hosts.connection(&before.hosts[0].id).unwrap().key, new.code.key);
-    assert_eq!(f.hosts.all().len(), 1);
-}
-
-#[test]
-fn a_mac_thats_off_the_list_goes_and_returns_with_its_name() {
-    let f = new_fixture();
-    f.hosts.follow(&[listed('a')], free);
-    let id = f.hosts.all()[0].id.clone();
-    f.hosts.rename(&id, "Attic");
-    f.hosts.follow(&[], |_| true); // one of our jobs is there
-    assert_eq!(names(&f), ["Attic"]);
-    f.hosts.follow(&[], free);
-    assert!(f.hosts.all().is_empty() && f.hosts.connection(&id).is_none() && f.links.kept.locked().is_empty());
-    f.hosts.follow(&[listed('a')], free);
-    assert_eq!((names(&f), &f.hosts.all()[0].id), (vec!["Attic".to_string()], &id));
-    // After a month away it's forgotten, with its key.
-    f.hosts.follow(&[], free);
-    f.settings.update(|s| s.hosts[0].away_since = Some(1.0));
-    f.hosts.follow(&[], free);
-    let account = format!("rent-host-{id}");
-    assert!(f.settings.get().hosts.is_empty() && f.keys.get(&account).unwrap().is_none());
-}
-
-#[test]
-fn a_host_paired_by_hand_stays_whatever_the_list_says() {
-    let f = new_fixture();
-    f.hosts.add(&code('a'), Some("Studio"), None).unwrap();
-    f.hosts.follow(&[], free);
-    f.hosts.follow(&[listed('a')], free);
-    assert_eq!(f.hosts.all()[0].version.as_deref(), Some("0.5.0"));
-    f.hosts.follow(&[], free);
-    assert_eq!(names(&f), ["Studio"]);
-    // And one that came by itself stays once its code was added.
-    f.hosts.follow(&[listed('b')], free);
-    f.hosts.add(&code('b'), Some("Attic"), None).unwrap();
-    f.hosts.follow(&[], free);
-    assert_eq!(names(&f), ["Studio", "Attic"]);
 }

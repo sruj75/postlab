@@ -8,14 +8,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
+use postlab_core::connections::TheirMac;
 use postlab_core::events::EngineEvent;
 use postlab_core::helpers::Helpers;
 use postlab_core::hosts::{HostConnection, HostProbe, HostStatus, Hosts, HttpProbe};
+use postlab_core::identity::Key;
 use postlab_core::jobs::{Finished, JobRequest, Jobs, TrainSettings};
 use postlab_core::keyfile;
 use postlab_core::launcher::{Mode, PythonLauncher};
 use postlab_core::link::Links;
-use postlab_core::pairing::PairingCode;
 use postlab_core::process::{ProcessRunner, Running};
 use postlab_core::secrets::MemorySecrets;
 use postlab_core::settings::{Settings, SettingsData};
@@ -66,7 +67,7 @@ fn the_probe_and_stop_job_agree_with_the_engine() {
         |key: &str| HttpProbe::default().status(&HostConnection { endpoint_id: "f".repeat(64), port, key: key.into() });
     let HostStatus::Online(info) = status(&key) else { panic!("{:?}", status(&key)) };
     assert!(info.chip.starts_with("Apple") && !info.busy && info.max_model_gb > 0.0);
-    assert_eq!(status(&keyfile::generate()), HostStatus::BadKey);
+    assert_eq!(status(&keyfile::generate()), HostStatus::Offline("It didn't let this Mac in.".into()));
     // Stop job's request is understood: an unknown session is a 404, which counts as done.
     assert_eq!(LocalEngine.delete_session("s_000000000000", &key, port, StopReason::StoppedByHost), Ok(()));
     drop(engine);
@@ -74,18 +75,23 @@ fn the_probe_and_stop_job_agree_with_the_engine() {
     assert!(matches!(status(&key), HostStatus::Offline(_)));
 }
 
-/// The whole flow over iroh and its public relays: pair by code, train (the link is killed
+/// The whole flow over iroh and its public relays: connect, train (the link is killed
 /// mid-job), Try it, Finish.
 #[test]
 #[ignore = "runs the real engine, and needs the internet"]
-fn pair_train_try_and_finish_over_iroh() {
+fn connect_train_try_and_finish_over_iroh() {
     let dir = TempDir::new();
     let helpers = helpers(&dir);
     let key = keyfile::generate();
     let identity = keyfile::write(&keyfile::generate(), &helpers.run_dir).unwrap().display().to_string();
-    let mut engine = engine(&helpers, &["--identity-file", &identity], &key);
+    let mut engine = engine(&helpers, &["--identity-file", &identity, "--connections"], &key);
+    let mut port = 0;
     let endpoint_id = engine
         .find_map(|line| match EngineEvent::parse(&line) {
+            Some(EngineEvent::Ready { port: its }) => {
+                port = its;
+                None
+            }
             Some(EngineEvent::Network { endpoint_id, online: true, .. }) => Some(endpoint_id),
             _ => None,
         })
@@ -97,18 +103,21 @@ fn pair_train_try_and_finish_over_iroh() {
     };
 
     let link_helpers = Helpers { runner: ProcessRunner::new(Duration::from_secs(3)), ..helpers.clone() };
-    let links = Arc::new(Links::new(link_helpers.clone(), Arc::new(MemorySecrets::default()), unwatched()));
-    let settings = Settings::in_memory(SettingsData::default());
     let secrets = Arc::new(MemorySecrets::default());
+    let me = Key::kept(&*secrets, postlab_core::link::IDENTITY_ACCOUNT).unwrap().id().to_string();
+    LocalEngine.set_people(&[(me, "f".repeat(64))].into(), &key, port).unwrap();
+    let links = Arc::new(Links::new(link_helpers.clone(), secrets.clone(), unwatched()));
+    let settings = Settings::in_memory(SettingsData::default());
     let hosts = Hosts::new(settings, secrets, links, Arc::new(HttpProbe::default()), unwatched());
     hosts.connect();
-    let code = PairingCode::check(&PairingCode { endpoint_id, key }.text()).unwrap();
-    let id = hosts.add(&code, None, None).unwrap().id;
+    let mac = TheirMac { id: endpoint_id.parse().unwrap(), owner: "Asha".into(), lending: true };
+    hosts.follow_connections(&[mac], Default::default());
+    let id = hosts.all()[0].id.clone();
     within(30, "it's linked", &mut || hosts.linked_count() == 1);
     hosts.refresh();
     assert!(hosts.status(&id).unwrap().can_take_jobs(), "{:?}", hosts.status(&id));
     let host_name = hosts.get(&id).unwrap().display_name();
-    assert!(hosts.path(&id).is_some() && host_name.starts_with("Apple"));
+    assert!(hosts.path(&id).is_some() && host_name.starts_with("Asha's Apple"));
     let host = hosts.connection(&id).unwrap();
 
     let jobs = Jobs::new(helpers.clone(), dir.join("jobs"), unwatched());

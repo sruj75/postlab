@@ -1,4 +1,4 @@
-//! Which Mac gets the job (SPEC-group: Sending the job).
+//! Which Mac gets the job (SPEC-connections).
 
 mod common;
 
@@ -11,8 +11,7 @@ fn mac(letter: char, status: HostStatus) -> Candidate {
     let host = SavedHost {
         id: letter.into(),
         name: Some(format!("Mac {letter}")),
-        endpoint_id: Some(code(letter).endpoint_id),
-        version: Some("0.5.0".into()),
+        endpoint_id: Some(id(letter)),
         ..SavedHost::default()
     };
     Candidate { host, status, holds_ours: false }
@@ -28,15 +27,10 @@ const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoi
 
 #[test]
 fn each_reason_a_mac_cant() {
-    let other = |change: fn(&mut Candidate)| {
-        let mut mac = online('a', |_| {});
-        change(&mut mac);
-        mac
-    };
     for (mac, cant) in [
         (online('a', |_| {}), None),
-        (other(|c| c.host.version = None), None), // paired by hand: we can't tell
-        (other(|c| c.host.version = Some("0.5.1".into())), Some(Cant::OtherVersion)),
+        (online('a', |i| i.version = "0.5.0".into()), None),
+        (online('a', |i| i.version = "0.5.1".into()), Some(Cant::OtherVersion)),
         (online('a', |i| i.busy = true), Some(Cant::Busy)),
         (online('a', |i| i.on_battery = true), Some(Cant::OnBattery)),
         (online('a', |i| (i.on_battery, i.only_on_power) = (true, false)), None),
@@ -44,8 +38,7 @@ fn each_reason_a_mac_cant() {
         (online('a', |i| i.max_model_gb = 0.5), Some(Cant::TooSmall)),
         (mac('a', HostStatus::Checking), Some(Cant::Connecting)),
         (mac('a', HostStatus::Offline("asleep".into())), Some(Cant::Unreachable)),
-        (mac('a', HostStatus::BadKey), Some(Cant::KeyRefused)),
-        (mac('a', HostStatus::PairAgain), Some(Cant::OldPairing)),
+        (mac('a', HostStatus::NotLending), Some(Cant::NotLending)),
     ] {
         assert_eq!(mac.cant(&NEED), cant);
         assert_eq!(best(&[mac], &NEED).is_some(), cant.is_none());
@@ -66,7 +59,7 @@ fn the_most_memory_for_jobs_wins_and_never_this_mac() {
     ];
     let picked = |need: &Need| best(&macs, need).map(|c| c.host.id.clone());
     assert_eq!(picked(&NEED).as_deref(), Some("b"));
-    let own = code('b').endpoint_id;
+    let own = id('b');
     assert_eq!(picked(&Need { own_endpoint: Some(&own), ..NEED }).as_deref(), Some("c"));
     assert!(best(&[], &NEED).is_none());
 }

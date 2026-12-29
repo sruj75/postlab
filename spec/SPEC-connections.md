@@ -24,7 +24,7 @@ ever use the Macs of your **direct** connections, and only they can use yours. M
 
 1. Rahul opens your link. PostLab asks "Connect with Srujan?", he types his name once and presses **Ask to connect**. Without PostLab, the page
    offers the download first; after that he opens the link again, or pastes it.
-2. You get a notification: "Rahul wants to connect", with **Accept** and **Decline**.
+2. You get a notification: "Rahul wants to connect". A click opens the Connections page, with **Accept** and **Decline** beside the number to compare.
 3. You accept. **That's the only time anyone does anything.** PostLab then sees which Macs are idle and uses them, for every run.
 
 - Neither Mac needs to be on when the other acts. A request waits for 30 days.
@@ -124,7 +124,7 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 
 Someone who watched it closely could guess who's connected from the times and internet addresses.
 
-**New dependencies:** Tauri's deep-link and notification plugins, and a small library for signing and sealing in the Rust core.
+**New dependencies:** Tauri's deep-link plugin, Apple's own framework for notifications (Tauri's plugin uses one that Apple gave up), and a small library for signing and sealing in the Rust core.
 
 **Considered instead**
 

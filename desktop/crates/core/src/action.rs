@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::app::{App, DraftChange};
 use crate::settings::Page;
 
-// Not Debug: AddHost carries a key.
+// Not Debug: OpenLink carries what's in somebody's link.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
@@ -26,19 +26,32 @@ pub enum Action {
     /// The question from the menu bar was answered with no.
     StopAsking,
 
-    /// `code` as pasted. `replacing` is a host from 0.2 that's paired again.
-    AddHost {
-        code: String,
-        name: String,
-        replacing: Option<String>,
-    },
-    /// An empty name goes back to its chip and memory.
-    RenameHost {
-        id: String,
+    /// What others see.
+    SetName {
         name: String,
     },
-    RemoveHost {
-        id: String,
+    /// The old link stops working.
+    NewLink,
+    /// Somebody's link, as pasted. Asks whether to connect with them.
+    OpenLink {
+        text: String,
+    },
+    /// The answer to that is yes.
+    AskToConnect,
+    /// Or no.
+    CloseLink,
+    Accept {
+        person: String,
+    },
+    Decline {
+        person: String,
+    },
+    /// Takes back what was asked.
+    StopWaiting {
+        person: String,
+    },
+    Disconnect {
+        person: String,
     },
 
     ChangeDraft {
@@ -77,7 +90,6 @@ pub enum Action {
         sure: bool,
     },
     StopFriendsJob,
-    NewKey,
     /// For the user's own scripts. The old one stops working.
     NewScriptKey,
     DismissLidNotice,
@@ -107,9 +119,15 @@ impl App {
             Action::RetrySetup => self.start_setup(),
             Action::StopAsking => self.stop_asking(),
 
-            Action::AddHost { code, name, replacing } => return self.add_host(&code, &name, replacing.as_deref()),
-            Action::RenameHost { id, name } => self.rename_host(&id, &name),
-            Action::RemoveHost { id } => self.remove_host(&id),
+            Action::SetName { name } => return self.set_name(&name),
+            Action::NewLink => return self.new_link(),
+            Action::OpenLink { text } => return self.open_link(&text),
+            Action::AskToConnect => return self.ask_to_connect(),
+            Action::CloseLink => self.close_link(),
+            Action::Accept { person } => return self.accept(&person),
+            Action::Decline { person } => return self.decline(&person),
+            Action::StopWaiting { person } => return self.stop_waiting(&person),
+            Action::Disconnect { person } => return self.disconnect(&person),
 
             Action::ChangeDraft { change } => self.change_draft(change),
             Action::UseSample => self.use_sample(),
@@ -128,7 +146,6 @@ impl App {
                 self.set_sharing(on, sure);
             }
             Action::StopFriendsJob => self.stop_friends_job(),
-            Action::NewKey => self.new_key(),
             Action::NewScriptKey => return self.new_script_key(),
             Action::DismissLidNotice => self.dismiss_lid_notice(),
             Action::SetLimits { memory_cap_percent, only_on_power } => {

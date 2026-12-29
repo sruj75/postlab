@@ -39,6 +39,34 @@ pub enum MailError {
     Failed,
 }
 
+impl MailError {
+    /// Under the link, while nobody new can be connected.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Clock => "This Mac's clock is wrong, so nobody new can connect. Set it in System Settings.",
+            Self::Ended | Self::NoMailbox | Self::Failed => {
+                "Nobody new can connect right now. PostLab keeps trying. The people you're connected with aren't affected."
+            }
+        }
+    }
+}
+
+/// Where people who aren't connected yet leave requests, and the page behind their links.
+#[derive(Clone)]
+pub struct Service {
+    pub office: Arc<dyn PostOffice>,
+    /// Without what comes after the `#`.
+    pub page: String,
+}
+
+impl Service {
+    /// The one in `service/`.
+    pub fn at(url: &str) -> Self {
+        let url = url.trim_end_matches('/');
+        Self { office: Arc::new(HttpOffice::new(url)), page: format!("{url}/connect") }
+    }
+}
+
 pub trait PostOffice: Send + Sync {
     /// Makes our mailbox if there isn't one, and says what may come in.
     fn open(&self, mailbox: &Mailbox) -> Result<(), MailError>;

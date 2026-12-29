@@ -17,7 +17,7 @@ export function HostCard({ name, host, advanced }: { name: string; host?: HostVi
       </div>
       <hr />
       {!host ? (
-        <p className="cap">Not in Hosts any more.</p>
+        <p className="cap">You're not connected with its owner any more.</p>
       ) : (
         <dl className="stack">
           <Stat name="Status" value={host.status} tone={host.tone} />

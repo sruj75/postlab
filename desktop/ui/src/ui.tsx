@@ -68,7 +68,8 @@ export function Note({ children, action }: { children: ReactNode; action?: React
 }
 
 /** `what` is its name for screen readers. */
-export function CopyButton({ what, text, children = "Copy" }: { what: string; text: string; children?: string }) {
+export function CopyButton(props: { what: string; text: string; className?: string; children?: string }) {
+  const { what, text, className, children = "Copy" } = props;
   const [copied, setCopied] = useState(false);
   const [problem, attempt] = useProblem();
   useEffect(() => {
@@ -78,7 +79,7 @@ export function CopyButton({ what, text, children = "Copy" }: { what: string; te
   }, [copied]);
   return (
     <>
-      <button type="button" aria-label={`Copy ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
+      <button type="button" className={className} aria-label={`Copy ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
         {copied ? "Copied" : children}
       </button>
       <span className="unseen" role="status">

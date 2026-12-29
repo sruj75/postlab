@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use postlab_core::group::{ListError, ListedMac, MacList};
+use postlab_core::connections::Connections;
 use postlab_core::helpers::{Changed, Helpers};
 use postlab_core::hosts::HostInfo;
-use postlab_core::pairing::PairingCode;
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 use postlab_core::process::{Command, ProcessRunner};
 use postlab_core::sharing::{EngineClient, People, StopReason};
@@ -112,8 +111,23 @@ pub fn unwatched() -> Changed {
     Arc::new(|| {})
 }
 
-pub fn code(letter: char) -> PairingCode {
-    PairingCode { endpoint_id: letter.to_string().repeat(64), key: format!("key-{letter}-0123456789abcdef") }
+/// `b` opens `a`'s link, and `a` accepts. The messages are brought by hand.
+pub fn connect(a: &Connections, b: &Connections) {
+    let bring = |from: &Connections, to: &Connections| {
+        for letter in from.letters() {
+            assert!(to.receive(&letter.bytes()).unwrap());
+            from.letter_done(&letter, false);
+        }
+    };
+    b.ask(&format!("#{}", a.link().unwrap())).unwrap();
+    bring(b, a);
+    a.accept(&a.requests()[0].card.person).unwrap();
+    bring(a, b);
+}
+
+/// A Mac's ID.
+pub fn id(letter: char) -> String {
+    letter.to_string().repeat(64)
 }
 
 pub fn host_info(name: &str) -> HostInfo {
@@ -200,40 +214,5 @@ impl EngineClient for FakeEngine {
     fn set_people(&self, people: &People, _key: &str, _port: u16) -> Result<(), String> {
         self.people.lock().unwrap().push(people.clone());
         self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
-    }
-}
-
-pub fn listed(letter: char) -> ListedMac {
-    ListedMac { code: code(letter), version: "0.5.0".into() }
-}
-
-/// A list of Macs in memory.
-#[derive(Default)]
-pub struct FakeList {
-    pub others: Mutex<Vec<ListedMac>>,
-    /// What it was told, in order: None is "I don't any more".
-    pub told: Mutex<Vec<Option<ListedMac>>>,
-    pub tokens: Mutex<std::collections::BTreeSet<String>>,
-    pub problem: Mutex<Option<ListError>>,
-}
-
-impl FakeList {
-    fn answer<T>(&self, token: &str, answer: T) -> Result<T, ListError> {
-        self.tokens.lock().unwrap().insert(token.into());
-        self.problem.lock().unwrap().map_or(Ok(answer), Err)
-    }
-}
-
-impl MacList for FakeList {
-    fn announce(&self, token: &str, mac: &ListedMac) -> Result<(), ListError> {
-        self.told.lock().unwrap().push(Some(mac.clone()));
-        self.answer(token, ())
-    }
-    fn withdraw(&self, token: &str) -> Result<(), ListError> {
-        self.told.lock().unwrap().push(None);
-        self.answer(token, ())
-    }
-    fn others(&self, token: &str) -> Result<Vec<ListedMac>, ListError> {
-        self.answer(token, self.others.lock().unwrap().clone())
     }
 }

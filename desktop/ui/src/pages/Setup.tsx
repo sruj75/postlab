@@ -1,7 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { act, showLog } from "../api";
-import type { SetupView } from "../core";
-import { Problem, Switch } from "../ui";
+import type { AskingView, ConnectionsView, SetupView } from "../core";
+import { Problem, Switch, useProblem } from "../ui";
+import { NameField, YourLink } from "./Connections";
 
 /** Before the pages: the first question, the one-time download, and a copy that can't work. */
 function Alone({ title, children }: { title: string; children: ReactNode }) {
@@ -14,23 +15,38 @@ function Alone({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function Welcome() {
+/** A link was opened before PostLab was ready for it. */
+const Later = ({ asking }: { asking: AskingView | null }) => asking?.name && <p role="status">Once it's ready, PostLab asks whether to connect with {asking.name}.</p>;
+
+export function Welcome({ asking }: { asking: AskingView | null }) {
+  const [name, setName] = useState("");
   const [share, setShare] = useState(true);
+  const [problem, attempt] = useProblem();
+  const begin = async () => {
+    await act({ do: "setName", name });
+    await act({ do: "begin", page: asking ? "connections" : "start", share });
+  };
   return (
     <Alone title="Welcome to PostLab">
-      <p className="soft">Fine-tune models on other people's Macs, and let them use yours. PostLab finds the Macs by itself.</p>
+      <p className="soft">Train models on your friends' idle Macs, and let them use yours. You connect with people you know: one asks, the other accepts.</p>
+      <Later asking={asking} />
+      <div className="panel stack">
+        <NameField name={name} change={setName} />
+        <p className="cap">Only people you connect with see it. There's no account.</p>
+      </div>
       <div className="panel stack">
         <div className="row">
           <h2>Share this Mac</h2>
           <Switch label="Share this Mac" on={share} change={setShare} />
         </div>
-        <p className="soft">Others who use PostLab can run fine-tune jobs here, one at a time, while it's plugged in. They can't run programs or see your files. You can turn this off at any time.</p>
+        <p className="soft">Your connections can use it, one run at a time, while it's plugged in. They can't run programs or see your files. Until you're connected with someone, nobody can.</p>
       </div>
       <div className="buttons">
-        <button type="button" className="primary" onClick={() => act({ do: "begin", page: "start", share })}>
+        <button type="button" className="primary" disabled={!name.trim()} onClick={() => attempt(begin())}>
           Get started
         </button>
       </div>
+      <Problem>{problem}</Problem>
       <p className="cap">First, PostLab downloads what it needs (about 200 MB, once). It then opens when you log in and keeps itself up to date.</p>
     </Alone>
   );
@@ -46,11 +62,12 @@ export function Updating() {
   );
 }
 
-export function Setup({ setup }: { setup: SetupView }) {
+export function Setup({ setup, connections }: { setup: SetupView; connections: ConnectionsView }) {
   const { titles, step, problem, lines } = setup;
   return (
     <Alone title="Setting up PostLab">
       <p className="soft">A one-time download of Python and PyTorch, about 200 MB. It takes a few minutes.</p>
+      <Later asking={connections.asking} />
       <ol className="steps panel">
         {titles.map((title, i) => {
           const state = i < step ? "Done" : i > step ? "Waiting" : problem ? "Failed" : "Running";
@@ -83,6 +100,11 @@ export function Setup({ setup }: { setup: SetupView }) {
           </button>
         </div>
       )}
+      {connections.link && (
+        <YourLink connections={connections} only>
+          Meanwhile, send it to a friend. It only lets them ask: nobody is connected until you accept.
+        </YourLink>
+      )}
     </Alone>
   );
 }
@@ -91,7 +113,7 @@ export function Broken({ why }: { why: string }) {
   return (
     <Alone title="PostLab can't start">
       <p role="alert">This copy of PostLab is damaged: {why}.</p>
-      <p className="soft">Download it again and replace this one. Your jobs and hosts stay.</p>
+      <p className="soft">Download it again and replace this one. Your jobs and connections stay.</p>
     </Alone>
   );
 }

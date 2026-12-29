@@ -32,6 +32,7 @@
     }
   },
   "plugins": {
+    "deep-link": { "desktop": { "schemes": ["postlab"] } },
     "updater": { "pubkey": "", "endpoints": [] }
   },
   "bundle": {

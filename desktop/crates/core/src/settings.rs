@@ -21,7 +21,8 @@ pub enum Page {
     NewJob,
     Jobs,
     #[default]
-    Hosts,
+    #[serde(alias = "hosts")]
+    Connections,
     Share,
     SelfTest,
 }
@@ -83,7 +84,7 @@ struct Inner {
 
 impl Settings {
     /// Reads `path`, or starts from `first_time` when there's no file yet. A file that can't be
-    /// read is kept beside the new one rather than overwritten: it lists the paired hosts.
+    /// read is kept beside the new one rather than overwritten: it knows the limits this Mac was given.
     pub fn open(path: PathBuf, first_time: impl FnOnce() -> SettingsData) -> Self {
         let read = fs::read(&path).ok();
         let saved = read.as_deref().map(serde_json::from_slice::<SettingsData>);

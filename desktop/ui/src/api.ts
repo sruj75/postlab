@@ -52,6 +52,5 @@ export const saveAdapter = (id: string) => invoke<string | null>("save_adapter",
 export const showJob = (id: string) => invoke<void>("show_job", { id });
 export const showLog = () => invoke<void>("show_log");
 export const updateNow = () => invoke<void>("update_now");
-export const copyCode = () => invoke<void>("copy_code");
 export const copyText = (text: string) => invoke<void>("copy_text", { text });
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });

@@ -1,4 +1,4 @@
-//! Runs `postlab.link` while any host is paired (SPEC-network): it gives each host a localhost
+//! Runs `postlab.link` while there's any host (SPEC-network): it gives each host a localhost
 //! port, which status, jobs, Try it and Finish all go through. If it dies it's started again with
 //! the same ports, so a running job only sees a dropped connection, which it retries.
 
@@ -46,7 +46,7 @@ struct State {
 }
 
 impl State {
-    // An ID is 64 hex digits (checked by `PairingCode`), so it needs no escaping.
+    // An ID is 64 hex digits (`Id`), so it needs no escaping.
     fn open(&self, id: &str) {
         let port = self.ports.get(id).copied().unwrap_or(0);
         self.send(&format!(r#"{{"cmd":"open","id":"{id}","port":{port}}}"#));

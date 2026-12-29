@@ -1,4 +1,4 @@
-//! Which Mac gets the job, and why the others can't have it (SPEC-group: Sending the job).
+//! Which Mac gets the job, and why the others can't have it (SPEC-connections).
 
 use crate::hosts::{HostStatus, SavedHost};
 use crate::words::MODELS;
@@ -25,8 +25,7 @@ pub enum Cant {
     Connecting,
     Unreachable,
     NotLending,
-    KeyRefused,
-    OldPairing,
+    NotLetIn,
     HoldsYourJob,
     Busy,
     OnBattery,
@@ -43,8 +42,7 @@ impl Cant {
             Self::Connecting => "still connecting",
             Self::Unreachable => "can't be reached",
             Self::NotLending => "its owner has turned sharing off",
-            Self::KeyRefused => "didn't accept the key",
-            Self::OldPairing => "needs to be paired again",
+            Self::NotLetIn => "didn't let this Mac in",
             Self::HoldsYourJob => "still has your last job. Finish it in Jobs to free this Mac",
             Self::Busy => "busy with a job",
             Self::OnBattery => "on battery",
@@ -63,7 +61,7 @@ impl Cant {
             "low_battery" => Self::LowBattery,
             "insufficient_memory" => Self::TooSmall,
             "unavailable" => Self::Unreachable,
-            "unauthorized" => Self::KeyRefused,
+            "unauthorized" => Self::NotLetIn,
             _ => return None,
         })
     }
@@ -80,8 +78,6 @@ impl Candidate {
             HostStatus::Checking => return Some(Cant::Connecting),
             HostStatus::Offline(_) => return Some(Cant::Unreachable),
             HostStatus::NotLending => return Some(Cant::NotLending),
-            HostStatus::BadKey => return Some(Cant::KeyRefused),
-            HostStatus::PairAgain => return Some(Cant::OldPairing),
         };
         let model = MODELS.iter().find(|model| model.id == need.base_model);
         if info.busy {
@@ -90,18 +86,13 @@ impl Candidate {
             Some(Cant::OnBattery)
         } else if info.battery_low {
             Some(Cant::LowBattery)
-        } else if self.version().is_some_and(|version| version != need.version) {
+        } else if !info.version.is_empty() && info.version != need.version {
             Some(Cant::OtherVersion)
         } else if model.is_some_and(|model| !model.fits(info)) {
             Some(Cant::TooSmall)
         } else {
             None
         }
-    }
-
-    fn version(&self) -> Option<&str> {
-        let said = self.status.info().map(|info| info.version.as_str()).filter(|version| !version.is_empty());
-        said.or(self.host.version.as_deref())
     }
 
     fn room(&self) -> f64 {

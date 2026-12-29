@@ -56,6 +56,20 @@ pub enum Problem {
     NoRequest,
 }
 
+impl Problem {
+    pub fn words(&self) -> String {
+        match self {
+            Self::Keys(why) => format!("Couldn't read this Mac's keys: {why}"),
+            Self::NoName => "Say what you're called first.".into(),
+            Self::BadName => "That name can't be used. Take 1 to 40 letters.".into(),
+            Self::NotALink => "That isn't a whole PostLab link. Copy it again.".into(),
+            Self::OwnLink => "That's your own link. Send it to somebody else.".into(),
+            Self::Full => format!("You have {MOST_CONNECTIONS} connections, and more isn't possible yet."),
+            Self::NoRequest => "That request is gone.".into(),
+        }
+    }
+}
+
 impl From<SecretError> for Problem {
     fn from(e: SecretError) -> Self {
         Self::Keys(e.to_string())
@@ -228,6 +242,8 @@ impl Connections {
         let uses = Key::kept(&*self.keys, link::IDENTITY_ACCOUNT)?;
         let me = Arc::new(Me { mac: CardMac::new(&person.id(), &lends, &uses), person });
         *known = Some(me.clone());
+        drop(known);
+        (self.changed)(); // there's a link to show now
         Ok(me)
     }
 
@@ -273,6 +289,12 @@ impl Connections {
         Ok(format!("1.{}.{}.{}", BASE64.encode(me.bytes()), book.link, BASE64.encode(name)))
     }
 
+    /// The link if the keys were read. This never reads them: that can make the user wait.
+    pub fn known_link(&self) -> Option<String> {
+        self.me.try_lock().ok()?.as_ref()?;
+        self.link().ok()
+    }
+
     /// Ends the old link, and drops the requests nobody has answered.
     pub fn new_link(&self) -> Result<(), Problem> {
         self.change(|w| {
@@ -284,8 +306,9 @@ impl Connections {
     }
 
     /// Whose link it is, to be asked about before asking them.
-    pub fn read_link(text: &str) -> Result<(Id, String), Problem> {
-        LinkText::parse(text).map(|link| (link.person, link.name)).ok_or(Problem::NotALink)
+    pub fn read_link(&self, text: &str) -> Result<(Id, String), Problem> {
+        let link = LinkText::parse(text).ok_or(Problem::NotALink)?;
+        if self.book.locked().me == Some(link.person) { Err(Problem::OwnLink) } else { Ok((link.person, link.name)) }
     }
 
     /// Asks whoever the link belongs to.
@@ -395,7 +418,7 @@ impl Connections {
     /// What there is to carry and to tell the service, to notice when that changes. None until the
     /// keys were read: this never reads them.
     pub fn to_carry(&self) -> Option<Vec<String>> {
-        self.me.locked().as_ref()?;
+        self.me.try_lock().ok()?.as_ref()?;
         let book = self.book.locked();
         let stamps = book.connections.iter().map(|c| &c.my_stamp).chain(book.waiting.iter().map(|w| &w.my_stamp));
         Some(book.letters.iter().map(|l| &l.id).chain(stamps).chain([&book.link]).cloned().collect())

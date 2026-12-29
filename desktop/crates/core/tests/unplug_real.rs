@@ -37,7 +37,7 @@ fn run(host: &PostLab, renter: &PostLab, disturb: bool) -> Vec<(u32, f64)> {
         let frozen = Instant::now();
         within(20, "the renter says it's out of reach", || renter.job().status == "Waiting");
         say(&format!("no answer for {:.1} s: {}", frozen.elapsed().as_secs_f64(), renter.job().notes.concat()));
-        assert!(renter.job().notes.concat().contains("Can't reach Studio right now"));
+        assert!(renter.job().notes.concat().contains("Can't reach Asha's "));
         // Longer than iroh waits (30 s), so the connection breaks and the recipe has to try again.
         std::thread::sleep(Duration::from_secs(35).saturating_sub(frozen.elapsed()));
         host.freeze(false);
@@ -47,7 +47,7 @@ fn run(host: &PostLab, renter: &PostLab, disturb: bool) -> Vec<(u32, f64)> {
         say("the job goes on");
         assert!(renter.job().notes.is_empty(), "{:?}", renter.job().notes); // nothing was lost
         within(200, "step 12", || renter.job().step >= 12);
-        assert_eq!(host.share_title(), "Working on a friend's job");
+        assert_eq!(host.share_title(), "In use");
         host.unplug(true);
         within(30, "the renter says it's waiting", || renter.job().status == "Waiting");
         let note = renter.job().notes.concat();

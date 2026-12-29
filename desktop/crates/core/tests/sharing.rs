@@ -10,12 +10,13 @@ use std::thread;
 use std::time::Duration;
 
 use common::*;
-use postlab_core::pairing::PairingCode;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::Settings;
-use postlab_core::sharing::{EngineClient, LocalEngine, Parts, Reach, Sharing, Snapshot, Status, StopReason};
+use postlab_core::sharing::{
+    EngineClient, ForConnections, LocalEngine, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
+};
 
 /// A Mac with 16 GB that shares itself through a fake engine.
 struct Mac {
@@ -61,7 +62,7 @@ impl Mac {
             power: power.clone(),
             sleep: sleep.clone(),
             offline_after,
-            connections: None,
+            connections: ForConnections { people: Arc::new(People::new), letter: Arc::new(|_| {}) },
             changed: Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),
@@ -259,54 +260,23 @@ fn stopping_tells_the_engine_why() {
     }
 }
 
-// The code
-
+/// Connections know this Mac by it.
 #[test]
-fn a_new_key_restarts_the_engine() {
-    let mac = Mac::new(&[]);
-    mac.turn_on(Status::Available);
-    let old = mac.key();
-    mac.sharing.new_key();
-    wait_until("the engine has the new key", || mac.key() != old && recorded(&mac.dir, ".engine-key") == mac.key());
-    mac.wait_for(Status::Available);
-    assert_eq!(mac.runner.pids().len(), 1);
-}
-
-#[test]
-fn a_new_key_while_off_starts_nothing() {
-    let mac = Mac::new(&[]);
-    mac.keys.set("host-key", "old-key-0123456789abc").unwrap();
-    mac.sharing.new_key();
-    wait_until("a new key", || mac.key() != "old-key-0123456789abc");
-    thread::sleep(Duration::from_millis(50));
-    assert!(mac.now().status == Status::Off && mac.runner.pids().is_empty());
-}
-
-#[test]
-fn the_code_stays_the_same_until_new_key() {
+fn its_id_stays_the_same_for_good() {
     let keys = Arc::<MemorySecrets>::default();
     let start = || {
         let mac = Mac::build(&[], plugged_in(), keys.clone(), Duration::from_secs(15));
-        assert!(mac.sharing.pairing_code().is_none() && !mac.now().has_code && mac.now().reach.is_none());
+        assert!(mac.now().endpoint_id.is_none() && mac.now().reach.is_none());
         mac.sharing.set_on(true);
-        mac.wait("a code", |s| s.has_code);
+        mac.wait("an ID", |s| s.endpoint_id.is_some());
         mac
     };
     let mac = start();
-    let code = mac.sharing.pairing_code().unwrap();
-    assert_eq!(PairingCode::check(&code.text()).unwrap(), code);
-    assert_eq!(code.key, mac.key());
+    let identity = recorded(&mac.dir, ".engine-identity");
     mac.turn_off();
-    assert!(mac.sharing.pairing_code().is_none() && mac.now().reach.is_none());
-
-    // PostLab was quit and opened again.
-    let again = start();
-    assert_eq!(again.sharing.pairing_code().unwrap(), code);
-    let identity = keys.get("host-identity").unwrap();
-    again.sharing.new_key();
-    wait_until("a new code", || again.sharing.pairing_code().is_some_and(|c| c.key != code.key));
-    assert_eq!(again.sharing.pairing_code().unwrap().endpoint_id, code.endpoint_id);
-    assert_eq!(keys.get("host-identity").unwrap(), identity);
+    assert!(mac.now().endpoint_id.is_none() && mac.now().reach.is_none());
+    let again = start(); // PostLab was quit and opened again
+    assert_eq!(recorded(&again.dir, ".engine-identity"), identity);
 }
 
 #[test]
@@ -316,15 +286,12 @@ fn sharing_says_whether_a_friend_can_reach_this_mac() {
     let wait_for = |reach| mac.wait(&format!("{reach:?}"), |s| s.reach == Some(reach));
     mac.sharing.set_on(true);
     wait_for(Reach::Reachable);
-    let code = mac.sharing.pairing_code();
-    assert!(code.is_some());
     std::fs::write(&wifi_off, "").unwrap();
     wait_for(Reach::Connecting); // changing networks takes a moment: not an alarm yet
     wait_for(Reach::Offline);
-    assert!(mac.sharing.pairing_code() == code && mac.now().status == Status::NoInternet); // the code outlives the network
+    assert_eq!(mac.now().status, Status::NoInternet);
     std::fs::remove_file(&wifi_off).unwrap();
     wait_for(Reach::Reachable);
-    assert_eq!(mac.sharing.pairing_code(), code);
 }
 
 #[test]
@@ -334,7 +301,7 @@ fn an_engine_that_never_gets_online_is_offline() {
     mac.wait("offline", |s| s.reach == Some(Reach::Offline));
     // It said "Ready for a job" right above "nobody can reach this Mac".
     assert_eq!(mac.sharing.snapshot().status.title(), "No internet connection");
-    assert!(mac.now().has_code);
+    assert!(mac.now().endpoint_id.is_some());
 }
 
 // Keep awake

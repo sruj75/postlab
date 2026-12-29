@@ -56,7 +56,7 @@ impl PostOffice for Service {
 }
 
 fn list(who: &PostLab) -> &Connections {
-    who.app.connections().unwrap()
+    who.app.connections()
 }
 
 fn id(who: &PostLab) -> Id {
@@ -113,7 +113,7 @@ fn your_people_and_nobody_elses() {
         let office = HttpOffice::new("http://127.0.0.1:8799");
         let postlab = open_with(false, Some(Arc::new(Service { office, down: down.clone() })));
         list(&postlab).set_name(name).unwrap();
-        postlab.app.begin(Page::Hosts, true);
+        postlab.app.begin(Page::Connections, true);
         postlab
     };
     let (you, rahul, priya) = (open("You"), open("Rahul"), open("Priya"));
@@ -165,9 +165,9 @@ fn your_people_and_nobody_elses() {
 
     // Rahul's run on your Mac: Priya sees that it's busy, and not whose or what it is.
     let place = train(&rahul, || {
-        within(20, "Priya sees that it's busy", || hosts(&priya)[0].status.starts_with("Busy"));
+        within(20, "Priya sees that it's busy", || hosts(&priya)[0].status == "Training");
         assert!(!hosts(&priya)[0].can_take_jobs);
-        assert_eq!(you.share_title(), "Working on a friend's job");
+        assert_eq!(you.share_title(), "In use");
     });
     assert!(place.starts_with("You"), "{place}");
     let run = rahul.job().session_id.unwrap();

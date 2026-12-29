@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { DraftView, HostView, JobView, NumberView, ShareView } from "./core";
+import type { ConnectionsView, DraftView, HostView, JobView, NumberView, PersonView, ShareView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -22,22 +22,37 @@ const numbers = (steps: number): NumberView[] => [
 const asha: HostView = {
   id: "h1",
   name: "Asha's MacBook",
-  givenName: "Asha's MacBook",
+  mac: "Apple M1 Pro, 16 GB",
   status: "Available",
   tone: "good",
   advice: null,
   canTakeJobs: true,
-  needsPairing: false,
-  listed: true,
+  yours: false,
+  seen: null,
   specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", engine: "torch 2.16.0", onBattery: false },
   path: { relay: false, rttMs: 18.4 },
   endpointId: "7f3a90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7c91e",
   heldBy: null,
 };
-const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", givenName: "Ben's Mac mini", status: "Busy", tone: "warn", advice: "It's working on another job.", canTakeJobs: false, path: { relay: true, rttMs: 96 } };
-const offline: HostView = { ...asha, id: "h3", name: "Studio", status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
-const old: HostView = { ...offline, id: "h4", name: "Old host", status: "Pair again", tone: "warn", advice: "PostLab now connects a new way. Ask for a new pairing code.", needsPairing: true, listed: false, endpointId: null };
-const holding: HostView = { ...asha, status: "Waiting for you to finish", tone: "warn", canTakeJobs: false, heldBy: "j1" };
+const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", mac: "Apple M4, 24 GB", status: "Busy", tone: "warn", advice: "It's working on another job.", canTakeJobs: false, path: { relay: true, rttMs: 96 } };
+const offline: HostView = { ...asha, id: "h3", name: "Studio", mac: "Apple M2 Max, 64 GB", seen: NOW, status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
+const holding: HostView = { ...asha, status: "Waiting for you to finish", tone: "warn", canTakeJobs: false, yours: true, heldBy: "j1" };
+
+const ben: PersonView = { person: "p2", name: "Ben", macs: ["h2", "h3"], yourRun: null };
+const connections: ConnectionsView = {
+  name: "Srujan",
+  link: "https://connect.example/connect#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu",
+  problem: null,
+  requests: [{ person: "p3", name: "Chen", number: "482913" }],
+  people: [{ person: "p1", name: "Asha", macs: ["h1"], yourRun: "Qwen 2.5 · 0.5B" }, ben],
+  waiting: [
+    { person: "p4", name: "Dina", number: "071204", ended: false },
+    { person: "p5", name: HTML, number: "555001", ended: true },
+  ],
+  asking: null,
+  idle: 1,
+};
+const alone: ConnectionsView = { ...connections, requests: [], people: [], waiting: [], idle: 0 };
 
 const draft: DraftView = {
   hostId: "h1",
@@ -161,12 +176,11 @@ const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "w
 
 const share: ShareView = {
   title: "Ready for a job",
-  detail: "Someone can start a job here at any time.",
+  detail: "Your connections can start a job here at any time.",
   tone: "good",
   on: true,
   job: null,
   reach: { text: "Reachable from anywhere", tone: "good" },
-  hasCode: true,
   endpointId: "91bd90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d707fa",
   relay: "euc1-1.relay.n0.iroh.link",
   lidNotice: false,
@@ -183,7 +197,8 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
+  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, requests: 0, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
+  connections,
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -196,11 +211,12 @@ export const home: View = {
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
 const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null } as const;
-const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
+const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
-  welcome: on("newJob", {}, { screen: "welcome" }),
-  setup: on("newJob", {}, { screen: "setup", setup }),
+  welcome: on("start", { hosts: [], connections: { ...alone, name: null, link: null } }, { screen: "welcome" }),
+  "welcome, by a link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", problem: null } } }, { screen: "welcome" }),
+  setup: on("newJob", { hosts: [], connections: alone }, { screen: "setup", setup }),
   "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   updating: on("newJob", {}, { updating: true }),
   "update ready": on("newJob", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
@@ -211,12 +227,10 @@ export const states: Record<string, View> = {
   "start, scripts can't connect": on("start", {}, { scripts: { ...home.app.scripts, ready: false, problem: "Another program uses the address PostLab needs for scripts." } }),
 
   "new job": on("newJob", {}),
-  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }),
-  "new job, paired by hand only": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }, { findsMacs: false }),
-  "new job, no list": on("newJob", {}, { listProblem: "Can't look for other Macs right now. The ones PostLab already knows still work." }),
+  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "You're not connected with anyone yet." } }),
   "new job, picked by hand": on("newJob", { draft: { ...draft, any: false, custom: true } }),
   "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, whyNot: ["Ben's Mac mini: busy with a job", "Studio: can't be reached"], missing: "No Mac can take this job right now." } }),
-  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Hosts for why." } }),
+  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Connections for why." } }),
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
@@ -240,7 +254,7 @@ export const states: Record<string, View> = {
   "run done, nothing saved": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", heldOut: [], saved: [], result: { ...done.result!, canTry: false } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
   "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, canTry: false, finished: true } } }),
-  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),
+  "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Connections for why." } } }),
   chat: on("jobs", {
     hosts: [holding],
     job: done,
@@ -256,15 +270,20 @@ export const states: Record<string, View> = {
   }),
   "chat ended": on("jobs", { hosts: [holding], job: done, chat: { jobId: "j1", running: false, problem: "The chat ended: the host can't be reached.", exchanges: [{ id: 1, prompt: "Hi", base: null, finetuned: null, problem: "No answer." }] } }),
 
-  "no hosts": on("hosts", { hosts: [] }),
-  "no hosts, closed": on("hosts", { hosts: [] }, { listProblem: "PostLab isn't open to new Macs yet, so this one can't see the others." }),
-  hosts: on("hosts", { hosts: [holding, busy, offline, old] }),
+  "no connections": on("connections", { hosts: [], connections: alone }),
+  "no connections, no service": on("connections", { hosts: [], connections: { ...alone, problem: "Can't connect with anybody new right now. PostLab keeps trying." } }),
+  "no connections, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null } }),
+  connections: on("connections", { hosts: [holding, busy, offline] }, { requests: 1 }),
+  "connections, all busy": on("connections", { hosts: [busy], connections: { ...connections, requests: [], waiting: [], people: [ben], idle: 0 } }),
+  "link opened": on("start", { connections: { ...connections, asking: { name: "Farid", problem: null } } }),
+  "link opened, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", problem: null } } }),
+  "link opened, no good": on("connections", { connections: { ...connections, asking: { name: "", problem: "This isn't a whole PostLab link. Ask for it again." } } }),
 
-  "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let others run fine-tune jobs on this Mac.", tone: "plain", on: false, reach: null, hasCode: false, endpointId: null, relay: null } }),
+  "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let your connections use this Mac.", tone: "plain", on: false, reach: null, endpointId: null, relay: null } }),
   "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),
   "share working": on("share", { share: { ...share, title: "Working on a friend's job", detail: "This Mac stays awake until the job ends.", job: friendsJob, settingsPending: true } }, { shareBadge: "Training" }),
   "share paused": on("share", { share: { ...share, title: "Paused: battery low", detail: "Plug in to take jobs.", tone: "warn", onlyOnPower: false, onBattery: true, batteryPercent: 28, notice: "The job stopped because the battery got low." } }, { shareBadge: "Paused" }),
-  "share failed": on("share", { share: { ...share, title: "Sharing stopped", detail: "The engine stopped: out of disk space.", tone: "bad", reach: null, hasCode: false } }, { shareBadge: "Error" }),
+  "share failed": on("share", { share: { ...share, title: "Sharing stopped", detail: "The engine stopped: out of disk space.", tone: "bad", reach: null } }, { shareBadge: "Error" }),
   "share trained": on("share", { share: { ...share, title: "Done: waiting for your friend to finish", detail: "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use.", job: { ...friendsJob, step: 50, trained: true } } }, { shareBadge: "Done" }),
   "share asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopSharing" }),
   "job asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopJob" }),

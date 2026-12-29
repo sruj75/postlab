@@ -195,15 +195,15 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: N2, N3, N4. Size: L
 ### N6: Instead of the list
 - [x] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
-  - Only in a build that's given a service to connect through (`POSTLAB_CONNECT_URL`, check builds only). Everybody else keeps today's list until N8
 - [ ] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open
 - Files: `core/src/{app,hosts,pick,sharing}.rs`, removes `core/src/{group,pairing}.rs` and `net/code.py`, tests. Needs: N5. Size: L
 ### N7: Mockup
-- [ ] Clickable: setup with name and link, a request with its number, the Connections page empty and with people, Share this Mac. The user has seen it and said yes
+- [x] Clickable: setup with name and link, a request with its number, the Connections page empty and with people, Share this Mac. The user has seen it and said yes (2026-12-29: good enough for now; the look will change later)
 - Files: an artifact, no app code. Needs: the user's yes. Size: S
 ### N8: The pages
-- [ ] Connections instead of Hosts; a notification for a request; opening or pasting a link; name and link in setup; the new words on Share this Mac
-- [ ] It says that a Mac's owner could read your examples, and never shows whose run keeps a Mac busy unless it's yours or on your Mac
+- [x] Connections instead of Hosts; a notification for a request; opening or pasting a link; name and link in setup; the new words on Share this Mac
+- [x] It says that a Mac's owner could read your examples, and never shows whose run keeps a Mac busy unless it's yours or on your Mac
+  - Looked at with two real apps on this Mac. macOS asks for permission in a signed build; the notification itself is still to be seen (D2)
 - Files: `ui/src/pages/{Connections,Setup,Share}.tsx`, `src-tauri/src/main.rs`, `src-tauri/tauri.conf.json`, tests. Needs: N6, N7. Size: L
 ### N9: Your other Macs
 - [ ] A second Mac is added with a link that works once, and removed again; everybody connected has it, or loses it, without a new request
@@ -213,7 +213,7 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] You, Rahul and Priya, with real engines, iroh and a local service: your run goes to either; nothing of Rahul's reaches Priya or the other way round (`three_real`)
 - [x] 50 connections with 2 Macs each, 20 coming and going, simulated. It sets the new limit in `accept.py`: 320
 - [x] The service down: everything works but connecting with someone new (also in `three_real`)
-- [ ] Looked at in the real app, in light and dark
+- [x] Looked at in the real app (it's always dark)
 
 ## Phase 6: Real Macs
 

@@ -87,7 +87,7 @@ describe("Basic never hides", () => {
   test("that a host is still held", () => {
     expect(read("job done")).toContain("takes no other job, until you finish");
     expect(read("jobs")).toContain("Its data is still on Asha's MacBook");
-    expect(buttons("hosts")).toContain("Open job");
+    expect(buttons("connections")).toContain("Open job");
   });
   test("that settings from Advanced are in use", () => {
     expect(read("new job, custom")).toContain("unsloth/Other-bnb-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
@@ -104,11 +104,11 @@ describe("Advanced adds", () => {
     ["job running", "Checkpoint at step 25"],
     ["job done", "s_1a2b3c"],
     ["start", "New key…"],
-    ["hosts", "18 ms"],
+    ["connections", "endpoint 7f3a…c91e"],
+    ["connections", "goes through a relay · 96 ms"],
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
-    ["share on", "Copy pairing code"],
-    ["hosts", "Add host…"],
+    ["share on", "home relay"],
     ["new job", "Only Asha's MacBook"],
   ])("%s: %s", (name, text) => {
     expect(read(name, true)).toContain(text);
@@ -126,20 +126,16 @@ describe("what can be pressed", () => {
     expect(buttons("job can't finish")).not.toContain("Try it");
     expect(read("job finished")).not.toContain("Finish and free");
   });
-  test("Copy pairing code only when there is one", () => {
-    expect(buttons("share on", true)).toContain("Copy pairing code");
-    expect(buttons("share off", true)).not.toContain("Copy pairing code");
-  });
   test("Update now, but never during a job", () => {
     expect(buttons("update ready")).toContain("Update now");
     expect(buttons("update waiting")).not.toContain("Update now");
     expect(read("update waiting")).toContain("when your friend's job on this Mac is over");
   });
-  test("one button on the first page, and sharing is on where it can be seen", () => {
-    expect(buttons("welcome")).toEqual(["", "Get started"]);
+  test("the first page wants a name, and sharing is on where it can be seen", () => {
+    expect(draw(states.welcome)).toContain("As your friends know you");
+    expect(buttons("welcome")).toEqual([""]);
     expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
   });
-  test("Pair again on a host from before", () => expect(buttons("hosts")).toContain("Pair again…"));
 });
 
 describe("the start page", () => {
@@ -235,30 +231,77 @@ test("the list says how far each run is, and which are from your code", () => {
   expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
 });
 
-describe("Macs find each other", () => {
-  test("nothing asks for a code, and it's said who can see what", () => {
-    for (const name of ["new job", "new job, nothing yet", "no hosts", "share on"]) expect(read(name)).not.toMatch(/pair|code|key/i);
-    expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook.");
+describe("connections", () => {
+  test("no codes or keys, and it's said who can see what", () => {
+    for (const name of ["new job", "new job, nothing yet", "no connections", "connections", "share on"]) expect(read(name)).not.toMatch(/pair|\bcode\b|\bkey\b/i);
     expect(read("new job")).toContain("that Mac's owner could read them");
-    expect(read("share on")).toContain("anyone who uses PostLab can find this Mac");
+    expect(read("connections")).toContain("The owner of a Mac that works on your run could read your examples.");
+    expect(read("share on")).toContain("Your 2 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
   });
+  test("before anybody is connected there's only the link, whole, and a place for theirs", () => {
+    const page = read("no connections");
+    expect(page).toContain("https://connect.example/connect#1.");
+    expect(page).toContain("nobody is connected until you accept");
+    expect(page).not.toContain("0 connections");
+    expect(buttons("no connections")).toEqual(expect.arrayContaining(["Copy link", "New link…", "Connect with a link…"]));
+  });
+  test("a request says what a yes means and has the number to compare", () => {
+    const page = read("connections");
+    expect(page).toContain("Chen wants to connect You could then use each other's Macs while they're idle.");
+    expect(page).toContain("Yours is 482 913");
+    expect(buttons("connections")).toEqual(expect.arrayContaining(["Accept", "Decline"]));
+    expect(draw(states.connections)).toContain('aria-label="Accept Chen"');
+  });
+  test("a request shows in the sidebar", () => {
+    expect(read("connections")).toContain("Connections 1 new");
+    expect(read("no connections")).not.toContain("new Share");
+  });
+  test("everybody's Macs, how they're reached and when they were there", () => {
+    const page = read("connections");
+    expect(page).toContain("2 connections · 1 idle Mac for your runs right now");
+    expect(page).toContain("Apple M1 Pro, 16 GB Direct · 18 ms");
+    expect(page).toContain("Apple M4, 24 GB Slower: it goes through a relay");
+    expect(page).toMatch(/Apple M2 Max, 64 GB Last seen/);
+    expect(read("connections, all busy")).toContain("1 connection · no idle Mac right now");
+  });
+  test("whom I asked, with the same number, and when their link had ended", () => {
+    expect(read("connections")).toContain("If Dina wonders whether it's you, your number is 071 204");
+    expect(read("connections")).toContain("link had ended, so they never saw that you asked");
+  });
+  test("a link opened anywhere asks first, and for a name if there's none", () => {
+    expect(read("link opened")).toContain("Connect with Farid? If Farid accepts, you can use each other's Macs");
+    expect(buttons("link opened")).toContain("Ask to connect");
+    expect(read("link opened, no name")).toContain("Your name");
+    expect(buttons("link opened, no name")).not.toContain("Ask to connect");
+    expect(read("link opened, no good")).toContain("This isn't a whole PostLab link.");
+    expect(buttons("link opened, no good")).not.toContain("Ask to connect");
+    expect(read("welcome, by a link")).toContain("PostLab asks whether to connect with Farid");
+  });
+  test("a Mac from before connections asks for a name first", () => {
+    expect(read("no connections, no name")).toContain("Nobody else can use this Mac any more");
+    expect(buttons("no connections, no name")).not.toContain("Get your link");
+  });
+  test("why nobody new can be connected", () => expect(read("no connections, no service")).toContain("PostLab keeps trying."));
+  test("the link can be sent while PostLab sets itself up", () => {
+    expect(buttons("setup")).toContain("Copy link");
+    expect(buttons("setup")).not.toContain("Connect with a link…");
+  });
+  test("a new job without connections leads to them", () => {
+    expect(buttons("new job, nothing yet")).toContain("Open Connections");
+    expect(buttons("new job")).not.toContain("Open Connections");
+  });
+  test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
+});
+
+describe("which Mac", () => {
+  test("any free one, and which that is now", () => expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook."));
   test("why a Mac can't take the job", () => {
     expect(read("new job, no host free")).toContain("Studio: can't be reached");
     expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
   });
-  test("a problem with the list is shown wherever it matters", () => {
-    expect(read("new job, no list")).toContain("Can't look for other Macs right now");
-    expect(read("no hosts, closed")).toContain("isn't open to new Macs yet");
-  });
-  test("Remove only for a host that wouldn't come right back", () => {
-    expect(buttons("hosts").filter((b) => b === "Remove…")).toHaveLength(1);
-  });
   test("a pick from Advanced is said in Basic, where Reset undoes it", () => {
     expect(read("new job, picked by hand")).toContain("only on Asha's MacBook");
     expect(buttons("new job, picked by hand")).toContain("Reset");
-  });
-  test("a copy without a list still pairs by hand", () => {
-    expect(buttons("new job, paired by hand only")).toContain("Add host…");
   });
 });
 

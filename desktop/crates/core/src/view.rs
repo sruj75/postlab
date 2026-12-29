@@ -17,6 +17,8 @@ use crate::window::Screen;
 #[serde(tag = "part", content = "view", rename_all = "camelCase")]
 pub enum Part {
     App(AppView),
+    Connections(ConnectionsView),
+    /// Their Macs.
     Hosts(Vec<HostView>),
     Draft(DraftView),
     Jobs(Vec<JobRow>),
@@ -37,8 +39,9 @@ pub struct MenuView {
     pub own_job: Option<String>,
     pub can_share: bool,
     pub sharing: bool,
-    pub has_code: bool,
     pub friends_job: bool,
+    /// Who asks to connect, by their ID and name. Somebody new gets a notification.
+    pub requests: Vec<(String, String)>,
     /// The one word worth seeing without opening the menu.
     pub beside_icon: Option<&'static str>,
 }
@@ -65,16 +68,14 @@ pub struct AppView {
     /// The badges of the navigation.
     pub job_running: bool,
     pub share_badge: Option<&'static str>,
+    /// How many people ask to connect.
+    pub requests: u32,
     pub self_test_running: bool,
     pub setup: Option<SetupView>,
     /// This copy of PostLab can't work, and why.
     pub broken: Option<String>,
     /// A question asked from the menu bar.
     pub ask: Option<Ask>,
-    /// PostLab finds other Macs by itself. Otherwise each is paired by hand.
-    pub finds_macs: bool,
-    /// Why it can't right now.
-    pub list_problem: Option<&'static str>,
     pub scripts: ScriptsView,
     /// A new version is being put in place, and PostLab restarts in a moment.
     pub updating: bool,
@@ -118,22 +119,86 @@ pub struct SetupView {
     pub log: String,
 }
 
+/// The people I'm connected with, and how to connect with more.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionsView {
+    /// What others see. None: it has to be asked first.
+    pub name: Option<String>,
+    /// None until there's a name, and while the keys are being read.
+    pub link: Option<String>,
+    /// Why nobody new can be connected right now.
+    pub problem: Option<&'static str>,
+    pub requests: Vec<RequestView>,
+    pub people: Vec<PersonView>,
+    pub waiting: Vec<WaitingView>,
+    /// A link was opened, and it's not settled whether to ask.
+    pub asking: Option<AskingView>,
+    /// Macs that could take a run right now.
+    pub idle: u32,
+}
+
+/// Somebody who asks to connect.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct RequestView {
+    pub person: String,
+    pub name: String,
+    /// The same on both sides, to be compared.
+    pub number: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct PersonView {
+    pub person: String,
+    pub name: String,
+    /// Their Macs, by the IDs of the hosts.
+    pub macs: Vec<String>,
+    /// A run of the user's that's on one of them, and would end.
+    pub your_run: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingView {
+    pub person: String,
+    pub name: String,
+    pub number: String,
+    /// Their link had ended, so they never got it.
+    pub ended: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct AskingView {
+    pub name: String,
+    /// The link that was opened is no good, and why.
+    pub problem: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct HostView {
     pub id: String,
     pub name: String,
-    /// As the renter named it; None when it's called by its chip and memory.
-    pub given_name: Option<String>,
+    /// The same without whose it is: "Apple M1 Pro, 16 GB".
+    pub mac: String,
     pub status: &'static str,
     pub tone: Tone,
     /// Why it's not available and what to do, in words; None when there's nothing to say.
     pub advice: Option<String>,
     pub can_take_jobs: bool,
-    pub needs_pairing: bool,
-    /// It came by itself, and goes when it stops taking jobs.
-    pub listed: bool,
+    /// It's busy with a run of the user's.
+    pub yours: bool,
+    /// When it was last there, if it isn't now.
+    pub seen: Option<f64>,
     pub specs: Option<HostSpecs>,
     pub path: Option<PathView>,
     pub endpoint_id: Option<String>,
@@ -242,7 +307,7 @@ pub struct JobView {
     pub model: String,
     pub dataset: String,
     pub host_name: String,
-    /// The host as it is now, if it's still paired.
+    /// The host as it is now, if its owner is still a connection.
     pub host_id: Option<String>,
     pub created_at: f64,
     pub running: bool,
@@ -403,7 +468,6 @@ pub struct ShareView {
     pub on: bool,
     pub job: Option<FriendsJobView>,
     pub reach: Option<ReachView>,
-    pub has_code: bool,
     pub endpoint_id: Option<String>,
     pub relay: Option<String>,
     pub lid_notice: bool,
@@ -424,6 +488,8 @@ pub struct ShareView {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct FriendsJobView {
+    /// Whose it is.
+    pub owner: Option<String>,
     pub model: String,
     pub session_id: String,
     pub started_at: f64,

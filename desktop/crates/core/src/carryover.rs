@@ -1,4 +1,4 @@
-//! The first launch after 0.2: settings and paired hosts, read once from its
+//! The first launch after 0.2: settings, and the hosts of then, read once from its
 //! preferences. Keys stay in the Keychain.
 
 use std::path::Path;
@@ -8,9 +8,6 @@ use serde::Deserialize;
 
 use crate::hosts::SavedHost;
 use crate::settings::{Page, SettingsData};
-
-/// 2001-01-01, where Apple counts seconds from.
-const APPLE_EPOCH: f64 = 978_307_200.0;
 
 /// What the preferences file says; what it doesn't is as in a new install.
 pub fn read(preferences: &Path) -> SettingsData {
@@ -25,7 +22,7 @@ fn convert(old: &Dictionary) -> SettingsData {
     let page = text("section").and_then(|page| serde_json::from_value(page.into()).ok());
     let mut settings = SettingsData {
         started: flag("started").unwrap_or(false) || mode.is_some(),
-        page: page.unwrap_or(if mode == Some("host") { Page::Share } else { Page::Hosts }),
+        page: page.unwrap_or(if mode == Some("host") { Page::Share } else { Page::Connections }),
         only_on_power: flag("host.onlyOnPower").unwrap_or(new.only_on_power),
         lid_notice_shown: flag("host.lidNoticeShown").unwrap_or(false),
         hosts: old.get("rent.hosts").and_then(Value::as_data).map(hosts).unwrap_or_default(),
@@ -44,25 +41,12 @@ struct OldHost {
     #[serde(rename = "endpointID")]
     endpoint_id: Option<String>,
     name: Option<String>,
-    added_at: f64,
-    host: Option<String>,
-    port: Option<u16>,
 }
 
-/// One host that can't be read doesn't lose the others.
+/// Only so that their keys can be deleted. One that can't be read doesn't lose the others.
 fn hosts(json: &[u8]) -> Vec<SavedHost> {
     let all: Vec<serde_json::Value> = serde_json::from_slice(json).unwrap_or_default();
     let read = all.into_iter().filter_map(|host| serde_json::from_value::<OldHost>(host).ok());
-    read.map(|old| SavedHost {
-        id: old.id,
-        old_address: old.host.filter(|_| old.endpoint_id.is_none()).map(|host| match old.port {
-            Some(port) => format!("{host}:{port}"),
-            None => host,
-        }),
-        endpoint_id: old.endpoint_id,
-        name: old.name,
-        added_at: old.added_at + APPLE_EPOCH,
-        ..SavedHost::default()
-    })
-    .collect()
+    read.map(|old| SavedHost { id: old.id, endpoint_id: old.endpoint_id, name: old.name, ..SavedHost::default() })
+        .collect()
 }

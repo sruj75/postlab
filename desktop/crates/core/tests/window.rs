@@ -27,9 +27,10 @@ fn quitting_asks_only_when_a_job_would_be_lost() {
 
 #[test]
 fn the_last_page_is_remembered() {
+    assert_eq!(serde_json::from_str::<Page>(r#""hosts""#).unwrap(), Page::Connections); // as 0.5 called it
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"), SettingsData::default);
-    assert!(!open().get().started && open().get().page == Page::Hosts);
+    assert!(!open().get().started && open().get().page == Page::Connections);
     open().update(|s| (s.started, s.page) = (true, Page::Share));
     assert!(open().get().started && open().get().page == Page::Share);
 }
@@ -51,7 +52,7 @@ fn old_settings_and_hosts_carry_over() {
     let hosts = br#"[
         {"id":"5B0E7E0C-0B0F-4B43-8E0B-0C5B7B0A1D11","endpointID":"ab12","name":"Studio","addedAt":788000000.5},
         {"id":"6C1F8F1D-1C1F-4C54-9F1C-1D6C8C1B2E22","host":"100.64.0.1","port":8790,"addedAt":788000000},
-        {"id":"unreadable"}
+        {"name":"unreadable"}
     ]"#;
     let settings = carried(&[
         ("started", true.into()),
@@ -67,14 +68,12 @@ fn old_settings_and_hosts_carry_over() {
     // The ID names the key in the Keychain, so it must stay exactly the same.
     assert_eq!(studio.id, "5B0E7E0C-0B0F-4B43-8E0B-0C5B7B0A1D11");
     assert_eq!((studio.endpoint_id.as_deref(), studio.name.as_deref()), (Some("ab12"), Some("Studio")));
-    assert_eq!(studio.added_at, 1_766_307_200.5);
-    // Paired in 0.2: it needs pairing again, and its address is the only name it has.
-    assert_eq!((&old.endpoint_id, old.display_name()), (&None, "100.64.0.1:8790".to_string()));
+    assert_eq!((old.id.as_str(), &old.endpoint_id), ("6C1F8F1D-1C1F-4C54-9F1C-1D6C8C1B2E22", &None)); // paired in 0.2
 }
 
 #[test]
 fn a_mac_that_chose_a_mode_skips_the_question() {
-    for (mode, page) in [("host", Page::Share), ("rent", Page::Hosts)] {
+    for (mode, page) in [("host", Page::Share), ("rent", Page::Connections)] {
         let settings = carried(&[("mode", mode.into())]);
         assert!(settings.started && settings.page == page, "{mode}");
         let settings = carried(&[("mode", mode.into()), ("section", "jobs".into())]);

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { act, copyCode } from "../api";
-import type { AppView, FriendsJobView, SelfTestView, ShareView } from "../core";
+import { act } from "../api";
+import type { FriendsJobView, SelfTestView, ShareView } from "../core";
 import { ago, date, gb, loss, shortId } from "../format";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-export function Share({ share, selfTest, app }: { share: ShareView; selfTest: SelfTestView; app: AppView }) {
-  const { advanced, findsMacs } = app;
+/** `connections`: how many people I'm connected with. */
+export function Share({ share, selfTest, connections, advanced }: { share: ShareView; selfTest: SelfTestView; connections: number; advanced: boolean }) {
   return (
     <div className="grid">
       <div className="stack wide">
@@ -26,15 +26,29 @@ export function Share({ share, selfTest, app }: { share: ShareView; selfTest: Se
           </Note>
         )}
         {share.job && <FriendsJob job={share.job} advanced={advanced} />}
-        {findsMacs && (
-          <Panel title="Who can use this Mac">
-            <p className="soft">
-              While it's shared, anyone who uses PostLab can find this Mac and send it a fine-tune job, one at a time. A job can't run programs or see your files.
+        <Panel title="Who can use this Mac">
+          <p className="soft">
+            {connections
+              ? `${connections === 1 ? "Your one connection" : `Your ${connections} connections`} can use this Mac${share.on ? "" : " while it's shared"}, one run at a time${share.onlyOnPower ? ", while it's plugged in" : ""}. They can't run programs or see your files.`
+              : "Nobody yet: only people you're connected with can use it."}
+          </p>
+          {share.reach && (
+            <p role="status" className={share.reach.tone}>
+              {share.reach.text}
             </p>
-            {app.listProblem ? <Note>{app.listProblem}</Note> : share.reach && <Reach reach={share.reach} />}
-          </Panel>
-        )}
-        {(advanced || !findsMacs) && <Connect share={share} advanced={advanced} showReach={!findsMacs} />}
+          )}
+          {advanced && share.endpointId && (
+            <p className="cap">
+              Endpoint {shortId(share.endpointId)}
+              {share.relay && ` · home relay ${share.relay}`}
+            </p>
+          )}
+          <div className="buttons">
+            <button type="button" onClick={() => act({ do: "showPage", page: "connections" })}>
+              Open Connections
+            </button>
+          </div>
+        </Panel>
         {advanced && (
           <Panel>
             <Log name="engine" again={share.job?.step ?? 0} />
@@ -52,6 +66,7 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
   return (
     <Panel title="Current job">
       <dl className="stack">
+        {job.owner && <Stat name="Whose" value={job.owner} />}
         <Stat name="Model" value={job.model} />
         <Stat name="Steps done" value={job.step} />
         <Stat name={job.step === 0 ? "Started" : "Last step"} value={ago(job.lastActivity, now)} />
@@ -61,7 +76,7 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
       </dl>
       {!job.trained && (
         <p className="cap">
-          No new steps for a while? The job is probably done, and your friend still needs to finish it in PostLab. If they don't, this Mac is freed after 30 minutes.
+          No new steps for a while? The job is probably done, and {job.owner ?? "your friend"} still needs to finish it in PostLab. If they don't, this Mac is freed after 30 minutes.
         </p>
       )}
       <div className="buttons">
@@ -70,62 +85,8 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
         </button>
       </div>
       {sure && (
-        <Confirm title="Stop your friend's job?" yes="Stop job" close={() => setSure(false)} confirm={() => act({ do: "stopFriendsJob" })}>
+        <Confirm title={`Stop ${job.owner ?? "your friend"}'s job?`} yes="Stop job" close={() => setSure(false)} confirm={() => act({ do: "stopFriendsJob" })}>
           They'll see that you stopped it. This Mac stays shared and can take another job.
-        </Confirm>
-      )}
-    </Panel>
-  );
-}
-
-const Reach = ({ reach }: { reach: NonNullable<ShareView["reach"]> }) => (
-  <p role="status" className={reach.tone}>
-    {reach.text}
-  </p>
-);
-
-function Connect({ share, advanced, showReach }: { share: ShareView; advanced: boolean; showReach: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const [sure, setSure] = useState(false);
-  const [problem, attempt] = useProblem();
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <Panel title="Pairing code">
-      <p className="soft">For Python scripts, and for pairing by hand. The link is encrypted. If it can't be direct, it passes through a relay that can't read it.</p>
-      <div className="buttons">
-        <button type="button" className="primary" disabled={!share.hasCode} onClick={async () => setCopied((await attempt(copyCode().then(() => true))) ?? false)}>
-          {copied ? "Copied" : "Copy pairing code"}
-        </button>
-        <button type="button" disabled={!share.hasCode} onClick={() => setSure(true)}>
-          New key…
-        </button>
-        {showReach && share.reach && <Reach reach={share.reach} />}
-      </div>
-      <span className="unseen" role="status">
-        {copied && "Pairing code copied"}
-      </span>
-      <Problem>{problem}</Problem>
-      <p className="cap">
-        {share.hasCode
-          ? "It works on any network until you make a new key. Send it privately, like a password. On the other Mac it's pasted in PostLab → Hosts → Add host."
-          : share.on
-            ? "Starting…"
-            : "Turn on sharing to get a code."}
-      </p>
-      {advanced && share.endpointId && (
-        <p className="cap">
-          Endpoint {shortId(share.endpointId)}
-          {share.relay && ` · home relay ${share.relay}`}
-        </p>
-      )}
-      {sure && (
-        <Confirm title="Make a new key?" yes="Make a new key" close={() => setSure(false)} confirm={() => act({ do: "newKey" })}>
-          Codes you've already sent stop working. Macs that found this one by themselves get the new key by themselves.
-          {share.job && " The job running now ends."}
         </Confirm>
       )}
     </Panel>

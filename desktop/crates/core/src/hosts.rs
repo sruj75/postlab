@@ -551,7 +551,9 @@ impl Hosts {
     fn name_after_chip(&self, id: &str, info: &HostInfo) {
         let base = format!("{}, {} GB", info.chip, info.memory_gb.round());
         self.settings.update(|s| {
-            let taken: HashSet<String> = s.hosts.iter().filter_map(|h| h.name.clone()).collect();
+            let owner = s.hosts.iter().find(|h| h.id == id).and_then(|h| h.owner.clone());
+            let same = s.hosts.iter().filter(|h| h.owner == owner); // it's called "Rahul's …"
+            let taken: HashSet<String> = same.filter_map(|h| h.name.clone()).collect();
             if let Some(host) = s.hosts.iter_mut().find(|h| h.id == id && h.name.is_none()) {
                 let numbered = (2..).map(|n| format!("{base} ({n})"));
                 host.name = std::iter::once(base.clone()).chain(numbered).find(|name| !taken.contains(name));

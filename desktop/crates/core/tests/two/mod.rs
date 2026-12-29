@@ -1,4 +1,4 @@
-//! Two whole PostLabs on this Mac, each with a home of its own, the real engine, link and iroh. The
+//! Whole PostLabs on this Mac, each with a home of its own, the real engine, link and iroh. The
 //! power is pretend. `POSTLAB_TEST_PYTHON` is another Python with PostLab in it.
 #![allow(dead_code)]
 
@@ -10,6 +10,7 @@ use postlab_core::app::{App, Config, SetupConfig};
 use postlab_core::helpers::Helpers;
 use postlab_core::hosts::HttpProbe;
 use postlab_core::launcher::{Env, Mode, PythonLauncher};
+use postlab_core::mailbox::PostOffice;
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
@@ -43,6 +44,10 @@ fn engine(unplugged: &Path) -> String {
 
 /// `scripts`: whether it listens where scripts look. Only one on a Mac can.
 pub fn open(scripts: bool) -> PostLab {
+    open_with(scripts, None)
+}
+
+pub fn open_with(scripts: bool, office: Option<Arc<dyn PostOffice>>) -> PostLab {
     let dir = TempDir::new();
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python").canonicalize().unwrap();
     let python = std::env::var("POSTLAB_TEST_PYTHON").map_or_else(|_| project.join(".venv/bin/python"), PathBuf::from);
@@ -81,7 +86,7 @@ pub fn open(scripts: bool) -> PostLab {
         version: "0.5.0".into(),
         probe: Arc::new(HttpProbe::default()),
         list: None,
-        office: None,
+        office,
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),

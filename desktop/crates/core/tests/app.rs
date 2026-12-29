@@ -1001,6 +1001,22 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     wait_until("his Mac is there", || {
         shown!(page, Hosts).iter().any(|h| h.name == "Rahul's Apple M2, 8 GB" && h.can_take_jobs)
     });
+    // Somebody else's, of the same kind: it isn't "(2)" of anything.
+    let priya = World::now().person("Priya");
+    priya.list.ask(&format!("#{}", connections.link().unwrap())).unwrap();
+    let hers = Mail::new(priya.list.clone(), office.clone(), Arc::new(|_| false), unwatched());
+    wait_until("Priya asks", || {
+        page.app.look_for_letters();
+        !connections.requests().is_empty()
+    });
+    connections.accept(&priya.id()).unwrap();
+    wait_until("both are there", || {
+        let names: Vec<_> = shown!(page, Hosts).into_iter().map(|host| host.name).collect();
+        names == ["Rahul's Apple M2, 8 GB", "Priya's Apple M2, 8 GB"]
+    });
+    connections.disconnect(&priya.id()).unwrap();
+    drop(hers);
+    wait_until("only his is left", || shown!(page, Hosts).len() == 1);
     let uses = rahul.key("link-identity").id().to_string();
     wait_until("and he may use this one", || {
         told().is_some_and(|people| people == [(uses.clone(), id.to_string())].into())

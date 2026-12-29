@@ -50,7 +50,7 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
 - **Connections come after Checkpoint B.** T9 and N2 both change the engine's sessions, and scripts and recipes should be known to work before the way to a Mac changes.
 - **They come before the real Macs,** so the friends change over and test once, not twice.
 - **The old list and pairing codes stay until N6,** which replaces both in one step. So there's always one working way to a Mac, and never two at release.
-- **The new service gets its own name.** The old one keeps running for PostLab 0.5 until everybody has moved.
+- ~~The new service gets its own name.~~ Since 2026-12-29 there's no service at all (Phase 5b), and nobody uses 0.5.
 
 ## Risks
 
@@ -77,25 +77,33 @@ Building a DMG and publishing are asked for separately.
 So passes for Macs that don't know each other aren't built here. Stars, group links and login with X or LinkedIn come later, as SPEC-connections lists them.
 Recipes that need RL are listed as "later".
 
-## Phase 5b: Invite links and the welcome page
+## Phase 5b: Peer to peer, invite links and the welcome page
 
-Source spec: [SPEC-invite-links](../spec/SPEC-invite-links.md). **Proposed 2026-12-29, waiting for a yes.** It changes what Phase 5 built, before Phase 6 tries it on real Macs.
+Source spec: [SPEC-connections](../spec/SPEC-connections.md). Invite links and the welcome page: approved 2026-12-29. **Peer to peer: proposed, waiting for a yes to this plan.** It changes what Phase 5
+built, before Phase 6 tries it on real Macs. It replaces the earlier L1–L9, which used the mailbox.
 
 ```
-L1 service: one message per invitation ─ L2 press and connected ─ L3 quick enough ┬ L4 the page ─ L5 the install ┐
-                                                                                 ├ L6 Connections page ─────────┼ L8 the old way goes ─ [L] ─ L9 docs ─ D2
-                                                          L7 the welcome page ───┴──────────────────────────────┘
+L1 always listening ┬ L2 who's online ─ L3 sleep, wake, Wi-Fi ───────────┐
+                    └ L4 messages that arrive ─ L5 press and connected ──┴─ [L-a] ┬ L6 the page ─ L7 the install ┐
+                                                                                  ├ L8 Network page ─────────────┼ L10 the old ways go ─ [L] ─ L11 docs ─ D2
+                                                                                  └ L9 the welcome page ─────────┘
 ```
 
 **Decisions**
-- **New beside old, then the old goes (L8).** So the app works after every step.
-- **The message that asks stays.** An invitation only changes who answers it: your PostLab instead of you. Cards, stamps, disconnecting and your other Macs' lists aren't touched.
-- **The service may change freely:** it has never been deployed.
-- **The riskiest first:** that the service can't use an invitation, and that two people can't use the same one (L1, L2).
+- **The helper listens, not the engine.** `postlab.link` runs as long as PostLab does, without PyTorch. Each Mac's second ID (`uses`), which is on every card already, is what others reach.
+- **The app decides, the helper carries.** The app gives it who may talk and what to say to whom, and gets who's there and what they said. If the helper dies, the app starts it and tells it again.
+- **One connection for each pair, for both directions.** If both contact each other at once, the one begun by the lower ID stays.
+- **Runs keep going to the engine** as today, through their own connection, which is made when a run needs it. So neither can break the other.
+- **A message is done when the app there has saved it,** not when something answered. This fixes one that gets lost today.
+- **New beside old, then the old goes (L10).** So the app works after every step.
+- **The riskiest first:** L1 to L3, since everything else stands on them.
 
 | Risk | Impact | What we do |
 |---|---|---|
-| Without a second yes, a mistake connects a stranger | High | L1 and L2 test a service that sees everything and tries; the check for strangers before the engine stays as it is |
-| The browser doesn't hand the invitation over after installing | Med | L5 is tried in Safari and Chrome; otherwise they press the link again, which still works |
-| A page in the browser at the first start annoys people who weren't invited | Low | Once ever, and it says it can be closed. It can be left out without touching the rest |
-| Links that were made cost requests | Low | Every minute only while one is open; at most 20 open, but one look serves all of them |
+| A busy Mac misses three beats and looks offline | Med | The helper is a program of its own, so a training step can't hold it up. L2 measures it during real training |
+| A beat every second costs battery | Med | L2 measures it with 1, 50 and 300 Macs. If it's more than 1% of a core with 50, it beats every 2 s on battery |
+| macOS slows the app down in the background | Med | L2 also runs for 10 minutes with the window closed |
+| Strangers now reach something on the Mac | High | One message of 4 KB, checked by its secret first; never the engine. Its own tests in L1, and a security review before [L-a] |
+| Without a second yes, a mistake connects a stranger | High | L5 tests every wrong, used and ended invitation; the check before the engine stays as it is |
+| The browser doesn't hand the invitation over after installing | Med | L7 is tried in Safari and Chrome; otherwise they press the link again, which still works |
+| Real sleep and two homes behave differently from one computer | Med | You close the lid once at [L]; two homes in D2 |

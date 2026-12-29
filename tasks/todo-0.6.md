@@ -215,53 +215,63 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] The service down: everything works but connecting with someone new (also in `three_real`)
 - [x] Looked at in the real app (it's always dark)
 
-## Phase 5b: Invite links and the welcome page
+## Phase 5b: Peer to peer, invite links and the welcome page
 
-**Proposed 2026-12-29, waiting for a yes.** Spec: [SPEC-invite-links](../spec/SPEC-invite-links.md). Service: `(cd service && npm test)`.
+Spec: [SPEC-connections](../spec/SPEC-connections.md). **Waiting for a yes to the plan.** `core/` is `desktop/crates/core/`.
 
-### L1: One message for each invitation
-- [ ] A mailbox takes one message per invitation, ever, and the same one again; the second person is refused at once
-- [ ] An ended or cancelled invitation is refused. What's stored holds nothing that opens a mailbox
-- Verify: `npm test` in `service/`. Files: `service/src/index.ts`, `service/test/`. Needs: the user's yes. Size: S
-### L2: Press, and connected
-- [ ] Connect on an open invitation connects both without another yes, with either Mac off; it works once, for 7 days, at most 20 open
-- [ ] A service that sees all it's sent can't connect anybody; two who invite each other end up with one connection
-- [ ] A used or ended invitation is said, and nobody waits on one for good
-- Verify: `cargo test`, and `the_real_service` against the local service. Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: L1. Size: M
-### L3: Quick enough
-- [ ] The mailbox is looked at every 10 s for 10 minutes after a link was made, every minute while one is open, else every 5 minutes, and never with nobody to hear from
-- Verify: `cargo test` with a clock that's turned. Files: `core/src/mailbox.rs`, `core/tests/mailbox.rs`. Needs: L2. Size: S
+### L1: Always listening
+- [ ] The helper runs and listens as long as PostLab does, also with sharing off and nobody connected; it's started again if it dies
+- [ ] Known Macs keep one connection, also when both start at once. A stranger can hand over one message of 4 KB and nothing else; many or slow ones never keep a known Mac out
+- Verify: `pytest tests/net`, `cargo test`. Files: `net/{peers,dial,endpoint}.py`, `link.py`, `core/src/{link,app}.rs`, tests. Needs: the user's yes. Size: L, as two commits: known Macs, strangers
+### L2: Who's online, at once
+- [ ] Changes are told at once; Offline after 3 s without a beat; sharing off looks Offline; `yours` only to whose run it is
+- [ ] The app no longer asks anybody every 5 seconds; picking a Mac, scripts and jobs go by the live state, also with the window closed
+- [ ] Measured: battery and CPU with 1, 50 and 300 Macs, and nobody goes Offline during real training or in 10 minutes in the background
+- Verify: `pytest tests/net`, `cargo test`, the measurements written down in the spec. Files: `net/peers.py`, `core/src/{hosts,sharing,app,pick,view}.rs`, tests. Needs: L1. Size: L, as two commits: telling, using
+### L3: Sleep, wake and Wi-Fi
+- [ ] Goodbye before sleep and on quitting; after waking or a new network it contacts everybody again by itself
+- [ ] Killed, frozen for 10 and 60 s, and network lost: Offline within 5 s, back within 5 s
+- Verify: tests with real iroh. Real sleep at Checkpoint L. Files: `core/src/platform/macos_power.rs`, `core/src/power.rs`, `net/peers.py`, tests. Needs: L2. Size: M
+### L4: Messages that arrive
+- [ ] Every message goes from Mac to Mac, to the main Mac, and is kept until the app there has saved it: with either off, the wrong Mac on, a crash before saving, months later
+- Verify: `cargo test`, `three_real`. Files: `core/src/{connections,mailbox,link}.rs`, `core/src/connections/own.rs`, `core/tests/people/`, tests. Needs: L1. Size: M
+### L5: Press, and connected
+- [ ] The link names the Mac to reach. Connect on an open invitation connects both without another yes; it works once, for 7 days, at most 20 open; Offline until both are on
+- [ ] Two at once, used, ended, cancelled, your own, both inviting each other: each does what the spec's table says
+- [ ] Another Mac of yours joins the same way, without a number
+- Verify: `cargo test`, `three_real`. Files: `core/src/connections.rs`, `core/src/connections/own.rs`, tests. Needs: L4. Size: M
 
 ### Checkpoint L-a: The core
-- [ ] Three people with real engines connect by invitation (`three_real`); all fast tests pass
+- [ ] Three people with real engines connect by invitation, with no service running (`three_real`); a security review of what strangers reach; all fast tests pass
 
-### L4: The page behind the link
-- [ ] With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)
-- [ ] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page still contacts nothing
-- Verify: `npm test`; looked at in Safari, Chrome and at a phone's size. Files: `service/src/page.ts`, `service/test/`, `scripts/{release,publish}.sh`. Needs: L2. Size: M
-### L5: The invitation survives the install
+### L6: The page behind the link
+- [ ] One plain file. With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)
+- [ ] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page contacts nothing
+- Verify: `npm test` in `page/`; looked at in Safari, Chrome and at a phone's size. Files: `page/`, `scripts/{release,publish}.sh`. Needs: L5. Size: M
+### L7: The invitation survives the install
 - [ ] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again
 - [ ] Tried from nothing in Safari and Chrome, with and without an invitation
-- Verify: tests, then by hand with a check build. Files: `service/src/page.ts`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L4. Size: M
-### L6: The Connections page
-- [ ] **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button; "Connecting…"
-- [ ] A notification says who is connected. Every message in the spec's table can be seen
+- Verify: tests, then by hand with a check build. Files: `page/`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L6. Size: M
+### L8: The Network page
+- [ ] **Network** in the sidebar and on the page. **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button
+- [ ] People are there at once, **Offline** until connected. A notification says who is connected. Every message in the spec's table can be seen
 - [ ] **Add another Mac…** needs no number; the main Mac says which Mac was added
-- Verify: `npm test`, `cargo test`, accessibility check. Files: `ui/src/pages/Connections.tsx`, `core/src/{app,view,action}.rs`, `core/src/connections/own.rs`, `src-tauri/src/notify.rs`, tests. Needs: L3. Size: L, as two commits: people, then your own Macs
-### L7: The welcome page
+- Verify: `npm test`, `cargo test`, accessibility check. Files: `ui/src/pages/Network.tsx`, `ui/src/App.tsx`, `core/src/{app,view,action}.rs`, `src-tauri/src/{notify,menus}.rs`, tests. Needs: L2, L5. Size: L, as two commits: people, then your own Macs
+### L9: The welcome page
 - [ ] A new Mac installs by itself and gets to **Start** with no question; an invitation can be answered meanwhile. After an update it says "Setting up PostLab"
-- [ ] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on for a new install and stays as it was on an updated one
-- Verify: `cargo test`, `npm test`, and by hand from an empty folder. Files: `ui/src/pages/Setup.tsx`, `core/src/{app,window,action}.rs`, `core/src/platform/macos.rs`, tests. Needs: L2. Size: M
-### L8: The old way goes
-- [ ] "Your link", requests, Accept, Decline, pasting and the 6 digits are gone from app, core and service, with their tests
-- Verify: all tests; a search for the old words finds nothing. Files: those of L1, L2, L6. Needs: L5, L6, L7. Size: M
+- [ ] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on
+- Verify: `cargo test`, `npm test`, and by hand from an empty folder. Files: `ui/src/pages/Setup.tsx`, `core/src/{app,window,action}.rs`, `core/src/platform/macos.rs`, tests. Needs: L5. Size: M
+### L10: The old ways go
+- [ ] `service/`, mailboxes, "Your link", requests, Accept, Decline, pasting, the 6 digits, asking every 5 seconds and the engine's `/v1/letters`, with their tests
+- [ ] What was only there for 0.5: carried-over settings, old hosts and keys, fallbacks for older versions
+- Verify: all tests; a search for the old words finds nothing. Needs: L6–L9. Size: L, as two commits: the service and requests, then 0.5
 
 ### Checkpoint L: You try it
-- [ ] Two real apps on this Mac with a local service: invited, connected, disconnected; a second person with the same link is refused
-- [ ] Screenshots of every page for the user, **and their yes to how it looks and feels**, before L9
+- [ ] Two real apps on this Mac with no service: invited, connected, disconnected; a second person with the same link is refused
+- [ ] The user closes the lid once, and we see how fast it shows. Screenshots of every page for the user, **and their yes to how it looks and feels**, before L11
 
-### L9: Docs
-- [ ] SPEC-connections takes this in; SPEC-app-window, SPEC-app-shell, the map, README and `docs/two-mac-0.6.md` say what's there now
+### L11: Docs
+- [ ] SPEC-app-window, SPEC-app-shell, SPEC-network, SPEC-engine, SPEC-group, the map, README and `docs/two-mac-0.6.md` say what's there now
 - Needs: Checkpoint L. Size: S
 
 ## Phase 6: Real Macs
@@ -272,9 +282,9 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - Needs: T9, M2, K7, Checkpoint N. Size: S
 ### D2: On our real Macs
 - [ ] SPEC-gateway's success criteria 1–6, on every connected Mac; an 8B on the 16 GB one
-- [ ] SPEC-connections' success criteria 1–7, between real homes, everyone connecting by link
-- [ ] Before this: ask to deploy the new service, to build and to publish, and tell the friends they'll connect once. Needs: the friend's Macs
-- [ ] Once everyone has moved: ask to switch off the old service
+- [ ] SPEC-connections' success criteria 1–10, between real homes, everyone connecting by link
+- [ ] Before this: ask to put the page online, to build and to publish. Needs: the friend's Mac
+- [ ] Ask to delete the old list in Cloudflare (`postlab-list`)
 
 ### Checkpoint C: Done
 - [ ] All criteria met or listed as open here. SPEC-group, SPEC-network, SPEC-app-window and SPEC-gateway say what's there now. Then: the plan for `movable-runs`

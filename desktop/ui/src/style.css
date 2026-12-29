@@ -328,9 +328,12 @@ nav button:nth-of-type(4)::before {
   font-weight: 600;
 }
 main {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
+}
+main > .note {
+  margin: 0 18px 14px;
 }
 header {
   display: flex;
@@ -339,6 +342,8 @@ header {
   padding: 14px 18px;
 }
 .page {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 2px 18px 18px;
 }

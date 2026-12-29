@@ -218,8 +218,8 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 ## Phase 6: Real Macs
 
 ### D1: Docs
-- [ ] README and a page on running your own code; how to test it on real Macs, step by step
-  - Written: `docs/training-from-code.md` (its code is what the real test runs), `docs/two-mac-0.6.md`, README. Open: connections, once they're approved and built
+- [x] README and a page on running your own code; how to test it on real Macs, step by step
+  - `docs/training-from-code.md` (its code is what the real test runs), `docs/two-mac-0.6.md`, README
 - Needs: T9, M2, K7, Checkpoint N. Size: S
 ### D2: On our real Macs
 - [ ] SPEC-gateway's success criteria 1–6, on every connected Mac; an 8B on the 16 GB one

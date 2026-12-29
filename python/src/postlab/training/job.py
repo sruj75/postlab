@@ -387,11 +387,11 @@ class Job:
             return self.settings["from_checkpoint"], False
         return self.plan.load or None, self.plan.load_optimizer
 
-    def leave(self, how: str) -> None:
+    def leave(self, how: str, why: str | None = None) -> None:
         service, self.service = self.service, None
         if service is not None:
             with contextlib.suppress(tinker.TinkerError, TimeoutError):
-                service.close(how).result(timeout=ENDING_S)
+                service.close(how, why).result(timeout=ENDING_S)
 
     # Training
 
@@ -512,7 +512,7 @@ def main(folder: Path, tokenizer: Any = None) -> int:
         run.error_message = f"{type(e).__name__}: {e}"
         raise
     finally:
-        training.leave(how)
+        training.leave(how, run.error_message)
         run.framework_status = None
         run.ended_at = int(time.time())
         run.duration_seconds = run.ended_at - run.started_at

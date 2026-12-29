@@ -103,6 +103,7 @@ fn a_run_from_code_has_its_own_words() {
     assert_eq!(says(Phase::Cancelled), "Stopped by you");
     assert_eq!(says(failed("stopped_by_host")), "Stopped by the host");
     assert_eq!(says(failed("on_battery")), "Cut off");
+    assert_eq!(says(failed("cut_off")), "Cut off");
     assert_eq!(says(failed("invalid_request")), "Failed");
     run.waiting = Some("unavailable".into());
     run.phase = Phase::Running;

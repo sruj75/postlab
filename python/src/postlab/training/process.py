@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,8 @@ def start(module: str, folder: Path, held: int, env: dict[str, str] | None = Non
             pass_fds=[held],
             start_new_session=True,
         )
+    # A notebook lives on after this. Unless it waits, a run that died would look alive.
+    threading.Thread(target=process.wait, daemon=True).start()
     (folder / "pid").write_text(str(process.pid))
     (folder / "python").write_text(sys.executable)  # for **Continue** in the app
 

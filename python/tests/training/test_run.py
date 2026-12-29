@@ -229,10 +229,10 @@ def test_no_mac_at_the_start_is_the_answer(here):
 # Its own process
 
 
-def until_over(gateway):
+def until_over(gateway, how="done"):
     """The Mac is free, and what the run saved is on this one."""
     end = time.monotonic() + 15
-    while gateway.runs.active or gateway.progress()[-1]["event"] != "done":
+    while gateway.runs.active or gateway.progress()[-1]["event"] != how:
         assert time.monotonic() < end, gateway.progress()[-1]
         time.sleep(0.02)
 
@@ -256,8 +256,32 @@ def test_close_stops_it_and_frees_the_mac(process):
             assert not run.done(), run.error
             time.sleep(0.05)
     assert run.status is STATUS.STOPPED
-    until_over(process)
-    assert process.progress()[-1]["why"] == "The script ended."
+    until_over(process, "cancelled")
+
+
+def test_one_that_was_killed_is_not_done(process):
+    """Its last saved weights come here all the same."""
+    run = config(num_rollout=5000, save_interval=1).launch()
+    while not run.checkpoints():
+        assert not run.done(), run.error
+        time.sleep(0.05)
+    os.kill(int((run.folder / "pid").read_text()), signal.SIGKILL)
+    until_over(process, "error")
+    assert process.progress()[-1]["code"] == "cut_off"
+    assert process.progress("adapter")
+
+
+def test_an_error_in_a_recipe_is_not_done_either(here, monkeypatch):
+    def broken(self, job):
+        job.client = job.open()
+        raise ZeroDivisionError("no steps")
+
+    monkeypatch.setattr(recipes.Chat, "train", broken)
+    with pytest.raises(ZeroDivisionError):
+        trained(num_rollout=2)
+    until_over(here, "error")
+    end = here.progress()[-1]
+    assert (end["code"], end["message"]) == ("recipe_failed", "ZeroDivisionError: no steps")
 
 
 def test_no_keys_on_the_disk(process):

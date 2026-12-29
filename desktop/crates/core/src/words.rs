@@ -84,6 +84,7 @@ pub fn error_text(code: &str, detail: &str) -> String {
         "gpu_failed" => {
             "The Mac's graphics chip gave up, most likely because its memory was full. Close other apps there and try again."
         }
+        "cut_off" => "Its process on this Mac ended before the run was through.",
         "not_finite" => "The training's numbers got too large to compute with. Try a lower learning rate.",
         "too_large" => "A request was too big for the host. Try shorter examples.",
         "http_error" => "The host gave an unexpected answer. Check both Macs run the same PostLab version.",
@@ -95,6 +96,7 @@ pub fn error_text(code: &str, detail: &str) -> String {
     let what = match code {
         "invalid_request" => "The host refused a request",
         "invalid_dataset" => "There's a problem with the dataset",
+        "recipe_failed" => "The recipe stopped with an error",
         "invalid_eval_prompts" => "There's a problem with the eval prompts file",
         _ => "Something went wrong",
     };

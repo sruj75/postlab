@@ -179,13 +179,17 @@ def create_app(
         return {"type": "session_heartbeat"}
 
     @api.post("/sessions/{script_id}/finish")
-    async def finish(script_id: str):
+    async def finish(script_id: str, request: Request):
         """The script closed its ``ServiceClient``. Its calls so far still count."""
         script, run = runs.script_of(script_id), runs.active
+        b = await request.json()
         if run is not None and run.script is script:
             if run.last is not None:
                 await asyncio.wait([run.last])
-            runs.finish_soon(run, progress.Done(why="The script ended."))
+            how = script.end(
+                "The script ended.", (b.get("reason") or {}).get("type"), b.get("detail")
+            )
+            runs.finish_soon(run, how)
         return {"status": "ok"}
 
     @api.post("/create_model")

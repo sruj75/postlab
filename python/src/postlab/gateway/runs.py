@@ -111,6 +111,17 @@ class Script:
             return "The script went silent for 5 minutes."
         return None
 
+    def end(self, why: str, said: str | None = None, detail: str | None = None) -> Any:
+        """How its run ended. Only the user knows if their own script was through. A recipe says
+        so (``said``), so one that's gone without a word was cut off."""
+        if "training_run_id" not in self.metadata or said == "success":
+            return progress.Done(why=why)
+        if said == "interrupted":
+            return progress.Cancelled(step=0, why=why)
+        if said == "errored":
+            return progress.Error(code="recipe_failed", message=detail or "Its log says why.")
+        return progress.Error(code="cut_off", message="The run's process on this Mac ended early.")
+
 
 @dataclass
 class Saved:
@@ -459,7 +470,7 @@ class Runs:
             if before.line == run.line and before.script.pid == run.script.pid:
                 await self.finish(before, progress.Done(why=CARRIED_ON))
             elif (why := before.script.why_over()) or before.script.silent_for() > GONE_S:
-                await self.finish(before, progress.Done(why=why or "The script went silent."))
+                await self.finish(before, before.script.end(why or "The script went silent."))
             elif before.script is run.script or before.script.pid or before.script.seen > asked:
                 raise Refused(f"One run at a time for now, and “{before.name}” is still going.")
             else:
@@ -604,7 +615,7 @@ class Runs:
             await asyncio.sleep(1)
             run = self.active
             if run is not None and run.ended is None and (why := run.script.why_over()):
-                self.finish_soon(run, progress.Done(why=why))
+                self.finish_soon(run, run.script.end(why))
 
     async def close(self) -> None:
         """PostLab is quitting."""

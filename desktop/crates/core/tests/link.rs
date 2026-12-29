@@ -40,10 +40,6 @@ fn ids(letters: &str) -> BTreeSet<String> {
     letters.chars().map(id).collect()
 }
 
-fn direct(links: &Links, letter: char) -> bool {
-    links.path(&id(letter)).is_some_and(|p| p.kind == PathKind::Direct && p.rtt_ms == Some(3.0))
-}
-
 fn lines(dir: &TempDir, suffix: &str) -> Vec<String> {
     recorded(dir, suffix).lines().map(str::to_string).collect()
 }
@@ -65,11 +61,11 @@ fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
     assert!(runner.pids().is_empty()); // PostLab's Python may not be there yet
     links.start();
     links.start();
-    wait_until("a has a port and a path", || links.port(&id('a')) == Some(45_001) && direct(&links, 'a'));
+    wait_until("a has a port", || links.port(&id('a')) == Some(45_001));
     links.keep(ids("ab"));
     wait_until("b has a port", || links.port(&id('b')) == Some(45_002));
     links.keep(ids("b"));
-    assert!(links.port(&id('a')).is_none() && links.path(&id('a')).is_none());
+    assert_eq!(links.port(&id('a')), None);
     assert_eq!(links.port(&id('b')), Some(45_002));
     links.keep(ids(""));
     links.know(untold(""));
@@ -87,14 +83,54 @@ fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
 fn the_macs_we_know_are_there_or_gone() {
     let (links, runner, _dir) = setup(&[]);
     links.know(untold("ab"));
-    let there = |letter| links.peer(&real_id(letter)).is_some_and(|p| p.kind == PathKind::Relay);
+    let there = |letter| links.path(&real_id(letter)).is_some_and(|p| p.kind == PathKind::Relay);
     wait_until("both are there", || there('a') && there('b'));
+    assert!(!links.is_new()); // so it's known by now who's there and who isn't
     links.know(untold("b"));
     assert!(!there('a') && there('b'));
     links.know(untold("bf")); // f is off
-    wait_until("nothing else changes", || there('b') && links.peer(&real_id('f')).is_none());
+    wait_until("nothing else changes", || there('b') && links.path(&real_id('f')).is_none());
     end(&links, &runner);
     assert!(!there('b'));
+}
+
+#[test]
+fn what_a_mac_says_of_itself_counts_until_its_gone() {
+    let (links, runner, dir) = unstarted(&[]);
+    let says = |event: &str, more: Value| {
+        let mut line = json!({"event": event, "id": id('a')});
+        line.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        say(&dir, "link", &line.to_string());
+    };
+    links.know(untold("af"));
+    links.start();
+    wait_until("a is there", || links.path(&real_id('a')).is_some());
+    assert!(links.state(&real_id('a')).is_none() && links.is_new()); // f may still come
+    let mut info = host_info("info_idle.json");
+    says("state", json!({"state": info}));
+    wait_until("it's idle", || links.state(&real_id('a')).as_ref() == Some(&info));
+    // Whatever it says, it's shown on one line.
+    says(
+        "state",
+        json!({"state": {"chip": format!("Big\nMac\u{202e}{}", "x".repeat(900)), "memory_gb": -5.0,
+        "macos": "26", "busy": true, "on_battery": false, "only_on_power": true, "battery_low": false,
+        "max_model_gb": 1e300, "version": "0.7.0", "yours": false, "new": "in 0.7"}}),
+    );
+    wait_until("it's busy", || links.state(&real_id('a')).is_some_and(|mac| mac.busy));
+    info = links.state(&real_id('a')).unwrap();
+    assert!(info.chip.starts_with("BigMacxxx") && info.chip.len() == 40);
+    assert_eq!((info.memory_gb, info.max_model_gb), (0.0, 4096.0));
+    says("state", json!({"state": {"another": "version"}}));
+    wait_until("it can't be read", || links.state(&real_id('a')).is_none());
+    says("state", json!({"state": host_info("info_idle.json")}));
+    wait_until("it's back", || links.state(&real_id('a')).is_some());
+    says("state", json!({"state": null}));
+    wait_until("sharing is off", || links.state(&real_id('a')).is_none());
+    says("state", json!({"state": host_info("info_idle.json")}));
+    wait_until("it's on", || links.state(&real_id('a')).is_some());
+    says("peer", json!({"there": false}));
+    wait_until("it's gone", || links.state(&real_id('a')).is_none() && links.path(&real_id('a')).is_none());
+    end(&links, &runner);
 }
 
 #[test]
@@ -128,11 +164,11 @@ fn each_is_told_what_is_new_for_it() {
 fn a_new_helper_is_told_everything_again() {
     let (links, runner, dir) = setup(&[]);
     links.know(untold("ab"));
-    wait_until("a is there", || links.peer(&real_id('a')).is_some());
+    wait_until("a is there", || links.path(&real_id('a')).is_some());
     kill(&runner);
     wait_until("another one was told", || lines(&dir, ".link").len() == 2);
     assert_eq!(lines(&dir, ".link")[0], lines(&dir, ".link")[1]);
-    wait_until("a is there again", || links.peer(&real_id('a')).is_some());
+    wait_until("a is there again", || links.path(&real_id('a')).is_some());
     end(&links, &runner);
 }
 
@@ -148,7 +184,6 @@ fn a_killed_helper_comes_back_on_the_same_ports() {
     assert_eq!((links.port(&id('a')), links.port(&id('b'))), (Some(45_001), Some(45_002)));
     let asked = |c, port| format!(r#"{{"cmd":"open","id":"{}","port":{port}}}"#, id(c));
     assert_eq!(lines(&dir, ".link")[4..], [asked('a', 45_001), asked('b', 45_002)]);
-    wait_until("the path is known again", || direct(&links, 'a'));
     let identities = lines(&dir, ".link-identity"); // what hosts know this Mac by
     assert!(identities.len() == 2 && identities[0].len() == 43 && identities[0] == identities[1]);
     assert!(!recorded(&dir, ".link-args").contains(&identities[0]));

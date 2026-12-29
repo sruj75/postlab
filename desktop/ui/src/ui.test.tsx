@@ -321,7 +321,7 @@ describe("your other Macs", () => {
 describe("which Mac", () => {
   test("any free one, and which that is now", () => expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook."));
   test("why a Mac can't take the job", () => {
-    expect(read("new job, no host free")).toContain("Studio: can't be reached");
+    expect(read("new job, no host free")).toContain("Studio: offline");
     expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
   });
   test("a pick from Advanced is said in Basic, where Reset undoes it", () => {

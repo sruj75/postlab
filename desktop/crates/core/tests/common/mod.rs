@@ -86,13 +86,16 @@ pub fn fake_helpers(dir: &TempDir, env: &[(&str, &str)]) -> Helpers {
         command: Arc::new(move |module, args| {
             let script = match module {
                 "postlab.engine" => "fake_engine.sh",
-                "postlab.link" => "fake_link.sh",
+                "postlab.link" => "fake_link.pl",
                 "postlab.gateway" => "fake_gateway.sh",
                 "postlab.recipes.chat" => "fake_chat.sh",
                 "postlab.recipes.close" => "fake_close.sh",
                 _ => "fake_recipe.sh",
             };
             let mut command = sh("");
+            if script.ends_with(".pl") {
+                command.program = "/usr/bin/perl".into();
+            }
             command.args = [vec![fixture(script).display().to_string()], args].concat();
             command.env.insert("FAKE_ARGS_FILE".into(), args_file.clone());
             command.env.extend(env.clone());
@@ -105,6 +108,14 @@ pub fn fake_helpers(dir: &TempDir, env: &[(&str, &str)]) -> Helpers {
 /// What a fake script wrote to `<dir>/args<suffix>`; empty if it hasn't.
 pub fn recorded(dir: &TempDir, suffix: &str) -> String {
     std::fs::read_to_string(dir.join(&format!("args{suffix}"))).unwrap_or_default()
+}
+
+/// A fake script (`gateway` or `link`) prints this.
+pub fn say(dir: &TempDir, who: &str, line: &str) {
+    let (writing, say) = (dir.join(&format!("args.{who}-writing")), dir.join(&format!("args.{who}-say")));
+    wait_until("it took the last one", || !say.exists());
+    std::fs::write(&writing, format!("{line}\n")).unwrap();
+    std::fs::rename(writing, say).unwrap();
 }
 
 pub fn unwatched() -> Changed {

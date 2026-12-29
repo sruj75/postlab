@@ -124,8 +124,9 @@ pub struct Connection {
 pub struct TheirMac {
     /// Where runs are sent.
     pub id: Id,
+    /// What it's known by.
+    pub uses: Id,
     pub owner: String,
-    pub lending: bool,
 }
 
 /// Somebody asked to connect with me.
@@ -183,8 +184,6 @@ struct Book {
     /// What the link lets others do: ask.
     link: String,
     card: Option<Card>,
-    /// This Mac doesn't lend at the moment.
-    not_lending: bool,
     connections: Vec<Connection>,
     requests: Vec<Request>,
     waiting: Vec<Waiting>,
@@ -248,11 +247,6 @@ enum Says {
         number: u64,
         people: Vec<Person>,
         answer_with: String,
-    },
-    /// This Mac was shared, or isn't any more.
-    Lending {
-        stamp: String,
-        lending: bool,
     },
 }
 
@@ -473,27 +467,9 @@ impl Connections {
         let book = self.book.locked();
         let mine = book.myself().map(|(id, name)| Person { id, name, macs: book.my_others() });
         let macs = book.everyone().into_iter().chain(mine).flat_map(|Person { name, macs, .. }| {
-            macs.into_iter().map(move |mac| TheirMac { id: mac.lends, owner: name.clone(), lending: mac.lending })
+            macs.into_iter().map(move |mac| TheirMac { id: mac.lends, uses: mac.uses, owner: name.clone() })
         });
         macs.collect()
-    }
-
-    /// Whether this Mac is shared: they see it on their page.
-    pub fn set_lending(&self, lending: bool) -> Result<(), Problem> {
-        if self.book.locked().not_lending != lending {
-            return Ok(());
-        }
-        self.change(|w| {
-            w.book.not_lending = !lending;
-            if w.book.main.is_some() {
-                w.tell_lending();
-                Ok(())
-            } else if w.book.name.is_some() {
-                w.my_card().map(drop)
-            } else {
-                Ok(())
-            }
-        })
     }
 
     // For `mailbox`.
@@ -585,10 +561,9 @@ impl Writer<'_> {
     /// Mine as it is now. If it changed, everybody I'm connected with is sent the new one.
     fn my_card(&mut self) -> Result<(u64, Signed), Problem> {
         let name = self.book.name.clone().ok_or(Problem::NoName)?;
-        let mut mac = self.me.mac.clone();
-        mac.lending = !self.book.not_lending;
         // This one first: it's where the others bring what they have to say.
-        let macs = [mac].into_iter().chain(self.book.others.iter().map(|other| other.mac.clone())).collect();
+        let macs =
+            [self.me.mac.clone()].into_iter().chain(self.book.others.iter().map(|other| other.mac.clone())).collect();
         let person = self.me.person.id();
         let old = self.book.card.take();
         let same = old.as_ref().is_some_and(|old| old.name == name && old.macs == macs);
@@ -738,7 +713,6 @@ impl Writer<'_> {
             Says::List { stamp, number, people, answer_with } => {
                 self.hears_from_main(from, &stamp, number, people, answer_with)
             }
-            Says::Lending { stamp, lending } => self.other_mac_lends(from, &stamp, sent, lending),
             Says::Goodbye { stamp } => {
                 if self.mac_says_goodbye(from, &stamp) {
                     return true;

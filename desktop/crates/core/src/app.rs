@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
@@ -20,9 +19,7 @@ use crate::connections::{self, Connections, Opened, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{
-    HostConnection, HostInfo, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost, loopback_agent,
-};
+use crate::hosts::{HostConnection, HostInfo, HostLinks, HostStatus, Hosts, PathKind, SavedHost, loopback_agent};
 use crate::identity::Id;
 use crate::jobs::{
     DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
@@ -51,13 +48,14 @@ use crate::view::*;
 use crate::window::{Screen, quit_warning};
 use crate::words::{MODELS, model_name};
 
-/// How often hosts are asked while a page shows them.
-const ASK_EVERY: Duration = Duration::from_secs(5);
+/// How long until a host is asked again to forget a job, when it couldn't.
+const AGAIN_AFTER: Duration = Duration::from_secs(15);
 /// Changes this close together are sent as one.
 const SEND_EVERY: Duration = Duration::from_millis(33);
-/// How long a script waits for Macs that are still connecting: PostLab doesn't ask them how they are
-/// while nobody looks.
+/// How long a script waits for the first Macs to be heard from, when PostLab has only just started.
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
+/// And for a Mac to say that our last run there is over.
+const FREE_WITHIN: Duration = Duration::from_secs(3);
 /// Enough for any screen, and a job can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
@@ -72,7 +70,6 @@ pub struct Config {
     /// What `pip` puts in the user's own Python: the app's wheel, or the repo's project.
     pub package: PathBuf,
     pub version: String,
-    pub probe: Arc<dyn HostProbe>,
     /// None: nobody new can be connected with this copy.
     pub service: Option<Service>,
     pub engine: Arc<dyn EngineClient>,
@@ -135,7 +132,6 @@ impl Config {
             sample,
             package,
             version: version.into(),
-            probe: Arc::new(HttpProbe::default()),
             service: None, // main.rs knows where it is
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
@@ -155,7 +151,7 @@ fn bring_directly(links: Arc<Links>) -> Direct {
     let agent = loopback_agent(Duration::from_secs(5));
     Arc::new(move |letter| {
         letter.macs.iter().map(Id::to_string).any(|mac| {
-            let port = links.port(&mac).filter(|_| links.path(&mac).is_some());
+            let port = links.port(&mac);
             let brought =
                 port.map(|port| agent.post(format!("http://127.0.0.1:{port}/v1/letters")).send(&letter.bytes()[..]));
             brought.is_some_and(|answer| answer.is_ok_and(|answer| answer.status() == 200))
@@ -245,10 +241,8 @@ struct Inner {
     login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
-    /// Asks the hosts now rather than in 15 seconds.
-    ask_hosts: SyncSender<()>,
-    /// Closing what an ended job left on its host: one at a time.
-    freeing: AtomicBool,
+    /// A job may have left something on a host that can be reached now.
+    tidy: SyncSender<()>,
 }
 
 /// What only the window needs: what's open, filled in and in progress.
@@ -311,7 +305,7 @@ impl App {
         let Config { helpers, paths, settings, keys, version, memory_gb, .. } = config;
         keyfile::sweep(&helpers.run_dir); // left behind only if the app crashed
         let (wake, woken) = mpsc::sync_channel(1);
-        let (ask_hosts, asked) = mpsc::sync_channel(1);
+        let (tidy, untidy) = mpsc::sync_channel(1);
         let changed: Changed = Arc::new(move || {
             let _ = wake.try_send(()); // full: a look at everything is due already
         });
@@ -345,7 +339,7 @@ impl App {
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
             gateway: Gateway::new(helpers.clone(), &paths, changed.clone()),
-            hosts: Hosts::new(settings.clone(), keys, links.clone(), config.probe, changed.clone()),
+            hosts: Hosts::new(settings.clone(), keys, links.clone(), changed.clone()),
             connections,
             mail,
             link_page,
@@ -373,11 +367,10 @@ impl App {
             links,
             sharing,
             changed,
-            ask_hosts,
-            freeing: AtomicBool::new(false),
+            tidy,
         }));
         app.keep_sending(woken, send);
-        app.keep_asking_hosts(asked);
+        app.keep_hosts_tidy(untidy);
         if config.held {
             (app.0.changed)()
         } else {
@@ -389,8 +382,8 @@ impl App {
     fn keep_sending(&self, woken: mpsc::Receiver<()>, mut send: impl FnMut(Part) + Send + 'static) {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
-            let (mut sent, mut started, mut linked, mut connected): (Vec<Part>, _, _, _) = (Vec::new(), false, 0, 0);
-            let mut carried = None;
+            let (mut sent, mut started) = (Vec::<Part>::new(), false);
+            let (mut carried, mut left) = (None, Vec::new());
             for () in woken {
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
@@ -401,13 +394,11 @@ impl App {
                 app.resume();
                 app.follow_connections(&mut carried);
                 app.watch_letters();
-                let now_linked = app.0.hosts.linked_count();
-                let now_connected = app.0.hosts.connected_count();
-                // There's someone new to ask, or one that may have gone.
-                if now_linked > linked || now_connected < connected {
-                    app.ask_hosts();
+                let now_left: Vec<_> = app.0.jobs.past().into_iter().filter_map(|job| job.left_session).collect();
+                if app.0.hosts.look() || now_left != left {
+                    let _ = app.0.tidy.try_send(()); // full: it's about to look anyway
                 }
-                (linked, connected) = (now_linked, now_connected);
+                left = now_left;
                 let mut parts = app.parts();
                 parts.push(Part::Menu(app.menu_view()));
                 drop(app);
@@ -422,47 +413,33 @@ impl App {
         });
     }
 
-    fn keep_asking_hosts(&self, asked: mpsc::Receiver<()>) {
+    /// Our jobs that failed or were cut off (PostLab crashed, or the Mac was turned off) left their
+    /// host busy for nothing, for up to 30 minutes.
+    fn keep_hosts_tidy(&self, untidy: mpsc::Receiver<()>) {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
-            loop {
-                if asked.recv_timeout(ASK_EVERY) == Err(RecvTimeoutError::Disconnected) {
-                    return;
-                }
-                let Some(app) = weak.upgrade().map(Self) else { return };
-                let shown = !matches!(app.0.settings.get().page, Page::Share | Page::SelfTest);
-                if shown && app.ui().visible && app.is_ready() {
-                    app.0.hosts.refresh();
-                    app.free_hosts();
+            while untidy.recv().is_ok() {
+                while let Some(freed) = weak.upgrade().map(Self).and_then(|app| app.free_a_host()) {
+                    if !freed && untidy.recv_timeout(AGAIN_AFTER) == Err(RecvTimeoutError::Disconnected) {
+                        return;
+                    }
                 }
             }
         });
     }
 
-    /// Our jobs that failed or were cut off (PostLab crashed, or the Mac was turned off) left their
-    /// host busy for nothing, for up to 30 minutes.
-    fn free_hosts(&self) {
-        let Inner { jobs, hosts, freeing, .. } = &*self.0;
-        let left = jobs.past().into_iter().find_map(|job| {
+    /// None: there's nothing left to free that can be reached.
+    fn free_a_host(&self) -> Option<bool> {
+        let Inner { jobs, hosts, .. } = &*self.0;
+        let (job, host, session) = jobs.past().into_iter().find_map(|job| {
             let host = hosts.with_endpoint_id(job.host_id.as_deref()?)?;
-            let is_online = matches!(hosts.status(&host.id), Some(HostStatus::Online(_)));
+            hosts.status(&host.id)?.info()?;
             let session = job.left_session.clone()?;
-            Some((job, hosts.connection(&host.id).filter(|_| is_online)?, session))
-        });
-        let Some((job, host, session)) = left else { return };
-        if freeing.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let app = self.clone();
-        // Not here: it waits behind a step the host may still be running.
-        thread::spawn(move || {
-            let result = app.0.jobs.free(&job, &host, &session);
-            applog::note(&format!("closed what the ended job {} left on its host: {result:?}", job.id));
-            app.0.freeing.store(false, Ordering::SeqCst);
-            if !matches!(result, Finished::Failed(_)) {
-                app.ask_hosts(); // and the next one, if there is one
-            }
-        });
+            Some((job, hosts.connection(&host.id)?, session))
+        })?;
+        let result = jobs.free(&job, &host, &session);
+        applog::note(&format!("closed what the ended job {} left on its host: {result:?}", job.id));
+        Some(!matches!(result, Finished::Failed(_)))
     }
 
     /// Whoever I'm connected with can use this Mac, and theirs are hosts here. `carried` is what
@@ -519,10 +496,6 @@ impl App {
         }
     }
 
-    fn ask_hosts(&self) {
-        let _ = self.0.ask_hosts.try_send(());
-    }
-
     fn ui(&self) -> MutexGuard<'_, Ui> {
         self.0.ui.locked()
     }
@@ -536,6 +509,7 @@ impl App {
     /// Before the app exits: nothing it started stays behind.
     pub fn shut_down(&self) {
         self.0.links.stop();
+        self.0.hosts.look(); // so everybody was last there just now
         self.0.helpers.runner.stop_all(Duration::from_secs(2));
     }
 
@@ -594,7 +568,6 @@ impl App {
         if settings.sharing {
             self.0.sharing.set_on(true);
         }
-        self.say_if_lending(settings.sharing);
         if let Some(login) = self.0.login.as_ref().filter(|_| !settings.login_offered)
             && login.set(true).is_ok()
         {
@@ -649,7 +622,6 @@ impl App {
         if visible {
             self.look_for_letters();
         }
-        self.ask_hosts();
     }
 
     pub fn is_visible(&self) -> bool {
@@ -681,7 +653,6 @@ impl App {
         if page == Page::NewJob {
             self.check_dataset(); // a problem may be fixed by now
         }
-        self.ask_hosts();
     }
 
     pub fn set_advanced(&self, advanced: bool) {
@@ -886,7 +857,7 @@ impl App {
 
     fn candidates(&self) -> Vec<Candidate> {
         let candidate = |host: SavedHost| Candidate {
-            status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Checking),
+            status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Offline),
             holds_ours: host.endpoint_id.as_deref().is_some_and(|id| self.0.jobs.unfinished_job(id).is_some()),
             host,
         };
@@ -947,7 +918,6 @@ impl App {
 
     /// The best of those that haven't refused yet.
     fn next_mac(&self, search: &mut Search, base_model: &str) -> Result<(HostConnection, String), String> {
-        self.0.hosts.refresh(); // someone may have been quicker
         let mut left = self.candidates();
         left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
         loop {
@@ -970,17 +940,24 @@ impl App {
 
     // Scripts
 
-    /// Tries again for a while as long as a Mac is still connecting. With the window closed nobody
-    /// asked them anything for hours.
-    fn connected<T>(&self, mut find: impl FnMut() -> Result<T, String>) -> Result<T, String> {
-        let deadline = Instant::now() + CONNECT_WITHIN;
+    /// Tries again for a while if a Mac may still say that it's free: PostLab has only just started,
+    /// or our last run there has only just ended.
+    fn heard<T>(&self, mut find: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+        let start = Instant::now();
+        let ours = |c: &Candidate| !c.holds_ours && c.status.info().is_some_and(|mac| mac.busy && mac.yours);
         loop {
             let found = find();
-            let connecting = self.candidates().iter().any(|c| c.status == HostStatus::Checking);
-            if found.is_ok() || !connecting || Instant::now() > deadline {
+            let wait = if self.0.links.is_new() {
+                CONNECT_WITHIN
+            } else if self.candidates().iter().any(ours) {
+                FREE_WITHIN
+            } else {
+                Duration::ZERO
+            };
+            if found.is_ok() || start.elapsed() >= wait {
                 return found;
             }
-            thread::sleep(Duration::from_millis(300));
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -992,16 +969,18 @@ impl App {
         })
     }
 
+    fn is_online(&self, host: &SavedHost) -> bool {
+        matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)))
+    }
+
     /// The Mac that has a run's saved states, whatever it's doing: it says itself if it's busy.
     fn this_mac(&self, endpoint_id: &str) -> Result<Found, String> {
-        self.connected(|| {
-            self.0.hosts.refresh();
+        self.heard(|| {
             let host = self.0.hosts.with_endpoint_id(endpoint_id);
             let host = host.ok_or("The Mac that has this saved state isn't in PostLab any more.")?;
             let name = host.display_name();
-            let there = matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)));
-            let connection = self.0.hosts.connection(&host.id).filter(|_| there);
-            let connection = connection.ok_or(format!("This saved state is on {name}, which can't be reached."))?;
+            let connection = self.0.hosts.connection(&host.id).filter(|_| self.is_online(&host));
+            let connection = connection.ok_or(format!("This saved state is on {name}, which is offline."))?;
             Ok(Found { host: connection, name })
         })
     }
@@ -1087,7 +1066,6 @@ impl App {
                 ui.finishing = None;
                 ui.finish_problem = problem.map(|why| (id, why));
             });
-            app.ask_hosts(); // it's free again
         });
     }
 
@@ -1139,13 +1117,7 @@ impl App {
         self.stop_asking();
         self.0.settings.update(|s| s.sharing = on);
         self.0.sharing.set_on(on);
-        self.say_if_lending(on);
         true
-    }
-
-    fn say_if_lending(&self, on: bool) {
-        let connections = self.0.connections.clone();
-        thread::spawn(move || drop(connections.set_lending(on))); // it may have to read the keys
     }
 
     pub fn is_sharing(&self) -> bool {
@@ -1318,11 +1290,10 @@ impl App {
     }
 
     fn host_view(&self, host: &SavedHost) -> HostView {
-        let status = self.0.hosts.status(&host.id).unwrap_or(HostStatus::Checking);
+        let status = self.0.hosts.status(&host.id).unwrap_or(HostStatus::Offline);
         let advice = match &status {
-            HostStatus::Offline(why) => Some(why.clone()),
-            HostStatus::Checking => self.0.links.problem(),
-            HostStatus::NotLending | HostStatus::Online(_) => None,
+            HostStatus::Offline => self.0.links.problem(),
+            HostStatus::Online(_) => None,
         };
         let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
         let held_by = held.and_then(|id| self.0.jobs.unfinished_job(id)).map(|job| job.id);
@@ -1468,7 +1439,7 @@ impl App {
             .or_else(|| meta.as_ref().map(|meta| meta.host_name.clone()))
             .unwrap_or_else(|| "the host".into());
         // The recipe only hears that once its connection breaks, half a minute later.
-        let gone = host.as_ref().is_some_and(|host| matches!(hosts.status(&host.id), Some(HostStatus::Offline(_))));
+        let gone = host.as_ref().is_some_and(|host| !self.is_online(host));
         if gone && job.phase == Phase::Running && job.waiting.is_none() {
             job.waiting = Some("unavailable".into());
         }
@@ -1604,7 +1575,7 @@ impl App {
         let ui = self.ui();
         let finished = meta.is_some_and(|meta| meta.finished_at.is_some());
         let expired = meta.is_some_and(|meta| meta.created_at <= OffsetDateTime::now_utc() - HOST_KEEPS_FOR);
-        let reachable = !finished && !expired && host.is_some_and(|host| self.0.hosts.is_linked(&host.id));
+        let reachable = !finished && !expired && host.is_some_and(|host| self.is_online(host));
         let text = if finished {
             format!("{name} is free, and this job's data on it is deleted. The adapter on this Mac stays.")
         } else if expired {
@@ -1758,7 +1729,7 @@ struct Search {
 impl Search {
     /// The Mac it's at said no. Returns that in words.
     fn refused(&mut self, code: &str) -> String {
-        let why = Cant::refusal(code).unwrap_or(Cant::Unreachable).words();
+        let why = Cant::refusal(code).unwrap_or(Cant::Offline).words();
         let Some(host) = self.now.take() else { return why.into() };
         let note = format!("{}: {why}", host.display_name());
         self.refused.push((host.id, note.clone()));
@@ -1792,7 +1763,7 @@ impl ForScripts {
         if let Some(code) = &need.refused {
             search.refused(code);
         }
-        let (host, name) = app.connected(|| app.next_mac(&mut search, &need.base_model))?;
+        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model))?;
         self.searches.locked().insert(need.id.clone(), search);
         Ok(Found { host, name })
     }
@@ -1805,10 +1776,7 @@ impl Desk for ForScripts {
 
     fn room_gb(&self) -> f64 {
         let Some(app) = self.app() else { return 0.0 };
-        let room = app.connected(|| {
-            app.0.hosts.refresh();
-            Some(app.room_gb()).filter(|room| *room > 0.0).ok_or_else(String::new)
-        });
+        let room = app.heard(|| Some(app.room_gb()).filter(|room| *room > 0.0).ok_or_else(String::new));
         room.unwrap_or(0.0)
     }
 

@@ -11,7 +11,7 @@ use common::*;
 use postlab_core::connections::TheirMac;
 use postlab_core::events::EngineEvent;
 use postlab_core::helpers::Helpers;
-use postlab_core::hosts::{HostConnection, HostProbe, HostStatus, Hosts, HttpProbe};
+use postlab_core::hosts::Hosts;
 use postlab_core::identity::Key;
 use postlab_core::jobs::{Finished, JobRequest, Jobs, TrainSettings};
 use postlab_core::keyfile;
@@ -52,7 +52,7 @@ fn engine(helpers: &Helpers, args: &[&str], key: &str) -> Running {
 
 #[test]
 #[ignore = "runs the real engine"]
-fn the_probe_and_stop_job_agree_with_the_engine() {
+fn stop_job_agrees_with_the_engine() {
     let dir = TempDir::new();
     let helpers = helpers(&dir);
     let key = keyfile::generate();
@@ -63,16 +63,10 @@ fn the_probe_and_stop_job_agree_with_the_engine() {
             _ => None,
         })
         .expect("the engine is ready");
-    let status =
-        |key: &str| HttpProbe::default().status(&HostConnection { endpoint_id: "f".repeat(64), port, key: key.into() });
-    let HostStatus::Online(info) = status(&key) else { panic!("{:?}", status(&key)) };
-    assert!(info.chip.starts_with("Apple") && !info.busy && info.max_model_gb > 0.0);
-    assert_eq!(status(&keyfile::generate()), HostStatus::Offline("It didn't let this Mac in.".into()));
     // Stop job's request is understood: an unknown session is a 404, which counts as done.
     assert_eq!(LocalEngine.delete_session("s_000000000000", &key, port, StopReason::StoppedByHost), Ok(()));
     drop(engine);
     wait_up_to(Duration::from_secs(10), "the engine is gone", || helpers.runner.pids().is_empty());
-    assert!(matches!(status(&key), HostStatus::Offline(_)));
 }
 
 /// The whole flow over iroh and its public relays: connect, train (the link is killed
@@ -108,16 +102,14 @@ fn connect_train_try_and_finish_over_iroh() {
     LocalEngine.set_people(&[(me, "f".repeat(64))].into(), &key, port).unwrap();
     let links = Arc::new(Links::new(link_helpers.clone(), secrets.clone(), unwatched()));
     let settings = Settings::in_memory(SettingsData::default());
-    let hosts = Hosts::new(settings, secrets, links.clone(), Arc::new(HttpProbe::default()), unwatched());
+    let hosts = Hosts::new(settings, secrets, links.clone(), unwatched());
     links.start();
-    let mac = TheirMac { id: endpoint_id.parse().unwrap(), owner: "Asha".into(), lending: true };
+    let id = endpoint_id.parse().unwrap();
+    let mac = TheirMac { id, uses: id, owner: "Asha".into() };
     hosts.follow_connections(&[mac], Default::default());
     let id = hosts.all()[0].id.clone();
-    within(30, "it's linked", &mut || hosts.linked_count() == 1);
-    hosts.refresh();
-    assert!(hosts.status(&id).unwrap().can_take_jobs(), "{:?}", hosts.status(&id));
+    within(30, "it's linked", &mut || hosts.connection(&id).is_some());
     let host_name = hosts.get(&id).unwrap().display_name();
-    assert!(hosts.path(&id).is_some() && host_name.starts_with("Asha's Apple"));
     let host = hosts.connection(&id).unwrap();
 
     let jobs = Jobs::new(helpers.clone(), dir.join("jobs"), unwatched());
@@ -165,8 +157,6 @@ fn connect_train_try_and_finish_over_iroh() {
 
     assert_eq!(jobs.finish(&job_id, &target), Finished::Deleted);
     assert!(jobs.meta(&job_id).unwrap().finished_at.is_some());
-    hosts.refresh();
-    assert!(hosts.status(&id).unwrap().can_take_jobs());
     assert_eq!(jobs.finish(&job_id, &target), Finished::AlreadyGone); // twice is fine
     links.stop();
     assert!(link_helpers.runner.pids().is_empty());

@@ -1,53 +1,31 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use common::*;
 use postlab_core::connections::TheirMac;
 use postlab_core::hosts::*;
+use postlab_core::identity::{Id, Key};
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::{Settings, SettingsData};
 use postlab_core::sync::LockExt;
 
-#[derive(Default)]
-struct FakeProbe {
-    answers: Mutex<HashMap<String, HostStatus>>,
-    delay: Duration,
-}
-
-impl FakeProbe {
-    fn set(&self, letter: char, status: HostStatus) {
-        self.answers.locked().insert(mac(letter).id.to_string(), status);
-    }
-}
-
-impl HostProbe for FakeProbe {
-    fn status(&self, host: &HostConnection) -> HostStatus {
-        thread::sleep(self.delay);
-        let known = self.answers.locked().get(&host.endpoint_id).cloned();
-        known.unwrap_or_else(|| HostStatus::Offline("no answer".into()))
-    }
-}
-
-/// Gives every host it's asked to keep a port, unless told not to.
+/// Gives every host it's asked to keep a port, and knows how Macs are doing by what they're known by.
 #[derive(Default)]
 struct FakeLinks {
     kept: Mutex<BTreeSet<String>>,
     ports: Mutex<BTreeMap<String, u16>>,
-    closed: bool,
-    problem: Mutex<Option<String>>,
+    states: Mutex<HashMap<Id, HostInfo>>,
 }
 
 impl HostLinks for FakeLinks {
     fn keep(&self, ids: BTreeSet<String>) {
         *self.kept.locked() = ids.clone();
         let mut ports = self.ports.locked();
-        for id in ids.into_iter().filter(|_| !self.closed) {
+        for id in ids {
             let next = 50_001 + ports.len() as u16;
             ports.entry(id).or_insert(next);
         }
@@ -55,11 +33,11 @@ impl HostLinks for FakeLinks {
     fn port(&self, id: &str) -> Option<u16> {
         self.ports.locked().get(id).copied()
     }
-    fn path(&self, _: &str) -> Option<HostPath> {
-        None
+    fn path(&self, mac: &Id) -> Option<HostPath> {
+        self.states.locked().get(mac).map(|_| HostPath { kind: PathKind::Direct, rtt_ms: None })
     }
-    fn problem(&self) -> Option<String> {
-        self.problem.locked().clone()
+    fn state(&self, mac: &Id) -> Option<HostInfo> {
+        self.states.locked().get(mac).cloned()
     }
 }
 
@@ -68,35 +46,42 @@ struct Fixture {
     settings: Settings,
     keys: Arc<MemorySecrets>,
     links: Arc<FakeLinks>,
-    probe: Arc<FakeProbe>,
-}
-
-fn fixture_of(settings: Settings, keys: Arc<MemorySecrets>, links: FakeLinks, probe: FakeProbe) -> Fixture {
-    let (links, probe) = (Arc::new(links), Arc::new(probe));
-    let hosts = Hosts::new(settings.clone(), keys.clone(), links.clone(), probe.clone(), unwatched());
-    Fixture { hosts, settings, keys, links, probe }
 }
 
 fn fixture_with(settings: Settings, keys: Arc<MemorySecrets>) -> Fixture {
-    fixture_of(settings, keys, FakeLinks::default(), FakeProbe::default())
+    let links = Arc::<FakeLinks>::default();
+    let hosts = Hosts::new(settings.clone(), keys.clone(), links.clone(), unwatched());
+    Fixture { hosts, settings, keys, links }
 }
 
 fn new_fixture() -> Fixture {
     fixture_with(Settings::in_memory(SettingsData::default()), Arc::default())
 }
 
-fn names(f: &Fixture) -> Vec<String> {
-    f.hosts.all().iter().map(SavedHost::display_name).collect()
+impl Fixture {
+    /// This Mac says so. None: it's gone, or not shared.
+    fn says(&self, letter: char, info: Option<HostInfo>) {
+        let mac = mac(letter).uses;
+        match info {
+            Some(info) => self.links.states.locked().insert(mac, info),
+            None => self.links.states.locked().remove(&mac),
+        };
+    }
+
+    fn is_idle(&self, letter: char) {
+        self.says(letter, Some(host_info("info_idle.json")));
+    }
 }
 
-fn idle() -> HostStatus {
-    HostStatus::Online(host_info("info_idle.json"))
+fn names(f: &Fixture) -> Vec<String> {
+    f.hosts.all().iter().map(SavedHost::display_name).collect()
 }
 
 /// Asha's Mac, a, or somebody else's.
 fn mac(letter: char) -> TheirMac {
     let owner = if letter == 'a' { "Asha" } else { "Ben" };
-    TheirMac { id: id(letter).parse().unwrap(), owner: owner.into(), lending: true }
+    let uses = Key::of(&BASE64.encode([letter as u8; 32])).unwrap().id();
+    TheirMac { id: id(letter).parse().unwrap(), uses, owner: owner.into() }
 }
 
 /// I'm connected with whoever has these.
@@ -110,11 +95,11 @@ fn a_connections_macs_are_hosts_also_after_a_restart() {
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"), SettingsData::default);
     let f = fixture_with(open(), Arc::default());
-    f.probe.set('a', idle());
+    f.is_idle('a');
     let hosts = follow(&f, "ab");
     assert_eq!(f.links.kept.locked().len(), 2);
     assert_eq!(names(&f), ["Asha's Mac", "Ben's Mac"]);
-    f.hosts.refresh();
+    f.hosts.look();
     assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
     let connection = f.hosts.connection(&hosts[0].id).unwrap();
     assert_eq!((&connection.endpoint_id, connection.base_url()), (&id('a'), "http://127.0.0.1:50001".into()));
@@ -130,9 +115,9 @@ fn a_connections_macs_are_hosts_also_after_a_restart() {
 #[test]
 fn a_mac_goes_with_its_connection_and_returns_as_it_was() {
     let f = new_fixture();
-    f.probe.set('a', idle());
+    f.is_idle('a');
     let a = follow(&f, "ab")[0].clone();
-    f.hosts.refresh();
+    f.hosts.look();
     follow(&f, "b");
     assert_eq!(*f.links.kept.locked(), [id('b')].into());
     assert!(f.hosts.status(&a.id).is_none() && f.hosts.connection(&a.id).is_none() && names(&f) == ["Ben's Mac"]);
@@ -156,70 +141,58 @@ fn a_letter_still_gets_to_a_mac_thats_no_host_any_more() {
 }
 
 #[test]
-fn refresh_asks_every_host_at_once() {
-    let probe = FakeProbe { delay: Duration::from_millis(200), ..FakeProbe::default() };
-    let settings = Settings::in_memory(SettingsData::default());
-    let f = fixture_of(settings, Arc::default(), FakeLinks::default(), probe);
-    let hosts = follow(&f, "abcef");
-    f.probe.set('a', idle());
-    let start = std::time::Instant::now();
-    f.hosts.refresh();
-    assert!(start.elapsed() < Duration::from_millis(600));
-    assert_eq!(f.hosts.status(&hosts[0].id), Some(idle()));
-    assert_eq!(f.hosts.status(&hosts[1].id), Some(HostStatus::Offline("no answer".into())));
-}
-
-#[test]
-fn a_host_without_its_link_yet_is_still_being_checked() {
-    let links = FakeLinks { closed: true, ..FakeLinks::default() };
-    let settings = Settings::in_memory(SettingsData::default());
-    let f = fixture_of(settings, Arc::default(), links, FakeProbe::default());
-    let a = follow(&f, "a")[0].clone();
-    f.hosts.refresh();
-    assert_eq!(f.hosts.status(&a.id), Some(HostStatus::Checking));
-    *f.links.problem.locked() = Some("The connection helper stopped.".into());
-    f.hosts.refresh();
-    assert_eq!(f.hosts.status(&a.id), Some(HostStatus::Offline("The connection helper stopped.".into())));
-}
-
-#[test]
 fn two_of_the_same_kind_are_numbered_only_if_theyre_the_same_persons() {
     let f = new_fixture();
-    "abc".chars().for_each(|letter| f.probe.set(letter, idle()));
+    "abc".chars().for_each(|letter| f.is_idle(letter));
     for letters in ["a", "ab", "abc"] {
         follow(&f, letters);
-        f.hosts.refresh();
+        f.hosts.look();
     }
     assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Apple M2, 8 GB", "Ben's Apple M2, 8 GB (2)"]);
     assert_eq!(f.hosts.all()[2].mac(), "Apple M2, 8 GB (2)");
 }
 
 #[test]
-fn a_mac_says_when_it_was_last_there() {
+fn how_a_mac_is_doing_is_what_it_last_said() {
     let f = new_fixture();
-    f.probe.set('a', idle());
-    follow(&f, "a");
-    assert_eq!(f.hosts.all()[0].seen, None);
-    f.hosts.refresh();
-    let seen = f.hosts.all()[0].seen.unwrap();
-    f.settings.update(|s| s.hosts[0].seen = Some(seen - 60.0));
-    f.hosts.refresh();
-    assert_eq!(f.hosts.all()[0].seen, Some(seen - 60.0), "not saved every few seconds");
-    f.settings.update(|s| s.hosts[0].seen = Some(seen - 7200.0));
-    f.hosts.refresh();
-    assert!(f.hosts.all()[0].seen.unwrap() >= seen);
+    let hosts = follow(&f, "ab");
+    let status = |at: usize| f.hosts.status(&hosts[at].id).unwrap();
+    assert_eq!((status(0), status(1)), (HostStatus::Offline, HostStatus::Offline));
+    f.says('a', Some(host_info("info_busy.json")));
+    assert_eq!((status(0).label(), status(1).label()), ("Training", "Offline"));
+    assert!(f.hosts.path(&hosts[0].id).is_some() && f.hosts.path(&hosts[1].id).is_none());
+    f.is_idle('a');
+    assert!(status(0).can_take_jobs());
+    f.says('a', None);
+    assert_eq!(status(0), HostStatus::Offline);
+    f.is_idle('a');
+    follow(&f, "b"); // it may still say so, but it's nobody's I'm connected with
+    assert_eq!(f.hosts.status(&hosts[0].id), None);
 }
 
 #[test]
-fn one_that_isnt_lent_says_so_unless_it_answers() {
+fn a_mac_says_when_it_was_last_there() {
     let f = new_fixture();
-    f.hosts.follow_connections(&[TheirMac { lending: false, ..mac('a') }], BTreeSet::new());
-    let a = f.hosts.all()[0].clone();
-    f.hosts.refresh();
-    assert_eq!(f.hosts.status(&a.id), Some(HostStatus::NotLending));
-    f.probe.set('a', idle()); // it's on again, and the news is still on its way
-    f.hosts.refresh();
-    assert_eq!(f.hosts.status(&a.id), Some(idle()));
+    follow(&f, "a");
+    let seen = || f.hosts.all()[0].seen;
+    let set = |ago: f64| f.settings.update(|s| s.hosts[0].seen = Some(s.hosts[0].seen.unwrap() - ago));
+    assert!(!f.hosts.look() && seen().is_none());
+    f.is_idle('a');
+    assert!(f.hosts.look(), "it has come online");
+    let first = seen().unwrap();
+    assert!(!f.hosts.look(), "and that's no news");
+    set(60.0);
+    f.hosts.look();
+    assert_eq!(seen(), Some(first - 60.0), "it isn't saved all the time");
+    set(7200.0);
+    f.hosts.look();
+    assert!(seen().unwrap() >= first);
+    set(60.0);
+    f.says('a', None);
+    assert!(!f.hosts.look() && seen().unwrap() >= first, "it was there until now");
+    set(60.0);
+    f.hosts.look();
+    assert!(seen().unwrap() < first);
 }
 
 #[test]
@@ -241,26 +214,11 @@ fn hosts_from_before_connections_go_with_their_keys() {
 }
 
 #[test]
-fn a_host_removed_during_a_refresh_stays_removed() {
-    let probe = FakeProbe { delay: Duration::from_millis(200), ..FakeProbe::default() };
-    let settings = Settings::in_memory(SettingsData::default());
-    let f = fixture_of(settings, Arc::default(), FakeLinks::default(), probe);
-    let a = follow(&f, "a")[0].clone();
-    f.probe.set('a', idle());
-    thread::scope(|s| {
-        s.spawn(|| f.hosts.refresh());
-        thread::sleep(Duration::from_millis(50));
-        follow(&f, "");
-    });
-    assert!(f.hosts.status(&a.id).is_none() && f.hosts.all().is_empty());
-}
-
-#[test]
 fn status_labels() {
     for (file, label, takes_jobs) in [
         ("info_idle.json", "Idle", true),
         ("info_busy.json", "Training", false),
-        ("info_battery.json", "On battery", false), // no only_on_power: an older engine
+        ("info_battery.json", "On battery", false),
         ("info_battery_allowed.json", "Idle (on battery)", true),
         ("info_battery_low.json", "Battery low", false),
     ] {
@@ -268,116 +226,7 @@ fn status_labels() {
         assert_eq!((status.label(), status.can_take_jobs()), (label, takes_jobs), "{file}");
     }
     assert!(!host_info("info_battery_allowed.json").battery_low);
-    for (status, label) in [
-        (HostStatus::NotLending, "Not lending"),
-        (HostStatus::Offline("x".into()), "Offline"),
-        (HostStatus::Checking, "Checking…"),
-    ] {
-        assert_eq!((status.label(), status.can_take_jobs()), (label, false));
-    }
-}
-
-/// A tiny HTTP server with canned answers. Returns its port, and what it was asked.
-fn serve(routes: &[(&str, u16, &str)]) -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let log = asked.clone();
-    let routes: HashMap<String, (u16, String)> = routes
-        .iter()
-        .map(|(path, status, file)| {
-            (path.to_string(), (*status, std::fs::read_to_string(fixture(file)).unwrap_or_default()))
-        })
-        .collect();
-    thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let head: Vec<String> =
-                BufReader::new(&stream).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
-            let path = head[0].split(' ').nth(1).unwrap().to_string();
-            log.locked().push(head.join("\n"));
-            let (status, body) = routes.get(&path).cloned().unwrap_or((404, String::new()));
-            let extra = if status == 302 { "Location: /v1/elsewhere\r\n" } else { "" };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status} X\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
-    (port, asked)
-}
-
-fn probe(port: u16) -> HostStatus {
-    HttpProbe::default().status(&HostConnection { endpoint_id: id('a'), port, key: "the-key".into() })
-}
-
-const HEALTHY: (&str, u16, &str) = ("/v1/health", 200, "health.json");
-
-#[test]
-fn an_idle_host_is_online_and_the_key_goes_only_to_info() {
-    let (port, asked) = serve(&[HEALTHY, ("/v1/info", 200, "info_idle.json")]);
-    assert_eq!(probe(port), idle());
-    let asked = asked.locked();
-    assert!(asked[0].starts_with("GET /v1/health ") && !asked[0].contains("the-key"));
-    assert!(asked[1].starts_with("GET /v1/info ") && asked[1].contains("Bearer the-key"));
-}
-
-/// The engine closes a connection that's idle for 5 s, and we ask every 5 s: a question on the last
-/// one's connection met it closing, and a healthy host was "Offline" (seen 2026-12-24).
-#[test]
-fn a_host_that_closes_used_connections_is_online() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            thread::spawn(move || {
-                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
-                let head: Vec<String> = lines.by_ref().take_while(|l| !l.is_empty()).collect();
-                let file = if head[0].contains("health") { "health.json" } else { "info_idle.json" };
-                let body = std::fs::read_to_string(fixture(file)).unwrap();
-                let _ = write!(stream, "HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n{body}", body.len());
-                lines.next(); // a second question: gone without an answer
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            });
-        }
-    });
-    assert_eq!(probe(port), idle());
-}
-
-#[test]
-fn a_mac_that_doesnt_let_us_in_says_so() {
-    let (port, _) = serve(&[HEALTHY, ("/v1/info", 401, "error_unauthorized.json")]);
-    assert_eq!(probe(port), HostStatus::Offline("It didn't let this Mac in.".into()));
-}
-
-#[test]
-fn no_answer_is_offline_with_a_reason() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let HostStatus::Offline(why) = probe(free) else { panic!() };
-    assert!(why.contains("Share this Mac") && !why.contains("127.0.0.1"));
-}
-
-/// Another version's engine: `/info` has other fields.
-#[test]
-fn a_host_on_another_version_says_to_update() {
-    let (port, _) = serve(&[HEALTHY, ("/v1/info", 200, "health.json")]);
-    let HostStatus::Offline(why) = probe(port) else { panic!() };
-    assert_eq!(why, "The host has another version of PostLab. Update PostLab on both computers.");
-}
-
-#[test]
-fn something_else_on_that_port_is_offline() {
-    // It answers 200, but not like PostLab's /health, so it never gets the key.
-    let (port, asked) = serve(&[("/v1/health", 200, "info_idle.json"), ("/v1/info", 200, "info_idle.json")]);
-    assert!(matches!(probe(port), HostStatus::Offline(_)));
-    assert_eq!(asked.locked().len(), 1);
-    let (port, _) = serve(&[HEALTHY, ("/v1/info", 500, "health.json")]);
-    assert!(matches!(probe(port), HostStatus::Offline(why) if why.contains("500")));
-    // Nor is the key sent on to wherever a redirect points.
-    let (port, asked) = serve(&[HEALTHY, ("/v1/info", 302, ""), ("/v1/elsewhere", 200, "info_idle.json")]);
-    assert!(matches!(probe(port), HostStatus::Offline(_)));
-    assert_eq!(asked.locked().len(), 2);
+    assert_eq!((HostStatus::Offline.label(), HostStatus::Offline.can_take_jobs()), ("Offline", false));
 }
 
 #[test]

@@ -13,7 +13,7 @@ use common::*;
 use people::office::FakeOffice;
 use people::{Person, World};
 use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
-use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus, SavedHost};
+use postlab_core::hosts::{HostInfo, SavedHost};
 use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
 use postlab_core::mailbox::{Direct, Mail, Service};
@@ -27,16 +27,6 @@ use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
 
-/// What every host says, unless one has an answer of its own.
-struct FakeProbe(Mutex<HostInfo>, Mutex<HashMap<String, HostStatus>>);
-
-impl HostProbe for FakeProbe {
-    fn status(&self, host: &HostConnection) -> HostStatus {
-        let own = self.1.lock().unwrap().get(&host.endpoint_id).cloned();
-        own.unwrap_or_else(|| HostStatus::Online(self.0.lock().unwrap().clone()))
-    }
-}
-
 /// The app, and the page as the parts it was sent left it.
 struct Window {
     app: App,
@@ -44,7 +34,6 @@ struct Window {
     /// Every part it was ever sent, as JSON.
     all: Arc<Mutex<String>>,
     runner: ProcessRunner,
-    probe: Arc<FakeProbe>,
     friends: Mutex<HashMap<char, Person>>,
     keys: Arc<MemorySecrets>,
     settings: Settings,
@@ -94,7 +83,7 @@ impl Window {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
-        let probe = Arc::new(FakeProbe(Mutex::new(host_info("info_idle.json")), Mutex::default()));
+        std::fs::write(dir.join("args.state"), serde_json::to_string(&host_info("info_idle.json")).unwrap()).unwrap();
         let sample = dir.join("pirate_toy.jsonl");
         std::fs::write(&sample, "{}").unwrap();
         let power = FakePower::new(PowerState::Ac, Some(80));
@@ -107,7 +96,6 @@ impl Window {
             sample,
             package: "/Applications/PostLab.app/postlab.whl".into(),
             version: "0.5.0".into(),
-            probe: probe.clone(),
             service,
             engine: client.clone(),
             power: power.clone(),
@@ -129,7 +117,7 @@ impl Window {
         if let Some(name) = name {
             app.set_name(name).unwrap();
         }
-        Self { app, seen, all, runner, probe, friends: Mutex::default(), keys, settings, client, power, dir }
+        Self { app, seen, all, runner, friends: Mutex::default(), keys, settings, client, power, dir }
     }
 
     /// Connected with Asha, Ben or Chen, who has one Mac.
@@ -335,7 +323,7 @@ fn from_a_friends_mac_to_a_done_job() {
     let page = Window::with_friend(&[("FAKE_SESSION", "1")]);
     let host = shown!(page, Hosts)[0].clone();
     assert_eq!((host.name.as_str(), host.status, host.tone), ("Asha's Apple M2, 8 GB", "Idle", Tone::Good));
-    assert_eq!(host.path, Some(PathView { relay: false, rtt_ms: Some(3.0) }));
+    assert_eq!(host.path, Some(PathView { relay: true, rtt_ms: Some(40.0) }));
     // SPEC-design: 4 clicks or fewer. New fine-tune, Use sample, Train.
     page.app.show_page(Page::NewJob);
     wait_until("it asks for a dataset", || shown!(page, Draft).missing == Some("Choose a dataset."));
@@ -384,7 +372,11 @@ fn it_listens_with_nobody_connected_and_nothing_shared() {
 impl Window {
     /// What this friend's Mac was last told about this one.
     fn told(&self, letter: char) -> Option<HostInfo> {
-        let mac = self.friends.lock().unwrap()[&letter].key("link-identity").id().to_string();
+        self.told_to(&self.friends.lock().unwrap()[&letter])
+    }
+
+    fn told_to(&self, friend: &Person) -> Option<HostInfo> {
+        let mac = friend.key("link-identity").id().to_string();
         let lines = recorded(&self.dir, ".link");
         let mut lines = lines.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
         let last = lines.rfind(|line| line["cmd"] == "say" && line["id"] == mac)?;
@@ -418,14 +410,55 @@ fn only_whose_run_it_is_hears_that() {
     assert!(!recorded(&page.dir, ".link").contains(&asha));
 }
 
+impl Window {
+    fn friend_says(&self, letter: char, line: serde_json::Value) {
+        self.say_of(&self.friends.lock().unwrap()[&letter], line);
+    }
+
+    fn say_of(&self, friend: &Person, mut line: serde_json::Value) {
+        line["id"] = friend.key("link-identity").id().to_string().into();
+        say(&self.dir, "link", &line.to_string());
+    }
+
+    /// This friend's Mac says how it's doing: free, but for `change`.
+    fn says(&self, letter: char, change: impl FnOnce(&mut HostInfo)) {
+        let mut info = host_info("info_idle.json");
+        change(&mut info);
+        self.friend_says(letter, serde_json::json!({"event": "state", "state": info}));
+    }
+
+    fn has_more_room(&self, letter: char) {
+        self.says(letter, |mac| mac.max_model_gb = 12.0); // its name stays, which says 8 GB
+        wait_until("it's known", || {
+            shown!(self, Hosts).iter().any(|h| h.specs.as_ref().is_some_and(|specs| specs.max_model_gb == 12.0))
+        });
+    }
+
+    fn is_gone(&self, letter: char) {
+        self.friend_says(letter, serde_json::json!({"event": "peer", "there": false}));
+    }
+}
+
 /// Two Macs, 2026-12-24: the renter said a host was free for up to 15 more seconds.
 #[test]
-fn a_host_is_asked_again_as_soon_as_its_connection_drops() {
-    let page = Window::with_friend(&[("FAKE_LINK_DROP", "1")]);
-    let start = Instant::now();
-    page.probe.0.lock().unwrap().busy = true;
-    wait_until("the page knows", || shown!(page, Hosts)[0].status == "Training");
-    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+fn whatever_happens_on_a_friends_mac_shows_at_once() {
+    let page = Window::with_friends(&[], &['a', 'b']);
+    page.app.set_visible(false); // the menu bar and scripts go by it too
+    let shows = |status: &str, idle: u32| {
+        let start = Instant::now();
+        wait_until(status, || shown!(page, Hosts)[0].status == status);
+        wait_until("they're counted", || shown!(page, Connections).idle == idle);
+        assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+        shown!(page, Hosts)[0].clone()
+    };
+    page.says('a', |mac| mac.busy = true);
+    assert!(!shows("Training", 1).yours);
+    page.is_gone('a');
+    let gone = shows("Offline", 1);
+    assert!(gone.path.is_none() && gone.specs.is_none() && gone.advice.is_none() && gone.seen.is_some());
+    page.says('a', |_| {});
+    shows("Idle", 2);
+    assert_eq!(shown!(page, Hosts)[1].status, "Idle");
 }
 
 /// The recipe itself only hears of a dead connection half a minute later.
@@ -440,15 +473,12 @@ fn a_running_job_says_when_its_host_is_out_of_reach() {
         page.job().unwrap()
     };
     assert!(shows("Training").notes.is_empty());
-    let gone = HostStatus::Offline("Can't reach it.".into());
-    page.probe.1.lock().unwrap().insert(page.mac('a'), gone);
-    page.app.show_page(Page::Jobs); // asks at once
+    page.is_gone('a');
     let job = shows("Waiting");
     assert_eq!((job.progress.as_str(), job.tone, job.running), ("Waiting at step 2 of 3", Tone::Warn, true));
     assert_eq!((job.seconds_left, job.tokens_per_second), (None, None));
     assert!(job.notes[0].starts_with("Can't reach Asha's Apple M2, 8 GB right now. This carries on by itself"));
-    page.probe.1.lock().unwrap().clear();
-    page.app.show_page(Page::Jobs);
+    page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
     assert!(shows("Training").notes.is_empty());
 }
 
@@ -469,8 +499,7 @@ fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
     assert_eq!((dataset.name.as_str(), dataset.ok), ("mine.jsonl", false));
     assert_eq!(dataset.result.as_deref(), Some("line 3: not valid JSON"));
     // A model too big for the host is offered, but marked.
-    page.probe.0.lock().unwrap().max_model_gb = 1.5;
-    page.app.show_page(Page::Connections);
+    page.says('a', |mac| mac.max_model_gb = 1.5);
     wait_until("only the small ones fit", || shown!(page, Draft).models.iter().filter(|m| m.fits).count() == 2);
 }
 
@@ -484,7 +513,7 @@ fn trying_a_job_and_finishing_it() {
         shown!(page, Chat)
             .is_some_and(|chat| chat.exchanges.len() == 1 && chat.exchanges[0].base.is_some() && chat.running)
     });
-    page.probe.0.lock().unwrap().busy = true;
+    page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
     page.app.show_page(Page::Connections); // leaving the job closes the chat
     wait_until("Hosts says which job holds it", || shown!(page, Hosts)[0].held_by.as_ref() == Some(&id));
     assert_eq!(shown!(page, Hosts)[0].status, "Waiting for you to finish");
@@ -702,13 +731,6 @@ fn only_what_changed_is_sent() {
 // Which Mac gets it
 
 impl Window {
-    fn says(&self, letter: char, change: impl FnOnce(&mut HostInfo)) {
-        let mut info = host_info("info_idle.json");
-        change(&mut info);
-        self.probe.1.lock().unwrap().insert(self.mac(letter), HostStatus::Online(info));
-        self.app.show_page(Page::NewJob); // asks again
-    }
-
     fn train_on_the_sample(&self) {
         self.app.use_sample();
         wait_until("Train is on", || shown!(self, Draft).missing.is_none());
@@ -742,16 +764,13 @@ fn a_job_that_failed_frees_its_host_by_itself() {
     page.app.train();
     let job = page.end();
     assert!(!job.done);
-    // Hosts are looked at every 5 seconds.
-    wait_up_to(Duration::from_secs(12), "it's closed on the host", || {
-        recorded(&page.dir, ".close").contains("--session s_abc123")
-    });
+    wait_until("it's closed on the host", || recorded(&page.dir, ".close").contains("--session s_abc123"));
 }
 
 #[test]
 fn the_biggest_free_mac_gets_it_and_a_refusal_sends_it_to_the_next() {
     let page = Window::with_friends(&[("FAKE_REFUSE", "45002:busy")], &['a', 'b']);
-    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    page.has_more_room('b');
     let biggest = |page: &Window| {
         let hosts = shown!(page, Hosts);
         hosts.iter().find(|h| h.specs.as_ref().is_some_and(|s| s.max_model_gb == 12.0)).map(|h| h.id.clone())
@@ -804,10 +823,7 @@ fn a_mac_picked_by_hand_is_the_only_one_tried() {
 impl Window {
     /// The gateway prints this.
     fn gateway_says(&self, line: &str) {
-        let (writing, say) = (self.dir.join("args.writing"), self.dir.join("args.gateway-say"));
-        wait_until("it took the last one", || !say.exists());
-        std::fs::write(&writing, format!("{line}\n")).unwrap();
-        std::fs::rename(writing, say).unwrap();
+        say(&self.dir, "gateway", line);
     }
 
     fn gateway_heard(&self) -> Vec<serde_json::Value> {
@@ -859,7 +875,7 @@ const STEP: &str = r#"{"event":"step","step":1,"loss":2.5,"tokens":100,"examples
 #[test]
 fn a_script_gets_the_best_mac_and_the_next_when_that_one_refuses() {
     let page = Window::with_friends(&[], &['a', 'b']);
-    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    page.has_more_room('b');
     let first = page.script_asks(1, None, None);
     assert_eq!((&first["cmd"], &first["name"]), (&"use".into(), &"Ben's Apple M2, 8 GB".into()));
     assert_eq!((&first["id"], &first["key"]), (&page.mac('b').into(), &"connected-so-no-key-needed".into()));
@@ -872,10 +888,31 @@ fn a_script_gets_the_best_mac_and_the_next_when_that_one_refuses() {
     );
 }
 
+/// Its Mac says so a moment after the run was closed.
+#[test]
+fn a_script_gets_the_mac_that_its_last_run_has_just_left() {
+    let page = Window::with_friends(&[], &['a']);
+    page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
+    wait_until("it's ours", || shown!(page, Hosts)[0].yours);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+            page.says('a', |_| {});
+        });
+        assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Apple M2, 8 GB");
+    });
+    // Somebody else's run isn't waited for.
+    page.says('a', |mac| mac.busy = true);
+    wait_until("it's busy", || shown!(page, Hosts)[0].status == "Training");
+    let start = Instant::now();
+    assert_eq!(page.script_asks(2, None, None)["cmd"], "none");
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
 #[test]
 fn a_saved_state_is_used_on_the_mac_that_has_it() {
     let page = Window::with_friends(&[], &['a', 'b']);
-    page.says('b', |info| (info.memory_gb, info.max_model_gb) = (16.0, 12.0));
+    page.has_more_room('b');
     assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Asha's Apple M2, 8 GB");
     page.gateway_says(r#"{"event":"room","ask":9}"#);
     wait_until("it knows the room", || page.gateway_heard().iter().any(|line| line["room_gb"] == 12.0));
@@ -1043,27 +1080,14 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     wait_until("and he may use this one", || {
         told().is_some_and(|people| people == [(uses.clone(), id.to_string())].into())
     });
-    let lending = || rahul.list.macs().first().map(|mac| mac.lending);
-    wait_until("he can use it", || {
-        mail.look();
-        lending() == Some(true)
-    });
+    wait_until("his hears that he can", || page.told_to(&rahul).is_some_and(|mac| !mac.busy));
     page.app.set_sharing(false, true);
-    wait_until("he sees that it's off", || {
-        mail.look();
-        lending() == Some(false)
-    });
+    wait_until("and that he can't", || page.told_to(&rahul).is_none());
     page.app.set_sharing(true, true);
 
     // He turns his off, and then it ends.
-    rahul.list.set_lending(false).unwrap();
-    let endpoint = rahul.key("host-identity").id().to_string();
-    page.probe.1.lock().unwrap().insert(endpoint, HostStatus::Offline("away".into()));
-    wait_until("his is off", || {
-        mail.look();
-        page.app.look_for_letters();
-        shown!(page, Hosts).first().is_some_and(|host| host.status == "Not lending")
-    });
+    page.say_of(&rahul, serde_json::json!({"event": "state", "state": null}));
+    wait_until("his is off", || shown!(page, Hosts).first().is_some_and(|host| host.status == "Offline"));
     connections.disconnect(&id).unwrap();
     wait_until("nothing of it is left", || {
         shown!(page, Hosts).is_empty() && told().is_some_and(|people| people.is_empty())

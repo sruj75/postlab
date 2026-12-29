@@ -160,14 +160,11 @@ fn whatever_changes_on_the_main_mac_reaches_the_others() {
     you.send(&mini);
     assert_eq!(whose(&mini, &studio), Some(you.id()));
     connect(&you, &priya);
-    rahul.list.set_lending(false).unwrap();
-    rahul.send(&you);
     you.list.set_name("Srujan").unwrap();
     for mac in [&mini, &studio] {
         you.send(mac);
         assert_eq!(names(mac), ["Priya", "Rahul"]);
         assert_eq!(mac.list.name().as_deref(), Some("Srujan"));
-        assert!(!mac.list.macs().iter().find(|m| m.owner == "Rahul").unwrap().lending);
         assert_eq!(mac.list.people(), {
             let mut people = you.list.people();
             people.remove(&mac.key("link-identity").id());
@@ -179,34 +176,6 @@ fn whatever_changes_on_the_main_mac_reaches_the_others() {
     you.send(&mini);
     assert!(whose(&mini, &rahul).is_none() && whose(&studio, &rahul).is_some());
     assert_eq!(names(&mini), ["Priya"]);
-}
-
-#[test]
-fn turning_sharing_off_there_reaches_everybody() {
-    let world = World::new();
-    let (you, rahul, mini) = (world.person("You"), world.person("Rahul"), fresh(&world));
-    connect(&you, &rahul);
-    add(&you, &mini);
-    let lends = |on: &Person| {
-        let id = mini.key("host-identity").id();
-        on.list.macs().iter().find(|mac| mac.id == id).unwrap().lending
-    };
-    mini.list.set_lending(false).unwrap();
-    mini.list.set_lending(true).unwrap();
-    mini.list.set_lending(false).unwrap();
-    assert_eq!(mini.list.letters().len(), 1); // only the latest matters
-    mini.send(&you);
-    you.send(&rahul);
-    assert!(!lends(&you) && !lends(&rahul));
-}
-
-#[test]
-fn a_mac_that_wasnt_shared_when_it_joined_isnt_lent() {
-    let world = World::new();
-    let (you, mini) = (world.person("You"), fresh(&world));
-    mini.list.set_lending(false).unwrap();
-    add(&you, &mini);
-    assert!(!you.list.macs()[0].lending);
 }
 
 #[test]
@@ -270,17 +239,17 @@ fn a_mac_thats_off_for_long_gets_the_latest_in_few_messages() {
     let to_mini = || you.list.letters().into_iter().filter(|l| l.to == mini.id()).count();
     for day in 0..20 {
         world.pass(DAY);
-        rahul.list.set_lending(day % 2 == 0).unwrap();
+        rahul.list.set_name(&format!("Rahul {day}")).unwrap();
         rahul.send(&you);
         assert!(to_mini() <= 1);
     }
     you.list.disconnect(&priya.id()).unwrap();
     world.pass(31 * DAY); // what was on its way is gone
-    you.list.set_lending(false).unwrap();
+    you.list.set_name("Another").unwrap();
     assert_eq!(names(&mini).len(), 2);
-    you.list.set_lending(true).unwrap();
+    you.list.set_name("You").unwrap();
     you.send(&mini);
-    assert_eq!(names(&mini), ["Rahul"]);
+    assert_eq!(names(&mini), ["Rahul 19"]);
 }
 
 #[test]

@@ -26,12 +26,11 @@ pub struct Person {
 pub struct PersonsMac {
     pub lends: Id,
     pub uses: Id,
-    pub lending: bool,
 }
 
 impl Person {
     pub(super) fn of(card: &Card) -> Self {
-        let macs = card.macs.iter().map(|mac| PersonsMac { lends: mac.lends, uses: mac.uses, lending: mac.lending });
+        let macs = card.macs.iter().map(|mac| PersonsMac { lends: mac.lends, uses: mac.uses });
         Self { id: card.person, name: card.name.clone(), macs: macs.collect() }
     }
 
@@ -73,8 +72,6 @@ pub(super) struct OtherMac {
     pub(super) mac: CardMac,
     pub(super) my_stamp: String,
     their_stamp: String,
-    /// When it last said whether it lends: what it said before that doesn't count.
-    heard: i64,
     told: BTreeMap<Id, Person>,
     /// Something it was told ran out before it was read.
     again: bool,
@@ -176,7 +173,6 @@ impl Connections {
                 mac: mac.mac,
                 my_stamp: secret(),
                 their_stamp: mac.their_stamp,
-                heard: 0,
                 told: BTreeMap::new(),
                 again: false,
             });
@@ -208,8 +204,7 @@ impl Connections {
                 return Err(Problem::OwnMacLink);
             }
             w.stop_joining();
-            let mut mac = w.me.mac_of(&link.person);
-            mac.lending = !w.book.not_lending;
+            let mac = w.me.mac_of(&link.person);
             let my_stamp = secret();
             let says = Says::Join { mac, link: link.pass.clone(), answer_with: my_stamp.clone() };
             w.write(&link.person, vec![], link.pass, says);
@@ -268,7 +263,7 @@ impl Book {
             }
             None => {
                 let others = self.others.iter().map(|other| &other.mac);
-                others.map(|mac| PersonsMac { lends: mac.lends, uses: mac.uses, lending: mac.lending }).collect()
+                others.map(|mac| PersonsMac { lends: mac.lends, uses: mac.uses }).collect()
             }
         }
     }
@@ -305,15 +300,6 @@ impl Writer<'_> {
         if let Some(asked) = self.book.joining.take() {
             self.book.letters.retain(|letter| !letter.asks || letter.to != asked.person);
         }
-    }
-
-    /// Tells the main Mac, since that writes my card.
-    pub(super) fn tell_lending(&mut self) {
-        let (macs, lending) = (self.book.main_macs(), !self.book.not_lending);
-        let Some(main) = &self.book.main else { return };
-        let (person, stamp) = (main.person, main.their_stamp.clone());
-        self.book.letters.retain(|letter| letter.to != person); // only the latest matters
-        self.write(&person, macs, stamp.clone(), Says::Lending { stamp, lending });
     }
 
     /// Whatever changed, my other Macs hear of it: who's on the list, and which Macs they have.
@@ -380,13 +366,6 @@ impl Writer<'_> {
         true
     }
 
-    pub(super) fn other_mac_lends(&mut self, from: Id, stamp: &str, sent: i64, lending: bool) -> bool {
-        let found = self.book.others.iter_mut().find(|other| other.person == from && other.my_stamp == stamp);
-        let Some(other) = found.filter(|other| sent >= other.heard) else { return false };
-        (other.heard, other.mac.lending) = (sent, lending);
-        self.my_card().is_ok()
-    }
-
     pub(super) fn hears_from_main(
         &mut self,
         from: Id,
@@ -407,9 +386,6 @@ impl Writer<'_> {
             if main.people.get(&person.id).is_none_or(|(known, _)| *known < number) {
                 main.people.insert(person.id, (number, person));
             }
-        }
-        if joins {
-            self.tell_lending(); // it may have changed since this Mac asked
         }
         true
     }

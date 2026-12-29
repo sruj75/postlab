@@ -22,9 +22,7 @@ pub struct Candidate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cant {
     ThisMac,
-    Connecting,
-    Unreachable,
-    NotLending,
+    Offline,
     NotLetIn,
     HoldsYourJob,
     Busy,
@@ -39,9 +37,7 @@ impl Cant {
     pub fn words(self) -> &'static str {
         match self {
             Self::ThisMac => "it's this Mac",
-            Self::Connecting => "still connecting",
-            Self::Unreachable => "can't be reached",
-            Self::NotLending => "its owner has turned sharing off",
+            Self::Offline => "offline",
             Self::NotLetIn => "didn't let this Mac in",
             Self::HoldsYourJob => "still has your last job. Finish it in Jobs to free this Mac",
             Self::Busy => "busy with a job",
@@ -60,7 +56,7 @@ impl Cant {
             "on_battery" => Self::OnBattery,
             "low_battery" => Self::LowBattery,
             "insufficient_memory" => Self::TooSmall,
-            "unavailable" => Self::Unreachable,
+            "unavailable" => Self::Offline,
             "unauthorized" => Self::NotLetIn,
             _ => return None,
         })
@@ -73,12 +69,7 @@ impl Candidate {
         if need.own_endpoint.is_some() && self.host.endpoint_id.as_deref() == need.own_endpoint {
             return Some(Cant::ThisMac);
         }
-        let info = match &self.status {
-            HostStatus::Online(info) => info,
-            HostStatus::Checking => return Some(Cant::Connecting),
-            HostStatus::Offline(_) => return Some(Cant::Unreachable),
-            HostStatus::NotLending => return Some(Cant::NotLending),
-        };
+        let HostStatus::Online(info) = &self.status else { return Some(Cant::Offline) };
         let model = MODELS.iter().find(|model| model.id == need.base_model);
         if info.busy {
             Some(if self.holds_ours { Cant::HoldsYourJob } else { Cant::Busy })
@@ -86,7 +77,7 @@ impl Candidate {
             Some(Cant::OnBattery)
         } else if info.battery_low {
             Some(Cant::LowBattery)
-        } else if !info.version.is_empty() && info.version != need.version {
+        } else if info.version != need.version {
             Some(Cant::OtherVersion)
         } else if model.is_some_and(|model| !model.fits(info)) {
             Some(Cant::TooSmall)

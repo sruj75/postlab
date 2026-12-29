@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::connections::TheirMac;
 use crate::helpers::Changed;
+use crate::identity::Id;
 use crate::keyfile;
 use crate::secrets::Secrets;
 use crate::settings::Settings;
@@ -27,26 +27,37 @@ pub struct HostInfo {
     pub macos: String,
     pub busy: bool,
     pub on_battery: bool,
-    /// The host refuses new jobs while on battery. Engines before this field always did.
-    #[serde(default = "yes")]
+    /// It refuses new jobs while on battery.
     pub only_on_power: bool,
     /// Takes jobs on battery, but it's below 40%: new jobs are refused.
-    #[serde(default)]
     pub battery_low: bool,
     pub max_model_gb: f64,
-    /// PostLab's, there. Empty before 0.6.
-    #[serde(default)]
+    /// PostLab's, there.
     pub version: String,
     /// It's busy with a run of ours.
-    #[serde(default)]
     pub yours: bool,
 }
 
-fn yes() -> bool {
-    true
-}
+/// More than any Mac has.
+const MOST_GB: f64 = 4096.0;
 
 impl HostInfo {
+    /// As somebody else's Mac says it, fit to be shown: short, on one line, with sensible numbers.
+    pub(crate) fn from_afar(state: serde_json::Value) -> Option<Self> {
+        let info: Self = serde_json::from_value(state).ok()?;
+        let plain = |text: String| {
+            text.chars().filter(|c| c.is_alphanumeric() || " .,-_()".contains(*c)).take(40).collect::<String>()
+        };
+        Some(Self {
+            chip: plain(info.chip),
+            macos: plain(info.macos),
+            version: plain(info.version),
+            memory_gb: info.memory_gb.clamp(0.0, MOST_GB),
+            max_model_gb: info.max_model_gb.clamp(0.0, MOST_GB),
+            ..info
+        })
+    }
+
     pub(crate) fn paused_for_battery(&self) -> bool {
         self.on_battery && self.only_on_power
     }
@@ -54,24 +65,20 @@ impl HostInfo {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostStatus {
-    Checking,
     Online(HostInfo),
-    Offline(String),
-    /// Its owner has turned sharing off.
-    NotLending,
+    /// Off, asleep, without internet, or not shared. It doesn't say which.
+    Offline,
 }
 
 impl HostStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Checking => "Checking…",
             Self::Online(info) if info.busy => "Training",
             Self::Online(info) if info.paused_for_battery() => "On battery",
             Self::Online(info) if info.battery_low => "Battery low",
             Self::Online(info) if info.on_battery => "Idle (on battery)",
             Self::Online(_) => "Idle",
-            Self::Offline(_) => "Offline",
-            Self::NotLending => "Not lending",
+            Self::Offline => "Offline",
         }
     }
 
@@ -133,28 +140,16 @@ pub struct HostPath {
     pub rtt_ms: Option<f64>,
 }
 
-/// Keeps a localhost port open to each host it's told to.
+/// The ways to other Macs.
 pub trait HostLinks: Send + Sync {
+    /// A localhost port for each of these engines, and for no others.
     fn keep(&self, endpoint_ids: BTreeSet<String>);
     /// None until the link is up. It stays the same while PostLab runs.
     fn port(&self, endpoint_id: &str) -> Option<u16>;
-    fn path(&self, endpoint_id: &str) -> Option<HostPath>;
-    /// Why there are no links, when they can't be made.
-    fn problem(&self) -> Option<String>;
-}
-
-pub trait HostProbe: Send + Sync {
-    fn status(&self, host: &HostConnection) -> HostStatus;
-}
-
-/// `/health` (no key), then `/info` (with the key).
-pub struct HttpProbe(ureq::Agent);
-
-impl Default for HttpProbe {
-    fn default() -> Self {
-        // The first request also connects to the host, which takes a few seconds through a relay.
-        Self(loopback_agent(Duration::from_secs(10)))
-    }
+    /// How a Mac we know is reached. None: it isn't there.
+    fn path(&self, mac: &Id) -> Option<HostPath>;
+    /// What it last said about itself. None: it isn't there, or not shared.
+    fn state(&self, mac: &Id) -> Option<HostInfo>;
 }
 
 /// For servers on this Mac only: no proxy, and error answers are answers. A new connection for each
@@ -170,51 +165,17 @@ pub(crate) fn loopback_agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
-impl HostProbe for HttpProbe {
-    fn status(&self, host: &HostConnection) -> HostStatus {
-        #[derive(Deserialize)]
-        struct Health {
-            ok: bool,
-        }
-        let offline = |why: String| HostStatus::Offline(why);
-        let base = host.base_url();
-        let Ok(mut answer) = self.0.get(format!("{base}/v1/health")).call() else {
-            return offline("Can't reach it. Is that Mac awake and online, with Share this Mac on?".into());
-        };
-        if answer.status() != 200 || !answer.body_mut().read_json::<Health>().is_ok_and(|h| h.ok) {
-            return offline("The host gave an unexpected answer. Check both Macs run the same PostLab version.".into());
-        }
-        let request = self.0.get(format!("{base}/v1/info")).header("Authorization", format!("Bearer {}", host.key));
-        match request.call() {
-            Ok(answer) if answer.status() == 401 => offline("It didn't let this Mac in.".into()),
-            Ok(answer) if answer.status() != 200 => {
-                offline(format!("The host answered with an error ({}).", answer.status().as_u16()))
-            }
-            Ok(mut answer) => match answer.body_mut().read_json() {
-                Ok(info) => HostStatus::Online(info),
-                Err(ureq::Error::Json(_)) => {
-                    offline("The host has another version of PostLab. Update PostLab on both computers.".into())
-                }
-                Err(e) => offline(format!("The host stopped answering ({e}).")),
-            },
-            Err(e) => offline(format!("The host stopped answering ({e}).")),
-        }
-    }
-}
-
 /// A connection's Mac.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
     pub id: String,
     pub endpoint_id: Option<String>,
-    /// Its chip and memory, once it has answered.
+    /// Its chip and memory, once it has said so.
     pub name: Option<String>,
     /// Whose it is. None for one from before connections, which goes.
     #[serde(default)]
     pub owner: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub not_lending: bool,
-    /// When it last answered, about, in seconds since 1970.
+    /// When it was last there, about, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<f64>,
     /// It's nobody's I'm connected with since then. It isn't shown.
@@ -243,27 +204,23 @@ pub struct Hosts {
     settings: Settings,
     keys: Arc<dyn Secrets>,
     links: Arc<dyn HostLinks>,
-    probe: Arc<dyn HostProbe>,
     changed: Changed,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
-    statuses: HashMap<String, HostStatus>,
+    /// What each engine's Mac is known by, which is another ID.
+    uses: HashMap<String, Id>,
     /// Macs that aren't hosts any more, but still get a letter.
     also: BTreeSet<String>,
+    /// Those that were there at the last look.
+    online: BTreeSet<String>,
 }
 
 impl Hosts {
-    pub fn new(
-        settings: Settings,
-        keys: Arc<dyn Secrets>,
-        links: Arc<dyn HostLinks>,
-        probe: Arc<dyn HostProbe>,
-        changed: Changed,
-    ) -> Self {
-        Self { settings, keys, links, probe, changed, state: Mutex::default() }
+    pub fn new(settings: Settings, keys: Arc<dyn Secrets>, links: Arc<dyn HostLinks>, changed: Changed) -> Self {
+        Self { settings, keys, links, changed, state: Mutex::default() }
     }
 
     /// Without those of people I'm not connected with any more.
@@ -287,38 +244,22 @@ impl Hosts {
 
     pub fn status(&self, id: &str) -> Option<HostStatus> {
         let host = self.get(id)?;
-        let status = self.state.locked().statuses.get(id).cloned();
-        match status {
-            Some(HostStatus::Online(info)) => Some(HostStatus::Online(info)),
-            _ if host.not_lending => Some(HostStatus::NotLending),
-            status => status,
-        }
+        Some(self.uses(&host).and_then(|mac| self.links.state(&mac)).map_or(HostStatus::Offline, HostStatus::Online))
     }
 
     pub fn path(&self, id: &str) -> Option<HostPath> {
-        self.links.path(&self.get(id)?.endpoint_id?)
+        self.links.path(&self.uses(&self.get(id)?)?)
     }
 
-    /// There's a way to it, as far as we know.
-    pub fn is_linked(&self, id: &str) -> bool {
-        self.get(id).and_then(|host| host.endpoint_id).is_some_and(|id| self.links.port(&id).is_some())
-    }
-
-    /// How many hosts have a link: when it grows, there's someone new to ask.
-    pub fn linked_count(&self) -> usize {
-        self.all().iter().filter_map(|h| h.endpoint_id.as_deref()).filter(|id| self.links.port(id).is_some()).count()
-    }
-
-    /// How many hosts we have a working connection to: when it shrinks, one of them may be gone.
-    pub fn connected_count(&self) -> usize {
-        self.all().iter().filter_map(|h| h.endpoint_id.as_deref()).filter(|id| self.links.path(id).is_some()).count()
+    fn uses(&self, host: &SavedHost) -> Option<Id> {
+        self.state.locked().uses.get(host.endpoint_id.as_ref()?).copied()
     }
 
     /// Makes the hosts exactly the Macs of my connections. `also`: Macs that a letter still has to
     /// get to, whoever's they are by now.
     pub fn follow_connections(&self, macs: &[TheirMac], also: BTreeSet<String>) {
         let update = |hosts: &mut Vec<SavedHost>| {
-            for TheirMac { id, owner, lending } in macs {
+            for TheirMac { id, owner, .. } in macs {
                 let id = id.to_string();
                 let known = hosts.iter().position(|h| h.endpoint_id.as_ref() == Some(&id));
                 let place = known.unwrap_or_else(|| {
@@ -326,7 +267,7 @@ impl Hosts {
                     hosts.len() - 1
                 });
                 let host = &mut hosts[place];
-                (host.owner, host.not_lending, host.away_since) = (Some(owner.clone()), !lending, None);
+                (host.owner, host.away_since) = (Some(owner.clone()), None);
             }
             for host in hosts.iter_mut().filter(|h| h.away_since.is_none()) {
                 if !macs.iter().any(|mac| Some(mac.id.to_string()) == host.endpoint_id) {
@@ -339,7 +280,13 @@ impl Hosts {
         let before = self.settings.get().hosts;
         let mut after = before.clone();
         update(&mut after);
-        let more = std::mem::replace(&mut self.state.locked().also, also.clone()) != also;
+        let uses: HashMap<_, _> = macs.iter().map(|mac| (mac.id.to_string(), mac.uses)).collect();
+        let more = {
+            let mut state = self.state.locked();
+            let same = state.also == also && state.uses == uses;
+            (state.also, state.uses) = (also, uses);
+            !same
+        };
         if after == before && !more {
             return;
         }
@@ -364,34 +311,24 @@ impl Hosts {
         Some(HostConnection { endpoint_id, port, key: NO_KEY.into() })
     }
 
-    /// Asks every host at once, and returns when all have answered or timed out.
-    pub fn refresh(&self) {
-        thread::scope(|scope| {
-            for host in self.all().into_iter().filter(|h| h.endpoint_id.is_some()) {
-                scope.spawn(move || self.set_status(&host.id, self.ask(&host)));
+    /// Notes what they're called, and when they were last there. True if one has come online since the
+    /// last look.
+    pub fn look(&self) -> bool {
+        let mut online = BTreeSet::new();
+        for host in self.all() {
+            if let Some(HostStatus::Online(info)) = self.status(&host.id) {
+                self.note_seen(&host.id, &info);
+                online.insert(host.id);
             }
-        });
-    }
-
-    fn ask(&self, host: &SavedHost) -> HostStatus {
-        if let Some(connection) = self.connection(&host.id) {
-            self.probe.status(&connection)
-        } else {
-            self.links.problem().map_or(HostStatus::Checking, HostStatus::Offline)
         }
-    }
-
-    fn set_status(&self, id: &str, status: HostStatus) {
-        if self.get(id).is_none() {
-            return; // removed while we were asking
+        let before = std::mem::replace(&mut self.state.locked().online, online.clone());
+        if !before.is_subset(&online) {
+            self.settings.update(|s| {
+                let gone = |host: &&mut SavedHost| before.contains(&host.id) && !online.contains(&host.id);
+                s.hosts.iter_mut().filter(gone).for_each(|host| host.seen = Some(now()));
+            });
         }
-        if let HostStatus::Online(info) = &status {
-            self.note_seen(id, info);
-        }
-        let before = self.state.locked().statuses.insert(id.into(), status.clone());
-        if before != Some(status) {
-            (self.changed)();
-        }
+        !online.is_subset(&before)
     }
 
     /// Its name after its chip, the first time, and that it was there just now.

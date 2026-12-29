@@ -29,16 +29,13 @@ const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoi
 fn each_reason_a_mac_cant() {
     for (mac, cant) in [
         (online('a', |_| {}), None),
-        (online('a', |i| i.version = "0.5.0".into()), None),
         (online('a', |i| i.version = "0.5.1".into()), Some(Cant::OtherVersion)),
         (online('a', |i| i.busy = true), Some(Cant::Busy)),
         (online('a', |i| i.on_battery = true), Some(Cant::OnBattery)),
         (online('a', |i| (i.on_battery, i.only_on_power) = (true, false)), None),
         (online('a', |i| i.battery_low = true), Some(Cant::LowBattery)),
         (online('a', |i| i.max_model_gb = 0.5), Some(Cant::TooSmall)),
-        (mac('a', HostStatus::Checking), Some(Cant::Connecting)),
-        (mac('a', HostStatus::Offline("asleep".into())), Some(Cant::Unreachable)),
-        (mac('a', HostStatus::NotLending), Some(Cant::NotLending)),
+        (mac('a', HostStatus::Offline), Some(Cant::Offline)),
     ] {
         assert_eq!(mac.cant(&NEED), cant);
         assert_eq!(best(&[mac], &NEED).is_some(), cant.is_none());

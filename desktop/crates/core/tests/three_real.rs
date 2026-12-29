@@ -157,7 +157,7 @@ fn your_people_and_nobody_elses() {
     within(30, "its owner turned it off", || {
         look();
         std::thread::sleep(std::time::Duration::from_millis(200));
-        hosts(&you).iter().any(|host| host.status == "Not lending")
+        hosts(&you).iter().any(|host| host.status == "Offline")
     });
     assert!(train(&you, || {}).starts_with(on));
     off.app.set_sharing(true, true);

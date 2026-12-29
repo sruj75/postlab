@@ -24,6 +24,8 @@ use crate::sync::LockExt;
 pub const IDENTITY_ACCOUNT: &str = "link-identity";
 /// One that ran this long didn't stop because of how it was started.
 const RAN_WELL: Duration = Duration::from_secs(60);
+/// Whoever is there is heard from by then, also through a relay.
+const HEARD_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct Links(Arc<Inner>);
@@ -42,9 +44,11 @@ struct State {
     known: BTreeMap<Id, Option<HostInfo>>,
     /// Those of them that are there.
     peers: HashMap<Id, HostPath>,
+    /// What those say about themselves.
+    states: HashMap<Id, HostInfo>,
+    listening: Option<Instant>,
     wanted: BTreeSet<String>,
     ports: HashMap<String, u16>,
-    paths: HashMap<String, HostPath>,
     problem: Option<String>,
     running: bool,
     /// Bumped on every stop, so a helper we've let go of can't touch the new one's links.
@@ -92,6 +96,7 @@ struct Line {
     event: String,
     id: String,
     there: Option<bool>,
+    state: Option<Value>,
     port: Option<u16>,
     /// "direct", "relay" or "none".
     kind: Option<String>,
@@ -149,8 +154,9 @@ impl Links {
         let mut state = self.0.state.locked();
         let before = std::mem::replace(&mut state.known, macs);
         if !before.keys().eq(state.known.keys()) {
-            let State { peers, known, .. } = &mut *state;
+            let State { peers, states, known, .. } = &mut *state;
             peers.retain(|id, _| known.contains_key(id));
+            states.retain(|id, _| known.contains_key(id));
             state.tell_known();
         }
         for (mac, new) in &state.known {
@@ -160,9 +166,17 @@ impl Links {
         }
     }
 
-    /// How a Mac we know is reached. None: it isn't there.
-    pub fn peer(&self, mac: &Id) -> Option<HostPath> {
-        self.0.state.locked().peers.get(mac).copied()
+    /// It has only just begun to listen, so somebody who seems offline may be there.
+    pub fn is_new(&self) -> bool {
+        let state = self.0.state.locked();
+        let heard = state.listening.is_some_and(|since| since.elapsed() > HEARD_WITHIN)
+            || state.known.keys().all(|id| state.peers.contains_key(id));
+        state.running && state.problem.is_none() && !heard
+    }
+
+    /// Why nobody can be reached, when that's up to this Mac.
+    pub fn problem(&self) -> Option<String> {
+        self.0.state.locked().problem.clone()
     }
 
     fn command(&self) -> Result<Command, ProcessFailure> {
@@ -207,8 +221,9 @@ impl Links {
                     return;
                 }
                 state.helper = None;
-                state.paths.clear();
                 state.peers.clear();
+                state.states.clear();
+                state.listening = None;
                 state.failures = if began.elapsed() < RAN_WELL { state.failures + 1 } else { 1 };
                 // Once can be bad luck; more often is worth saying.
                 if state.failures > 1 {
@@ -231,13 +246,20 @@ impl Links {
             return false;
         }
         match line.event.as_str() {
-            "listening" => state.problem = None,
-            "peer" => {
+            "listening" => (state.problem, state.listening) = (None, Some(Instant::now())),
+            "peer" | "state" => {
                 let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains_key(mac)) else { return false };
-                match line.path().filter(|_| line.there == Some(true)) {
-                    Some(path) => state.peers.insert(mac, path),
-                    None => state.peers.remove(&mac),
-                };
+                if line.event == "state" {
+                    match line.state.and_then(HostInfo::from_afar) {
+                        Some(info) => state.states.insert(mac, info),
+                        None => state.states.remove(&mac),
+                    };
+                } else if let Some(path) = line.path().filter(|_| line.there == Some(true)) {
+                    state.peers.insert(mac, path);
+                } else {
+                    state.peers.remove(&mac);
+                    state.states.remove(&mac);
+                }
             }
             _ if !state.wanted.contains(&line.id) => return false,
             "link_open" => {
@@ -252,14 +274,6 @@ impl Links {
                 let why = line.message.unwrap_or_else(|| "no details".into());
                 state.problem = Some(format!("Couldn't make a connection to this host: {why}"));
             }
-            "path" => match line.path() {
-                Some(path) => {
-                    state.paths.insert(line.id, path);
-                }
-                None => {
-                    state.paths.remove(&line.id);
-                }
-            },
             _ => return false,
         }
         true
@@ -272,7 +286,6 @@ impl HostLinks for Links {
         let before = std::mem::replace(&mut state.wanted, endpoint_ids);
         for id in before.difference(&state.wanted.clone()) {
             state.ports.remove(id);
-            state.paths.remove(id);
             state.close(id);
         }
         state.wanted.difference(&before).for_each(|id| state.open(id));
@@ -282,11 +295,11 @@ impl HostLinks for Links {
         self.0.state.locked().ports.get(endpoint_id).copied()
     }
 
-    fn path(&self, endpoint_id: &str) -> Option<HostPath> {
-        self.0.state.locked().paths.get(endpoint_id).copied()
+    fn path(&self, mac: &Id) -> Option<HostPath> {
+        self.0.state.locked().peers.get(mac).copied()
     }
 
-    fn problem(&self) -> Option<String> {
-        self.0.state.locked().problem.clone()
+    fn state(&self, mac: &Id) -> Option<HostInfo> {
+        self.0.state.locked().states.get(mac).cloned()
     }
 }

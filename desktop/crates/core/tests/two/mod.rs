@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use postlab_core::app::{App, Config, SetupConfig};
 use postlab_core::helpers::Helpers;
-use postlab_core::hosts::HttpProbe;
 use postlab_core::launcher::{Env, Mode, PythonLauncher};
 use postlab_core::mailbox::{PostOffice, Service};
 use postlab_core::paths::AppPaths;
@@ -84,7 +83,6 @@ pub fn open_with(scripts: bool, office: Option<Arc<dyn PostOffice>>) -> PostLab 
         sample: project.join("src/postlab/recipes/data/pirate_toy.jsonl"),
         package: project.clone(),
         version: "0.5.0".into(),
-        probe: Arc::new(HttpProbe::default()),
         service: office.map(|office| Service { office, page: "https://example.test/connect".into() }),
         engine: Arc::new(LocalEngine),
         power: power.clone(),

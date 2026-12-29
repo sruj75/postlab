@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::applog;
-use crate::carryover;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
@@ -123,7 +122,6 @@ impl Config {
         };
         let mode = dev.unwrap_or_else(|| Mode::Runtime { python: layout.venv_python() });
         let launcher = PythonLauncher { mode, parent_pid: std::process::id(), base_env };
-        let old = platform::old_preferences(home, bundle_id);
         let logs = paths.clone();
         Self {
             helpers: Helpers {
@@ -131,7 +129,7 @@ impl Config {
                 command: Arc::new(move |module, args| launcher.command(module, &args, Some(logs.log(module)))),
                 run_dir: paths.run(),
             },
-            settings: Settings::open(paths.settings(), || old.map(|path| carryover::read(&path)).unwrap_or_default()),
+            settings: Settings::open(paths.settings()),
             keys: Arc::new(Keychain::new(bundle_id)), // so a check build keeps its own keys
             setup,
             sample,
@@ -503,19 +501,10 @@ impl App {
         Screen::new(self.0.settings.get().started, self.is_ready())
     }
 
-    /// The first page is done.
-    pub fn begin(&self, page: Page, share: bool) {
-        self.0.settings.update(|s| (s.started, s.page, s.sharing) = (true, page, share));
-        if !self.is_ready() {
-            self.start_setup();
-        }
-        (self.0.changed)();
-    }
-
     /// It's settled that this version stays for now, also after an update that didn't work out.
     pub fn release(&self) {
         self.change(|ui| (ui.held, ui.resumed) = (false, false));
-        if self.screen() == Screen::Setup {
+        if !self.is_ready() {
             self.start_setup();
         }
     }
@@ -532,6 +521,7 @@ impl App {
                 return;
             }
         }
+        self.0.settings.update(|s| s.started = true);
         let settings = self.0.settings.get();
         if settings.sharing {
             self.0.sharing.set_on(true);
@@ -686,12 +676,20 @@ impl App {
     /// A link that was pressed. Asks whether to connect with whoever made it, or shows what's wrong
     /// with it.
     pub fn open_link(&self, text: &str) {
-        self.show_page(Page::Network);
+        self.0.settings.update(|s| s.looked_for_invitation = true); // here it is
         let asking = match self.0.connections.read_link(text) {
             Ok(Opened { name, adds_mac, .. }) => Asking { name, adds_mac, link: Ok(text.into()) },
             Err(e) => Asking { name: String::new(), adds_mac: false, link: Err(e.words()) },
         };
         self.change(|ui| ui.asking = Some(asking));
+    }
+
+    /// What to open in the browser, once ever: if somebody came here by an invitation, the page
+    /// behind it has kept it, and opens it in PostLab.
+    pub fn first_page(&self) -> Option<String> {
+        let mut looked = true;
+        self.0.settings.update(|s| looked = std::mem::replace(&mut s.looked_for_invitation, true));
+        (!looked).then(|| format!("{}#first-start", self.0.link_page))
     }
 
     pub fn close_link(&self) {

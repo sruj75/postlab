@@ -79,7 +79,8 @@ fn your_people_and_nobody_elses() {
     let named = |name: &str| {
         let postlab = open(false);
         list(&postlab).set_name(name).unwrap();
-        postlab.app.begin(Page::Network, true);
+        postlab.app.show_page(Page::Network);
+        postlab.app.set_sharing(true, true);
         postlab
     };
     let (you, rahul, priya) = (named("You"), named("Rahul"), named("Priya"));

@@ -93,7 +93,7 @@ fn follow(f: &Fixture, letters: &str) -> Vec<SavedHost> {
 #[test]
 fn a_connections_macs_are_hosts_also_after_a_restart() {
     let dir = TempDir::new();
-    let open = || Settings::open(dir.join("settings.json"), SettingsData::default);
+    let open = || Settings::open(dir.join("settings.json"));
     let f = fixture_with(open(), Arc::default());
     f.is_idle('a');
     let hosts = follow(&f, "ab");
@@ -224,13 +224,14 @@ fn settings_that_cant_be_read_are_kept_beside_the_new_ones() {
     let dir = TempDir::new();
     let file = dir.join("settings.json");
     std::fs::write(&file, "{not json").unwrap();
-    let settings = Settings::open(file.clone(), SettingsData::default);
-    assert_eq!(settings.get(), SettingsData::default());
-    settings.update(|s| s.started = true);
+    let settings = Settings::open(file.clone());
+    let data = settings.get();
+    assert!(data.started && !data.sharing); // it may have been turned off
+    settings.update(|s| s.sharing = true);
     assert_eq!(std::fs::read_to_string(dir.join("settings.json.broken")).unwrap(), "{not json");
-    assert!(Settings::open(file.clone(), SettingsData::default).get().started);
+    assert!(Settings::open(file.clone()).get().sharing);
     // Fields a newer or older PostLab doesn't have fall back to their defaults.
     std::fs::write(&file, r#"{"started":true,"new":1,"memory_cap_percent":200}"#).unwrap();
-    let data = Settings::open(file, || panic!("the file is there")).get();
+    let data = Settings::open(file).get();
     assert!(data.started && data.only_on_power && data.memory_cap_percent() == 90);
 }

@@ -249,7 +249,7 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [x] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page contacts nothing
 - Verify: `npm test` in `page/`; looked at in Safari, Chrome and at a phone's size. Files: `page/`, `scripts/{release,publish}.sh`. Needs: L5. Size: M
 ### L7: The invitation survives the install
-- [ ] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again
+- [x] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again
 - [ ] Tried from nothing in Safari and Chrome, with and without an invitation
 - Verify: tests, then by hand with a check build. Files: `page/`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L6. Size: M
 ### L8: The Network page
@@ -258,8 +258,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [x] **Add another Mac…** needs no number; the main Mac says which Mac was added
 - Verify: `npm test`, `cargo test`, accessibility check. Files: `ui/src/pages/Network.tsx`, `ui/src/App.tsx`, `core/src/{app,view,action}.rs`, `src-tauri/src/{notify,menus}.rs`, tests. Needs: L2, L5. Size: L, as two commits: people, then your own Macs
 ### L9: The welcome page
-- [ ] A new Mac installs by itself and gets to **Start** with no question; an invitation can be answered meanwhile. After an update it says "Setting up PostLab"
-- [ ] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on
+- [x] A new Mac installs by itself and gets to **Start** with no question; an invitation can be answered meanwhile. After an update it says "Setting up PostLab"
+- [x] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on
 - Verify: `cargo test`, `npm test`, and by hand from an empty folder. Files: `ui/src/pages/Setup.tsx`, `core/src/{app,window,action}.rs`, `core/src/platform/macos.rs`, tests. Needs: L5. Size: M
 ### L10: The old ways go
 - [ ] `service/`, mailboxes, "Your link", requests, Accept, Decline, pasting, the 6 digits, asking every 5 seconds and the engine's `/v1/letters`, with their tests

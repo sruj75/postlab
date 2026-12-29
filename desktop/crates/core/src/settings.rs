@@ -16,11 +16,11 @@ use crate::sync::LockExt;
 #[serde(rename_all = "camelCase")]
 pub enum Page {
     /// Training from code: a recipe, or your own.
+    #[default]
     Start,
     /// The form, for training without code.
     NewJob,
     Jobs,
-    #[default]
     #[serde(alias = "hosts")]
     Network,
     Share,
@@ -30,7 +30,7 @@ pub enum Page {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SettingsData {
-    /// The first question ("Where do you want to start?") was answered.
+    /// It was installed completely once.
     pub started: bool,
     pub page: Page,
     /// Basic or Advanced (SPEC-design). It changes what's shown, never what runs.
@@ -40,6 +40,8 @@ pub struct SettingsData {
     pub only_on_power: bool,
     /// Sharing is left on: it starts again with PostLab.
     pub sharing: bool,
+    /// The page behind the links was opened once, for the invitation somebody came here by.
+    pub looked_for_invitation: bool,
     /// Opening at login was turned on once. After that it's the user's to change.
     pub login_offered: bool,
     pub lid_notice_shown: bool,
@@ -54,7 +56,8 @@ impl Default for SettingsData {
             advanced: false,
             memory_cap_percent: 75,
             only_on_power: true,
-            sharing: false, // the first launch asks; a Mac from before 0.5 keeps it off
+            sharing: true, // until somebody is connected, that lets nobody in
+            looked_for_invitation: false,
             login_offered: false,
             lid_notice_shown: false,
             hosts: Vec::new(),
@@ -83,16 +86,20 @@ struct Inner {
 }
 
 impl Settings {
-    /// Reads `path`, or starts from `first_time` when there's no file yet. A file that can't be
-    /// read is kept beside the new one rather than overwritten: it knows the limits this Mac was given.
-    pub fn open(path: PathBuf, first_time: impl FnOnce() -> SettingsData) -> Self {
+    /// Reads `path`. A file that can't be read is kept beside the new one rather than overwritten:
+    /// it knows the limits this Mac was given, and that sharing was turned off, for example.
+    pub fn open(path: PathBuf) -> Self {
         let read = fs::read(&path).ok();
         let saved = read.as_deref().map(serde_json::from_slice::<SettingsData>);
         let first = saved.is_none();
-        if let Some(Err(_)) = saved {
+        let broken = matches!(saved, Some(Err(_)));
+        if broken {
             let _ = fs::rename(&path, path.with_extension("json.broken"));
         }
-        let data = saved.and_then(Result::ok).unwrap_or_else(first_time);
+        let mut data = saved.and_then(Result::ok).unwrap_or_default();
+        if broken {
+            (data.started, data.sharing, data.looked_for_invitation) = (true, false, true);
+        }
         let settings = Self(Arc::new(Inner { path: Some(path), data: Mutex::new(data) }));
         if first {
             settings.update(|_| {});

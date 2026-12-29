@@ -7,7 +7,7 @@ import { Jobs } from "./pages/Jobs";
 import { AskToConnect, Network } from "./pages/Network";
 import { NewJob } from "./pages/NewJob";
 import { SelfTest } from "./pages/SelfTest";
-import { Broken, Setup, Updating, Welcome } from "./pages/Setup";
+import { Broken, Setup, Updating } from "./pages/Setup";
 import { Share } from "./pages/Share";
 import { Start } from "./pages/Start";
 import { Confirm, Note } from "./ui";
@@ -28,8 +28,7 @@ export function App({ view }: { view: View }) {
   const { app } = view;
   if (app.updating) return <Updating />;
   if (app.broken) return <Broken why={app.broken} />;
-  if (app.screen === "welcome") return <Welcome asking={view.network.asking} />;
-  if (app.screen === "setup" && app.setup) return <Setup setup={app.setup} asking={view.network.asking} />;
+  if (app.screen !== "home" && app.setup) return <Setup setup={app.setup} network={view.network} first={app.screen === "welcome"} />;
   return <Home view={view} />;
 }
 

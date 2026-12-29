@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { act, showLog } from "../api";
-import type { AskingView, SetupView } from "../core";
-import { Problem, Switch, useProblem } from "../ui";
+import type { NetworkView, SetupView } from "../core";
+import { Problem } from "../ui";
+import { AskToConnect } from "./Network";
 
-/** Before the pages: the first question, the one-time download, and a copy that can't work. */
+/** Before the pages: the one-time download, and a copy that can't work. */
 function Alone({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="alone">
@@ -11,35 +12,6 @@ function Alone({ title, children }: { title: string; children: ReactNode }) {
       <h1>{title}</h1>
       {children}
     </main>
-  );
-}
-
-/** A link was opened before PostLab was ready for it. */
-const Later = ({ asking }: { asking: AskingView | null }) => asking?.name && <p role="status">Once it's ready, PostLab asks whether to {asking.addsMac ? `make this one of ${asking.name}'s Macs` : `connect with ${asking.name}`}.</p>;
-
-export function Welcome({ asking }: { asking: AskingView | null }) {
-  const [share, setShare] = useState(true);
-  const [problem, attempt] = useProblem();
-  const begin = () => act({ do: "begin", page: asking ? "network" : "start", share });
-  return (
-    <Alone title="Welcome to PostLab">
-      <p className="soft">Train models on your friends' idle Macs, and let them use yours.</p>
-      <Later asking={asking} />
-      <div className="panel stack">
-        <div className="row">
-          <h2>Share this Mac</h2>
-          <Switch label="Share this Mac" on={share} change={setShare} />
-        </div>
-        <p className="soft">Your connections can use it, one run at a time, while it's plugged in. They can't run programs or see your files. Until you're connected with someone, nobody can.</p>
-      </div>
-      <div className="buttons">
-        <button type="button" className="primary" onClick={() => attempt(begin())}>
-          Get started
-        </button>
-      </div>
-      <Problem>{problem}</Problem>
-      <p className="cap">First, PostLab downloads what it needs (about 200 MB, once). It then opens when you log in and keeps itself up to date.</p>
-    </Alone>
   );
 }
 
@@ -53,12 +25,18 @@ export function Updating() {
   );
 }
 
-export function Setup({ setup, asking }: { setup: SetupView; asking: AskingView | null }) {
+/** `first`: the very first install; otherwise it's after an update. */
+export function Setup({ setup, network, first }: { setup: SetupView; network: NetworkView; first: boolean }) {
   const { titles, step, problem, lines } = setup;
+  const joins = first ? [network.joining ?? network.waiting].flat() : [];
   return (
-    <Alone title="Setting up PostLab">
-      <p className="soft">A one-time download of Python and PyTorch, about 200 MB. It takes a few minutes.</p>
-      <Later asking={asking} />
+    <Alone title={first ? "Welcome to PostLab" : "Setting up PostLab"}>
+      <p className="soft">{first ? "Train models on your friends' idle Macs." : "It takes a few minutes."}</p>
+      {joins.map(({ person, name, problem }) => (
+        <p key={person} role="status">
+          {problem ?? `You're connected with ${name} once this is done and both your Macs are on.`}
+        </p>
+      ))}
       <ol className="steps panel">
         {titles.map((title, i) => {
           const state = i < step ? "Done" : i > step ? "Waiting" : problem ? "Failed" : "Running";
@@ -91,6 +69,13 @@ export function Setup({ setup, asking }: { setup: SetupView; asking: AskingView 
           </button>
         </div>
       )}
+      {first && (
+        <>
+          <p className="cap">A one-time download of about 200 MB. PostLab then opens when you log in and keeps itself up to date.</p>
+          <p className="cap">People you connect with can use this Mac while it's plugged in, one run at a time. They can't run programs or see your files. You can turn that off under Share.</p>
+        </>
+      )}
+      {network.asking && <AskToConnect asking={network.asking} network={network} />}
     </Alone>
   );
 }

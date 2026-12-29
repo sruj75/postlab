@@ -93,6 +93,18 @@ fn recipe(renter: &PostLab, host: &PostLab, folder: &Path, disturb: bool) -> (Lo
     }
     within(400, "it's over", || !renter.job().running);
     let job = renter.job();
+    if !job.done {
+        let paths = AppPaths::new(&renter.dir.0);
+        for log in [
+            paths.rent_jobs().join(&name).join("progress.jsonl"),
+            paths.rent_runs().join(&id).join("run.log"),
+            paths.log("postlab.gateway"),
+        ] {
+            let text = std::fs::read_to_string(&log).unwrap_or_else(|e| e.to_string());
+            let last: Vec<_> = text.lines().rev().take(25).collect();
+            println!("{}:\n{}", log.display(), last.into_iter().rev().collect::<Vec<_>>().join("\n"));
+        }
+    }
     assert!(job.done, "{} {:?} {:?}", job.status, job.failure, job.notes);
     assert_eq!((job.step, job.total_steps, job.recipe_run.as_deref()), (STEPS, Some(STEPS), Some(id.as_str())));
     say(&format!("done: loss {:?} -> {:?}, held out {:?}", job.first_loss, job.loss, job.held_out));

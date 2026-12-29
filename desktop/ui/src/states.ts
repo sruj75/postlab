@@ -221,10 +221,13 @@ const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hos
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
-  welcome: on("start", { hosts: [], network: { ...alone } }, { screen: "welcome" }),
-  "welcome, by a link": on("start", { hosts: [], network: { ...alone, asking: { name: "Farid", addsMac: false, problem: null } } }, { screen: "welcome" }),
-  setup: on("newJob", { hosts: [], network: alone }, { screen: "setup", setup }),
-  "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
+  welcome: on("start", { hosts: [], network: alone }, { screen: "welcome", setup }),
+  "welcome, by a link": on("start", { hosts: [], network: { ...alone, asking: { name: "Farid", addsMac: false, problem: null } } }, { screen: "welcome", setup }),
+  "welcome, connecting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p7", name: "Farid", problem: null }] } }, { screen: "welcome", setup }),
+  "welcome, by a Mac link": on("start", { hosts: [], network: { ...alone, asking: { name: "Srujan", addsMac: true, problem: null } } }, { screen: "welcome", setup }),
+  "welcome failed": on("start", { hosts: [], network: alone }, { screen: "welcome", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
+  setup: on("jobs", {}, { screen: "setup", setup }),
+  "setup failed": on("jobs", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   updating: on("newJob", {}, { updating: true }),
   "update ready": on("newJob", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
   "update waiting": on("share", { share: { ...share, job: friendsJob } }, { update: { version: "0.5.1", text: "It installs when your friend's job on this Mac is over.", can: false } }),
@@ -292,7 +295,6 @@ export const states: Record<string, View> = {
   "becoming one of my Macs": on("network", { hosts: [], network: { ...alone, joining: { person: "p1", name: "Srujan", problem: null } } }),
   "becoming one of my Macs, too late": on("network", { hosts: [], network: { ...alone, joining: { person: "p1", name: "Srujan", problem: "This invitation has ended. Ask Srujan for a new one." } } }),
   "Mac link opened": on("network", { network: { ...network, asking: { name: "Srujan", addsMac: true, problem: null } } }),
-  "welcome, by a Mac link": on("start", { hosts: [], network: { ...alone, asking: { name: "Srujan", addsMac: true, problem: null } } }, { screen: "welcome" }),
 
   "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let your connections use this Mac.", tone: "plain", on: false, reach: null, endpointId: null, relay: null } }),
   "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),

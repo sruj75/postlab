@@ -25,11 +25,6 @@ pub fn dirs(home: &Path) -> Dirs {
     Dirs { support: library.join("Application Support"), caches: library.join("Caches"), logs: library.join("Logs") }
 }
 
-/// Where 0.2 kept its settings.
-pub fn old_preferences(home: &Path, bundle_id: &str) -> Option<PathBuf> {
-    Some(home.join(format!("Library/Preferences/{bundle_id}.plist")))
-}
-
 /// Asks a child that hasn't been reaped yet to exit.
 pub fn terminate(child: &mut Child) {
     // SAFETY: plain syscall; the caller holds the child unreaped, so the pid is still its own.
@@ -57,6 +52,13 @@ pub fn is_executable(path: &Path) -> bool {
 /// Selects a file in the Finder.
 pub fn show_in_folder(path: &Path) {
     if let Ok(mut open) = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn() {
+        std::thread::spawn(move || open.wait());
+    }
+}
+
+/// Opens a web page in the user's browser.
+pub fn open_page(address: &str) {
+    if let Ok(mut open) = std::process::Command::new("/usr/bin/open").arg(address).spawn() {
         std::thread::spawn(move || open.wait());
     }
 }

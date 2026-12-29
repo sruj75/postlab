@@ -57,13 +57,22 @@ macro_rules! shown {
     };
 }
 
+/// Not sharing yet.
+fn quiet() -> SettingsData {
+    SettingsData { sharing: false, ..SettingsData::default() }
+}
+
 impl Window {
     fn new(env: &[(&str, &str)]) -> Self {
         Self::with(env, SetupConfig::NotNeeded)
     }
 
     fn with(env: &[(&str, &str)], setup: SetupConfig) -> Self {
-        Self::open(env, setup, Settings::in_memory(SettingsData::default()))
+        Self::with_settings(env, setup, quiet())
+    }
+
+    fn with_settings(env: &[(&str, &str)], setup: SetupConfig, settings: SettingsData) -> Self {
+        Self::open(env, setup, Settings::in_memory(settings))
     }
 
     fn held(settings: Settings) -> Self {
@@ -116,6 +125,11 @@ impl Window {
         Self { app, seen, all, runner, friends: Mutex::default(), keys, settings, client, power, dir }
     }
 
+    fn begin(&self, page: Page, share: bool) {
+        self.app.show_page(page);
+        self.app.set_sharing(share, true);
+    }
+
     /// Connected with Asha, Ben or Chen, who has one Mac.
     fn meets(&self, letter: char) {
         let friend = World::now().person(match letter {
@@ -139,7 +153,7 @@ impl Window {
     /// Started, and connected with these people, whose Macs are free.
     fn with_friends(env: &[(&str, &str)], letters: &[char]) -> Self {
         let page = Self::new(env);
-        page.app.begin(Page::NewJob, false);
+        page.begin(Page::NewJob, false);
         page.app.show_page(Page::NewJob);
         for (at, letter) in letters.iter().enumerate() {
             page.meets(*letter); // one after another, so their ports are in this order too
@@ -180,31 +194,56 @@ impl Drop for Window {
 
 // First launch
 
-#[test]
-fn the_first_question_then_the_page_it_picked() {
-    let page = Window::new(&[]);
-    assert_eq!(shown!(page, App).screen, Screen::Welcome);
-    page.app.begin(Page::Share, false);
-    wait_until("it's home", || shown!(page, App).screen == Screen::Home);
-    assert_eq!(shown!(page, App).page, Page::Share);
-    page.app.set_advanced(true);
-    wait_until("it's advanced", || shown!(page, App).advanced);
-}
-
-#[test]
-fn setup_shows_its_failure_and_can_be_tried_again() {
-    let dir = TempDir::new();
-    let online = dir.join("online");
-    let script = format!("echo asking; test -e '{}' || {{ echo no network; exit 2; }}", online.display());
+/// PostLab on an empty Mac, or after an update, that can't be installed before `online` is there.
+fn installing(dir: &TempDir, settings: SettingsData) -> Window {
+    let script = format!("echo asking; test -e '{}' || {{ echo no network; exit 2; }}", dir.join("online").display());
     let command = Command { merge_stderr: true, ..sh(&script) };
     let setup = SetupConfig::Needed {
         layout: Layout { root: dir.join("runtime") },
         expected: Stamp { app_version: "0.4.0".into(), wheel_sha256: "abc".into() },
         steps: vec![Step { title: "Install Python 3.11".into(), command, prepare: None }],
     };
-    let page = Window::with(&[], setup);
+    Window::with_settings(&[], setup, settings)
+}
+
+#[test]
+fn a_new_mac_gets_to_start_by_itself_and_shares() {
+    let dir = TempDir::new();
+    let page = installing(&dir, SettingsData::default());
+    wait_until("it tried to", || shown!(page, App).setup.is_some_and(|s| s.problem.is_some()));
+    assert_eq!(shown!(page, App).screen, Screen::Welcome);
+    assert!(!shown!(page, Share).on);
+    assert_eq!(page.app.first_page().as_deref(), Some("https://example.test/connect/#first-start"));
+    assert_eq!(page.app.first_page(), None); // once, ever
+    std::fs::write(dir.join("online"), "").unwrap();
+    page.app.start_setup();
+    wait_until("it's home, and shares", || shown!(page, App).screen == Screen::Home && shown!(page, Share).on);
+    assert_eq!(shown!(page, App).page, Page::Start);
+    assert!(page.settings.get().started);
+}
+
+#[test]
+fn an_invitation_is_answered_while_postlab_installs_itself() {
+    let dir = TempDir::new();
+    let (page, asha) = (installing(&dir, SettingsData::default()), World::now().person("Asha"));
+    page.app.open_link(&asha.link());
+    assert_eq!(page.app.first_page(), None); // there's nothing left to look for
+    wait_until("it asks", || shown!(page, Network).asking.is_some_and(|asking| asking.name == "Asha"));
+    act(&page, says("connect")).unwrap();
+    wait_until("they're there", || shown!(page, Network).waiting.len() == 1);
+    assert_eq!(shown!(page, App).screen, Screen::Welcome);
+    std::fs::write(dir.join("online"), "").unwrap();
+    page.app.start_setup();
+    wait_until("it's home, with them", || shown!(page, App).screen == Screen::Home);
+    assert_eq!(shown!(page, App).page, Page::Network);
+    wait_until("and tells them", || recorded(&page.dir, ".link").contains(r#""cmd":"ask""#));
+}
+
+#[test]
+fn setup_shows_its_failure_and_can_be_tried_again() {
+    let dir = TempDir::new();
+    let page = installing(&dir, SettingsData { started: true, ..quiet() }); // after an update
     page.app.set_sharing(true, false); // nothing to share with yet
-    page.app.begin(Page::Network, false);
     page.meets('a');
     wait_until("setup failed", || shown!(page, App).setup.is_some_and(|s| s.problem.is_some()));
     let view = shown!(page, App);
@@ -213,7 +252,7 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
     assert_eq!(setup.problem.as_deref(), Some("sh exited with code 2"));
     assert_eq!(setup.lines, ["asking", "no network"]);
     assert!(page.runner.pids().is_empty()); // no engine, no link: there's no Python to run them
-    std::fs::write(online, "").unwrap();
+    std::fs::write(dir.join("online"), "").unwrap();
     page.app.start_setup();
     // The interpreter isn't really there, but the steps all ran.
     wait_until("it's home, and linked", || {
@@ -224,8 +263,8 @@ fn setup_shows_its_failure_and_can_be_tried_again() {
 #[test]
 fn an_incomplete_copy_says_so() {
     let page = Window::with(&[], SetupConfig::Impossible("it's missing its Python files".into()));
-    page.app.begin(Page::Network, false);
-    wait_until("it said so", || shown!(page, App).screen == Screen::Setup);
+    page.begin(Page::Network, false);
+    assert_ne!(shown!(page, App).screen, Screen::Home);
     assert_eq!(shown!(page, App).broken.as_deref(), Some("it's missing its Python files"));
 }
 
@@ -293,7 +332,7 @@ fn an_update_waits_for_the_window_and_for_jobs() {
 fn an_update_never_stops_a_friends_job_not_even_one_thats_loading() {
     for env in [("FAKE_ENGINE_JOB", "1"), ("FAKE_ENGINE_LOADING", "1")] {
         let page = Window::new(&[env]);
-        page.app.begin(Page::Share, true);
+        page.begin(Page::Share, true);
         page.app.set_visible(false);
         wait_until("a job is there", || page.app.in_the_way() == Some(InTheWay::FriendsJob));
         assert!(!page.app.stop_for_update() && page.app.is_sharing());
@@ -304,7 +343,7 @@ fn an_update_never_stops_a_friends_job_not_even_one_thats_loading() {
 #[test]
 fn sharing_stops_for_an_update_and_returns_if_it_fails() {
     let page = Window::new(&[]);
-    page.app.begin(Page::Share, true);
+    page.begin(Page::Share, true);
     wait_until("it shares", || shown!(page, Share).endpoint_id.is_some());
     assert!(page.app.stop_for_update() && !page.app.is_sharing());
     assert!(page.settings.get().sharing, "it's still what the user chose");
@@ -353,7 +392,7 @@ fn from_a_friends_mac_to_a_done_job() {
 #[test]
 fn it_listens_with_nobody_connected_and_nothing_shared() {
     let page = Window::new(&[]);
-    page.app.begin(Page::Share, false);
+    page.begin(Page::Share, false);
     let told = |n: usize| recorded(&page.dir, ".link").lines().nth(n).map(String::from);
     wait_until("it listens", || told(0).as_deref() == Some(r#"{"cmd":"peers","macs":{}}"#));
     let uses = |page: &Window| page.friends.lock().unwrap()[&'a'].key("link-identity").id();
@@ -568,7 +607,6 @@ fn a_cancelled_job_says_so_and_can_be_deleted() {
 fn the_page_asks_in_json() {
     let page = Window::new(&[]);
     let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
-    act(r#"{"do":"begin","page":"network","share":false}"#).unwrap().unwrap();
     act(r#"{"do":"changeDraft","change":{"baseModel":" me/tiny "}}"#).unwrap().unwrap();
     wait_until("the model changed", || shown!(page, Draft).base_model == "me/tiny");
     let nobody = act(r#"{"do":"disconnect","person":"x"}"#).unwrap();
@@ -586,32 +624,22 @@ fn the_page_asks_in_json() {
 #[test]
 fn sharing_is_as_it_was_left() {
     let page = Window::new(&[]);
-    page.app.begin(Page::NewJob, true);
+    page.begin(Page::NewJob, true);
     wait_until("it shares by itself", || shown!(page, Share).endpoint_id.is_some());
     let again = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
     wait_until("it shares again", || shown!(again, Share).endpoint_id.is_some());
     assert!(again.app.set_sharing(false, false));
     let off = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
-    off.app.begin(Page::NewJob, false);
+    off.begin(Page::NewJob, false);
     wait_until("it's home", || shown!(off, App).screen == Screen::Home);
     std::thread::sleep(Duration::from_millis(100));
     assert!(!shown!(off, Share).on);
 }
 
 #[test]
-fn sharing_waits_for_the_first_page_and_for_setup() {
-    let settings = Settings::in_memory(SettingsData { sharing: true, ..SettingsData::default() });
-    let page = Window::open(&[], SetupConfig::NotNeeded, settings);
-    std::thread::sleep(Duration::from_millis(100));
-    assert!(!shown!(page, Share).on);
-}
-
-#[test]
 fn opening_at_login_is_turned_on_once() {
     let page = Window::new(&[]);
     let agent = page.dir.join("Library/LaunchAgents/test.postlab.plist");
-    assert_eq!(shown!(page, Share).open_at_login, Some(false));
-    page.app.begin(Page::NewJob, false);
     wait_until("it's on", || shown!(page, Share).open_at_login == Some(true));
     let written = plist::Value::from_file(&agent).unwrap().into_dictionary().unwrap();
     let args = written["ProgramArguments"].as_array().unwrap();
@@ -632,7 +660,7 @@ fn opening_at_login_is_turned_on_once() {
 #[test]
 fn stopping_during_a_friends_job_asks_first() {
     let page = Window::new(&[("FAKE_ENGINE_JOB", "1")]);
-    page.app.begin(Page::Network, false);
+    page.begin(Page::Network, false);
     wait_until("it's home", || shown!(page, App).screen == Screen::Home);
     page.app.set_sharing(true, false);
     wait_until("a job runs", || shown!(page, Share).job.is_some_and(|job| job.step == 2));
@@ -700,7 +728,7 @@ fn no_key_ever_reaches_the_page() {
 #[test]
 fn the_self_test_is_shown_with_its_checks() {
     let page = Window::new(&[]);
-    page.app.begin(Page::SelfTest, false);
+    page.begin(Page::SelfTest, false);
     page.app.start_self_test(5);
     wait_until("it passed", || shown!(page, SelfTest).last.is_some());
     let test = shown!(page, SelfTest);
@@ -1051,9 +1079,9 @@ fn about(action: &str, person: &str) -> serde_json::Value {
 fn wired(names: &[Option<&str>]) -> (Wire, Vec<Window>) {
     let wire = Wire::new();
     let open = |name: &Option<&str>| {
-        let settings = Settings::in_memory(SettingsData::default());
+        let settings = Settings::in_memory(quiet());
         let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, *name);
-        page.app.begin(Page::Network, true);
+        page.begin(Page::Network, true);
         let key = || page.keys.get("link-identity").unwrap();
         wait_until("it has its ID", || key().is_some());
         wire.app(Key::of(&key().unwrap()).unwrap().id(), page.dir.0.clone());
@@ -1069,7 +1097,7 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     let old = SavedHost { id: "OLD".into(), endpoint_id: Some(id('a')), ..SavedHost::default() };
     let settings = Settings::in_memory(SettingsData { hosts: vec![old], ..SettingsData::default() });
     let page = Window::open(&[], SetupConfig::NotNeeded, settings);
-    page.app.begin(Page::Network, true);
+    page.begin(Page::Network, true);
     let connections = page.app.connections();
     wait_until("the old host is gone", || shown!(page, Hosts).is_empty());
     let told = || page.client.people.lock().unwrap().last().cloned();
@@ -1244,7 +1272,7 @@ fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
 /// From 0.5: there are no connections yet, and nobody was asked for a name.
 #[test]
 fn everybody_has_a_name_before_they_say_one() {
-    let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(SettingsData::default()), false, None);
+    let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(quiet()), false, None);
     wait_until("it's the account's", || shown!(page, Network).name == "Srujan Rao");
     page.app.invite().unwrap();
     page.app.set_name("Srujan").unwrap();

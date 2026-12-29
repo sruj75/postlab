@@ -131,10 +131,13 @@ describe("what can be pressed", () => {
     expect(buttons("update waiting")).not.toContain("Update now");
     expect(read("update waiting")).toContain("when your friend's job on this Mac is over");
   });
-  test("the first page wants nothing filled in, and sharing is on where it can be seen", () => {
-    expect(draw(states.welcome)).not.toContain("<input");
-    expect(buttons("welcome")).toContain("Get started");
-    expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
+  test("the first page asks nothing and says what happens, sharing too", () => {
+    expect(buttons("welcome")).toEqual([]);
+    expect(read("welcome")).toContain("Welcome to PostLab Train models on your friends' idle Macs.");
+    expect(read("welcome")).toContain("People you connect with can use this Mac while it's plugged in");
+    expect(read("setup")).toContain("Setting up PostLab");
+    expect(read("setup")).not.toContain("Welcome");
+    for (const name of ["welcome failed", "setup failed"]) expect(buttons(name)).toEqual(["Retry", "Show full log"]);
   });
 });
 
@@ -234,6 +237,7 @@ test("the list says how far each run is, and which are from your code", () => {
 describe("the network", () => {
   test("no codes, keys or numbers to compare, and it's said who can see what", () => {
     for (const name of Object.keys(states).filter((name) => states[name].app.page === "network" || /^(welcome|new job|share)/.test(name))) {
+      if (name === "welcome failed") continue; // "exit code 2"
       expect(read(name)).not.toMatch(/\bpair|\bcode\b|\bkey\b|the number|accept/i);
       expect(draw(states[name])).not.toContain("<input");
     }
@@ -274,7 +278,8 @@ describe("the network", () => {
     expect(buttons("link opened")).toContain("Connect");
     expect(read("link opened, no good")).toContain("This link isn't complete.");
     expect(buttons("link opened, no good")).not.toContain("Connect");
-    expect(read("welcome, by a link")).toContain("PostLab asks whether to connect with Farid");
+    expect(buttons("welcome, by a link")).toEqual(["Cancel", "Connect"]); // while it installs itself
+    expect(read("welcome, connecting")).toContain("You're connected with Farid once this is done and both your Macs are on.");
   });
   test("why nobody can be reached, if it's this Mac", () => expect(read("nobody yet, no internet")).toContain("This Mac isn't connected to the internet."));
   test("a new job without connections leads there", () => {

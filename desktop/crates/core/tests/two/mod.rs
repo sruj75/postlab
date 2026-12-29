@@ -72,7 +72,7 @@ pub fn open(scripts: bool) -> PostLab {
     let config = Config {
         helpers: Helpers { runner: runner.clone(), command: Arc::new(command), run_dir: paths.run() },
         paths,
-        settings: Settings::in_memory(SettingsData::default()),
+        settings: Settings::in_memory(SettingsData { sharing: false, ..SettingsData::default() }),
         keys: Arc::<MemorySecrets>::default(),
         setup: SetupConfig::NotNeeded,
         sample: project.join("src/postlab/recipes/data/pirate_toy.jsonl"),
@@ -145,11 +145,13 @@ pub fn two() -> (PostLab, PostLab) {
     let (host, renter) = (open(false), open(true));
     host.app.set_name("Asha").unwrap();
     renter.app.set_name("You").unwrap();
-    host.app.begin(Page::Share, true);
+    host.app.show_page(Page::Share);
+    host.app.set_sharing(true, true);
     within(60, "the host is reachable", || {
         shown!(host, Share).and_then(|share| share.reach).is_some_and(|reach| reach.text == "Reachable from anywhere")
     });
-    renter.app.begin(Page::Network, false);
+    renter.app.show_page(Page::Network);
+    renter.app.set_sharing(false, true);
     connect(host.app.connections(), renter.app.connections());
     within(60, "the host is available", || {
         shown!(renter, Hosts).is_some_and(|hosts| hosts.iter().any(|h| h.can_take_jobs))

@@ -6,17 +6,20 @@ use serde::Serialize;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum Screen {
+    /// The very first install.
     Welcome,
+    /// The same after an update.
     Setup,
     Home,
 }
 
 impl Screen {
+    /// `started`: it was home before.
     pub fn new(started: bool, runtime_ready: bool) -> Self {
         match (started, runtime_ready) {
-            (false, _) => Self::Welcome,
-            (true, false) => Self::Setup, // also after an update
-            (true, true) => Self::Home,
+            (_, true) => Self::Home,
+            (true, false) => Self::Setup,
+            (false, false) => Self::Welcome,
         }
     }
 }

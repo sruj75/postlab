@@ -49,7 +49,7 @@ impl Mac {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let runner = helpers.runner.clone();
-        let settings = Settings::open(dir.join("settings.json"), Default::default);
+        let settings = Settings::open(dir.join("settings.json"));
         let (client, sleep, changes) =
             (Arc::<FakeEngine>::default(), Arc::<FakeSleep>::default(), Arc::new(AtomicU32::new(0)));
         let counted = changes.clone();

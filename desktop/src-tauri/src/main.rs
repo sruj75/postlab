@@ -6,6 +6,8 @@ mod notify;
 mod quit;
 mod updates;
 
+use std::time::Duration;
+
 use postlab_core::app::{App, Config};
 use postlab_core::applog;
 use postlab_core::login::{self, LoginItem};
@@ -72,6 +74,9 @@ fn main() {
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| open_links(&handle, &event.urls()));
             open_links(app.handle(), &app.deep_link().get_current().ok().flatten().unwrap_or_default());
+            if !background {
+                look_for_invitation(app.handle().clone());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -93,6 +98,17 @@ fn main() {
             }
             _ => {}
         });
+}
+
+/// At the very first start. A link that PostLab was started by comes a moment later, and then
+/// there's nothing to look for.
+fn look_for_invitation(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        if let Some(address) = app.state::<App>().first_page() {
+            platform::open_page(&address);
+        }
+    });
 }
 
 fn open_links(app: &AppHandle, urls: &[tauri::Url]) {

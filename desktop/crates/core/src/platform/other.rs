@@ -19,11 +19,6 @@ pub fn dirs(home: &Path) -> Dirs {
     Dirs { support: base.clone(), caches: base.join("cache"), logs: base.join("logs") }
 }
 
-/// 0.2 only ran on Macs.
-pub fn old_preferences(_home: &Path, _bundle_id: &str) -> Option<PathBuf> {
-    None
-}
-
 pub fn terminate(child: &mut Child) {
     let _ = child.kill();
 }
@@ -45,6 +40,8 @@ pub fn is_executable(path: &Path) -> bool {
 }
 
 pub fn show_in_folder(_path: &Path) {}
+
+pub fn open_page(_address: &str) {}
 
 pub fn can_replace(_bundle: &Path) -> bool {
     false

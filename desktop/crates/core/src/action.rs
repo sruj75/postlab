@@ -11,11 +11,6 @@ use crate::settings::Page;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Action {
-    /// The first page is done; `share` is its switch.
-    Begin {
-        page: Page,
-        share: bool,
-    },
     ShowPage {
         page: Page,
     },
@@ -114,7 +109,6 @@ impl App {
     /// problems in the view instead.
     pub fn act(&self, action: Action) -> Result<(), String> {
         match action {
-            Action::Begin { page, share } => self.begin(page, share),
             Action::ShowPage { page } => self.show_page(page),
             Action::SetAdvanced { on } => self.set_advanced(on),
             Action::RetrySetup => self.start_setup(),

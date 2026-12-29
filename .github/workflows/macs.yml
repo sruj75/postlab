@@ -18,7 +18,7 @@ permissions:
 jobs:
   tests:
     name: Tests (${{ matrix.part }})
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -82,7 +82,7 @@ jobs:
   people:
     name: Two people (${{ matrix.who }})
     needs: build
-    runs-on: macos-15
+    runs-on: ${{ matrix.who == 'asks' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

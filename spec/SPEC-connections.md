@@ -1,6 +1,6 @@
 # Spec: connections — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `connections` ([map](capability-map-0.6.md)). Replaces the earlier draft `networks` (groups with
+Status: **draft, waiting for the user's approval**; part of 0.6 since 2026-12-29 ([plan-0.6](../tasks/plan-0.6.md), Phase 5). Module id: `connections` ([map](capability-map-0.6.md)). Replaces the earlier draft `networks` (groups with
 owners and invite links), and the one list for everybody in [SPEC-group](SPEC-group.md). Tech stack and code style as in
 [SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
 
@@ -132,7 +132,7 @@ Someone who watched it closely could guess who's connected from the times and in
 
 Shown to work on 2026-12-28, on one computer: a host sees who's calling and turns a stranger away; a signed list that was changed is noticed. Not tried:
 
-1. The same between two real homes.
+1. The same between two real homes. Only at the end, with the friend's Mac.
 2. Cards signed and sealed by the Rust side, and checked against iroh's IDs on the Python side.
 3. The engine being told who each connection belongs to, with 8 people at once.
 

@@ -2,13 +2,15 @@
 
 Source specs: [SPEC-gateway](../spec/SPEC-gateway.md), [SPEC-models](../spec/SPEC-models.md),
 [SPEC-dashboard](../spec/SPEC-dashboard.md) first release,
-[SPEC-ready-runs](../spec/SPEC-ready-runs.md) part 1, order in
+[SPEC-ready-runs](../spec/SPEC-ready-runs.md) part 1,
+[SPEC-connections](../spec/SPEC-connections.md) without its passes, order in
 [capability-map-0.6](../spec/capability-map-0.6.md). Tasks: [todo-0.6.md](todo-0.6.md). Written 2026-12-28.
 
 **Approved by the user on 2026-12-28; recipes changed and approved on 2026-12-29** (Phase 4 is new).
+**Connections were put into 0.6 by the user on 2026-12-29** (Phase 5 is new). That phase and its spec wait for their yes; nothing of it is built before.
 
-This is the first step, and the one the others stand on. It runs one script or fine-tuning recipe on one Mac. Networks, many Macs and RL each get
-their own plan after it.
+This is the first step, and the one the others stand on. It runs one script or fine-tuning recipe on one Mac. Whose Mac that can be is
+decided by connections: one person asks, the other accepts. Many Macs for one run and RL each get their own plan after it.
 
 ```
 E1 same numbers as Tinker ─┐
@@ -21,7 +23,11 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
         R1–R4 runs, carrying on, chat, command line (after [A], M1)                                 │
         K1 our names ─ K2 own code ─ K3 your data ─ K4 Chat ┬ K5 Preferences ┬ K7 proven ─ T8       │
                                                             └ K6 Teacher ────┘                      │
-                                                             D1 docs ─ D2 real Macs ─ [C] ◀─────────┘
+                                                                                                    ▼
+        N0 tries ─ N1 who's calling ─ N2 whose run ┐                                          Phase 5, after [B]
+                   N3 cards ─ N4 mailboxes ────────┴ N5 ask, accept, end ─ N6 instead of the list ┬ N8 pages ─ N9 your other Macs ─ [N]
+                   N7 mockup for you to see (any time before N8) ─────────────────────────────────┘                                  │
+                                                             D1 docs ─ D2 real Macs ─ [C] ◀──────────────────────────────────────────┘
 ```
 
 ## Decisions
@@ -41,6 +47,11 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
 - **"Resume" is two things** and each has its own test: a new run from a checkpoint (fresh optimizer) and the same run after an interruption (everything kept).
 - **Dojo's interface is checked against Dojo's package,** not against our reading of its docs.
 
+- **Connections come after Checkpoint B.** T9 and N2 both change the engine's sessions, and scripts and recipes should be known to work before the way to a Mac changes.
+- **They come before the real Macs,** so the friends change over and test once, not twice.
+- **The old list and pairing codes stay until N6,** which replaces both in one step. So there's always one working way to a Mac, and never two at release.
+- **The new service gets its own name.** The old one keeps running for PostLab 0.5 until everybody has moved.
+
 ## Risks
 
 | Risk | Impact | What we do |
@@ -51,12 +62,17 @@ E2 text probabilities ─────┴─ T1 a script trains ─ T2 big batche
 | A web page on the user's Mac talks to the gateway | Med | T1: key, `Host` and `Origin` checks, each with a test |
 | The app's own jobs change their results | Med | E1 leaves their LoRA scale alone; the pirate test compares losses |
 | A run stops when the user's laptop sleeps, which Dojo users don't expect | Med | Said at `launch()` and on the page; the run saves every 10 minutes and carries on (R3) |
-| An app on 0.5 and one on 0.6 meet | Low | Picking already skips Macs with another version |
+| A mistake lets a stranger reach somebody's Mac | High | The check is before the engine (N1) and again in it (N2), each with its own test; three people with real engines in [N] |
+| Rust and Python don't agree on IDs and signatures | Med | N0 tries it before anything is built on it |
+| Phase 5 makes 0.6 later | Med | Everything up to Checkpoint B works without it, so it could still go out alone if you decide that |
+| After the update nobody is connected, so no runs until people have asked and accepted | Med | Setup shows the link at once; the friends are told before publishing (D2) |
+| An app on 0.5 and one on 0.6 meet | Low | They no longer see each other: 0.6 leaves the old list |
 
 ## Not in this plan
 
 RL recipes, and learning from a teacher word by word, come with the `rl` step. The rough 14B split needs the friend's Mac for an evening and blocks nothing here.
 Building a DMG and publishing are asked for separately.
 
-**This release still works with one Mac per run and one run at a time.** Networks, many Macs and RL are the next releases, in the map's order.
+**This release still works with one Mac per run and one run at a time.** Many Macs and RL are the next releases, in the map's order.
+So passes for Macs that don't know each other aren't built here. Stars, group links and login with X or LinkedIn come later, as SPEC-connections lists them.
 Recipes that need RL are listed as "later".

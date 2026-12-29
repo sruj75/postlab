@@ -1,6 +1,6 @@
 # Capability map: 0.6 and after
 
-Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `ready-runs`, the start page
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and waits for approval. `ready-runs`, the start page
 and how own code connects were changed and approved again on 2026-12-29. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
 
 **Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
@@ -14,7 +14,7 @@ start. PostLab is the network behind both and the dashboard in front.
 | `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `group`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
 | `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
-| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | draft; replaces `networks` since 2026-12-29 |
+| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | draft, in 0.6; replaces `networks` since 2026-12-29 |
 | `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
 | `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
 | `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
@@ -23,7 +23,7 @@ start. PostLab is the network behind both and the dashboard in front.
 | `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | draft |
 
 ```
-gateway + models ─▶ connections ─▶ movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
+0.6: gateway + models ─▶ connections ─▶ after it: movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
    ├ ready-runs in two parts: recipes without RL with gateway, the others with rl
    ├ shared-models, full-training: after parity, each specified first
    ├ standing: once people wait for each other's Macs, specified first
@@ -57,7 +57,7 @@ planner that can fail. Macs of people who don't know each other work on one run 
 **Tested with many:** every module that uses several Macs has a test with 8 engines on one computer, of different speeds, coming and going. Real Macs
 as many as we have.
 
-Each is a release of its own, and useful if we stop there. Each gets its plan only when the one before it works on
+After 0.6, each is a release of its own, and useful if we stop there. Each gets its plan only when the one before it works on
 our real Macs, because what we measure there changes the next.
 
 **One rule for all of them:** PostLab may change where and when the work runs, never the maths the script asked for.

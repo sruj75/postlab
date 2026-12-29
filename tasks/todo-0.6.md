@@ -1,6 +1,6 @@
 # Tasks: 0.6 (plan: [plan-0.6.md](plan-0.6.md))
 
-Approved 2026-12-28, recipes (Phase 4, K1–K7) on 2026-12-29.
+Approved 2026-12-28, recipes (Phase 4, K1–K7) on 2026-12-29. **Phase 5 (connections) isn't approved yet.**
 
 Each task ends with its tests passing, the whole fast test suite passing, and the app still building.
 Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test --manifest-path desktop/Cargo.toml --workspace` and `npm --prefix desktop test`.
@@ -155,14 +155,68 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [ ] Chat, Preferences and Teacher pass on Qwen 3 0.6B, or stay "later"; other models one run each, as far as they fit this Mac
 - Files: `scripts/prove-recipe.py`, `docs/recipes.md`. Needs: K4–K6. Size: M
 
-## Phase 5: Real Macs
+## Phase 5: Connections
+
+**Waiting for the user's yes to [SPEC-connections](../spec/SPEC-connections.md) and this phase. Don't start before.** After Checkpoint B, except N0 and N7, which can be done any time once approved.
+
+### N0: Tries
+- [ ] Throwaway code: a card signed and sealed in Rust is checked and opened in Python, and its Mac IDs are the ones iroh reports
+- [ ] The engine is told who each connection belongs to, with 8 callers at once and none mixed up
+- Files: `.context/tmp/` only; the result goes into the spec. Needs: the user's yes. Size: S
+### N1: Who's calling
+- [ ] The borrowing side keeps its ID over restarts; both of a Mac's IDs are in the Keychain
+- [ ] A host closes a stranger's connection before the first request, and one that has just been removed within 5 seconds, without a restart
+- Files: `net/{accept,dial,endpoint,host}.py`, `postlab/link.py`, `tests/net/`. Needs: N0, Checkpoint B. Size: M
+### N2: Whose run it is
+- [ ] Every session and saved state belongs to a person. For another person it doesn't exist, also with the right ID, for every call the engine has
+- [ ] Ending a connection stops that person's run and deletes its data; nobody else's is touched
+- [ ] After a run with a marked example, the mark is in no file or log of PostLab's on the host
+- [ ] `/v1/info` gives PostLab's version
+- Files: `engine/{app,checkpoints}.py`, `_types.py`, `net/accept.py`, `tests/engine/`. Needs: N1, T9. Size: M
+### N3: IDs, cards and the list
+- [ ] A person's ID, cards and connections are kept over restarts. Refused: a forged card, an older one, one with somebody else's Mac
+- Files: `core/src/{connections,secrets,settings}.rs`, `core/tests/connections.rs`. Needs: N0. Size: M
+### N4: Mailboxes
+- [ ] Requests need the current link, the rest a stamp; only the owner can fetch; gone once fetched or after 30 days; limits kept
+- [ ] The page behind the link opens PostLab or offers the download, and sends the ID nowhere
+- Runs locally. Deploying is asked for in D2
+- Files: `service/src/index.ts`, `service/test/`, `service/wrangler.jsonc`. Needs: N3. Size: M
+### N5: Ask, accept, disconnect
+- [ ] Two PostLabs connect through a local service with either one off at each step; two who ask each other are connected at once
+- [ ] Never connected without an Accept: tested with a service that swaps, repeats, holds back and makes up messages
+- [ ] Decline, New link and Disconnect do what the spec says, also with the other Mac off
+- Files: `core/src/{connections,mailbox}.rs`, `core/tests/connections.rs`. Needs: N2, N3, N4. Size: L
+### N6: Instead of the list
+- [ ] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
+- [ ] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open
+- Files: `core/src/{app,hosts,pick,sharing}.rs`, removes `core/src/{group,pairing}.rs` and `net/code.py`, tests. Needs: N5. Size: L
+### N7: Mockup
+- [ ] Clickable: setup with name and link, a request with its number, the Connections page empty and with people, Share this Mac. The user has seen it and said yes
+- Files: an artifact, no app code. Needs: the user's yes. Size: S
+### N8: The pages
+- [ ] Connections instead of Hosts; a notification for a request; opening or pasting a link; name and link in setup; the new words on Share this Mac
+- [ ] It says that a Mac's owner could read your examples, and never shows whose run keeps a Mac busy unless it's yours or on your Mac
+- Files: `ui/src/pages/{Connections,Setup,Share}.tsx`, `src-tauri/src/main.rs`, `src-tauri/tauri.conf.json`, tests. Needs: N6, N7. Size: L
+### N9: Your other Macs
+- [ ] A second Mac is added with a link that works once, and removed again; everybody connected has it, or loses it, without a new request
+- Files: `core/src/connections.rs`, `ui/src/pages/Connections.tsx`, tests. Needs: N8. Size: M
+
+### Checkpoint N: Connections on this Mac
+- [ ] You, Rahul and Priya, with real engines, iroh and a local service: your run goes to either; nothing of Rahul's reaches Priya or the other way round
+- [ ] 50 connections with 2 Macs each, 20 coming and going, simulated. It sets the new limit in `accept.py`
+- [ ] The service down: everything works but connecting with someone new
+- [ ] Looked at in the real app, in light and dark
+
+## Phase 6: Real Macs
 
 ### D1: Docs
 - [ ] README and a page on running your own code; how to test it on real Macs, step by step
-- Needs: T9, M2, K7. Size: S
+- Needs: T9, M2, K7, Checkpoint N. Size: S
 ### D2: On our real Macs
-- [ ] SPEC-gateway's success criteria 1–6, on every Mac in the group; an 8B on the 16 GB one
-- [ ] Before this: ask to build and to publish. Needs: the friend's Macs
+- [ ] SPEC-gateway's success criteria 1–6, on every connected Mac; an 8B on the 16 GB one
+- [ ] SPEC-connections' success criteria 1–7, between real homes, everyone connecting by link
+- [ ] Before this: ask to deploy the new service, to build and to publish, and tell the friends they'll connect once. Needs: the friend's Macs
+- [ ] Once everyone has moved: ask to switch off the old service
 
 ### Checkpoint C: Done
-- [ ] All criteria met or listed as open here. Then: the plan for `connections`
+- [ ] All criteria met or listed as open here. SPEC-group, SPEC-network, SPEC-app-window and SPEC-gateway say what's there now. Then: the plan for `movable-runs`

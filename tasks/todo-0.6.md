@@ -126,8 +126,10 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
   - Done, except a look at the page with a real run (Checkpoint B)
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R2, T5. Size: M
 ### R4: Afterwards
-- [ ] `checkpoints`, `Endpoint.launch(...).chat(...)`; `postlab run list · get · recipe · logs`; `postlab skills install`, tried with a real coding agent and one sentence
-  - Done, except the try with a real coding agent
+- [x] `checkpoints`, `Endpoint.launch(...).chat(...)`; `postlab run list · get · recipe · logs`; `postlab skills install`, tried with a real coding agent and one sentence
+  - 2026-12-30: an agent with only the skill and the start page's sentence turned the user's file into the right form, trained Qwen 3 0.6B, compared one pass with five by held-out
+    loss, and asked the result a question that wasn't in the data. What it stumbled over is fixed: empty `<think>` tags in answers (also in **Try it**), a loss shown as `0.000`,
+    little or repeated data that nobody mentioned, and three gaps in the skill
 - [x] The fine-tuning guide's samples run with only the import changed
   - `scripts/guide-samples.py` on Qwen 3 0.6B, 2026-12-30: a run watched for checkpoints, an endpoint asked two at a time, a run from a checkpoint. What the guide says
     about Modal's own servers (`CustomDeployment`, volumes) isn't PostLab's

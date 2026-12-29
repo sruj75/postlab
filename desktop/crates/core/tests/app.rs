@@ -775,8 +775,11 @@ impl Window {
     fn run_goes(&self, letter: char, lines: &[&str]) {
         let folder = AppPaths::new(&self.dir.join("home")).rent_jobs().join("j_run");
         std::fs::create_dir_all(&folder).unwrap();
+        // Now: a host forgets a run after a day, and then there's nothing to free or try.
+        let now = time::OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+        let now = now.format(&time::format_description::well_known::Rfc3339).unwrap();
         let about = serde_json::json!({
-            "job_id": "j_run", "source": "code", "created_at": "2026-12-28T10:00:00Z", "name": "my first",
+            "job_id": "j_run", "source": "code", "created_at": now, "name": "my first",
             "base_model": "Qwen/Qwen3-0.6B", "rank": 32, "host_name": "Studio", "host_id": self.mac(letter),
         });
         std::fs::write(folder.join("job.json"), about.to_string()).unwrap();

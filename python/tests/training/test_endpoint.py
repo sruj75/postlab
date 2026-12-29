@@ -106,3 +106,20 @@ def test_the_mac_is_given_back_when_nobody_asks_and_had_again_later(here, monkey
     monkeypatch.setattr(serve, "IDLE_S", 60)
     assert model.chat(body)["choices"] == first
     model.let_go()
+
+
+@pytest.mark.parametrize(
+    ("said", "wanted"),
+    [
+        ("Hello", {"content": "Hello"}),
+        ("<think>\n\n</think>\n\nHello", {"content": "Hello"}),
+        (
+            "<think>\nA greeting.\n</think>\n\nHi",
+            {"content": "Hi", "reasoning_content": "A greeting."},
+        ),
+        ("<think>\nIt was cut off", {"content": "", "reasoning_content": "It was cut off"}),
+        ("What does <think> do?", {"content": "What does <think> do?"}),
+    ],
+)
+def test_what_it_thought_is_apart_from_the_answer(said, wanted):
+    assert serve.message(said) == {"role": "assistant", **wanted}

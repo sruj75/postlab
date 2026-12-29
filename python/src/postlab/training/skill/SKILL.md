@@ -19,9 +19,9 @@ never choose hardware or parallelism.
 2. See which models fit a Mac that's online now:
 
    ```python
-   from postlab import ServiceClient
+   from postlab import RestClient
 
-   for m in ServiceClient().get_server_capabilities().supported_models:
+   for m in RestClient().get_server_capabilities().result().supported_models:
        print(m.model_name)
    ```
 
@@ -55,8 +55,13 @@ print(run.training_run_id)
 - For a dataset on Hugging Face use `HuggingFaceDataset("owner/name", hf_split="train[:1000]",
   input_column="messages", input_format="messages")`.
 - A tenth of the examples is held back (at most 100, none if there are fewer than 20) to check on. A
-  falling training loss alone doesn't show that the model learned; `eval/loss` does.
-- Leave settings out at first. Then `num_epoch`, `lr`, `global_batch_size`, `lora_rank`.
+  falling training loss alone doesn't show that the model learned; `eval/loss` does. Take out rows that
+  are there twice first, or it looks better than it is.
+- Leave settings out at first. They go into the recipe: `recipes.Chat(num_epoch=3)`. The usual ones are
+  `num_epoch` (1), `lr` (1e-4), `global_batch_size` (4) and `lora_rank` (32). One pass over fewer than
+  about 200 examples is rarely enough: compare more passes by `eval/loss`.
+- `eval/loss` is measured at the start and the end. `eval_interval=10` does it every 10 steps too, and
+  shows when more training stops helping.
 - Examples longer than 2,048 tokens are left out, and the log says how many.
 - `launch()` returns at once and prints which settings do nothing. Tell the user about those.
 
@@ -102,7 +107,9 @@ print(endpoint.chat([{"role": "user", "content": "Hello"}])["content"])
 endpoint.stop()
 ```
 
-`run.model` is the model with its latest checkpoint. It only works while no run is going. Ask the
+`run.model` is the model with its latest checkpoint, which the other Mac keeps for 24 hours. The trained
+adapter itself comes to this Mac when the run ends and stays: **Save adapter…** on the run's page in the
+app puts it where the user wants it. `Endpoint` only works while no run is going. Ask the
 untrained model the same questions (`Endpoint.launch("Qwen/Qwen3-0.6B")`) and show both.
 
 ## When it fails

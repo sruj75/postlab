@@ -149,10 +149,7 @@ class Model:
             "choices": [
                 {
                     "index": i,
-                    "message": {
-                        "role": "assistant",
-                        "content": self.tokenizer.decode(a.tokens, skip_special_tokens=True),
-                    },
+                    "message": message(self.tokenizer.decode(a.tokens, skip_special_tokens=True)),
                     "finish_reason": str(a.stop_reason),
                 }
                 for i, a in enumerate(answers)
@@ -163,6 +160,16 @@ class Model:
                 "total_tokens": len(prompt) + written,
             },
         }
+
+
+def message(text: str) -> dict[str, str]:
+    """What it thought before it answered is apart, as other servers have it. After training on
+    plain answers that's often there, and empty."""
+    thought, content = "", text
+    if text.lstrip().startswith("<think>"):
+        thought, _, content = text.lstrip().removeprefix("<think>").partition("</think>")
+    found = {"role": "assistant", "content": content.lstrip() if content != text else text}
+    return found | ({"reasoning_content": thought.strip()} if thought.strip() else {})
 
 
 def _or(value: Any, usual: Any) -> Any:

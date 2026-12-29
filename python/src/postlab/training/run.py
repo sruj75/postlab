@@ -297,6 +297,7 @@ class OnlyReading(BaseException):
 
 
 only_reading = False
+FEW_STEPS = 30  # what our recipes were proven with
 
 
 def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
@@ -347,6 +348,17 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
         rows, held = hold_back(rows, config.recipe.hold_back)
         if held:
             say.append(f"{len(held):,} examples are held back to check on. {len(rows):,} train.")
+            trained = {json.dumps(row) for row in rows}
+            if twice := sum(json.dumps(row) in trained for row in held):
+                say.append(
+                    f"{twice:,} of them are in the training data too, so the held-out loss will "
+                    "look better than it is. Take out what's there twice."
+                )
+        if plan.epochs and (steps := len(rows) // plan.batch * plan.epochs) < FEW_STEPS:
+            say.append(
+                f"That's {steps:,} steps, which is few. If it hasn't learned enough, set num_epoch "
+                f"in the recipe higher than {plan.epochs}."
+            )
     how = written_down(settled)
     run.folder.mkdir(parents=True, mode=0o700)
     if not how["module"].startswith("postlab."):

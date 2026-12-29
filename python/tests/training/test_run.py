@@ -76,6 +76,16 @@ def test_held_out_examples_change_nothing_in_the_training(here):
     assert same(a, b)
 
 
+def test_little_data_and_rows_that_are_there_twice_are_said(here, capsys):
+    config(dataset=Chats(*DATA.pairs, *DATA.pairs), hold_back=4, num_epoch=1).launch()
+    said = capsys.readouterr().out
+    assert "of them are in the training data too" in said
+    assert "That's 3 steps, which is few." in said and "higher than 1" in said
+    config(hold_back=1, num_rollout=2).launch()
+    said = capsys.readouterr().out
+    assert "training data too" not in said and "steps, which" not in said
+
+
 def test_too_long_examples_are_left_out_and_said(here, capsys):
     run = trained(num_rollout=1, dataset=Chats(*DATA.pairs, ("x" * 3000, "y")))
     assert run.status is STATUS.COMPLETED

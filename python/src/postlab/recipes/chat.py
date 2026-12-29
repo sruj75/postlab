@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import re
 import signal
 import sys
 import threading
@@ -32,6 +33,8 @@ from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
 from postlab.recipes.sl_basic import DEFAULT_MODEL, ROLES, _render
+
+NO_THOUGHT = re.compile(r"^\s*<think>\s*</think>")
 
 
 class Message(BaseModel):
@@ -83,7 +86,10 @@ def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None
     try:
         futures = [c.sample(prompt, 1, params) for c in (base, finetuned)]
         texts = [
-            tok.decode(f.result().sequences[0].tokens, skip_special_tokens=True).strip()
+            # Trained on plain answers, a model that can think says that it didn't.
+            NO_THOUGHT.sub(
+                "", tok.decode(f.result().sequences[0].tokens, skip_special_tokens=True)
+            ).strip()
             for f in futures
         ]
     except _client.APIError as e:

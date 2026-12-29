@@ -57,8 +57,8 @@ def __getattr__(name: str) -> _Any:
     if name in _WHERE:
         return getattr(_import_module(_WHERE[name]), name)
     try:
-        if name == "ServiceClient":
-            return _import_module("postlab._own_code").ServiceClient
+        if name in ("ServiceClient", "RestClient"):
+            return getattr(_import_module("postlab._own_code"), name)
         sdk = _import_module("tinker")
     except ModuleNotFoundError as e:
         if name in _OWN_CODE and e.name == "tinker":

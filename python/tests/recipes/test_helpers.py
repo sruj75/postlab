@@ -140,6 +140,17 @@ def test_chat_answers_each_request_by_id_with_base_and_finetuned(service, engine
     assert len(answers[1]["base"]) == 3  # FakeTokenizer: one character per token
 
 
+def test_chat_doesnt_show_that_nothing_was_thought(service, engine_url, tmp_path, monkeypatch):
+    class Thinks(FakeTokenizer):
+        def decode(self, ids, skip_special_tokens=False):
+            return "<think>\n\n</think>\n\nAye, <think> it is."
+
+    monkeypatch.setitem(globals(), "FakeTokenizer", Thinks)
+    asked = {"id": 1, "messages": [{"role": "user", "content": "hello"}], "max_tokens": 3}
+    _, (answer,) = run_chat(engine_url, tmp_path, [asked], trained_sampler(service))
+    assert answer["finetuned"] == "Aye, <think> it is."
+
+
 def test_chat_reports_bad_requests_and_keeps_going(service, engine_url, tmp_path):
     path = trained_sampler(service)
     good = {"id": "ok", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2}

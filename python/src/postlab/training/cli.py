@@ -65,15 +65,15 @@ def run_list(args: argparse.Namespace) -> None:
         return print(json.dumps([about(r) for r in runs], indent=2))
     if not runs:
         return print("No runs yet.")
-    rows = [["RUN", "STATUS", "STEP", "LOSS", "MODEL", "DATASET"]]
+    rows = [["RUN", "STATUS", "STEP", "LOSS", "HELD OUT", "MODEL", "DATASET"]]
     for a in map(about, runs):
-        loss = a["metrics"].get("loss")
+        losses = (a["metrics"].get(name) for name in ("loss", "eval/loss"))
         rows.append(
             [
                 a["run_id"],
                 a["status"],
                 f"{a['current_step']}/{a['total_steps'] or '?'}",
-                None if loss is None else f"{loss:.3f}",
+                *(None if loss is None else f"{loss:.3g}" for loss in losses),
                 a["model"],
                 a["dataset"],
             ]

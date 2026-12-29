@@ -18,9 +18,9 @@ from postlab.net.people import People
 
 
 class Link:
-    def __init__(self, *extra):
+    def __init__(self, *extra, relay="off", under=()):
         self.proc = subprocess.Popen(
-            [sys.executable, "-I", "-m", "postlab.link", "--relay", "off", *extra],
+            [*under, sys.executable, "-I", "-m", "postlab.link", "--relay", relay, *extra],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -173,7 +173,8 @@ def test_hosts_know_a_link_by_its_identity_file(make_host, tmp_path):
 class Friend:
     """Somebody's helper, that can be killed, frozen and started again."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, **how):
+        self.how = how  # it's started
         identity = endpoint.new_identity()
         self.id = str(iroh.SecretKey.from_bytes(identity).public())
         self.file = tmp_path / self.id
@@ -186,7 +187,7 @@ class Friend:
 
     def start(self):
         bind = f"127.0.0.1:{self.port}"
-        self.link = Link("--identity-file", str(self.file), "--bind", bind)
+        self.link = Link("--identity-file", str(self.file), "--bind", bind, **self.how)
         self.events, self.ready = [], threading.Condition()
         threading.Thread(target=self._listen, args=(self.link.proc,), daemon=True).start()
 
@@ -224,8 +225,8 @@ class Friend:
 def make_friend(tmp_path):
     made = []
 
-    def make():
-        made.append(Friend(tmp_path))
+    def make(**how):
+        made.append(Friend(tmp_path, **how))
         return made[-1]
 
     yield make
@@ -320,3 +321,27 @@ def test_quitting_says_goodbye(friends):
     b.link.proc.stdin.close()
     gone, _ = a.hears("peer", id=b.id, there=False, since=quit_at)
     assert gone - quit_at < 1 and b.link.proc.wait(5) == 0
+
+
+# macOS lets it send nothing directly, except to look up names.
+NOTHING_DIRECT = '(version 1)(allow default)(deny network-outbound (remote udp "*:*"))'
+NOTHING_DIRECT += '(allow network-outbound (remote udp "*:53"))'
+
+
+@pytest.mark.relay
+def test_through_a_relay_its_seen_to_be_there_and_to_be_gone(make_friend):
+    a = make_friend(relay="public")
+    b = make_friend(relay="public", under=["sandbox-exec", "-p", NOTHING_DIRECT])
+    a.send("peers", macs={b.id: []})
+    b.send("peers", macs={a.id: []})
+    a.hears("peer", id=b.id, there=True, kind="relay", timeout=30)
+    b.hears("peer", id=a.id, there=True, kind="relay", timeout=30)
+    time.sleep(12)  # beats have to be noticed on both sides
+    for friend in (a, b):
+        assert not [e for _, e in friend.events if e["event"] == "peer" and not e["there"]]
+    b.signal(signal.SIGSTOP)
+    frozen = time.monotonic()
+    gone, _ = a.hears("peer", id=b.id, there=False, since=frozen, timeout=6)
+    b.signal(signal.SIGCONT)
+    a.hears("peer", id=b.id, there=True, since=gone, timeout=10)
+    print(f"gone after {gone - frozen:.1f} s")

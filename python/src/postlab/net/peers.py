@@ -8,10 +8,13 @@ carries it. Between two that know each other goes one JSON object a line:
     {"state": {…}}                           how this Mac is doing, or null: nothing to say
     {"message": 7, "sealed": "…"}            for the app there
     {"took": 7, "how": "saved"}              what became of it: saved, ended or later
-    {"here": 1}                              nothing new, every second
     {"bye": 1}                               going to sleep, or quitting
 
 A line with none of these is passed over, so two versions can talk.
+
+Whoever made the connection also sends an empty packet every second. The other side's network
+answers it by itself, so both see that packets still arrive without waking up for each of them.
+With 50 Macs that costs a tenth of what a line each way did.
 """
 
 from __future__ import annotations
@@ -37,7 +40,8 @@ INVITE = b"postlab/invite/1"
 ALPNS = (PEOPLE, INVITE)
 
 BEAT_S = 1.0
-MISSED = 3.5  # beats without a word, and it's gone
+MISSED = 3  # beats without a packet, and it's gone
+TIDY = 60  # beats, after which the packets that came are thrown away
 AGAIN_S = 60.0  # whoever is off comes by themselves; this is for what was missed
 ASK_AGAIN_S = 30.0
 DIAL_S = 20.0
@@ -60,8 +64,8 @@ class _Lines:
 
     async def next(self) -> dict[str, Any]:
         while b"\n" not in self._had:
-            data = await self._recv.read(MOST_LINE)
-            if not data or len(self._had) + len(data) > 2 * MOST_LINE:
+            data = await self._recv.read(MOST_LINE) if len(self._had) <= MOST_LINE else b""
+            if not data:
                 raise ConnectionError("not a line")
             self._had += data
         line, _, self._had = self._had.partition(b"\n")
@@ -92,6 +96,7 @@ class _Talk:
         self.conn, self.lines, self.dialled = conn, lines, dialled
         self._stream, self._out, self._more = bi.send(), deque[bytes](), asyncio.Event()
         self.began, self.task = time.monotonic(), None
+        self._heard, self._missed = 0, 0
 
     def send(self, said: Mapping[str, Any]) -> None:
         self.send_raw(_line(said))
@@ -100,16 +105,30 @@ class _Talk:
         self._out.append(line)
         self._more.set()
 
-    async def write(self, beat_s: float) -> None:
+    async def write(self) -> None:
         while True:
             while self._out:
                 await self._stream.write_all(self._out.popleft())
             self._more.clear()
-            try:
-                async with asyncio.timeout(beat_s):
-                    await self._more.wait()
-            except TimeoutError:
-                self._out.append(_line({"here": 1}))
+            await self._more.wait()
+
+    def beat(self) -> None:
+        """Hangs up if nothing has come for a while. It counts beats, not seconds, so a moment in
+        which this Mac was stuck isn't held against the other."""
+        with contextlib.suppress(*ERRORS):
+            if self.dialled:
+                self.conn.send_datagram(b"")
+            heard = self.conn.stats().udp_rx_datagrams
+            self._missed = 0 if heard != self._heard else self._missed + 1
+            self._heard = heard
+            if self._missed >= MISSED:
+                self.conn.close(1, b"")
+
+    async def tidy(self) -> None:
+        with contextlib.suppress(*ERRORS):
+            async with asyncio.timeout(0.05):
+                while True:
+                    await self.conn.read_datagram()
 
 
 class _Known:
@@ -146,6 +165,7 @@ class Peers:
         self._numbers = itertools.count(1)
         self._asks: dict[int, tuple[asyncio.Task, asyncio.Event]] = {}
         self._asleep = False
+        self._beating: asyncio.Task | None = None
 
     # What the app says. All of it on the network loop.
 
@@ -219,7 +239,7 @@ class Peers:
         for known in self._known.values():
             self._forget(known)
         self._known.clear()
-        for task in list(self._unknown):
+        for task in [*self._unknown, *filter(None, [self._beating])]:
             task.cancel()
 
     # Whoever comes in
@@ -232,6 +252,7 @@ class Peers:
             except ERRORS:
                 await asyncio.sleep(5)
         self._on(event="listening", id=self._me())
+        self._beating = asyncio.create_task(self._beat())
         while (incoming := await ep.accept_next()) is not None:
             if len(self._unknown) >= MOST_UNKNOWN:
                 next(iter(self._unknown)).cancel()  # whoever means it is through in a moment
@@ -378,6 +399,16 @@ class Peers:
 
     # While connected
 
+    async def _beat(self) -> None:
+        """One for all connections, so that this Mac wakes up once a second and not for each."""
+        for n in itertools.count(1):
+            await asyncio.sleep(self._beat_s)
+            talks = [known.talk for known in self._known.values() if known.talk]
+            for talk in talks:
+                talk.beat()
+            if n % TIDY == 0:
+                await asyncio.gather(*(talk.tidy() for talk in talks if not talk.dialled))
+
     def _begin(self, known: _Known, talk: _Talk) -> None:
         old, known.talk = known.talk, talk
         if old:
@@ -397,15 +428,14 @@ class Peers:
                 self._on(event="peer", id=known.id, there=True, kind=kind, rtt_ms=rtt_ms)
 
         work = [
-            asyncio.create_task(talk.write(self._beat_s)),
+            asyncio.create_task(talk.write()),
             asyncio.create_task(watch_paths(talk.conn, path)),
         ]
         for task in work:  # when writing fails, reading is about to
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
         try:
             while True:
-                async with asyncio.timeout(MISSED * self._beat_s):
-                    said = await talk.lines.next()
+                said = await talk.lines.next()
                 if "bye" in said:
                     known.wait = self._again_s  # they'll be back by themselves
                     break

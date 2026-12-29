@@ -18,6 +18,11 @@ COMMIT="$(git -C "$REPO" rev-parse HEAD)"
 [[ "$(gh repo view sruj75/postlab --json visibility -q .visibility)" == PUBLIC ]] ||
   fail "the repository is private, so installed apps couldn't download this"
 gh api "repos/sruj75/postlab/commits/$COMMIT" >/dev/null 2>&1 || fail "commit $COMMIT isn't on GitHub yet"
+# Every new PostLab opens this page once, and every invite link leads to it.
+LINK_PAGE="$(sed -n 's/^const LINK_PAGE: &str = "\(.*\)";$/\1/p' "$REPO/desktop/crates/core/src/app.rs")"
+[[ -n "$LINK_PAGE" ]] || fail "no LINK_PAGE in desktop/crates/core/src/app.rs"
+curl -fsSL --max-time 20 "$LINK_PAGE" | cmp -s - "$REPO/page/index.html" ||
+  fail "$LINK_PAGE isn't this version's page/index.html: run the workflow \"Invite page\" first"
 
 ls -lh "${FILES[@]}"
 printf 'Send PostLab %s to every Mac that has PostLab? Type the version to confirm: ' "$VERSION"

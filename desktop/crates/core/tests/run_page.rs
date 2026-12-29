@@ -129,6 +129,8 @@ fn a_recipes_run_can_carry_on_while_its_state_is_there() {
     };
     assert!(write(serde_json::Value::Null).is_none()); // from before PostLab wrote down its Python
     fs::write(folder.join("python"), "/bin/sh").unwrap();
+    let asking = Recipe::of(&meta("calm-lark-1:answers"), &dir.0); // a teacher's answers are part of it
+    assert!(asking.unwrap().can_carry_on());
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let fresh = write(serde_json::json!({"path": "p", "step": 40, "time": now - 60})).unwrap();
     assert!(fresh.can_carry_on() && fresh.words().contains("from step 40"));

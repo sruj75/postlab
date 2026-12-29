@@ -508,7 +508,7 @@ class Runs:
         )
         run.journal.add(started)
         run.journal.add(progress.Session(session_id=run.session_id))
-        if run.journal.carried_on:
+        if run.journal.carried_on and (run.numbers.step or run.journal.steps):
             run.journal.add(progress.Resumed(from_step=run.numbers.step))
         run.numbers.clock.start(place.worked)
 

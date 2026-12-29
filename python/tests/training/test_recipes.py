@@ -406,6 +406,26 @@ def test_a_teacher_that_really_answers(here, questions_file):
     assert run.status is STATUS.COMPLETED or "There are" in run.error
 
 
+def test_asking_the_teacher_is_one_job_of_the_recipes(here, questions_file):
+    """Also when it asks twice: for the examples to train on, and for those held back."""
+    run = started(questions_file, taught(num_rollout=1, max_tokens=4))
+    asks = job.Job(run, FakeTokenizer())
+    for name in ("train", "eval"):
+        asks.ask(
+            Tiny.model_name,
+            [[{"role": "user", "content": "a"}]],
+            name=name,
+            temperature=0,
+            max_tokens=2,
+        )
+    (folder,) = here.jobs.iterdir()
+    about = json.loads((folder / "job.json").read_text())
+    name = run.training_run_id.rsplit("-", 1)[0]
+    assert about["name"] == f"Teacher · {name}: the answers"
+    assert about["training_run_id"] == f"{run.training_run_id}:answers"
+    assert not here.progress("resumed") and here.progress()[-1]["event"] == "done"
+
+
 def test_what_a_teacher_needs(tmp_path):
     for wrong, why in [
         ({}, "needs a teacher"),

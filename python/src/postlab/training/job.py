@@ -198,6 +198,12 @@ class Job:
         likely = [out["logprobs"].data for f in found for out in f.loss_fn_outputs]
         return sum(f.metrics["loss:sum"] for f in found), likely
 
+    @property
+    def name(self) -> str:
+        """For people: "Teacher · gentle-raven"."""
+        short = self.run.training_run_id.rsplit("-", 1)[0]
+        return self.settings["name"] or f"{self.settings['recipe']['name']} · {short}"
+
     def ask(
         self,
         model: str,
@@ -218,7 +224,8 @@ class Job:
         def work() -> None:
             self.leave("interrupted")
             service = self.service = ServiceClient(
-                display_name=f"{self.settings['name'] or self.run.training_run_id}: the answers"
+                user_metadata={"training_run_id": f"{self.run.training_run_id}:answers"},
+                display_name=f"{self.name}: the answers",
             )
             # A Mac is only had by training, for now. This never takes a step.
             service.create_lora_training_client(model, rank=1).result()
@@ -365,7 +372,7 @@ class Job:
         self.leave("interrupted")
         self.service = ServiceClient(
             user_metadata={k: str(v) for k, v in about.items()},
-            display_name=self.settings["name"] or self.run.training_run_id,
+            display_name=self.name,
         )
         path, with_optimizer = (state["path"], True) if state else self.beginning()
         if path is None:

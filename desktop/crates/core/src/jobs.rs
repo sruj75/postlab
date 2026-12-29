@@ -111,6 +111,7 @@ impl JobMeta {
     /// The ID of the recipe's run in `rent/runs`. None for a script's own run, and for the form's.
     pub fn recipe_run(&self) -> Option<&str> {
         let id = self.more.get("training_run_id")?.as_str()?;
+        let id = id.strip_suffix(":answers").unwrap_or(id); // it asked a teacher first
         let plain = !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\']);
         plain.then_some(id)
     }

@@ -94,10 +94,13 @@ class Preferences(Recipe):
         return data
 
     def check(self, job: Job, before: list[float]) -> None:
-        """On pairs that are never trained on: the loss, and how often the better one leads."""
+        """On pairs that are never trained on: the loss, how often the better answer is the likelier
+        one, and how often it gained on the worse one."""
         if not job.held_back:
             return
         leads = self.leads(job, job.held_back)
-        loss = sum(self.loss(m) for m in self.moved(leads, before)) / len(leads)
+        moved = self.moved(leads, before)
+        loss = sum(map(self.loss, moved)) / len(moved)
+        better, gained = (sum(x > 0 for x in some) / len(leads) for some in (leads, moved))
         job.report(held_out=loss)
-        job.tell({"eval/loss": loss, "eval/better": sum(x > 0 for x in leads) / len(leads)})
+        job.tell({"eval/loss": loss, "eval/better": better, "eval/gained": gained})

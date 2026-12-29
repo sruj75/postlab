@@ -76,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     identity = read_identity(args.identity_file) if args.identity_file else None
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
+    endpoint.allow_many_files()
     on_path = lambda **path: say(event="path", **path)  # noqa: E731
     dialer = Dialer(relay=args.relay, on_path=on_path, identity=identity)
     for line in sys.stdin:

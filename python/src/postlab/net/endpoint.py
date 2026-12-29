@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import resource
 import threading
 from collections.abc import Coroutine
 from concurrent.futures import Future
@@ -14,6 +15,7 @@ from iroh import iroh_ffi
 
 ALPN = b"postlab/http/1"
 IDENTITY_BYTES = 32
+OPEN_FILES = 4096
 
 
 @functools.cache
@@ -32,6 +34,14 @@ def run(coro: Coroutine[Any, Any, Any]) -> Future:
 
 def new_identity() -> bytes:
     return iroh.SecretKey.generate().to_bytes()
+
+
+def allow_many_files() -> None:
+    """macOS gives an app 256 open files. Each Mac we're connected with takes two."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = OPEN_FILES if hard == resource.RLIM_INFINITY else min(OPEN_FILES, hard)
+    if soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
 
 
 async def bind(

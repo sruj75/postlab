@@ -104,7 +104,8 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 - **Signing and sealing:** `ed25519-dalek` and `crypto_box`. An ID is enough to seal a message for its owner, so there's no second key to hand around.
 - **Every session and saved state belongs to a person.** For anybody else it doesn't exist, also with the right ID.
 - **`/v1/info`** also gives PostLab's version, which `pick.rs` needs and gets from the old list today. How it picks doesn't change.
-- **32 open connections (`accept.py`) isn't enough** for 50 people with several Macs. The new limit comes from the test with many Macs.
+- **320 open connections (`accept.py`)**: 50 people with up to 6 Macs each, and some that come back before their old one has timed out. Measured with 300: 50 MB more memory,
+  2% of one core. Each takes two open files, and macOS gives an app 256, so the engine and `link` raise that for themselves.
 
 **The service** (`service/`) becomes a set of mailboxes, one Durable Object per person, opened by their main Mac:
 - It takes sealed messages: a request, an answer, a new card, a goodbye. Each goes straight from Mac to Mac if both are on, and through the mailbox otherwise.

@@ -47,6 +47,7 @@ class Host:
         self._task = None
 
     def start(self) -> None:
+        endpoint.allow_many_files()
         self._task = endpoint.run(self._run())
 
     def stop(self, timeout: float = 2.0) -> None:

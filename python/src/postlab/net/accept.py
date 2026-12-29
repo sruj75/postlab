@@ -18,7 +18,9 @@ import iroh
 from postlab.net.people import People
 from postlab.net.tunnel import CHUNK, ERRORS, cut, pump
 
-MAX_CONNECTIONS = 32  # each PostLab that has this Mac on its list keeps one open
+# Each Mac that may use this one keeps one open: 50 people with up to 6 each, and some that come
+# back before their old one has timed out. One takes 0.17 MB and two files while it's used.
+MAX_CONNECTIONS = 320
 MAX_STREAMS = 32
 MAX_HEADER_BYTES = 64 * 1024
 

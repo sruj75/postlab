@@ -210,9 +210,9 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - Files: `core/src/connections.rs`, `ui/src/pages/Connections.tsx`, tests. Needs: N8. Size: M
 
 ### Checkpoint N: Connections on this Mac
-- [ ] You, Rahul and Priya, with real engines, iroh and a local service: your run goes to either; nothing of Rahul's reaches Priya or the other way round
-- [ ] 50 connections with 2 Macs each, 20 coming and going, simulated. It sets the new limit in `accept.py`
-- [ ] The service down: everything works but connecting with someone new
+- [x] You, Rahul and Priya, with real engines, iroh and a local service: your run goes to either; nothing of Rahul's reaches Priya or the other way round (`three_real`)
+- [x] 50 connections with 2 Macs each, 20 coming and going, simulated. It sets the new limit in `accept.py`: 320
+- [x] The service down: everything works but connecting with someone new (also in `three_real`)
 - [ ] Looked at in the real app, in light and dark
 
 ## Phase 6: Real Macs

@@ -1,14 +1,18 @@
 """Only connected people's Macs get in, and the engine knows whose request it is."""
 
+import contextlib
 import socket
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import iroh
 import pytest
 import uvicorn
 
-from postlab.net import endpoint
+from postlab.net import accept, endpoint
 from postlab.net.people import People
 
 from .conftest import eventually
@@ -114,3 +118,46 @@ def test_eight_people_at_once_are_never_mixed_up(make_host, make_dialer, whose, 
         assert list(pool.map(ask, range(8))) == [{f"person {n}"} for n in range(8)]
     assert httpx.get(f"http://127.0.0.1:{whose.port}").text == "nobody"
     assert eventually(lambda: not people._ports)
+
+
+def test_fifty_people_with_two_macs_each_while_some_come_and_go(
+    make_host, make_dialer, whose, people
+):
+    host = make_host(whose.port, people=people)
+    keys = [endpoint.new_identity() for _ in range(100)]
+    macs = [str(iroh.SecretKey.from_bytes(key).public()) for key in keys]
+    people.set({mac: f"person {n // 2}" for n, mac in enumerate(macs)})
+    urls = [url_of(make_dialer(identity=key), host) for key in keys]
+    with ThreadPoolExecutor(100) as pool, contextlib.ExitStack() as clients:
+        # Everybody keeps a connection open, as PostLab does.
+        kept = [clients.enter_context(httpx.Client(timeout=20)) for _ in macs]
+
+        def ask(n):
+            return kept[n].get(urls[n]).text == f"person {n // 2}"
+
+        def come_and_go(n):
+            """Gone without a word, and back at once, so its old connection is still there."""
+            for _ in range(3):
+                urls[n] = url_of(make_dialer(identity=keys[n]), host)
+                kept[n] = clients.enter_context(httpx.Client(timeout=20))
+                assert ask(n)
+            return True
+
+        assert all(pool.map(ask, range(100)))
+        stay = {p.conn.stable_id() for p in host.acceptor._peers if p.mac in macs[20:]}
+        assert len(stay) == 80
+        busy = [pool.submit(ask, n) for n in range(20, 100) for _ in range(3)]
+        assert all(pool.map(come_and_go, range(20)))
+        assert all(asked.result(20) for asked in busy)
+        # None of the others was put out to make room.
+        assert stay <= {p.conn.stable_id() for p in host.acceptor._peers}
+
+
+def test_enough_open_files_for_all_of_them():
+    code = (
+        "import resource as r; from postlab.net import endpoint; "
+        "r.setrlimit(r.RLIMIT_NOFILE, (256, r.getrlimit(r.RLIMIT_NOFILE)[1])); "
+        "endpoint.allow_many_files(); print(r.getrlimit(r.RLIMIT_NOFILE)[0])"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    assert int(out.stdout) >= 2 * accept.MAX_CONNECTIONS + 100, out.stderr

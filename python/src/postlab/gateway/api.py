@@ -25,7 +25,7 @@ from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway import wire
 from postlab.gateway.runs import MAX_NEW_TOKENS, Runs, Saved, in_short
-from postlab.gateway.wire import MAX_TOKENS_PER_EXAMPLE, Refused, not_yet
+from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, Refused, not_yet
 
 NOT_SAMPLED_YET = (
     "topk_prompt_logprobs",
@@ -183,7 +183,9 @@ def create_app(
         """The script closed its ``ServiceClient``. Its calls so far still count."""
         script, run = runs.script_of(script_id), runs.active
         b = await request.json()
-        if run is not None and run.script is script:
+        if b.get("detail") == AGAIN:
+            return {"status": "ok"}  # nothing is over: ``Runs.start`` puts the next in its place
+        if run is not None and (run.script is script or run.script.is_same_run(script)):
             if run.last is not None:
                 await asyncio.wait([run.last])
             how = script.end(

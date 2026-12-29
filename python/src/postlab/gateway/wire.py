@@ -17,6 +17,7 @@ MAX_TOKENS_PER_EXAMPLE = 2048  # the engine's MAX_SEQ_LEN, which can't be import
 # A failed call only has a message, and our own recipes have to tell these two from the others.
 STOPPED = "You stopped this run in PostLab."
 KEPT = "Saved states are kept for 24 hours."
+AGAIN = "The same run goes on in a new session."  # a recipe's, after a call that failed
 _NUMPY = {pb.DTYPE_FLOAT32: "<f4", pb.DTYPE_INT64: "<i8", pb.DTYPE_INT32: "<i4"}
 _INPUTS = {"target_tokens": "int64", "weights": "float32"}
 

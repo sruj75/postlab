@@ -111,6 +111,12 @@ class Script:
             return "The script went silent for 5 minutes."
         return None
 
+    def is_same_run(self, other: Script) -> bool:
+        """A recipe's run, from the same process: after a call that failed it starts anew."""
+        mine, theirs = (s.metadata.get("attempt") for s in (self, other))
+        same = self.metadata.get("training_run_id") == other.metadata.get("training_run_id")
+        return mine is not None and mine == theirs and same
+
     def end(self, why: str, said: str | None = None, detail: str | None = None) -> Any:
         """How its run ended. Only the user knows if their own script was through. A recipe says
         so (``said``), so one that's gone without a word was cut off."""
@@ -364,6 +370,7 @@ class Runs:
         self.samplers: dict[str, Sampler] = {}
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
         self._ends: set[asyncio.Task] = set()
+        self.stopped: set[str] = set()  # attempts of recipes: they try again by themselves
         for file in jobs.glob("*/states-*.json"):
             if time.time() - file.stat().st_mtime < KEPT_FOR_S:
                 with contextlib.suppress(ValueError, KeyError, TypeError):  # cut short: a full disk
@@ -451,6 +458,8 @@ class Runs:
         if saved is not None:
             run.line = saved.run.line
         await self._make_room(run)
+        if run.script.metadata.get("attempt") in self.stopped:
+            raise Refused(STOPPED)
         self.active = run
         run.starting = asyncio.create_task(self._start(run, saved, with_optimizer))
         # Not stopped halfway: the Mac would go on loading the model, for nobody.
@@ -466,8 +475,10 @@ class Runs:
                         await before.over.wait()
                         continue
                 raise Refused(f"“{before.name}” is over, but its Mac isn't free yet.")
+            if before.script.is_same_run(run.script):
+                await self.finish(before, progress.Done(why=CARRIED_ON), goes_on=True)
             # A script that goes on from its own state, not another one that asks the same model.
-            if before.line == run.line and before.script.pid == run.script.pid:
+            elif before.line == run.line and before.script.pid == run.script.pid:
                 await self.finish(before, progress.Done(why=CARRIED_ON))
             elif (why := before.script.why_over()) or before.script.silent_for() > GONE_S:
                 await self.finish(before, before.script.end(why or "The script went silent."))
@@ -537,10 +548,17 @@ class Runs:
                     raise
         raise Refused(run.ended)
 
-    async def finish(self, run: Run, how: progress.Done | progress.Cancelled | progress.Error):
-        """Ends a run: its calls get an answer, the Mac is free, and the result comes here."""
+    async def finish(
+        self,
+        run: Run,
+        how: progress.Done | progress.Cancelled | progress.Error,
+        goes_on: bool = False,
+    ) -> None:
+        """Ends a run: its calls get an answer, the Mac is free, and the result comes here.
+        ``goes_on``: the next one is the same to the user, so nothing is said."""
         if run.ended is not None:
-            return await run.over.wait()
+            await run.over.wait()
+            return
         why = run.ended = how.message if isinstance(how, progress.Error) else how.why
         for of, task in self._answers.values():
             if of is run or (isinstance(of, Sampler) and why != CARRIED_ON):
@@ -563,8 +581,11 @@ class Runs:
             how.session_id = run.session_id or None
         elif isinstance(how, progress.Cancelled):
             how.step = run.numbers.step
-        run.numbers.checked()
-        run.journal.add(how)
+        if goes_on and run.script.metadata["attempt"] in self.stopped:  # just now
+            how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
+        if not goes_on:
+            run.numbers.checked()
+            run.journal.add(how)
         run.journal.close()
         if run.place is not None:
             await run.place.close()
@@ -607,6 +628,8 @@ class Runs:
     def stop(self, journal_id: str) -> None:
         run = self.active
         if run is not None and run.journal is not None and run.journal.id == journal_id:
+            if attempt := run.script.metadata.get("attempt"):
+                self.stopped.add(attempt)
             self.finish_soon(run, progress.Cancelled(step=0, why=STOPPED))
 
     async def watch(self) -> None:

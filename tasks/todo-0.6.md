@@ -242,7 +242,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - Verify: `cargo test`, `three_real`. Files: `core/src/connections.rs`, `core/src/connections/own.rs`, tests. Needs: L4. Size: M
 
 ### Checkpoint L-a: The core
-- [ ] Three people with real engines connect by invitation, with no service running (`three_real`); a security review of what strangers reach; all fast tests pass
+- [x] Three people with real engines connect by invitation, with no service running (`three_real`); a security review of what strangers reach; all fast tests pass
+  - Found on the way: a recipe that tried again after a failed call showed **Stopped by you** meanwhile, and **Stop** between two tries was lost. Both fixed
 
 ### L6: The page behind the link
 - [x] One plain file. With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)

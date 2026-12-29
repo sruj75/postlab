@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import httpx
 import numpy as np
 import pytest
+import tinker
 
 from postlab import CheckpointType, HuggingFaceDataset, PostLabError, TrainingRun, recipes
 from postlab.gateway.runs import Runs
@@ -171,6 +172,37 @@ def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick
     assert [e["from_step"] for e in here.progress("resumed")] == [3]
     assert steps(here) == [1, 2, 3, 4, 4, 5, 6]
     assert same(whole, adapter(here, run))
+
+
+def test_a_call_that_fails_doesnt_look_like_the_end_of_the_run(here, quick, monkeypatch):
+    """It said "Stopped by you" until the run had a Mac again."""
+    whole = adapter(here, trained(num_rollout=6))
+
+    def fail(_):
+        raise tinker.TinkerError("a call took too long")
+
+    cut_at(monkeypatch, 4, fail)
+    run = trained(num_rollout=6)
+    assert (run.status, run.step) == (STATUS.COMPLETED, 6)
+    assert same(whole, adapter(here, run))
+    kinds = [e["event"] for e in here.progress()]
+    assert kinds.count("started") == 2 and "resumed" in kinds
+    assert not {"cancelled", "error", "done"} & set(kinds[:-1]) and kinds[-1] == "done"
+
+
+def test_stop_between_two_tries_ends_it_for_good(here, quick, monkeypatch):
+    monkeypatch.setattr(job, "WAITS_S", (0.5,))
+
+    def fail(_):
+        here.stop_run()
+        raise tinker.TinkerError("a call took too long")
+
+    cut_at(monkeypatch, 2, fail)
+    run = trained(num_rollout=6)
+    assert (run.status, run.error) == (STATUS.CANCELLED, "You stopped this run in PostLab.")
+    assert here.progress()[-1]["event"] == "cancelled"
+    here.runs.stopped.clear()  # what Continue does: it's another process
+    assert go(run).status is STATUS.COMPLETED
 
 
 def test_a_killed_run_says_so_and_carries_on_when_asked(here, quick, monkeypatch):

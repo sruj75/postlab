@@ -15,6 +15,7 @@ import logging
 import math
 import os
 import random
+import secrets
 import signal
 import sys
 import threading
@@ -30,7 +31,7 @@ import tinker
 
 from postlab import _connect
 from postlab._own_code import ServiceClient
-from postlab.gateway.wire import KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
+from postlab.gateway.wire import AGAIN, KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
 from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
 from postlab.training import run as run_module
@@ -156,6 +157,7 @@ class Job:
         self.tokenizer = tokenizer
         self.has_mac = False
         self.states = 0
+        self.attempt = secrets.token_hex(8)  # tells the gateway it's still this process
 
     # For the loop
 
@@ -222,9 +224,12 @@ class Job:
             return [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
 
         def work() -> None:
-            self.leave("interrupted")
+            self.leave("interrupted", AGAIN)
             service = self.service = ServiceClient(
-                user_metadata={"training_run_id": f"{self.run.training_run_id}:answers"},
+                user_metadata={
+                    "training_run_id": f"{self.run.training_run_id}:answers",
+                    "attempt": self.attempt,
+                },
                 display_name=f"{self.name}: the answers",
             )
             # A Mac is only had by training, for now. This never takes a step.
@@ -365,11 +370,12 @@ class Job:
         step = state["step"] if state else self.plan.start or 0
         about = {
             "training_run_id": self.run.training_run_id,
+            "attempt": self.attempt,
             "steps": self.steps,
             "examples": len(self.examples),
             "step": step,
         }
-        self.leave("interrupted")
+        self.leave("interrupted", AGAIN)
         self.service = ServiceClient(
             user_metadata={k: str(v) for k, v in about.items()},
             display_name=self.name,

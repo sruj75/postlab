@@ -245,8 +245,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [ ] Three people with real engines connect by invitation, with no service running (`three_real`); a security review of what strangers reach; all fast tests pass
 
 ### L6: The page behind the link
-- [ ] One plain file. With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)
-- [ ] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page contacts nothing
+- [x] One plain file. With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)
+- [x] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page contacts nothing
 - Verify: `npm test` in `page/`; looked at in Safari, Chrome and at a phone's size. Files: `page/`, `scripts/{release,publish}.sh`. Needs: L5. Size: M
 ### L7: The invitation survives the install
 - [ ] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again

@@ -1,0 +1,132 @@
+<!doctype html>
+<!-- The page behind an invite link (spec/SPEC-connections.md). Whose link it is comes after the `#`,
+     which browsers don't send, and nothing here sends it either: this file may contact nothing.
+     After a change to the style or the script, `npm test` says what their new hashes are. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-Fj0kybfb1EtI/J3q05JFhbkeOLeZo2N6nWMA9gTcMNU='; style-src 'sha256-AEHOL0pLYoqeI+62thDuuci6YxuI33WBRK61qwdOKno='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>PostLab</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #000; color: #f5f5f7; font: 16px/1.5 system-ui, sans-serif; }
+main { width: min(28rem, 100%); padding: 2rem 1.5rem; overflow-wrap: anywhere; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .75rem; }
+p { color: #d2d2d7; margin: 0 0 1.25rem; }
+section { background: #1c1c1e; border-radius: 20px; padding: 1.25rem; margin-top: 1.5rem; }
+section p { margin-bottom: 1rem; }
+section :last-child { margin-bottom: 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
+.button { border: 0; border-radius: 12px; background: #3a3a3d; color: #f5f5f7; padding: .65rem 1.1rem; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.button.first { background: #f5f5f7; color: #000; }
+.button:focus-visible { outline: 2px solid #5ab3f0; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">PostLab</h1>
+  <p id="about"></p>
+  <div id="here" hidden>
+    <div class="buttons"><a class="button first" id="open" href="#">Open PostLab</a></div>
+    <section id="get" aria-label="No PostLab yet?">
+      <p>No PostLab yet? Download it (for Macs with an Apple chip and macOS 15 or later), drag it to Applications and open it. <span id="waits">It asks about this invitation by itself, if you download it with this browser.</span></p>
+      <div class="buttons"><a class="button" id="download" href="https://github.com/sruj75/postlab/releases/latest/download/PostLab.dmg">Download for Mac</a></div>
+    </section>
+  </div>
+  <div id="elsewhere" hidden>
+    <p>PostLab runs on Macs with an Apple chip and macOS 15 or later. Open this link on yours.</p>
+    <div class="buttons">
+      <button type="button" class="button first" id="send" hidden>Send to my Mac</button>
+      <button type="button" class="button" id="copy">Copy link</button>
+    </div>
+    <p id="said" role="status"></p>
+  </div>
+  <noscript><p>This page needs JavaScript to read the invitation in its address. It sends it nowhere.</p></noscript>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const KEPT = "postlab-invitation";
+const DAY = 864e5;
+
+/** What a link says, or null if a part of it is missing. */
+function read(link) {
+  const [kind, person, mac, secret, called, more] = link.split(".");
+  const ids = [person, mac, secret].every((part) => /^[\w-]{43}$/.test(part));
+  if (!["1", "mac1"].includes(kind) || !ids || !called || more != null) return null;
+  try {
+    const bytes = Uint8Array.from(atob(called.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+    const name = new TextDecoder("utf-8", { fatal: true }).decode(bytes).slice(0, 40);
+    return name && { link, name, addsMac: kind === "mac1" };
+  } catch {
+    return null;
+  }
+}
+
+// So it survives the download: PostLab opens this page once, at its very first start. In a private
+// window it may not be allowed, and then they press the link again.
+function keep(link, addsMac) {
+  try {
+    localStorage.setItem(KEPT, JSON.stringify({ link, until: Date.now() + (addsMac ? DAY / 144 : 7 * DAY) }));
+  } catch {}
+}
+function handOver() {
+  try {
+    const { link, until } = JSON.parse(localStorage.getItem(KEPT)) ?? {};
+    localStorage.removeItem(KEPT);
+    return until > Date.now() ? read(link) : null;
+  } catch {
+    return null;
+  }
+}
+
+function show(title, about) {
+  $("title").textContent = document.title = title;
+  $("about").textContent = about;
+}
+
+function invite({ link, name, addsMac }) {
+  if (addsMac) show(`Make this one of ${name}'s Macs?`, "Only if you made this link yourself, on your main Mac. It works once, for 10 minutes.");
+  else show(`${name} invites you to connect`, "You can then use each other's Macs for training while they're idle.");
+  // An iPad says it's a Mac, but no Mac has a touchscreen.
+  const mac = /Mac/.test(navigator.userAgent) && !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
+  $("open").href = `postlab://connect#${link}`;
+  $("here").hidden = !mac;
+  $("elsewhere").hidden = mac;
+  return mac;
+}
+
+function start() {
+  const after = location.hash.slice(1);
+  if (window.top !== window) return; // inside somebody else's page
+  if (after === "first-start") {
+    const kept = handOver();
+    if (!kept) return show("PostLab is open", "You can close this page. If somebody sent you a link, press it again now.");
+    invite(kept);
+    $("get").hidden = true;
+    return $("open").click(); // the browser may ask first, and the button stays
+  }
+  const invitation = read(after);
+  if (!invitation) return show(after ? "This link isn't complete" : "PostLab", after ? "Copy the whole link, or ask for a new one." : "This page opens invitations to PostLab. Press the whole link that somebody sent you.");
+  if (invite(invitation)) keep(invitation.link, invitation.addsMac);
+  $("send").hidden = !navigator.share;
+  $("copy").classList.toggle("first", !navigator.share);
+}
+
+$("send").addEventListener("click", () => navigator.share({ url: location.href }).catch(() => {}));
+$("copy").addEventListener("click", () =>
+  navigator.clipboard.writeText(location.href).then(
+    () => ($("said").textContent = "Copied. Open it on your Mac."),
+    () => ($("said").textContent = "It couldn't be copied. Copy this page's address instead."),
+  ),
+);
+addEventListener("hashchange", () => location.reload());
+start();
+</script>
+</body>
+</html>

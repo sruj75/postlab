@@ -23,4 +23,6 @@ ls -lh "${FILES[@]}"
 printf 'Send PostLab %s to every Mac that has PostLab? Type the version to confirm: ' "$VERSION"
 read -r answer
 [[ "$answer" == "$VERSION" ]] || fail "not published"
-gh release create "v$VERSION" "${FILES[@]}" --repo sruj75/postlab --target "$COMMIT" --title "PostLab $VERSION" --latest --notes ""
+# The page behind an invite link downloads the newest version under this name (page/index.html).
+cp "$DIST/PostLab-$VERSION.dmg" "$DIST/PostLab.dmg"
+gh release create "v$VERSION" "${FILES[@]}" "$DIST/PostLab.dmg" --repo sruj75/postlab --target "$COMMIT" --title "PostLab $VERSION" --latest --notes ""

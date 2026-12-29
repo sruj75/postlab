@@ -24,6 +24,8 @@ use crate::sync::LockExt;
 pub const IDENTITY_ACCOUNT: &str = "link-identity";
 /// One that ran this long didn't stop because of how it was started.
 const RAN_WELL: Duration = Duration::from_secs(60);
+/// A Mac that's about to sleep waits this long for the goodbyes.
+const GOODBYE_WITHIN: Duration = Duration::from_secs(1);
 /// Whoever is there is heard from by then, also through a relay.
 const HEARD_WITHIN: Duration = Duration::from_secs(5);
 
@@ -47,6 +49,9 @@ struct State {
     /// What those say about themselves.
     states: HashMap<Id, HostInfo>,
     listening: Option<Instant>,
+    asleep: bool,
+    /// The helper has said goodbye to everybody.
+    quiet: bool,
     wanted: BTreeSet<String>,
     ports: HashMap<String, u16>,
     problem: Option<String>,
@@ -61,6 +66,9 @@ struct State {
 impl State {
     /// All that a new helper has to know.
     fn tell_everything(&self) {
+        if self.asleep {
+            self.sleep();
+        }
         self.tell_known();
         self.known.iter().filter(|(_, state)| state.is_some()).for_each(|(mac, state)| self.say(mac, state));
         self.wanted.iter().for_each(|id| self.open(id));
@@ -74,6 +82,10 @@ impl State {
 
     fn say(&self, mac: &Id, state: &Option<HostInfo>) {
         self.send(&json!({"cmd": "say", "id": mac, "state": state}));
+    }
+
+    fn sleep(&self) {
+        self.send(&json!({"cmd": "sleep"}));
     }
 
     fn open(&self, id: &str) {
@@ -94,6 +106,7 @@ impl State {
 #[derive(Deserialize)]
 struct Line {
     event: String,
+    #[serde(default)]
     id: String,
     there: Option<bool>,
     state: Option<Value>,
@@ -136,7 +149,7 @@ impl Links {
             let mut state = self.0.state.locked();
             let (known, wanted) = (std::mem::take(&mut state.known), std::mem::take(&mut state.wanted));
             let (generation, helper) = (state.generation + 1, state.helper.take());
-            *state = State { known, wanted, generation, ..State::default() };
+            *state = State { known, wanted, generation, asleep: state.asleep, ..State::default() };
             helper
         };
         let Some((pid, input)) = helper else { return };
@@ -146,6 +159,28 @@ impl Links {
             thread::sleep(Duration::from_millis(10));
         }
         runner.stop(pid, None);
+    }
+
+    /// Before this Mac sleeps. Returns when everybody has heard, or after a second.
+    pub fn sleep(&self) {
+        let told = {
+            let mut state = self.0.state.locked();
+            (state.asleep, state.quiet) = (true, false);
+            state.sleep();
+            state.helper.is_some()
+        };
+        let deadline = Instant::now() + GOODBYE_WITHIN;
+        while told && !self.0.state.locked().quiet && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// It's awake again: everybody is contacted anew.
+    pub fn wake(&self) {
+        let mut state = self.0.state.locked();
+        state.asleep = false;
+        state.listening = state.listening.map(|_| Instant::now());
+        state.send(&json!({"cmd": "wake"}));
     }
 
     /// Everybody's Macs, and what each is told about this one: None if it isn't shared. Whoever isn't
@@ -171,7 +206,7 @@ impl Links {
         let state = self.0.state.locked();
         let heard = state.listening.is_some_and(|since| since.elapsed() > HEARD_WITHIN)
             || state.known.keys().all(|id| state.peers.contains_key(id));
-        state.running && state.problem.is_none() && !heard
+        state.running && !state.asleep && state.problem.is_none() && !heard
     }
 
     /// Why nobody can be reached, when that's up to this Mac.
@@ -247,6 +282,7 @@ impl Links {
         }
         match line.event.as_str() {
             "listening" => (state.problem, state.listening) = (None, Some(Instant::now())),
+            "asleep" => state.quiet = true,
             "peer" | "state" => {
                 let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains_key(mac)) else { return false };
                 if line.event == "state" {

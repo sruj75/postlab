@@ -32,6 +32,7 @@ from typing import Any
 
 import iroh
 
+from postlab.net import network
 from postlab.net.dial import Dialer, watch_paths
 from postlab.net.tunnel import ERRORS
 
@@ -165,7 +166,7 @@ class Peers:
         self._numbers = itertools.count(1)
         self._asks: dict[int, tuple[asyncio.Task, asyncio.Event]] = {}
         self._asleep = False
-        self._beating: asyncio.Task | None = None
+        self._always: list[asyncio.Task] = []
 
     # What the app says. All of it on the network loop.
 
@@ -223,14 +224,15 @@ class Peers:
         for known in self._known.values():
             self._end(known)
 
-    def wake(self) -> None:
-        """After sleep, or on another network: old connections lead nowhere, so all are new."""
+    async def wake(self) -> None:
+        """Old connections lead nowhere, so all are new."""
+        with contextlib.suppress(*ERRORS):
+            await (await self._dialer.endpoint()).network_change()
         self._asleep, self._start = False, secrets.token_hex(8)
         for known in self._known.values():
             self._end(known)
-            self._contact(known)
-        for _, now in self._asks.values():
-            now.set()
+            known.wait = 0.0
+        self._contact_all()
 
     async def close(self) -> None:
         await self.sleep()
@@ -239,7 +241,7 @@ class Peers:
         for known in self._known.values():
             self._forget(known)
         self._known.clear()
-        for task in [*self._unknown, *filter(None, [self._beating])]:
+        for task in [*self._unknown, *self._always]:
             task.cancel()
 
     # Whoever comes in
@@ -252,7 +254,7 @@ class Peers:
             except ERRORS:
                 await asyncio.sleep(5)
         self._on(event="listening", id=self._me())
-        self._beating = asyncio.create_task(self._beat())
+        self._always = [asyncio.create_task(go) for go in (self._beat(), self._follow(ep))]
         while (incoming := await ep.accept_next()) is not None:
             if len(self._unknown) >= MOST_UNKNOWN:
                 next(iter(self._unknown)).cancel()  # whoever means it is through in a moment
@@ -338,9 +340,26 @@ class Peers:
                     async with asyncio.timeout(known.wait * random.uniform(0.8, 1.2) or None):
                         await known.again.wait()
 
-    def _contact(self, known: _Known) -> None:
-        known.wait = 0.0
-        known.again.set()
+    def _contact_all(self) -> None:
+        """Now: whoever isn't there, and everybody who has yet to get a message."""
+        for known in self._known.values():
+            if known.talk is None:
+                known.wait = 0.0
+                known.again.set()
+        for _, now in self._asks.values():
+            now.set()
+
+    async def _follow(self, ep: iroh.Endpoint) -> None:
+        """On a new network iroh moves the connections, and those it can't move are soon missed.
+        Whoever wasn't there may be in reach now."""
+        before = network.routes()
+        async for routes in network.watch(ep):
+            if routes and routes != before and not self._asleep:
+                for known in self._known.values():
+                    if known.dial and not known.said_hello:
+                        known.dial.cancel()  # it's trying on the old one
+                self._contact_all()
+            before = routes
 
     async def _connect(self, mac: str, addresses: Sequence[str], alpn: bytes) -> iroh.Connection:
         ep = await self._dialer.endpoint()

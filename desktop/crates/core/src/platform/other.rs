@@ -87,6 +87,7 @@ impl PowerSource for SystemPower {
         None
     }
     fn watch(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
+    fn watch_sleep(&self, _told: Box<dyn Fn(bool) + Send + Sync>) {}
 }
 
 pub struct SystemSleep;

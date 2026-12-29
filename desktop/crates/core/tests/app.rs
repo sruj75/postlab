@@ -768,6 +768,17 @@ fn a_job_that_failed_frees_its_host_by_itself() {
 }
 
 #[test]
+fn while_this_mac_sleeps_nobody_is_there_and_then_they_are_again() {
+    let page = Window::with_friends(&[], &['a', 'b']);
+    let online = || shown!(page, Hosts).iter().filter(|host| host.can_take_jobs).count();
+    page.power.sleeps(true);
+    assert!(recorded(&page.dir, ".link").trim_end().ends_with(r#"{"cmd":"sleep"}"#)); // they've heard by now
+    wait_until("nobody is there", || online() == 0);
+    page.power.sleeps(false);
+    wait_until("both are back", || online() == 2);
+}
+
+#[test]
 fn the_biggest_free_mac_gets_it_and_a_refusal_sends_it_to_the_next() {
     let page = Window::with_friends(&[("FAKE_REFUSE", "45002:busy")], &['a', 'b']);
     page.has_more_room('b');
@@ -952,7 +963,7 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
     page.app.open_job(Some("j_run".into()));
     wait_until("it says so", || page.job().is_some_and(|job| job.status == "Stopped by you"));
     assert_eq!(page.app.quit_warning(), None);
-    assert_eq!(shown!(page, Jobs)[0].status, "Stopped by you");
+    wait_until("the list too", || shown!(page, Jobs)[0].status == "Stopped by you");
 }
 
 #[test]

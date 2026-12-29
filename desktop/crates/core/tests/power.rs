@@ -57,6 +57,18 @@ fn the_mac_is_kept_awake_only_while_asked() {
     assert!(!pmset("assertions").contains(&name));
 }
 
+/// The real thing needs a lid; this is that the system takes us on, and what each message means.
+#[test]
+fn sleep_and_wake_are_heard_of() {
+    use postlab_core::platform::{SleepNews, sleep_news};
+    assert_eq!(sleep_news(0xE000_0270), Some(SleepNews::MayIt));
+    assert_eq!(sleep_news(0xE000_0280), Some(SleepNews::Sleeps));
+    assert_eq!(sleep_news(0xE000_0290), None); // it stays awake after all
+    assert_eq!(sleep_news(0xE000_0320), None); // waking, still without a network
+    assert_eq!(sleep_news(0xE000_0300), Some(SleepNews::Awake));
+    assert!(postlab_core::platform::watch_sleep(Box::new(|_| {})));
+}
+
 #[test]
 fn this_mac_reports_a_chip_and_memory() {
     assert!(chip().starts_with("Apple"), "{}", chip());

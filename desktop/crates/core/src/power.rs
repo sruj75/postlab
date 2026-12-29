@@ -15,6 +15,9 @@ pub trait PowerSource: Send + Sync {
     fn battery_percent(&self) -> Option<u32>;
     /// Calls `changed` on any thread each time the system reports a power change.
     fn watch(&self, changed: Box<dyn Fn() + Send + Sync>);
+    /// Says true just before this Mac sleeps, which waits for the call to return, and false once
+    /// it's awake again. Not for the moments in which a sleeping Mac looks for mail by itself.
+    fn watch_sleep(&self, told: Box<dyn Fn(bool) + Send + Sync>);
 }
 
 pub trait SleepBlocker: Send + Sync {

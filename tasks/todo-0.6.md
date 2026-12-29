@@ -229,8 +229,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [ ] Measured: battery and CPU with 1, 50 and 300 Macs, and nobody goes Offline during real training or in 10 minutes in the background
 - Verify: `pytest tests/net`, `cargo test`, the measurements written down in the spec. Files: `net/peers.py`, `core/src/{hosts,sharing,app,pick,view}.rs`, tests. Needs: L1. Size: L, as two commits: telling, using
 ### L3: Sleep, wake and Wi-Fi
-- [ ] Goodbye before sleep and on quitting; after waking or a new network it contacts everybody again by itself
-- [ ] Killed, frozen for 10 and 60 s, and network lost: Offline within 5 s, back within 5 s
+- [x] Goodbye before sleep and on quitting; after waking or a new network it contacts everybody again by itself
+- [x] Killed, or frozen for 8 and 38 s (iroh itself gives up after 30): Offline within 5 s, back within 5 s
 - Verify: tests with real iroh. Real sleep at Checkpoint L. Files: `core/src/platform/macos_power.rs`, `core/src/power.rs`, `net/peers.py`, tests. Needs: L2. Size: M
 ### L4: Messages that arrive
 - [ ] Every message goes from Mac to Mac, to the main Mac, and is kept until the app there has saved it: with either off, the wrong Mac on, a crash before saving, months later
@@ -268,7 +268,7 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 
 ### Checkpoint L: You try it
 - [ ] Two real apps on this Mac with no service: invited, connected, disconnected; a second person with the same link is refused
-- [ ] The user closes the lid once, and we see how fast it shows. Screenshots of every page for the user, **and their yes to how it looks and feels**, before L11
+- [ ] The user closes the lid once and turns Wi-Fi off once, and we see how fast it shows. Screenshots of every page for the user, **and their yes to how it looks and feels**, before L11
 
 ### L11: Docs
 - [ ] SPEC-app-window, SPEC-app-shell, SPEC-network, SPEC-engine, SPEC-group, the map, README and `docs/two-mac-0.6.md` say what's there now

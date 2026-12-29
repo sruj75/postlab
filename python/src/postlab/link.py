@@ -152,7 +152,7 @@ async def tell(net: peers.Peers, command: Any_) -> None:
             await net.sleep()
             say(event="asleep")
         case Wake():
-            net.wake()
+            await net.wake()
 
 
 def handle(dialer: Dialer, net: peers.Peers, line: str) -> None:

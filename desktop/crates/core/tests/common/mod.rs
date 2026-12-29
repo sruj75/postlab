@@ -147,21 +147,35 @@ pub fn host_info(name: &str) -> HostInfo {
 
 pub type Watcher = Arc<dyn Fn() + Send + Sync>;
 
+pub type Sleeper = Arc<dyn Fn(bool) + Send + Sync>;
+
 pub struct FakePower {
     now: Mutex<(PowerState, Option<u32>)>,
     has_battery: bool,
     watchers: Mutex<Vec<Watcher>>,
+    sleepers: Mutex<Vec<Sleeper>>,
 }
 
 impl FakePower {
     pub fn new(state: PowerState, percent: Option<u32>) -> Arc<Self> {
-        Arc::new(Self { now: Mutex::new((state, percent)), has_battery: percent.is_some(), watchers: Mutex::default() })
+        Arc::new(Self {
+            now: Mutex::new((state, percent)),
+            has_battery: percent.is_some(),
+            watchers: Mutex::default(),
+            sleepers: Mutex::default(),
+        })
     }
 
     pub fn set(&self, state: PowerState, percent: u32) {
         *self.now.lock().unwrap() = (state, Some(percent));
         let watchers = self.watchers.lock().unwrap().clone();
         watchers.iter().for_each(|changed| changed());
+    }
+
+    /// The Mac goes to sleep, or is awake again.
+    pub fn sleeps(&self, asleep: bool) {
+        let sleepers = self.sleepers.lock().unwrap().clone();
+        sleepers.iter().for_each(|told| told(asleep));
     }
 }
 
@@ -177,6 +191,9 @@ impl PowerSource for FakePower {
     }
     fn watch(&self, changed: Box<dyn Fn() + Send + Sync>) {
         self.watchers.lock().unwrap().push(changed.into());
+    }
+    fn watch_sleep(&self, told: Box<dyn Fn(bool) + Send + Sync>) {
+        self.sleepers.lock().unwrap().push(told.into());
     }
 }
 

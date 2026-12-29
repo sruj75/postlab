@@ -7,7 +7,7 @@ import time
 import iroh
 import pytest
 
-from postlab.net import endpoint, peers
+from postlab.net import endpoint, network, peers
 from postlab.net.dial import Dialer
 from postlab.net.peers import Peers
 
@@ -293,8 +293,31 @@ def test_asleep_it_says_goodbye_and_awake_it_contacts_everybody(two):
     assert eventually(lambda: not a.sees(b), 0.5)
     time.sleep(5 * BEAT)
     assert not a.sees(b)  # nobody wakes it
-    b.do("wake")
+    run(b.peers.wake())
     assert eventually(lambda: a.sees(b) and b.sees(a), 2)
+
+
+def test_on_a_new_network_whoever_is_off_is_contacted_at_once(make_mac, monkeypatch):
+    path = ["10.0.0.5"]
+    monkeypatch.setattr(network, "LOOK_S", 0.02)
+    monkeypatch.setattr(network, "routes", lambda: tuple(path))
+    a, b, c = make_mac(), make_mac(), make_mac()
+    a.knows(b, c)
+    b.knows(a)
+    assert eventually(lambda: a.sees(b) and b.sees(a))
+    known, calls = a.peers._known[c.id], a.peers._last_dial
+    known.wait = 60.0
+    run(call(known.again.set))
+    assert eventually(lambda: a.peers._last_dial > calls and not known.dial, 5)
+    calls = a.peers._last_dial  # the next one would be in a minute
+    path.clear()
+    time.sleep(0.5)
+    assert a.peers._last_dial == calls  # nowhere to go
+    path.append("172.20.10.2")  # a hotspot
+    assert eventually(lambda: a.peers._last_dial > calls, 2)
+    c.knows(a)
+    assert eventually(lambda: a.sees(c), 5)
+    assert not a.heard("peer", there=False)  # a connection that still works is kept
 
 
 def test_after_a_goodbye_the_other_one_tries_again_now_and_then(make_mac):

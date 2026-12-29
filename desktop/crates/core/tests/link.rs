@@ -3,7 +3,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use postlab_core::hosts::{HostInfo, HostLinks, PathKind};
@@ -235,4 +235,49 @@ fn a_change_is_announced() {
     links.start();
     told.recv_timeout(Duration::from_secs(5)).unwrap();
     links.stop();
+}
+
+#[test]
+fn asleep_nobody_is_there_until_this_mac_wakes() {
+    let (links, runner, dir) = setup(&[]);
+    links.know(untold("a"));
+    wait_until("a is there", || links.path(&real_id('a')).is_some());
+    links.sleep(); // when it returns, everybody has heard
+    assert_eq!(links.path(&real_id('a')), None);
+    assert!(!links.is_new()); // nobody is waited for
+    links.wake();
+    assert!(links.is_new());
+    wait_until("a is back", || links.path(&real_id('a')).is_some());
+    assert!(!links.is_new());
+    assert_eq!(lines(&dir, ".link-starts").len(), 1);
+    end(&links, &runner);
+}
+
+#[test]
+fn a_helper_that_starts_while_this_mac_sleeps_stays_quiet() {
+    let (links, runner, dir) = setup(&[]);
+    links.know(untold("a"));
+    wait_until("a is there", || links.path(&real_id('a')).is_some());
+    links.sleep();
+    kill(&runner);
+    wait_until("another one", || lines(&dir, ".link-starts").len() == 2);
+    wait_until("it's told", || lines(&dir, ".link").iter().filter(|l| l.contains("peers")).count() == 2);
+    let told = lines(&dir, ".link");
+    assert!(told[told.len() - 2..].iter().any(|l| l == r#"{"cmd":"sleep"}"#), "{told:?}");
+    assert!(told.last().unwrap().contains("peers"));
+    end(&links, &runner);
+}
+
+#[test]
+fn sleep_waits_a_second_at_most() {
+    let (links, runner, _dir) = setup(&[("FAKE_LINK_STUCK", "1")]);
+    links.know(untold("a"));
+    wait_until("a is there", || links.path(&real_id('a')).is_some());
+    let began = Instant::now();
+    links.sleep();
+    assert!((900..1500).contains(&began.elapsed().as_millis()), "{:?}", began.elapsed());
+    end(&links, &runner);
+    let began = Instant::now();
+    links.sleep(); // and not at all when there's nobody to tell
+    assert!(began.elapsed() < Duration::from_millis(100));
 }

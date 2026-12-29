@@ -324,6 +324,8 @@ impl App {
         let mail = config.service.map(|service| {
             Mail::new(connections.clone(), service.office, bring_directly(links.clone()), changed.clone())
         });
+        let for_sleep = links.clone();
+        config.power.watch_sleep(Box::new(move |asleep| if asleep { for_sleep.sleep() } else { for_sleep.wake() }));
         let sharing = Sharing::new(SharingParts {
             connections: for_sharing(&connections),
             helpers: helpers.clone(),

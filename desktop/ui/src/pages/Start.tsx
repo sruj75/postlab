@@ -8,7 +8,7 @@ const OWN_CODE = `from postlab import ServiceClient, types
 
 client = ServiceClient()
 trainer = client.create_lora_training_client(
-    base_model="${FIRST_MODEL}", rank=32)
+    base_model="${FIRST_MODEL}", rank=32).result()
 
 adam = types.AdamParams(learning_rate=1e-4)
 for batch in my_batches:

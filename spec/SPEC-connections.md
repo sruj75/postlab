@@ -214,7 +214,19 @@ is open. It doesn't load PyTorch. The engine keeps doing runs, and only those.
 **Strangers** reach one thing: they can hand over one message of at most 4 KB, and only an open invitation makes it count. The secret is checked first. At most 5 at a time, each with 10 seconds, and
 never in the place of somebody we know.
 
-**The page behind a link** is one plain file on ordinary web hosting. It contacts nothing, and what's after the `#` never reaches the hosting. It's in `page/`.
+**What they say to each other** (`net/peers.py`), so that both sides can be built and tested apart:
+
+| | |
+|---|---|
+| Two entrances, on the ID in `uses` | `postlab/people/1` for Macs we know, `postlab/invite/1` for strangers. The engine keeps its own, on `lends` |
+| Between two we know | One stream, one JSON line each: `state` (everything the Network page shows of a Mac, or nothing with sharing off), `here`, `message` with a number, `took` with that number and `saved`, `ended` or `later`, `bye` |
+| From a stranger | One `message`, one `took`, then it's closed |
+| App to helper | `peers` (who may talk, and which Mac IDs they have), `say` (the state for each person), `send` (a message), `took`, `sleep`, `wake` |
+| Helper to app | `peer` (there or gone, direct or relay), `state`, `message`, `took` |
+
+A line it doesn't know is passed over, so versions can differ. At most 8 KB each.
+
+**The page behind a link** is one plain file on GitHub Pages, and on PostLab's own site once there is one ([backlog](../docs/backlog.md)). It contacts nothing, and what's after the `#` never reaches the hosting. It's in `page/`.
 
 **What's left of others' servers:** iroh's public ones help Macs find each other, and pass on encrypted data when two can't connect directly. Our own would be a setting (`--relay`), not a rebuild.
 
@@ -336,4 +348,4 @@ page/index.html                          the page behind a link
 
 ## Open questions
 
-- **Where the page lives.** Recommended: GitHub Pages, later under PostLab's own site.
+None that block the plan.

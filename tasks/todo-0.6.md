@@ -217,12 +217,12 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 
 ## Phase 5b: Peer to peer, invite links and the welcome page
 
-Spec: [SPEC-connections](../spec/SPEC-connections.md). **Waiting for a yes to the plan.** `core/` is `desktop/crates/core/`.
+Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `core/` is `desktop/crates/core/`.
 
 ### L1: Always listening
 - [ ] The helper runs and listens as long as PostLab does, also with sharing off and nobody connected; it's started again if it dies
 - [ ] Known Macs keep one connection, also when both start at once. A stranger can hand over one message of 4 KB and nothing else; many or slow ones never keep a known Mac out
-- Verify: `pytest tests/net`, `cargo test`. Files: `net/{peers,dial,endpoint}.py`, `link.py`, `core/src/{link,app}.rs`, tests. Needs: the user's yes. Size: L, as two commits: known Macs, strangers
+- Verify: `pytest tests/net`, `cargo test`. Files: `net/{peers,dial,endpoint}.py`, `link.py`, `core/src/{link,app}.rs`, tests. Size: L, as two commits: known Macs, strangers
 ### L2: Who's online, at once
 - [ ] Changes are told at once; Offline after 3 s without a beat; sharing off looks Offline; `yours` only to whose run it is
 - [ ] The app no longer asks anybody every 5 seconds; picking a Mac, scripts and jobs go by the live state, also with the window closed

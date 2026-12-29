@@ -79,7 +79,7 @@ Recipes that need RL are listed as "later".
 
 ## Phase 5b: Peer to peer, invite links and the welcome page
 
-Source spec: [SPEC-connections](../spec/SPEC-connections.md). Invite links and the welcome page: approved 2026-12-29. **Peer to peer: proposed, waiting for a yes to this plan.** It changes what Phase 5
+Source spec: [SPEC-connections](../spec/SPEC-connections.md). **Approved 2026-12-29.** It changes what Phase 5
 built, before Phase 6 tries it on real Macs. It replaces the earlier L1–L9, which used the mailbox.
 
 ```

@@ -1,7 +1,6 @@
 # Spec: connections — V1
 
-Status: **approved** 2026-12-29, part of 0.6 ([plan-0.6](../tasks/plan-0.6.md), Phases 5 and 5b), **except what's new since: no server of ours, and who's online at once. That part
-is proposed and waits for a yes.** Module id: `connections` ([map](capability-map-0.6.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
+Status: **approved** 2026-12-29, part of 0.6 ([plan-0.6](../tasks/plan-0.6.md), Phases 5 and 5b). Module id: `connections` ([map](capability-map-0.6.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
 Accept, and the first page asks nothing. Replaces the earlier draft `networks` and the one list for everybody in [SPEC-group](SPEC-group.md). Tech stack and code style as in
 [SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
 

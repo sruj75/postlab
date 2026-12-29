@@ -136,9 +136,7 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
       <hr />
       <div className="row">
         <p className="cap">
-          {job.running
-            ? `You can close this window. Training carries on while PostLab ${job.isCode ? "and your script are" : "is"} open.`
-            : `Started ${dateTime(job.createdAt)}`}
+          {job.running ? whatItNeeds(job) : `Started ${dateTime(job.createdAt)}`}
         </p>
         {!job.running && (
           <button type="button" onClick={() => act({ do: "showPage", page: "start" })}>
@@ -148,6 +146,13 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
       </div>
     </Panel>
   );
+}
+
+/** What has to stay open. A recipe trains in a process of its own; a script is the user's. */
+function whatItNeeds(job: JobView): string {
+  if (job.recipeRun)
+    return "This run needs this Mac: your data and the training loop stay here. You can close this window and the terminal, but keep PostLab open. If this Mac sleeps, the run carries on after.";
+  return `You can close this window. Training carries on while PostLab ${job.isCode ? "and your script are" : "is"} open.`;
 }
 
 /** What happens to a recipe's run that was cut off or stopped. A script's own run is the script's. */

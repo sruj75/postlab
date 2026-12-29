@@ -190,6 +190,11 @@ describe("a run's page", () => {
     expect(draw(states["run from code"])).toMatch(/aria-label="Loss \d\.\d\d at step 1, \d\.\d\d at step 62\. Held-out loss 4\.60 at step 0, 1\.39 at step 60"/);
     expect(read("run done")).toContain("Your model is ready: held-out loss 4.60 → 1.39");
   });
+  test("what has to stay open", () => {
+    expect(read("run from a recipe")).toContain("This run needs this Mac");
+    expect(read("run from code")).toContain("while PostLab and your script are open");
+    expect(read("run cut off")).not.toContain("This run needs this Mac");
+  });
   test("where it came from", () => {
     expect(read("run from code")).toContain("first run From your code");
     expect(read("run from a recipe")).toContain("Chat From a recipe");

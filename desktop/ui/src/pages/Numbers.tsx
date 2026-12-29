@@ -150,7 +150,7 @@ export function SavedStates({ job }: { job: JobView }) {
             </>,
             s.step,
             s.keptUntil == null ? "–" : s.keptUntil < now ? "May be gone" : dateTime(s.keptUntil),
-            <CopyButton key={s.path} what={`the path of ${s.name}`} text={s.path}>
+            <CopyButton key={s.path} what={`of ${s.name}`} text={s.path}>
               Copy path
             </CopyButton>,
           ])

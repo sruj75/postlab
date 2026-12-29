@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { act, updateNow, type View } from "./api";
 import type { AppView, Page, Tone } from "./core";
 import { nameOf } from "./format";
@@ -35,6 +36,19 @@ export function App({ view }: { view: View }) {
 function Home({ view }: { view: View }) {
   const { app, job } = view;
   const open = app.page === "jobs" ? job : null;
+  const page = useRef<HTMLDivElement>(null);
+  const focused = useRef<Element | null>(null);
+  useEffect(() => {
+    const keep = () => {
+      focused.current = document.activeElement;
+    };
+    document.addEventListener("focusin", keep);
+    return () => document.removeEventListener("focusin", keep);
+  }, []);
+  // What had the focus may be gone, like a link that was cancelled. The next Tab goes on from here.
+  useEffect(() => {
+    if (document.activeElement === document.body && focused.current?.isConnected === false) page.current?.focus({ preventScroll: true });
+  });
   return (
     <div className="window">
       <Rail app={app} tone={view.share.tone} />
@@ -73,7 +87,7 @@ function Home({ view }: { view: View }) {
             PostLab {app.update.version} is ready. {app.update.text}
           </Note>
         )}
-        <div className="page" key={open?.id ?? app.page} tabIndex={0} role="region" aria-label="Page">
+        <div className="page" ref={page} key={open?.id ?? app.page} tabIndex={0} role="region" aria-label="Page">
           <Current view={view} />
         </div>
       </main>

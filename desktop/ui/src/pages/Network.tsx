@@ -73,8 +73,8 @@ function Invite({ network: { name, invitations } }: { network: NetworkView }) {
         <button type="button" className="primary" onClick={() => attempt(copyInviteLink().then(() => setCopied((n) => n + 1)))}>
           Copy invite link
         </button>
-        <span className="soft" role="status" key={copied}>
-          {copied > 0 && invitations.length > 0 && "Copied. Send it to one person."}
+        <span className="soft" role="status">
+          {copied > 0 && invitations.length > 0 && <span key={copied}>Copied. Send it to one person.</span>}
         </span>
       </div>
       <Problem>{problem}</Problem>
@@ -100,7 +100,7 @@ function OpenLink({ link: { id, link, made, until }, attempt }: { link: Invitati
       <div>Link from {from}</div>
       <p className="cap">For one person · {left(until, now)}</p>
       <div className="buttons flush">
-        <CopyButton what={`the link from ${from} again`} text={link} className="quiet">
+        <CopyButton what={`the link from ${from}`} text={link} className="quiet">
           Copy again
         </CopyButton>
         <button type="button" className="danger quiet" aria-label={`Cancel the link from ${from}`} onClick={() => attempt(act({ do: "cancelInvitation", id }))}>
@@ -378,7 +378,7 @@ function AddMac({ link }: { link: string }) {
         <button type="button" onClick={stop}>
           Cancel
         </button>
-        <CopyButton what="the link for your other Mac" text={link} className="primary">
+        <CopyButton what="for your other Mac" text={link} className="primary">
           Copy link
         </CopyButton>
       </div>

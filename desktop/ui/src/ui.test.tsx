@@ -45,6 +45,17 @@ test("everything with a name has a role", () => {
   }
 });
 
+// Who controls the Mac by voice says what's on the button.
+test("a button's own words are the start of its name", () => {
+  for (const name of Object.keys(states)) {
+    for (const [, attributes, inside] of draw(states[name], true).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)) {
+      const label = attributes.match(/ aria-label="([^"]*)"/)?.[1];
+      const shown = words(inside).trim().replace(/…$/, "");
+      if (label && shown) expect(words(label).slice(0, shown.length), name).toBe(shown);
+    }
+  }
+});
+
 describe("what a model answers", () => {
   const answer = (text: string) => renderToStaticMarkup(<ModelText text={text} />);
 

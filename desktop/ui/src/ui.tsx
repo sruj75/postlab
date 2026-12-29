@@ -67,7 +67,7 @@ export function Note({ children, action }: { children: ReactNode; action?: React
   );
 }
 
-/** `what` is its name for screen readers. */
+/** `what` goes on after the words on it, for screen readers. */
 export function CopyButton(props: { what: string; text: string; className?: string; children?: string }) {
   const { what, text, className, children = "Copy" } = props;
   const [copied, setCopied] = useState(false);
@@ -79,7 +79,7 @@ export function CopyButton(props: { what: string; text: string; className?: stri
   }, [copied]);
   return (
     <>
-      <button type="button" className={className} aria-label={`Copy ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
+      <button type="button" className={className} aria-label={`${children} ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
         {copied ? "Copied" : children}
       </button>
       <span className="unseen" role="status">

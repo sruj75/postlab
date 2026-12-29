@@ -5,6 +5,7 @@
 #   people.sh open APP             install PostLab, open it, and wait until it's set up
 #   people.sh invite FILE          press Copy invite link, and write the link down
 #   people.sh connect FILE         open somebody's link and press Connect
+#   people.sh refused FILE         the same with a link that somebody else has used
 #   people.sh connected SECONDS    until somebody's Mac can take runs
 #   people.sh train STEPS          install PostLab for Python and train the Chat recipe
 #   people.sh offline SECONDS      until the other Mac is Offline
@@ -27,6 +28,14 @@ ui() {
 now() { python3 -c 'import time; print(time.time())'; }
 since() { python3 -c "import time; print(f'{time.time() - $1:.1f} s')"; }
 
+# What the page behind the link does. A check build has a scheme of its own.
+press_link() {
+  open "postlab-check://connect#$(sed 's/^[^#]*#//' "$1")"
+  ui wait "Connect with" 20
+  ui press Connect
+  ui page Network
+}
+
 case "${1:-}" in
   open)
     ditto "$2" "$APP"
@@ -47,14 +56,16 @@ case "${1:-}" in
     pbpaste >"$2"
     say "a link was made" ;;
   connect)
-    # What the page behind the link does. A check build has a scheme of its own.
     start="$(now)"
-    open "postlab-check://connect#$(sed 's/^[^#]*#//' "$2")"
-    ui wait "Connect with" 20
-    ui press Connect
-    ui page Network
+    press_link "$2"
     ui wait "1 connection" 60
     say "connected in $(since "$start")" ;;
+  refused)
+    start="$(now)"
+    press_link "$2"
+    ui wait "was already used" 60
+    if ui wait "1 connection" 5; then fail "a used link connected somebody"; fi
+    say "refused in $(since "$start")" ;;
   connected)
     ui page Network
     ui wait "1 idle Mac" "$2" || { ui read; fail "nobody's Mac can take a run"; }
@@ -105,5 +116,5 @@ PY
     cp -R ~/Library/Logs/PostLab "$2/logs" 2>/dev/null || true
     cp -R ~/Library/Logs/DiagnosticReports "$2/crashes" 2>/dev/null || true
     cat "$2/window.txt" ;;
-  *) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,113 @@
+# Training from code
+
+Your script runs on your Mac. The heavy work happens on a friend's Mac, and the PostLab app shows it live. Your code and your
+data files stay with you: the friend's Mac gets the training examples as numbers (tokens), never your script.
+
+Scripts written for the `tinker` SDK run unchanged.
+
+## Before you start
+
+1. Open PostLab and leave it open. **Hosts** must show at least one Mac that's free.
+2. Install PostLab for your Python (3.11 or later): copy the command from **Start** in the app.
+
+Scripts find PostLab by themselves. There's no key to copy.
+
+## With a recipe
+
+A recipe is a proven way to train. You bring the data.
+
+```python
+from postlab import TrainConfig, recipes
+
+run = TrainConfig(
+    model="Qwen/Qwen3-0.6B",
+    dataset="my-chats.jsonl",
+    recipe=recipes.Chat(),
+).launch()
+```
+
+One example per line in `my-chats.jsonl`:
+
+```json
+{"prompt": "Where is my order?", "completion": "Let me look that up for you."}
+```
+
+A tenth of the examples, at most 100, is held back to check the model on data it hasn't seen.
+
+`launch()` returns at once and the run goes on by itself: you can close the terminal, but PostLab must stay open. If the run is
+cut off, press **Continue** on its page, or use the command below.
+
+```sh
+postlab recipes list               # what there is, and on which models it's proven
+postlab run list                   # every run on this Mac
+postlab run logs -f calm-lark-…    # what a run prints, live
+postlab run resume calm-lark-…     # carry on with one that was cut off
+postlab run stop calm-lark-…
+```
+
+How recipes are proven, and with what results: [recipes](recipes.md).
+
+## When you need more control
+
+Take the recipe's own code and change anything in it:
+
+```sh
+postlab recipes copy chat my_chat.py
+postlab start my_chat.py
+```
+
+Unchanged, it trains to the same weights as the recipe.
+
+## Your own script
+
+```python
+import json
+
+from postlab import ServiceClient, types
+
+client = ServiceClient()
+trainer = client.create_lora_training_client(base_model="Qwen/Qwen3-0.6B", rank=16).result()
+tokenizer = trainer.get_tokenizer()
+
+
+def example(line):
+    row = json.loads(line)
+    prompt = tokenizer.encode(f"Q: {row['prompt']}\nA:")
+    answer = tokenizer.encode(f" {row['completion']}\n")
+    tokens = prompt + answer
+    return types.Datum(
+        model_input=types.ModelInput.from_ints(tokens[:-1]),
+        # Each word learns to be the next one; only the answer's words count.
+        loss_fn_inputs={
+            "target_tokens": tokens[1:],
+            "weights": [0.0] * (len(prompt) - 1) + [1.0] * len(answer),
+        },
+    )
+
+
+examples = [example(line) for line in open("my-chats.jsonl")]
+for start in range(0, len(examples), 4):
+    step = trainer.forward_backward(examples[start : start + 4], "cross_entropy")
+    trainer.optim_step(types.AdamParams(learning_rate=1e-4))
+    print(step.result().metrics)
+trainer.save_weights_for_sampler("mine").result()
+```
+
+`postlab start my_script.py` runs a script that says `import tinker`. One that says `import postlab` also runs with plain `python`.
+
+A script's own run lives as long as the script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with
+`save_state` and start from that path with `create_training_client_from_state_with_optimizer`.
+
+## Where things are
+
+- **The adapter** comes to your Mac when the run ends: **Save adapter…** on the run's page. It's in PEFT's format.
+- **Saved states** stay on the friend's Mac for 24 hours, so a run can go on from them. **Finish** deletes them sooner.
+
+## What doesn't work yet
+
+These answer at once with "PostLab doesn't support … yet":
+
+- Reinforcement learning losses, images, top-k logprobs
+- More than one run at a time
+- Examples over 2,048 tokens, or answers over 1,024
+- Models too big for one connected Mac. [Which models we've tested](models.md)

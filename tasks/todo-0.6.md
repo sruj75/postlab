@@ -184,10 +184,10 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] A person's ID, cards and connections are kept over restarts. Refused: a forged card, an older one, one with somebody else's Mac
 - Files: `core/src/{identity,card,connections}.rs`, `core/tests/connections.rs`. Needs: N0. Size: M
 ### N4: Mailboxes
-- [ ] Requests need the current link, the rest a stamp; only the owner can fetch; gone once fetched or after 30 days; limits kept
-- [ ] The page behind the link opens PostLab or offers the download, and sends the ID nowhere
+- [x] Requests need the current link, the rest a stamp; only the owner can fetch; gone once fetched or after 30 days; limits kept
+- [x] The page behind the link opens PostLab or offers the download, and sends the ID nowhere
 - Runs locally. Deploying is asked for in D2
-- Files: `service/src/index.ts`, `service/test/`, `service/wrangler.jsonc`. Needs: N3. Size: M
+- Files: `service/src/{index,page}.ts`, `service/test/`, `service/wrangler.jsonc`. Needs: N3. Size: M
 ### N5: Ask, accept, disconnect
 - [ ] Two PostLabs connect through a local service with either one off at each step; two who ask each other are connected at once
 - [ ] Never connected without an Accept: tested with a service that swaps, repeats, holds back and makes up messages

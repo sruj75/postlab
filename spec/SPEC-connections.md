@@ -106,9 +106,10 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 - **`/v1/info`** also gives PostLab's version, which `pick.rs` needs and gets from the old list today. How it picks doesn't change.
 - **32 open connections (`accept.py`) isn't enough** for 50 people with several Macs. The new limit comes from the test with many Macs.
 
-**The service** (`service/`) becomes a set of mailboxes, one Durable Object per Mac:
+**The service** (`service/`) becomes a set of mailboxes, one Durable Object per person, opened by their main Mac:
 - It takes sealed messages: a request, an answer, a new card, a goodbye. Each goes straight from Mac to Mac if both are on, and through the mailbox otherwise.
-- Only the receiving Mac can open or fetch them. They're deleted once fetched, or after 30 days. At most 100 wait, of 4 KB each.
+- Only the receiving Mac can open or fetch them. They're deleted once fetched, or after 30 days, and a mailbox nobody has opened for 90 days is deleted as well.
+  At most 100 requests wait, and apart from them 100 other messages, 10 from each connection, of 4 KB each.
 - A request needs the current link. Everything else needs a stamp that each connection got when it was accepted, and loses
   when it ends, so strangers can't fill a mailbox.
 - **It can't connect anybody.** Each Mac checks the signatures itself, with the ID from the link.
@@ -118,7 +119,7 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 
 | The service knows | It never gets |
 |---|---|
-| Mac IDs and internet addresses, when a message arrives, how many stamps a mailbox has | Names, who asked whom, who's idle, runs, examples, models |
+| Person IDs and internet addresses, when a message arrives, how many stamps a mailbox has | Names, Mac IDs, who asked whom, who's idle, runs, examples, models |
 
 Someone who watched it closely could guess who's connected from the times and internet addresses.
 
@@ -151,6 +152,8 @@ Not tried: the same between two real homes. Only at the end, with the friend's M
 - When this ships, SPEC-group, SPEC-network (pairing), SPEC-app-window (Hosts, Share this Mac) and SPEC-gateway (the host's key) are brought up to date.
 
 ## Commands
+
+The service needs Node 22.19 or newer.
 
 ```
 (cd python && uv run --all-extras pytest tests/net tests/engine -q)

@@ -1,11 +1,13 @@
-// The list of Macs that take jobs (spec/SPEC-group.md). Deploying it needs the user's yes.
+// Mailboxes for connecting (spec/SPEC-connections.md). Deploying it needs the user's yes.
+// 0.5's list of Macs was `postlab-list`, a service of its own that this one never touches. It's
+// switched off, also with the user's yes, once everybody has moved.
 {
-  "name": "postlab-list",
+  "name": "postlab-connect",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "durable_objects": { "bindings": [{ "name": "LIST", "class_name": "MacList" }] },
-  "exports": { "MacList": { "type": "durable-object", "storage": "sqlite" } },
-  // "closed": Macs it knows carry on, new ones are turned away. Closed on the day the repository goes public.
-  "vars": { "NEW_MACS": "open" },
+  "durable_objects": { "bindings": [{ "name": "MAILBOXES", "class_name": "Mailbox" }] },
+  "exports": { "Mailbox": { "type": "durable-object", "storage": "sqlite" } },
+  // A PostLab writes when something changes, so this is far more than anybody needs.
+  "ratelimits": [{ "name": "WRITES", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "observability": { "enabled": false }
 }

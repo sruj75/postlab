@@ -1,92 +1,22 @@
 //! Asking, accepting and ending, between Connections that only get each other's sealed letters.
 
 mod common;
+mod people;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use common::*;
+use people::*;
 use postlab_core::card::{Card, CardMac, MOST_MACS, tidy_name};
-use postlab_core::connections::{Asked, Clock, Connections, Letter, MOST_CONNECTIONS, Problem};
-use postlab_core::identity::{Id, Key, Signed};
+use postlab_core::connections::{Asked, Connections, MOST_CONNECTIONS, Problem};
+use postlab_core::identity::{Key, Signed};
 use postlab_core::keyfile;
 use postlab_core::secrets::{MemorySecrets, Secrets};
-use sha2::{Digest, Sha256};
 
 const DAY: i64 = 24 * 3600;
 
-struct Person {
-    list: Connections,
-    keys: Arc<MemorySecrets>,
-}
-
-#[derive(Clone)]
-struct World(Arc<AtomicI64>);
-
-impl World {
-    fn new() -> Self {
-        Self(Arc::new(AtomicI64::new(1_800_000_000)))
-    }
-
-    fn clock(&self) -> Clock {
-        let now = self.0.clone();
-        Arc::new(move || now.load(Ordering::Relaxed))
-    }
-
-    fn pass(&self, seconds: i64) {
-        self.0.fetch_add(seconds, Ordering::Relaxed);
-    }
-
-    fn person(&self, name: &str) -> Person {
-        let keys = Arc::new(MemorySecrets::default());
-        let list = Connections::open(None, keys.clone(), self.clock(), unwatched());
-        list.set_name(name).unwrap();
-        Person { list, keys }
-    }
-}
-
-impl Person {
-    fn id(&self) -> Id {
-        self.list.mailbox().unwrap().unwrap().id()
-    }
-
-    fn key(&self, account: &str) -> Key {
-        Key::of(&self.keys.get(account).unwrap().unwrap()).unwrap()
-    }
-
-    fn link(&self) -> String {
-        format!("https://example.test/connect#{}", self.list.link().unwrap())
-    }
-
-    /// What the service would let in.
-    fn lets_in(&self, letter: &Letter) -> bool {
-        let mailbox = self.list.mailbox().unwrap().unwrap();
-        let hash: String = Sha256::digest(&letter.pass).iter().map(|b| format!("{b:02x}")).collect();
-        letter.to == mailbox.id() && (hash == mailbox.link || mailbox.stamps.contains(&hash))
-    }
-
-    /// Everything written to `other` is brought there. Gives what was brought.
-    fn send(&self, other: &Person) -> Vec<Letter> {
-        let letters: Vec<_> = self.list.letters().into_iter().filter(|l| l.to == other.id()).collect();
-        for letter in &letters {
-            let welcome = other.lets_in(letter);
-            if welcome {
-                other.list.receive(&letter.bytes()).unwrap();
-            }
-            self.list.letter_done(letter, !welcome);
-        }
-        letters
-    }
-
-    fn knows(&self, other: &Person) -> bool {
-        let mac = other.key("link-identity").id();
-        let known = self.list.connections().iter().any(|c| c.card.person == other.id());
-        assert_eq!(known, self.list.people().get(&mac) == Some(&other.id()));
-        known
-    }
-}
-
+/// Both sides, by hand: no service.
 fn connect(one: &Person, two: &Person) {
     assert_eq!(one.list.ask(&two.link()), Ok(Asked::Waiting));
     one.send(two);
@@ -411,7 +341,7 @@ fn the_list_is_kept_and_private_and_holds_no_key() {
     let rahul = world.person("Rahul");
     let (path, keys) = (dir.join("connections.json"), Arc::new(MemorySecrets::default()));
     let open = |keys: &Arc<MemorySecrets>| {
-        let list = Connections::open(Some(path.clone()), keys.clone(), world.clock(), unwatched());
+        let list = Arc::new(Connections::open(Some(path.clone()), keys.clone(), world.clock(), unwatched()));
         Person { list, keys: keys.clone() }
     };
     let you = open(&keys);

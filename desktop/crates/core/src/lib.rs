@@ -20,6 +20,7 @@ pub mod keyfile;
 pub mod launcher;
 pub mod link;
 pub mod login;
+pub mod mailbox;
 pub mod pairing;
 pub mod paths;
 pub mod pick;

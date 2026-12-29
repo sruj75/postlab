@@ -189,10 +189,10 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - Runs locally. Deploying is asked for in D2
 - Files: `service/src/{index,page}.ts`, `service/test/`, `service/wrangler.jsonc`. Needs: N3. Size: M
 ### N5: Ask, accept, disconnect
-- [ ] Two PostLabs connect through a local service with either one off at each step; two who ask each other are connected at once
-- [ ] Never connected without an Accept: tested with a service that swaps, repeats, holds back and makes up messages
-- [ ] Decline, New link and Disconnect do what the spec says, also with the other Mac off
-- Files: `core/src/{connections,mailbox}.rs`, `core/tests/connections.rs`. Needs: N2, N3, N4. Size: L
+- [x] Two PostLabs connect through a local service with either one off at each step; two who ask each other are connected at once
+- [x] Never connected without an Accept: tested with a service that swaps, repeats, holds back and makes up messages
+- [x] Decline, New link and Disconnect do what the spec says, also with the other Mac off
+- Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: N2, N3, N4. Size: L
 ### N6: Instead of the list
 - [ ] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
 - [ ] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open

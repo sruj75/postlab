@@ -7,10 +7,10 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::helpers::Changed;
 use crate::keyfile;
+use crate::mailbox::agent;
 use crate::pairing::PairingCode;
 use crate::secrets::Secrets;
 use crate::sync::LockExt;
@@ -82,21 +82,7 @@ impl Entry {
 
 impl HttpList {
     pub fn new(url: &str) -> Self {
-        // Deprecated for having no post-quantum key exchange. The updater uses it as well, and the
-        // other one needs a C build.
-        #[allow(deprecated)]
-        let ring = rustls::crypto::ring::default_provider();
-        let tls = TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(Arc::new(ring))
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(5)))
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .tls_config(tls)
-            .build();
-        Self { agent: agent.into(), url: format!("{}/v1/macs", url.trim_end_matches('/')) }
+        Self { agent: agent(), url: format!("{}/v1/macs", url.trim_end_matches('/')) }
     }
 }
 

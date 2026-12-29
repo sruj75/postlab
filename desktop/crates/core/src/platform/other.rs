@@ -58,6 +58,10 @@ pub fn chip() -> String {
     "This computer".into()
 }
 
+pub fn os_number() -> String {
+    "?".into()
+}
+
 pub fn os_version() -> String {
     std::env::consts::OS.into()
 }

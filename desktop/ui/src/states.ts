@@ -29,7 +29,7 @@ const asha: HostView = {
   canTakeJobs: true,
   yours: false,
   seen: null,
-  specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", engine: "torch 2.16.0", onBattery: false },
+  specs: { chip: "Apple M1 Pro", memoryGb: 16, maxModelGb: 12, macos: "26.5", engine: "PostLab 0.6.0", onBattery: false },
   path: { relay: false, rttMs: 18.4 },
   endpointId: "7f3a90b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7c91e",
   heldBy: null,

@@ -224,6 +224,8 @@ pub struct Snapshot {
     pub status: Status,
     /// The switch: on also while it's paused, or still starting.
     pub on: bool,
+    /// Others can use it, or could once it's idle or plugged in.
+    pub lending: bool,
     pub job: Option<FriendsJob>,
     /// A friend's job is about to start: its model is loading.
     pub loading: bool,
@@ -233,6 +235,8 @@ pub struct Snapshot {
     pub power: PowerState,
     pub has_battery: bool,
     pub battery_percent: Option<u32>,
+    /// Too low to start a job.
+    pub battery_low: bool,
     /// "Keep the lid open…", shown once, the first time sharing is turned on on a MacBook.
     pub lid_notice: bool,
     /// Settings changed during a job: applied (engine restart) once the job ends.
@@ -411,6 +415,7 @@ impl Sharing {
                 Engine::Running => Status::Available,
             },
             on: matches!(state.engine, Engine::Starting | Engine::Running),
+            lending: state.engine == Engine::Running && state.told.is_some(),
             job: state.job.clone(),
             loading: state.loading,
             reach: state.reach,
@@ -419,6 +424,7 @@ impl Sharing {
             power: state.power,
             has_battery: self.0.parts.power.has_battery(),
             battery_percent: state.battery_percent,
+            battery_low: self.charge(&state) < START_FROM_PERCENT,
             lid_notice: state.lid_notice,
             settings_pending: state.settings_pending,
             notice: state.notice.clone(),

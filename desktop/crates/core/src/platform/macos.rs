@@ -66,10 +66,14 @@ pub fn chip() -> String {
     system_text(c"machdep.cpu.brand_string").unwrap_or_else(|| "Mac".into())
 }
 
+/// e.g. "15.6".
+pub fn os_number() -> String {
+    system_text(c"kern.osproductversion").unwrap_or_else(|| "?".into())
+}
+
 /// e.g. "macOS 15.6 (24G84)".
 pub fn os_version() -> String {
-    let [version, build] = [c"kern.osproductversion", c"kern.osversion"].map(system_text);
-    format!("macOS {} ({})", version.unwrap_or_else(|| "?".into()), build.unwrap_or_else(|| "?".into()))
+    format!("macOS {} ({})", os_number(), system_text(c"kern.osversion").unwrap_or_else(|| "?".into()))
 }
 
 fn system_text(name: &std::ffi::CStr) -> Option<String> {

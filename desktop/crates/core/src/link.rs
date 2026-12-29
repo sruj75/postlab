@@ -3,7 +3,7 @@
 //! Finish go through. If it dies it's started again and told everything again, with the same ports:
 //! a running job only sees a dropped connection, which it retries.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::args;
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{HostLinks, HostPath, PathKind};
+use crate::hosts::{HostInfo, HostLinks, HostPath, PathKind};
 use crate::identity::Id;
 use crate::keyfile;
 use crate::process::{Command, ProcessFailure, ProcessInput};
@@ -38,7 +38,8 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
-    known: BTreeSet<Id>,
+    /// Everybody's Macs, and what each is told about this one.
+    known: BTreeMap<Id, Option<HostInfo>>,
     /// Those of them that are there.
     peers: HashMap<Id, HostPath>,
     wanted: BTreeSet<String>,
@@ -57,13 +58,18 @@ impl State {
     /// All that a new helper has to know.
     fn tell_everything(&self) {
         self.tell_known();
+        self.known.iter().filter(|(_, state)| state.is_some()).for_each(|(mac, state)| self.say(mac, state));
         self.wanted.iter().for_each(|id| self.open(id));
     }
 
     fn tell_known(&self) {
         // Without addresses: iroh finds them.
-        let macs: Map<String, Value> = self.known.iter().map(|id| (id.to_string(), json!([]))).collect();
+        let macs: Map<String, Value> = self.known.keys().map(|id| (id.to_string(), json!([]))).collect();
         self.send(&json!({"cmd": "peers", "macs": macs}));
+    }
+
+    fn say(&self, mac: &Id, state: &Option<HostInfo>) {
+        self.send(&json!({"cmd": "say", "id": mac, "state": state}));
     }
 
     fn open(&self, id: &str) {
@@ -137,13 +143,20 @@ impl Links {
         runner.stop(pid, None);
     }
 
-    /// Everybody's Macs, by what they're known by. Whoever isn't on it any more is cut off.
-    pub fn know(&self, macs: BTreeSet<Id>) {
+    /// Everybody's Macs, and what each is told about this one: None if it isn't shared. Whoever isn't
+    /// on it any more is cut off.
+    pub fn know(&self, macs: BTreeMap<Id, Option<HostInfo>>) {
         let mut state = self.0.state.locked();
-        if state.known != macs {
-            state.peers.retain(|id, _| macs.contains(id));
-            state.known = macs;
+        let before = std::mem::replace(&mut state.known, macs);
+        if !before.keys().eq(state.known.keys()) {
+            let State { peers, known, .. } = &mut *state;
+            peers.retain(|id, _| known.contains_key(id));
             state.tell_known();
+        }
+        for (mac, new) in &state.known {
+            if before.get(mac).unwrap_or(&None) != new {
+                state.say(mac, new);
+            }
         }
     }
 
@@ -220,7 +233,7 @@ impl Links {
         match line.event.as_str() {
             "listening" => state.problem = None,
             "peer" => {
-                let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains(mac)) else { return false };
+                let Some(mac) = line.id.parse().ok().filter(|mac| state.known.contains_key(mac)) else { return false };
                 match line.path().filter(|_| line.there == Some(true)) {
                     Some(path) => state.peers.insert(mac, path),
                     None => state.peers.remove(&mac),

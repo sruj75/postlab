@@ -19,13 +19,12 @@ const FORGOTTEN_AFTER: f64 = 30.0 * 24.0 * 3600.0;
 /// When a Mac was last there is saved this often, in seconds.
 const SEEN_EVERY: f64 = 3600.0;
 
-/// `GET /info` (SPEC-engine).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// What a Mac says about itself to one of its connections, while it's shared (SPEC-connections).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HostInfo {
     pub chip: String,
     pub memory_gb: f64,
     pub macos: String,
-    pub engine: String,
     pub busy: bool,
     pub on_battery: bool,
     /// The host refuses new jobs while on battery. Engines before this field always did.

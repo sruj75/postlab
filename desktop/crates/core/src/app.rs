@@ -21,7 +21,7 @@ use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{
-    HostConnection, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost, loopback_agent,
+    HostConnection, HostInfo, HostLinks, HostProbe, HostStatus, Hosts, HttpProbe, PathKind, SavedHost, loopback_agent,
 };
 use crate::identity::Id;
 use crate::jobs::{
@@ -79,6 +79,7 @@ pub struct Config {
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
     pub chip: String,
+    pub macos: String,
     pub memory_gb: f64,
     /// None for a copy that shouldn't open at login.
     pub login: Option<LoginItem>,
@@ -140,6 +141,7 @@ impl Config {
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
             chip: platform::chip(),
+            macos: platform::os_number(),
             memory_gb: platform::memory_gb(),
             login: None, // main.rs knows where the app is
             held: false,
@@ -224,6 +226,7 @@ struct Inner {
     package: PathBuf,
     version: String,
     chip: String,
+    macos: String,
     memory_gb: f64,
     setup: Option<Setup>,
     broken: Option<String>,
@@ -359,6 +362,7 @@ impl App {
             sample: config.sample,
             package: config.package,
             chip: config.chip,
+            macos: config.macos,
             helpers,
             paths,
             settings,
@@ -466,7 +470,7 @@ impl App {
     fn follow_connections(&self, carried: &mut Option<Vec<String>>) {
         let connections = &self.0.connections;
         self.0.sharing.tell_people(); // first: whoever is gone from it is refused from now on
-        self.0.links.know(connections.known());
+        self.tell_about_this_mac();
         let letters = connections.letters();
         let also = letters.iter().flat_map(|letter| letter.macs.iter().map(Id::to_string)).collect();
         self.0.hosts.follow_connections(&connections.macs(), also);
@@ -475,6 +479,26 @@ impl App {
             *carried = to_carry;
             self.look_for_letters();
         }
+    }
+
+    /// Everybody's Macs hear how this one is doing. Only they hear that the run on it is theirs.
+    fn tell_about_this_mac(&self) {
+        let Inner { connections, links, sharing, settings, chip, macos, memory_gb, version, .. } = &*self.0;
+        let shared = sharing.snapshot();
+        let about = |person: Id| HostInfo {
+            chip: chip.clone(),
+            memory_gb: *memory_gb,
+            macos: macos.clone(),
+            busy: shared.job.is_some() || shared.loading,
+            on_battery: shared.power == PowerState::Battery,
+            only_on_power: settings.get().only_on_power,
+            battery_low: shared.battery_low,
+            max_model_gb: sharing.memory_cap_gb(),
+            version: version.clone(),
+            yours: shared.job.as_ref().is_some_and(|job| job.owner == Some(person.to_string())),
+        };
+        let people = connections.people().into_iter();
+        links.know(people.map(|(mac, person)| (mac, shared.lending.then(|| about(person)))).collect());
     }
 
     pub fn connections(&self) -> &Connections {
@@ -1321,7 +1345,7 @@ impl App {
                 memory_gb: info.memory_gb,
                 max_model_gb: info.max_model_gb,
                 macos: info.macos.clone(),
-                engine: info.engine.clone(),
+                engine: format!("PostLab {}", info.version),
                 on_battery: info.on_battery,
             }),
             path: status

@@ -1,28 +1,35 @@
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use common::*;
-use postlab_core::hosts::{HostLinks, PathKind};
+use postlab_core::hosts::{HostInfo, HostLinks, PathKind};
 use postlab_core::identity::Id;
 use postlab_core::link::Links;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::MemorySecrets;
+use serde_json::{Value, json};
 
-fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
+fn unstarted(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
     let dir = TempDir::new();
     let helpers = fake_helpers(&dir, env);
     let runner = helpers.runner.clone();
     let links = Links::with_retry(helpers, Arc::new(MemorySecrets::default()), unwatched(), Duration::from_millis(20));
-    links.start();
     (links, runner, dir)
 }
 
-fn real_ids(letters: &str) -> BTreeSet<Id> {
-    letters.chars().map(real_id).collect()
+fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
+    let parts = unstarted(env);
+    parts.0.start();
+    parts
+}
+
+/// These are known, and told nothing.
+fn untold(letters: &str) -> BTreeMap<Id, Option<HostInfo>> {
+    letters.chars().map(|letter| (real_id(letter), None)).collect()
 }
 
 fn real_id(letter: char) -> Id {
@@ -52,12 +59,9 @@ fn kill(runner: &ProcessRunner) {
 
 #[test]
 fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
-    let dir = TempDir::new();
-    let helpers = fake_helpers(&dir, &[]);
-    let runner = helpers.runner.clone();
-    let links = Links::new(helpers, Arc::new(MemorySecrets::default()), unwatched());
+    let (links, runner, dir) = unstarted(&[]);
     links.keep(ids("a"));
-    links.know(real_ids("c"));
+    links.know(untold("c"));
     assert!(runner.pids().is_empty()); // PostLab's Python may not be there yet
     links.start();
     links.start();
@@ -68,13 +72,13 @@ fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
     assert!(links.port(&id('a')).is_none() && links.path(&id('a')).is_none());
     assert_eq!(links.port(&id('b')), Some(45_002));
     links.keep(ids(""));
-    links.know(real_ids(""));
+    links.know(untold(""));
     wait_until("it's told", || lines(&dir, ".link").last().is_some_and(|l| l == r#"{"cmd":"peers","macs":{}}"#));
     assert!(lines(&dir, ".link").contains(&format!(r#"{{"cmd":"close","id":"{}"}}"#, id('a'))));
     assert_eq!((runner.pids().len(), lines(&dir, ".link-starts").len()), (1, 1)); // still the first one
     end(&links, &runner);
     links.keep(ids("a"));
-    links.know(real_ids("c"));
+    links.know(untold("c"));
     thread::sleep(Duration::from_millis(150));
     assert!(runner.pids().is_empty()); // ended on purpose: not started again
 }
@@ -82,21 +86,48 @@ fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
 #[test]
 fn the_macs_we_know_are_there_or_gone() {
     let (links, runner, _dir) = setup(&[]);
-    links.know(real_ids("ab"));
+    links.know(untold("ab"));
     let there = |letter| links.peer(&real_id(letter)).is_some_and(|p| p.kind == PathKind::Relay);
     wait_until("both are there", || there('a') && there('b'));
-    links.know(real_ids("b"));
+    links.know(untold("b"));
     assert!(!there('a') && there('b'));
-    links.know(real_ids("bf")); // f is off
+    links.know(untold("bf")); // f is off
     wait_until("nothing else changes", || there('b') && links.peer(&real_id('f')).is_none());
     end(&links, &runner);
     assert!(!there('b'));
 }
 
 #[test]
+fn each_is_told_what_is_new_for_it() {
+    let (links, runner, dir) = unstarted(&[]);
+    let idle = || Some(host_info("info_idle.json"));
+    let told = |from: usize| -> Vec<Value> {
+        lines(&dir, ".link").iter().skip(from).map(|line| serde_json::from_str(line).unwrap()).collect()
+    };
+    let peers = |letters: &str| {
+        let macs: BTreeMap<_, _> = letters.chars().map(|letter| (id(letter), json!([]))).collect();
+        json!({"cmd": "peers", "macs": macs})
+    };
+    let said = |letter, state: Option<HostInfo>| json!({"cmd": "say", "id": id(letter), "state": state});
+    links.know([(real_id('a'), idle()), (real_id('b'), None)].into());
+    links.start();
+    wait_until("it has started", || told(0) == [peers("ab"), said('a', idle())]);
+    links.know([(real_id('a'), idle()), (real_id('b'), None)].into());
+    links.know([(real_id('a'), None), (real_id('b'), idle())].into());
+    links.know(untold("a"));
+    wait_until("only what's new is said", || told(2) == [said('a', None), said('b', idle()), peers("a")]);
+
+    links.know([(real_id('a'), idle())].into());
+    wait_until("it's told", || told(5) == [said('a', idle())]);
+    kill(&runner);
+    wait_until("the next one is told all of it", || told(6) == [peers("a"), said('a', idle())]);
+    end(&links, &runner);
+}
+
+#[test]
 fn a_new_helper_is_told_everything_again() {
     let (links, runner, dir) = setup(&[]);
-    links.know(real_ids("ab"));
+    links.know(untold("ab"));
     wait_until("a is there", || links.peer(&real_id('a')).is_some());
     kill(&runner);
     wait_until("another one was told", || lines(&dir, ".link").len() == 2);
@@ -165,7 +196,7 @@ fn a_change_is_announced() {
         Arc::new(MemorySecrets::default()),
         Arc::new(move || tell.send(()).unwrap_or(())),
     );
-    links.know(real_ids("a"));
+    links.know(untold("a"));
     links.start();
     told.recv_timeout(Duration::from_secs(5)).unwrap();
     links.stop();

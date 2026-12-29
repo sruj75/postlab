@@ -49,6 +49,7 @@ struct Window {
     keys: Arc<MemorySecrets>,
     settings: Settings,
     client: Arc<FakeEngine>,
+    power: Arc<FakePower>,
     dir: TempDir,
 }
 
@@ -96,6 +97,7 @@ impl Window {
         let probe = Arc::new(FakeProbe(Mutex::new(host_info("info_idle.json")), Mutex::default()));
         let sample = dir.join("pirate_toy.jsonl");
         std::fs::write(&sample, "{}").unwrap();
+        let power = FakePower::new(PowerState::Ac, Some(80));
         let config = Config {
             helpers,
             paths: AppPaths::new(&dir.join("home")),
@@ -108,9 +110,10 @@ impl Window {
             probe: probe.clone(),
             service,
             engine: client.clone(),
-            power: FakePower::new(PowerState::Ac, Some(80)),
+            power: power.clone(),
             sleep: Arc::<FakeSleep>::default(),
             chip: "Apple M2".into(),
+            macos: "26.5.2".into(),
             memory_gb: 8.0,
             held,
             login: LoginItem::new(&dir.0, "test.postlab", &dir.join("Applications/PostLab.app/Contents/MacOS/PostLab")),
@@ -126,7 +129,7 @@ impl Window {
         if let Some(name) = name {
             app.set_name(name).unwrap();
         }
-        Self { app, seen, all, runner, probe, friends: Mutex::default(), keys, settings, client, dir }
+        Self { app, seen, all, runner, probe, friends: Mutex::default(), keys, settings, client, power, dir }
     }
 
     /// Connected with Asha, Ben or Chen, who has one Mac.
@@ -372,8 +375,47 @@ fn it_listens_with_nobody_connected_and_nothing_shared() {
     let uses = |page: &Window| page.friends.lock().unwrap()[&'a'].key("link-identity").id();
     page.meets('a');
     wait_until("its helper knows Asha's Mac", || told(1).is_some_and(|line| line.contains(&uses(&page).to_string())));
+    let running = page.runner.pids();
     page.app.shut_down();
-    assert!(page.runner.pids().is_empty() && recorded(&page.dir, ".link-starts").lines().count() == 1);
+    assert!(!running.is_empty() && !running.iter().any(|pid| is_alive(*pid)));
+    assert_eq!(recorded(&page.dir, ".link-starts").lines().count(), 1);
+}
+
+impl Window {
+    /// What this friend's Mac was last told about this one.
+    fn told(&self, letter: char) -> Option<HostInfo> {
+        let mac = self.friends.lock().unwrap()[&letter].key("link-identity").id().to_string();
+        let lines = recorded(&self.dir, ".link");
+        let mut lines = lines.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
+        let last = lines.rfind(|line| line["cmd"] == "say" && line["id"] == mac)?;
+        serde_json::from_value(last["state"].clone()).unwrap()
+    }
+}
+
+#[test]
+fn everybody_connected_hears_at_once_how_this_mac_is_doing() {
+    let page = Window::with_friends(&[], &['a', 'b']);
+    assert!(page.told('a').is_none() && page.told('b').is_none()); // it isn't shared
+    page.app.set_sharing(true, false);
+    wait_until("it's idle", || page.told('a').is_some_and(|mac| !mac.busy) && page.told('a') == page.told('b'));
+    let mac = page.told('a').unwrap();
+    assert_eq!((mac.chip.as_str(), mac.memory_gb, mac.macos.as_str()), ("Apple M2", 8.0, "26.5.2"));
+    assert_eq!((mac.version.as_str(), mac.max_model_gb), ("0.5.0", 6.0));
+    page.power.set(PowerState::Battery, 80);
+    wait_until("it's on battery", || page.told('a').is_some_and(|mac| mac.on_battery && mac.only_on_power));
+    page.app.set_sharing(false, false);
+    wait_until("it says nothing", || page.told('a').is_none() && page.told('b').is_none());
+}
+
+#[test]
+fn only_whose_run_it_is_hears_that() {
+    let page = Window::with_friends(&[("FAKE_ENGINE_JOB", "1")], &['a', 'b']);
+    let asha = page.friends.lock().unwrap()[&'a'].id().to_string();
+    std::fs::write(page.dir.join("args.owner"), &asha).unwrap();
+    page.app.set_sharing(true, false);
+    wait_until("both hear that it's busy", || ['a', 'b'].iter().all(|l| page.told(*l).is_some_and(|mac| mac.busy)));
+    assert!(page.told('a').unwrap().yours && !page.told('b').unwrap().yours);
+    assert!(!recorded(&page.dir, ".link").contains(&asha));
 }
 
 /// Two Macs, 2026-12-24: the renter said a host was free for up to 15 more seconds.
@@ -682,8 +724,10 @@ impl Window {
 #[test]
 fn a_job_runs_on_a_mac_nobody_picked() {
     let page = Window::with_friends(&[("FAKE_SESSION", "1")], &['a']);
+    let host = shown!(page, Hosts)[0].id.clone();
+    wait_until("it's picked", || shown!(page, Draft).host_id.as_ref() == Some(&host));
     let draft = shown!(page, Draft);
-    assert!(draft.any && draft.why_not.is_empty() && draft.host_id == Some(shown!(page, Hosts)[0].id.clone()));
+    assert!(draft.any && draft.why_not.is_empty());
     page.train_on_the_sample();
     assert!(page.end().done);
 }

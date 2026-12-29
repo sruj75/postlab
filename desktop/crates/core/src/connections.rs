@@ -7,7 +7,7 @@
 
 mod own;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -476,14 +476,6 @@ impl Connections {
             macs.into_iter().map(move |mac| TheirMac { id: mac.lends, owner: name.clone(), lending: mac.lending })
         });
         macs.collect()
-    }
-
-    /// Every Mac this one keeps in touch with, by what it's known by there: all of theirs, and my
-    /// others.
-    pub fn known(&self) -> BTreeSet<Id> {
-        let book = self.book.locked();
-        let theirs = book.everyone().into_iter().flat_map(|person| person.macs);
-        theirs.chain(book.my_others()).map(|mac| mac.uses).collect()
     }
 
     /// Whether this Mac is shared: they see it on their page.

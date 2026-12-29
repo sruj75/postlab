@@ -2,6 +2,7 @@
 # Fake engine: announces its --port (4321 for --port 0) like `python -m postlab.engine`, then waits to be stopped.
 # FAKE_ENGINE_FAIL=1 exits before becoming ready.
 # FAKE_ENGINE_JOB=1 then runs a 2-step job: session_started, 2× train_step.
+#   It belongs to the person whose ID is in the file $FAKE_ARGS_FILE.owner, if there is one.
 # FAKE_ENGINE_LOADING=1 gets as far as loading a job's model.
 # FAKE_ENGINE_JOB_AFTER_UNPLUG=1 loads a job's model until the file $FAKE_ARGS_FILE.loaded exists.
 # FAKE_ENGINE_JOB_DONE=1 then saves a checkpoint, the finished adapter, and, once the file
@@ -44,7 +45,8 @@ fi
 if [ "$FAKE_ENGINE_LOADING" = "1" ]; then echo '{"event":"session_loading","base_model":"m"}'; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1
-  echo '{"event":"session_started","session":"s_abc123","base_model":"unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}'
+  OWNER=null; [ -e "$FAKE_ARGS_FILE.owner" ] && OWNER='"'$(cat "$FAKE_ARGS_FILE.owner")'"'
+  echo '{"event":"session_started","session":"s_abc123","base_model":"unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit","owner":'"$OWNER"'}'
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
   if [ "$FAKE_ENGINE_JOB_DONE" = "1" ]; then

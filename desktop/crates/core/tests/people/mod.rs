@@ -85,7 +85,6 @@ impl Person {
         let mac = other.key("link-identity").id();
         let known = self.list.connections().iter().any(|c| c.card.person == other.id());
         assert_eq!(known, self.list.people().get(&mac) == Some(&other.id()));
-        assert_eq!(known, self.list.known().contains(&mac));
         known
     }
 }

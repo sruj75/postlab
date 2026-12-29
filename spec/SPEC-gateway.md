@@ -111,6 +111,9 @@ stay there for 24 hours; **Finish** deletes them sooner.
 - A run from code is on the **Jobs** page like any job, and opens itself when it starts. What its page shows is in [SPEC-dashboard](SPEC-dashboard.md).
 - `forward` calls are drawn as held-out loss. Checks made with `compute_logprobs` can't be: the gateway can't tell which tokens count.
 - A recipe with a loss of its own (Preferences) says what it was, and its held-out loss, with one call that isn't in the SDK: `POST /api/v1/postlab/report`. Otherwise the chart would show a number without meaning.
+- A recipe's run is announced as soon as `launch()` has checked it, with another such call: `POST /api/v1/postlab/coming`. Its process still loads its libraries and your examples for
+  some seconds, and the app shows it meanwhile. If it ends before it asks for a Mac, the same call says why. Not while another run is going, and not for Teacher, whose answers come
+  first as a run of their own.
 - **Stop** ends the run, and the script gets an error saying so.
 
 ## How it's built

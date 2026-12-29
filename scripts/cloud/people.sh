@@ -10,11 +10,12 @@
 #   people.sh train STEPS          install PostLab for Python and train the Chat recipe
 #   people.sh offline SECONDS      until the other Mac is Offline
 #   people.sh get NAME FOLDER SECONDS   what another Mac of this workflow run has uploaded
-#   people.sh show FOLDER          a picture, the window's words, and the logs
+#   people.sh show                 a picture, the window's words, and the logs
 set -euo pipefail
 cd "$(dirname "$0")"
 
 BIN="${RUNNER_TEMP:-/tmp}/postlab-cloud"
+SEEN="${RUNNER_TEMP:-/tmp}/seen" # what the workflow keeps
 APP=/Applications/PostLab.app
 export POSTLAB_BUNDLE_ID=com.srujan.postlab.check
 mkdir -p "$BIN"
@@ -91,11 +92,26 @@ from postlab import TrainConfig, recipes
 run = TrainConfig(
     model="Qwen/Qwen3-0.6B", dataset="my-chats.jsonl", recipe=recipes.Chat(num_rollout=$2)
 ).launch()
+open("launched", "w").close()
 run.wait(timeout=1500)
 PY
     .venv/bin/python data.py
+    ui page Start
     start="$(now)"
-    .venv/bin/python train.py
+    .venv/bin/python train.py &
+    training=$!
+    until [[ -f launched ]]; do kill -0 "$training" || fail "launch() failed"; sleep 0.05; done
+    launched="$(now)"
+    ui wait "Chat · " 60
+    say "in the window $(since "$start") after python was started, $(since "$launched") after launch() was back"
+    # What it looks like while it trains.
+    ui wait "Training" 600
+    for _ in $(seq 300); do [[ "$(ui read 2>/dev/null || true)" =~ Step\ [2-9]\ of ]] && break; sleep 1; done
+    mkdir -p "$SEEN"
+    screencapture -x "$SEEN/training.png" || true
+    ui read >"$SEEN/training.txt"
+    cat "$SEEN/training.txt"
+    wait "$training"
     say "$2 steps, everything included, in $(since "$start")" ;;
   offline)
     ui page Network
@@ -110,11 +126,11 @@ PY
     done
     say "got $2" ;;
   show)
-    mkdir -p "$2"
-    screencapture -x "$2/screen.png" || true
-    ui read >"$2/window.txt" || true
-    cp -R ~/Library/Logs/PostLab "$2/logs" 2>/dev/null || true
-    cp -R ~/Library/Logs/DiagnosticReports "$2/crashes" 2>/dev/null || true
-    cat "$2/window.txt" ;;
+    mkdir -p "$SEEN"
+    screencapture -x "$SEEN/screen.png" || true
+    ui read >"$SEEN/window.txt" || true
+    cp -R ~/Library/Logs/PostLab "$SEEN/logs" 2>/dev/null || true
+    cp -R ~/Library/Logs/DiagnosticReports "$SEEN/crashes" 2>/dev/null || true
+    cat "$SEEN/window.txt" ;;
   *) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

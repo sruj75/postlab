@@ -60,6 +60,7 @@ struct Item {
     case "AXPopUpButton", "AXTextField", "AXTextArea": return "\(name): \(value)"
     case "AXHeading": return "" // its text comes as AXStaticText
     case "AXStaticText": return value
+    case "AXImage": return name // the dial: "Step 3 of 12"
     default: return ""
     }
   }

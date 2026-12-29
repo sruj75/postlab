@@ -33,5 +33,40 @@
       }
     ],
     "date": "2026-12-29"
+  },
+  {
+    "recipe": "Teacher",
+    "model": "Qwen/Qwen3-0.6B",
+    "data": "HuggingFaceH4/no_robots",
+    "examples": 100,
+    "held_back": 25,
+    "steps": 18,
+    "settings": {
+      "lr": 0.0001,
+      "global_batch_size": 4,
+      "num_epoch": 1
+    },
+    "measure": "eval/loss",
+    "runs": [
+      {
+        "seed": 1,
+        "before": 1.928,
+        "after": 0.8557,
+        "minutes": 7.4
+      },
+      {
+        "seed": 2,
+        "before": 1.452,
+        "after": 0.6969,
+        "minutes": 11.7
+      },
+      {
+        "seed": 3,
+        "before": 1.598,
+        "after": 0.7364,
+        "minutes": 10.7
+      }
+    ],
+    "date": "2026-12-29"
   }
 ]

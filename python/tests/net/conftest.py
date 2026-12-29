@@ -102,9 +102,7 @@ def make_dialer():
     dialers = []
 
     def make(**how):
-        seen = []
-        dialers.append(Dialer(relay="off", on_path=lambda **path: seen.append(path), **how))
-        dialers[-1].seen = seen
+        dialers.append(Dialer(relay="off", **how))
         return dialers[-1]
 
     yield make

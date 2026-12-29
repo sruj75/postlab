@@ -262,8 +262,8 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
 - [x] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on
 - Verify: `cargo test`, `npm test`, and by hand from an empty folder. Files: `ui/src/pages/Setup.tsx`, `core/src/{app,window,action}.rs`, `core/src/platform/macos.rs`, tests. Needs: L5. Size: M
 ### L10: The old ways go
-- [ ] `service/`, mailboxes, "Your link", requests, Accept, Decline, pasting, the 6 digits, asking every 5 seconds and the engine's `/v1/letters`, with their tests
-- [ ] What was only there for 0.5: carried-over settings, old hosts and keys, fallbacks for older versions
+- [x] `service/`, mailboxes, "Your link", requests, Accept, Decline, pasting, the 6 digits, asking every 5 seconds and the engine's `/v1/letters`, with their tests
+- [x] What was only there for 0.5: carried-over settings, old hosts and keys, fallbacks for older versions
 - Verify: all tests; a search for the old words finds nothing. Needs: L6–L9. Size: L, as two commits: the service and requests, then 0.5
 
 ### Checkpoint L: You try it

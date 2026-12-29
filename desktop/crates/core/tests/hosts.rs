@@ -9,7 +9,6 @@ use common::*;
 use postlab_core::connections::TheirMac;
 use postlab_core::hosts::*;
 use postlab_core::identity::{Id, Key};
-use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::{Settings, SettingsData};
 use postlab_core::sync::LockExt;
 
@@ -44,18 +43,17 @@ impl HostLinks for FakeLinks {
 struct Fixture {
     hosts: Hosts,
     settings: Settings,
-    keys: Arc<MemorySecrets>,
     links: Arc<FakeLinks>,
 }
 
-fn fixture_with(settings: Settings, keys: Arc<MemorySecrets>) -> Fixture {
+fn fixture_with(settings: Settings) -> Fixture {
     let links = Arc::<FakeLinks>::default();
-    let hosts = Hosts::new(settings.clone(), keys.clone(), links.clone(), unwatched());
-    Fixture { hosts, settings, keys, links }
+    let hosts = Hosts::new(settings.clone(), links.clone(), unwatched());
+    Fixture { hosts, settings, links }
 }
 
 fn new_fixture() -> Fixture {
-    fixture_with(Settings::in_memory(SettingsData::default()), Arc::default())
+    fixture_with(Settings::in_memory(SettingsData::default()))
 }
 
 impl Fixture {
@@ -94,7 +92,7 @@ fn follow(f: &Fixture, letters: &str) -> Vec<SavedHost> {
 fn a_connections_macs_are_hosts_also_after_a_restart() {
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"));
-    let f = fixture_with(open(), Arc::default());
+    let f = fixture_with(open());
     f.is_idle('a');
     let hosts = follow(&f, "ab");
     assert_eq!(f.links.kept.locked().len(), 2);
@@ -104,7 +102,7 @@ fn a_connections_macs_are_hosts_also_after_a_restart() {
     let connection = f.hosts.connection(&hosts[0].id).unwrap();
     assert_eq!((&connection.endpoint_id, connection.base_url()), (&id('a'), "http://127.0.0.1:50001".into()));
     assert!(!format!("{connection:?}").contains(&connection.key));
-    let again = fixture_with(open(), Arc::default());
+    let again = fixture_with(open());
     assert_eq!(names(&again), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
     // Nothing new changes nothing.
     let before = again.settings.get();
@@ -183,24 +181,6 @@ fn a_mac_says_when_it_was_last_there() {
     set(60.0);
     f.hosts.look();
     assert!(seen().unwrap() < first);
-}
-
-#[test]
-fn hosts_from_before_connections_go_with_their_keys() {
-    let old = |n: u32, letter: Option<char>| SavedHost {
-        id: format!("OLD-{n}"),
-        endpoint_id: letter.map(id),
-        name: Some("Studio".into()),
-        ..SavedHost::default()
-    };
-    let hosts = vec![old(1, None), old(2, Some('a')), old(3, Some('b'))];
-    let keys = Arc::new(MemorySecrets::default());
-    let accounts = ["rent-host-OLD-1", "rent-host-OLD-2", "rent-host-OLD-3", "list-token"];
-    accounts.iter().for_each(|account| keys.set(account, "old-key").unwrap());
-    let f = fixture_with(Settings::in_memory(SettingsData { hosts, ..SettingsData::default() }), keys);
-    let kept = follow(&f, "a"); // the same Mac, by now of a connection
-    assert_eq!((kept.len(), kept[0].id.as_str(), kept[0].owner.as_deref()), (1, "OLD-2", Some("Asha")));
-    assert!(accounts.iter().all(|account| f.keys.get(account).unwrap().is_none()));
 }
 
 #[test]

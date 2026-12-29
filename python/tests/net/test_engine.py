@@ -118,8 +118,10 @@ def test_stopping_the_engine_tells_the_renter_at_once(start_engine, dialer):
     proc, events = start_engine()
     url = reach(dialer, events["network"])
     assert httpx.get(f"{url}/health").status_code == 200
+    conn = dialer._links[events["network"]["endpoint_id"]].conn
+    assert conn.close_reason() is None
     proc.send_signal(signal.SIGTERM)
-    assert eventually(lambda: dialer.seen[-1]["kind"] == "none", 3)
+    assert eventually(lambda: conn.close_reason() is not None, 3)
     proc.wait(5)
 
 

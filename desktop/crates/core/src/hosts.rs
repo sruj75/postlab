@@ -10,7 +10,6 @@ use crate::connections::TheirMac;
 use crate::helpers::Changed;
 use crate::identity::Id;
 use crate::keyfile;
-use crate::secrets::Secrets;
 use crate::settings::Settings;
 use crate::sync::LockExt;
 
@@ -169,12 +168,12 @@ pub(crate) fn loopback_agent(timeout: Duration) -> ureq::Agent {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedHost {
     pub id: String,
-    pub endpoint_id: Option<String>,
+    pub endpoint_id: String,
     /// Its chip and memory, once it has said so.
     pub name: Option<String>,
-    /// Whose it is. None for one from before connections, which goes.
+    /// Whose it is.
     #[serde(default)]
-    pub owner: Option<String>,
+    pub owner: String,
     /// When it was last there, about, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<f64>,
@@ -193,16 +192,12 @@ impl SavedHost {
     }
 
     pub fn display_name(&self) -> String {
-        match &self.owner {
-            Some(owner) => format!("{owner}'s {}", self.mac()),
-            None => self.mac().into(),
-        }
+        format!("{}'s {}", self.owner, self.mac())
     }
 }
 
 pub struct Hosts {
     settings: Settings,
-    keys: Arc<dyn Secrets>,
     links: Arc<dyn HostLinks>,
     changed: Changed,
     state: Mutex<State>,
@@ -212,15 +207,13 @@ pub struct Hosts {
 struct State {
     /// What each engine's Mac is known by, which is another ID.
     uses: HashMap<String, Id>,
-    /// Macs that aren't hosts any more, but still get a letter.
-    also: BTreeSet<String>,
     /// Those that were there at the last look.
     online: BTreeSet<String>,
 }
 
 impl Hosts {
-    pub fn new(settings: Settings, keys: Arc<dyn Secrets>, links: Arc<dyn HostLinks>, changed: Changed) -> Self {
-        Self { settings, keys, links, changed, state: Mutex::default() }
+    pub fn new(settings: Settings, links: Arc<dyn HostLinks>, changed: Changed) -> Self {
+        Self { settings, links, changed, state: Mutex::default() }
     }
 
     /// Without those of people I'm not connected with any more.
@@ -233,13 +226,11 @@ impl Hosts {
     }
 
     pub fn with_endpoint_id(&self, endpoint_id: &str) -> Option<SavedHost> {
-        self.all().into_iter().find(|h| h.endpoint_id.as_deref() == Some(endpoint_id))
+        self.all().into_iter().find(|h| h.endpoint_id == endpoint_id)
     }
 
     fn update_links(&self) {
-        let mut wanted = self.state.locked().also.clone();
-        wanted.extend(self.all().into_iter().filter_map(|h| h.endpoint_id));
-        self.links.keep(wanted);
+        self.links.keep(self.all().into_iter().map(|h| h.endpoint_id).collect());
     }
 
     pub fn status(&self, id: &str) -> Option<HostStatus> {
@@ -252,30 +243,28 @@ impl Hosts {
     }
 
     fn uses(&self, host: &SavedHost) -> Option<Id> {
-        self.state.locked().uses.get(host.endpoint_id.as_ref()?).copied()
+        self.state.locked().uses.get(&host.endpoint_id).copied()
     }
 
-    /// Makes the hosts exactly the Macs of my connections. `also`: Macs that a letter still has to
-    /// get to, whoever's they are by now.
+    /// Makes the hosts exactly the Macs of my connections.
     pub fn follow_connections(&self, macs: &[TheirMac]) {
         let update = |hosts: &mut Vec<SavedHost>| {
             for TheirMac { id, owner, .. } in macs {
                 let id = id.to_string();
-                let known = hosts.iter().position(|h| h.endpoint_id.as_ref() == Some(&id));
+                let known = hosts.iter().position(|h| h.endpoint_id == id);
                 let place = known.unwrap_or_else(|| {
-                    hosts.push(SavedHost { id: keyfile::uuid(), endpoint_id: Some(id), ..SavedHost::default() });
+                    hosts.push(SavedHost { id: keyfile::uuid(), endpoint_id: id, ..SavedHost::default() });
                     hosts.len() - 1
                 });
                 let host = &mut hosts[place];
-                (host.owner, host.away_since) = (Some(owner.clone()), None);
+                (host.owner, host.away_since) = (owner.clone(), None);
             }
             for host in hosts.iter_mut().filter(|h| h.away_since.is_none()) {
-                if !macs.iter().any(|mac| Some(mac.id.to_string()) == host.endpoint_id) {
+                if !macs.iter().any(|mac| mac.id.to_string() == host.endpoint_id) {
                     host.away_since = Some(now());
                 }
             }
-            // Those from before connections go for good.
-            hosts.retain(|h| h.owner.is_some() && h.away_since.is_none_or(|since| now() - since < FORGOTTEN_AFTER));
+            hosts.retain(|h| h.away_since.is_none_or(|since| now() - since < FORGOTTEN_AFTER));
         };
         let before = self.settings.get().hosts;
         let mut after = before.clone();
@@ -291,12 +280,6 @@ impl Hosts {
             return;
         }
         if after != before {
-            for gone in before.iter().filter(|h| h.owner.is_none()) {
-                let _ = self.keys.delete(&format!("rent-host-{}", gone.id)); // hosts had keys then
-            }
-            if before.iter().any(|h| h.owner.is_none()) {
-                let _ = self.keys.delete("list-token"); // from the list they came from
-            }
             self.settings.update(|s| s.hosts = after);
         }
         self.update_links();
@@ -305,8 +288,7 @@ impl Hosts {
 
     /// The way to the host, for launching jobs; None if its link isn't up.
     pub fn connection(&self, id: &str) -> Option<HostConnection> {
-        let host = self.get(id)?;
-        let endpoint_id = host.endpoint_id.clone()?;
+        let endpoint_id = self.get(id)?.endpoint_id;
         let port = self.links.port(&endpoint_id)?;
         Some(HostConnection { endpoint_id, port, key: NO_KEY.into() })
     }
@@ -339,8 +321,8 @@ impl Hosts {
         }
         let base = format!("{}, {} GB", info.chip, info.memory_gb.round());
         self.settings.update(|s| {
-            let owner = s.hosts.iter().find(|h| h.id == id).and_then(|h| h.owner.clone());
-            let same = s.hosts.iter().filter(|h| h.owner == owner); // it's called "Rahul's …"
+            let owner = s.hosts.iter().find(|h| h.id == id).map(|h| h.owner.clone());
+            let same = s.hosts.iter().filter(|h| Some(&h.owner) == owner.as_ref()); // it's called "Rahul's …"
             let taken: HashSet<String> = same.filter_map(|h| h.name.clone()).collect();
             let Some(host) = s.hosts.iter_mut().find(|h| h.id == id) else { return };
             host.seen = Some(now());

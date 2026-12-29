@@ -66,7 +66,7 @@ impl Cant {
 impl Candidate {
     /// None if it can take the job, as far as we know.
     pub fn cant(&self, need: &Need) -> Option<Cant> {
-        if need.own_endpoint.is_some() && self.host.endpoint_id.as_deref() == need.own_endpoint {
+        if need.own_endpoint.is_some() && Some(self.host.endpoint_id.as_str()) == need.own_endpoint {
             return Some(Cant::ThisMac);
         }
         let HostStatus::Online(info) = &self.status else { return Some(Cant::Offline) };

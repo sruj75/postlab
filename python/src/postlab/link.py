@@ -30,8 +30,8 @@ Strangers:
 
 And for runs, one localhost port per host (SPEC-network): ``open`` with ``id`` and ``port``, and
 ``close`` with ``id``. They're answered with ``link_open`` (``id``, ``port``), ``link_closed`` and
-``link_error`` (``id``, ``message``), and followed by ``path`` (``id``, ``kind``, ``rtt_ms``)
-whenever that changes. A command that makes no sense is a ``link_error`` without an ``id``.
+``link_error`` (``id``, ``message``). A command that makes no sense is a ``link_error`` without an
+``id``.
 """
 
 from __future__ import annotations
@@ -186,8 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
     endpoint.allow_many_files()
-    on_path = lambda **path: say(event="path", **path)  # noqa: E731
-    dialer = Dialer(args.relay, on_path, identity=identity, alpns=peers.ALPNS, at=args.bind)
+    dialer = Dialer(args.relay, identity=identity, alpns=peers.ALPNS, at=args.bind)
     net = peers.Peers(dialer, say)
     endpoint.run(net.run())
     for line in sys.stdin:

@@ -123,15 +123,6 @@ def test_two_hosts_at_once(tunnel, make_host):
     assert second != port and _ok(port) and _ok(second)
 
 
-def test_path_is_reported_when_connected_and_when_lost(tunnel):
-    host, dialer, port = tunnel
-    assert _ok(port)
-    assert eventually(lambda: dialer.seen and dialer.seen[-1]["kind"] == "direct")
-    host.stop()
-    assert eventually(lambda: dialer.seen[-1]["kind"] == "none")
-    assert all(p["id"] == host.id for p in dialer.seen)
-
-
 # Limits on strangers: a raw iroh client, with no Dialer in between.
 
 

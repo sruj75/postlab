@@ -138,7 +138,7 @@ yours: boolean,
 /**
  * When it was last there, if it isn't now.
  */
-seen: number | null, specs: HostSpecs | null, path: PathView | null, endpointId: string | null, 
+seen: number | null, specs: HostSpecs | null, path: PathView | null, endpointId: string, 
 /**
  * Our own done job that still holds it.
  */

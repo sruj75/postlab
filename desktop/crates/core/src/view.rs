@@ -236,7 +236,7 @@ pub struct HostView {
     pub seen: Option<f64>,
     pub specs: Option<HostSpecs>,
     pub path: Option<PathView>,
-    pub endpoint_id: Option<String>,
+    pub endpoint_id: String,
     /// Our own done job that still holds it.
     pub held_by: Option<String>,
 }

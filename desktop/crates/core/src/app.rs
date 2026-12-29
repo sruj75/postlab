@@ -331,7 +331,7 @@ impl App {
         let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
             gateway: Gateway::new(helpers.clone(), &paths, changed.clone()),
-            hosts: Hosts::new(settings.clone(), keys, links.clone(), changed.clone()),
+            hosts: Hosts::new(settings.clone(), links.clone(), changed.clone()),
             connections,
             mail,
             link_page: config.link_page,
@@ -810,7 +810,7 @@ impl App {
     fn candidates(&self) -> Vec<Candidate> {
         let candidate = |host: SavedHost| Candidate {
             status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Offline),
-            holds_ours: host.endpoint_id.as_deref().is_some_and(|id| self.0.jobs.unfinished_job(id).is_some()),
+            holds_ours: self.0.jobs.unfinished_job(&host.endpoint_id).is_some(),
             host,
         };
         self.0.hosts.all().into_iter().map(candidate).collect()
@@ -1257,8 +1257,8 @@ impl App {
             HostStatus::Offline => self.0.links.problem(),
             HostStatus::Online(_) => None,
         };
-        let held = host.endpoint_id.as_deref().filter(|_| status.is_busy());
-        let held_by = held.and_then(|id| self.0.jobs.unfinished_job(id)).map(|job| job.id);
+        let held = status.is_busy().then(|| self.0.jobs.unfinished_job(&host.endpoint_id)).flatten();
+        let held_by = held.map(|job| job.id);
         HostView {
             id: host.id.clone(),
             name: host.display_name(),
@@ -1542,10 +1542,6 @@ impl App {
             format!("{name} is free, and this job's data on it is deleted. The adapter on this Mac stays.")
         } else if expired {
             format!("{name} deletes a job's data after 24 hours. The adapter on this Mac stays.")
-        } else if meta.is_none_or(|meta| meta.host_id.is_none()) {
-            "This job was made with an older PostLab, so it can't be tried or finished here. Its data on the \
-             host deletes itself within 24 hours. The adapter on this Mac stays."
-                .into()
         } else if host.is_none() {
             format!("{name} can't be used any more: you're not connected with its owner.")
         } else if !reachable {

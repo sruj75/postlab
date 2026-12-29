@@ -102,7 +102,7 @@ fn connect_train_try_and_finish_over_iroh() {
     LocalEngine.set_people(&[(me, "f".repeat(64))].into(), &key, port).unwrap();
     let links = Arc::new(Links::new(link_helpers.clone(), secrets.clone(), unwatched()));
     let settings = Settings::in_memory(SettingsData::default());
-    let hosts = Hosts::new(settings, secrets, links.clone(), unwatched());
+    let hosts = Hosts::new(settings, links.clone(), unwatched());
     links.start();
     let id = endpoint_id.parse().unwrap();
     let mac = TheirMac { id, uses: id, owner: "Asha".into() };

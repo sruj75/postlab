@@ -26,7 +26,6 @@ class Link:
             stderr=subprocess.PIPE,
             text=True,
         )
-        self.paths = []
 
     def send(self, line):
         self.proc.stdin.write((line if isinstance(line, str) else json.dumps(line)) + "\n")
@@ -35,8 +34,6 @@ class Link:
     def next(self, *events):
         while line := self.proc.stdout.readline():
             event = json.loads(line)
-            if event["event"] == "path":
-                self.paths.append(event)
             if event["event"] in events:
                 return event
         raise AssertionError(self.proc.stderr.read())
@@ -58,14 +55,11 @@ def ok(port):
     return httpx.get(f"http://127.0.0.1:{port}", timeout=5).text == "ok"
 
 
-def test_open_two_hosts_and_see_their_paths(link, make_host):
+def test_open_two_hosts(link, make_host):
     one, two = make_host(), make_host()
     a, b = link.open(one), link.open(two)
     assert (a["id"], b["id"]) == (one.id, two.id) and a["port"] != b["port"]
     assert ok(a["port"]) and ok(b["port"])
-    first, second = link.next("path"), link.next("path")
-    assert {first["id"], second["id"]} == {one.id, two.id}
-    assert first["kind"] == second["kind"] == "direct" and first["rtt_ms"] >= 0
 
 
 def test_close_then_open_on_the_same_port(link, make_host):
@@ -137,15 +131,6 @@ def test_it_ends_with_the_app():
     app.kill()
     app.wait()
     assert link.proc.wait(10) == 0
-
-
-def test_an_unreachable_host_is_reported_as_no_path(link):
-    nobody = str(iroh.SecretKey.generate().public())
-    link.send({"cmd": "open", "id": nobody, "addresses": []})
-    port = link.next("link_open")["port"]
-    with pytest.raises(httpx.TransportError):
-        httpx.get(f"http://127.0.0.1:{port}", timeout=30)
-    assert link.next("path")["kind"] == "none"
 
 
 def test_hosts_know_a_link_by_its_identity_file(make_host, tmp_path):

@@ -82,7 +82,7 @@ pub struct JobMeta {
     /// When Finish deleted this job's data on the host (None: still there, or expired).
     #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<OffsetDateTime>,
-    /// None in jobs from before 0.4.
+    /// Only the form's jobs say these three.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_size: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -969,7 +969,7 @@ impl Jobs {
         let created = || fs::metadata(&folder).and_then(|m| m.created()).ok().map(OffsetDateTime::from);
         let created_at = meta.as_ref().map(|m| m.created_at).or_else(created).unwrap_or(OffsetDateTime::UNIX_EPOCH);
         let session = job.done.as_ref().and_then(|d| d.session_id.as_ref());
-        let may_be_there = meta.as_ref().is_some_and(|m| m.host_id.is_some() && m.finished_at.is_none()) // 0.4 can't reach a 0.2 host
+        let may_be_there = meta.as_ref().is_some_and(|m| m.host_id.is_some() && m.finished_at.is_none())
             && created_at > OffsetDateTime::now_utc() - HOST_KEEPS_FOR;
         let is_code = meta.as_ref().is_some_and(JobMeta::is_code);
         let freed = meta.as_ref().is_some_and(|m| m.freed_at.is_some());

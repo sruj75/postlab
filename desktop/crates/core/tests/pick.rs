@@ -11,7 +11,8 @@ fn mac(letter: char, status: HostStatus) -> Candidate {
     let host = SavedHost {
         id: letter.into(),
         name: Some(format!("Mac {letter}")),
-        endpoint_id: Some(id(letter)),
+        owner: "Asha".into(),
+        endpoint_id: id(letter),
         ..SavedHost::default()
     };
     Candidate { host, status, holds_ours: false }
@@ -67,5 +68,5 @@ fn only_a_macs_own_refusal_sends_a_job_on() {
     for code in ["invalid_dataset", "invalid_request", "http_error", "crashed", "stopped_by_host"] {
         assert_eq!(Cant::refusal(code), None, "{code}");
     }
-    assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Mac a: busy with a job");
+    assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Asha's Mac a: busy with a job");
 }

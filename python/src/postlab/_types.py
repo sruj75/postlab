@@ -8,7 +8,7 @@ only, so ``Datum.loss_fn_inputs`` accepts just ``target_tokens`` and ``weights``
 from __future__ import annotations
 
 import math
-from typing import Any, ClassVar, Literal
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import (
@@ -16,7 +16,6 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -34,21 +33,6 @@ COMPUTE_MS = "postlab-compute-ms"  # a header of the engine's answers: how long 
 
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class _Grown(_Wire):
-    """A message that got new fields after 0.5. An older PostLab refuses fields it doesn't know,
-    so these are only sent when they're used."""
-
-    newer: ClassVar[tuple[str, ...]] = ()
-
-    @model_serializer(mode="wrap")
-    def _leave_out_unused(self, handler):
-        out = handler(self)
-        for name in self.newer:
-            if name in out and getattr(self, name) == type(self).model_fields[name].default:
-                del out[name]
-        return out
 
 
 class TensorData(_Wire):
@@ -177,8 +161,7 @@ class SampledSequence(_Wire):
     logprobs: list[float] | None = None
 
 
-class SampleResponse(_Grown):
-    newer = ("prompt_logprobs",)
+class SampleResponse(_Wire):
     sequences: list[SampledSequence]
     prompt_logprobs: list[float | None] | None = None  # the first token has none
 
@@ -204,8 +187,7 @@ class GetInfoResponse(_Wire):
 # --- Request and response bodies of the engine's HTTP API (SPEC-engine) ---
 
 
-class CreateSessionRequest(_Grown):
-    newer = ("lora_alpha",)
+class CreateSessionRequest(_Wire):
     base_model: str
     rank: int = Field(default=32, ge=1, le=256)
     lora_alpha: int | None = Field(default=None, ge=1)  # None: PostLab's own, 20 × rank
@@ -249,8 +231,7 @@ class SaveRequest(_Wire):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
 
 
-class SampleRequest(_Grown):
-    newer = ("prompt_logprobs",)
+class SampleRequest(_Wire):
     model_path: str | None = None
     base_model: str | None = None
     prompt: ModelInput
@@ -279,7 +260,7 @@ class InfoResponse(_Wire):
     engine: str  # what runs the model, for example "torch 2.16.0"
     busy: bool
     on_battery: bool
-    only_on_power: bool = True  # new jobs refused while on_battery (older engines: assume so)
+    only_on_power: bool = True  # new jobs refused while on_battery
     battery_low: bool = False  # on battery below 40% without only_on_power: new jobs refused
     max_model_gb: float
     version: str = ""  # PostLab's, there

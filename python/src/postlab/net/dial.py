@@ -11,8 +11,6 @@ import iroh
 from postlab.net import endpoint
 from postlab.net.tunnel import ERRORS, pump
 
-OnPath = Callable[..., None]  # on_path(id=, kind="direct"|"relay"|"none", rtt_ms=)
-
 
 async def watch_paths(conn: iroh.Connection, report: Callable[[str, int | None], None]) -> None:
     """Says how the other side is reached, now and whenever that changes: "direct", "relay", and
@@ -49,8 +47,6 @@ class _Link:
         self.conn: iroh.Connection | None = None
         self._dial: asyncio.Task | None = None
         self._clients: set[asyncio.Task] = set()
-        self._watch: asyncio.Task | None = None
-        self._kind: str | None = None
 
     async def connection(self) -> iroh.Connection:
         if self.conn is not None and self.conn.close_reason() is None:
@@ -64,9 +60,6 @@ class _Link:
         addr = iroh.EndpointAddr(iroh.EndpointId.from_string(self.host_id), None, self.addresses)
         async with asyncio.timeout(self.owner.dial_timeout_s):
             self.conn = await ep.connect(addr, endpoint.ALPN)
-        if self._watch:
-            self._watch.cancel()
-        self._watch = asyncio.create_task(watch_paths(self.conn, self._report))
         return self.conn
 
     async def client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -76,21 +69,16 @@ class _Link:
             bi = await (await self.connection()).open_bi()
             await pump(reader, writer, bi, answers="peer")
         except ERRORS:
-            self._report("none", None)
+            pass  # cut off below, and the next one dials again
         finally:
             self._clients.discard(task)
             if not writer.is_closing():
                 writer.transport.abort()
 
-    def _report(self, kind: str, rtt_ms: int | None) -> None:
-        if kind != self._kind:
-            self._kind = kind
-            self.owner.on_path(id=self.host_id, kind=kind, rtt_ms=rtt_ms)
-
     async def close(self) -> None:
         if self.server:
             self.server.close()
-        tasks = [*self._clients, *filter(None, (self._dial, self._watch))]
+        tasks = [*self._clients, *filter(None, [self._dial])]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -102,7 +90,6 @@ class Dialer:
     def __init__(
         self,
         relay: str = "public",
-        on_path: OnPath | None = None,
         dial_timeout_s: float = 20.0,
         identity: bytes | None = None,
         alpns: Sequence[bytes] = (),
@@ -113,7 +100,6 @@ class Dialer:
         tests."""
         self.relay, self.dial_timeout_s, self._identity = relay, dial_timeout_s, identity
         self._alpns, self._at = alpns, at
-        self.on_path: OnPath = on_path or (lambda **_: None)
         self._links: dict[str, _Link] = {}
         self._endpoint: asyncio.Task | None = None
 

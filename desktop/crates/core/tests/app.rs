@@ -13,7 +13,7 @@ use common::*;
 use people::wire::Wire;
 use people::{Person, World};
 use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
-use postlab_core::hosts::{HostInfo, SavedHost};
+use postlab_core::hosts::HostInfo;
 use postlab_core::identity::Key;
 use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
@@ -1093,13 +1093,9 @@ fn wired(names: &[Option<&str>]) -> (Wire, Vec<Window>) {
 
 #[test]
 fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
-    // A Mac from before connections goes.
-    let old = SavedHost { id: "OLD".into(), endpoint_id: Some(id('a')), ..SavedHost::default() };
-    let settings = Settings::in_memory(SettingsData { hosts: vec![old], ..SettingsData::default() });
-    let page = Window::open(&[], SetupConfig::NotNeeded, settings);
+    let page = Window::new(&[]);
     page.begin(Page::Network, true);
     let connections = page.app.connections();
-    wait_until("the old host is gone", || shown!(page, Hosts).is_empty());
     let told = || page.client.people.lock().unwrap().last().cloned();
     wait_until("nobody may use this Mac yet", || told().is_some_and(|people| people.is_empty()));
     assert!(recorded(&page.dir, ".engine").contains("--connections"));
@@ -1269,7 +1265,6 @@ fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
     });
 }
 
-/// From 0.5: there are no connections yet, and nobody was asked for a name.
 #[test]
 fn everybody_has_a_name_before_they_say_one() {
     let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(quiet()), false, None);

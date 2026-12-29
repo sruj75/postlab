@@ -246,6 +246,6 @@ def test_prompt_logprobs_match_the_plain_model_and_the_named_adapter(tmp_path, m
     assert ok(c.post(f"/v1/sessions/{sid}/forward", json=FB, headers=AUTH)) == before
 
 
-def test_prompt_logprobs_are_left_out_unless_asked_for(tmp_path):
+def test_prompt_logprobs_only_when_asked_for(tmp_path):
     c, _, _ = start(tmp_path, train_steps=0)
-    assert "prompt_logprobs" not in ok(sample(c, base_model=BASE))
+    assert ok(sample(c, base_model=BASE))["prompt_logprobs"] is None

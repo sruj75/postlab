@@ -72,5 +72,5 @@ fn sleep_and_wake_are_heard_of() {
 #[test]
 fn this_mac_reports_a_chip_and_memory() {
     assert!(chip().starts_with("Apple"), "{}", chip());
-    assert!(memory_gb() >= 8.0);
+    assert!(memory_gb() >= 4.0); // a cloud Mac has 7, a virtual one 4
 }

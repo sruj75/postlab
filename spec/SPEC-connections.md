@@ -40,7 +40,8 @@ ever use the Macs of your **direct** connections, and only they can use yours. M
 - To connect again, somebody has to ask again.
 
 **Your other Macs:** **Add another Mac** makes a link that works once, for 10 minutes. Open it on that Mac and confirm the same number on both. Everyone you're connected
-with then has it too. The Mac you started on is your **main Mac**: requests are answered and Macs added or removed there.
+with then has it too, and your own Macs can use each other. The Mac you started on is your **main Mac**: requests are answered and Macs added or removed there.
+Up to 6. What a Mac was connected with by itself ends when it's added. It can also take itself out.
 
 ## The Connections page
 
@@ -95,7 +96,7 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 - **The 6-digit number** is made from both people's IDs, slowly: someone in between who wants the same number on both sides needs hours of computing. It's a good
   check, not a proof; no short number can be.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
-  Your other Macs get theirs from your main Mac.
+  Your other Macs get theirs from your main Mac, by the same sealed messages: only what changed, or everything if one hasn't read the last. They never get your key.
 - **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
 - **The app reads the cards, the engine doesn't.** The app gives it a list, Mac ID to person ID (`PUT /v1/people`). Until then nobody is let in, and
   whoever is taken off it is cut off at once.

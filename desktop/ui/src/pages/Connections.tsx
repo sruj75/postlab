@@ -7,15 +7,21 @@ import { CopyButton, Dialog, Note, Panel, Problem, useNow, useProblem } from "..
 type Props = { connections: ConnectionsView; hosts: HostView[]; advanced: boolean };
 
 export function Connections({ connections, hosts, advanced }: Props) {
-  const { name, requests, people, waiting, idle } = connections;
+  const { name, requests, people, waiting, idle, isMain, joining } = connections;
   const [leaving, setLeaving] = useState<PersonView | null>(null);
   const [problem, attempt] = useProblem();
-  if (name == null) return <FirstName />;
-  if (!people.length && !requests.length && !waiting.length)
+  if (name == null && !joining) return <FirstName />;
+  const mine = <YourMacs connections={connections} hosts={hosts} advanced={advanced} />;
+  const adding = isMain && (connections.adding || connections.newMac) && <AddMac connections={connections} />;
+  if (joining || (!people.length && !requests.length && !waiting.length))
     return (
       <div className="lonely stack">
-        <YourLink connections={connections}>Send it to people whose Macs you'd like to use, or post it anywhere. It only lets them ask: nobody is connected until you accept.</YourLink>
-        <You name={name} />
+        {joining && <Joining asked={joining} />}
+        {isMain && !joining && <YourLink connections={connections}>Send it to people whose Macs you'd like to use, or post it anywhere. It only lets them ask: nobody is connected until you accept.</YourLink>}
+        {!isMain && <p className="soft">You aren't connected with anyone yet. Connect on your main Mac, and this one follows.</p>}
+        {!joining && mine}
+        {isMain && name != null && !joining && <You name={name} />}
+        {adding}
       </div>
     );
   return (
@@ -36,7 +42,7 @@ export function Connections({ connections, hosts, advanced }: Props) {
             </p>
             <ul className="list" aria-label="Connections">
               {people.map((person) => (
-                <Person key={person.person} person={person} hosts={hosts} advanced={advanced} leave={() => setLeaving(person)} />
+                <Person key={person.person} person={person} hosts={hosts} advanced={advanced} leave={isMain ? () => setLeaving(person) : null} />
               ))}
             </ul>
           </>
@@ -57,8 +63,10 @@ export function Connections({ connections, hosts, advanced }: Props) {
         </Panel>
       </div>
       <div className="stack wide">
-        <YourLink connections={connections}>Post it anywhere. It only lets people ask.</YourLink>
-        <You name={name} />
+        {isMain && <YourLink connections={connections}>Post it anywhere. It only lets people ask.</YourLink>}
+        {mine}
+        {isMain && name != null && <You name={name} />}
+        {adding}
       </div>
       {leaving && <Leave person={leaving} attempt={attempt} close={() => setLeaving(null)} />}
     </div>
@@ -140,7 +148,7 @@ function Request({ request: { person, name, number }, attempt }: { request: Requ
         <h2>{name} wants to connect</h2>
         <p className="soft">You could then use each other's Macs while they're idle.</p>
         <p className="cap">
-          Not sure it's {name}? Ask them for their number. Yours is <b className="num">{spaced(number)}</b>
+          Not sure it's {name}? Ask them for their number. Yours is <b className="num">{number}</b>
         </p>
       </div>
       <button type="button" aria-label={`Decline ${name}`} onClick={() => attempt(act({ do: "decline", person }))}>
@@ -153,15 +161,17 @@ function Request({ request: { person, name, number }, attempt }: { request: Requ
   );
 }
 
-function Person({ person, hosts, advanced, leave }: { person: PersonView; hosts: HostView[]; advanced: boolean; leave: () => void }) {
+function Person({ person, hosts, advanced, leave }: { person: PersonView; hosts: HostView[]; advanced: boolean; leave: (() => void) | null }) {
   const macs = hosts.filter((host) => person.macs.includes(host.id));
   return (
     <li className="panel stack">
       <div className="row">
         <h2>{person.name}</h2>
-        <button type="button" className="danger quiet" aria-label={`Disconnect from ${person.name}`} onClick={leave}>
-          Disconnect…
-        </button>
+        {leave && (
+          <button type="button" className="danger quiet" aria-label={`Disconnect from ${person.name}`} onClick={leave}>
+            Disconnect…
+          </button>
+        )}
       </div>
       {macs.map((host) => (
         <Mac key={host.id} host={host} advanced={advanced} />
@@ -170,7 +180,7 @@ function Person({ person, hosts, advanced, leave }: { person: PersonView; hosts:
   );
 }
 
-function Mac({ host, advanced }: { host: HostView; advanced: boolean }) {
+function Mac({ host, advanced, children }: { host: HostView; advanced: boolean; children?: ReactNode }) {
   const { path, specs, seen, advice, heldBy, endpointId } = host;
   const now = useNow(false);
   const how = path && (path.relay ? "Slower: it goes through a relay" : "Direct") + (path.rttMs != null && (advanced || !path.relay) ? ` · ${Math.round(path.rttMs)} ms` : "");
@@ -199,6 +209,7 @@ function Mac({ host, advanced }: { host: HostView; advanced: boolean }) {
         ) : (
           host.yours && <p className="cap">Your run</p>
         )}
+        {children}
       </div>
     </div>
   );
@@ -214,7 +225,7 @@ function Waiting({ asked: { person, name, number, ended }, attempt }: { asked: W
             `${name}'s link had ended, so they never saw that you asked. Ask them for the new one.`
           ) : (
             <>
-              You asked. If {name} wonders whether it's you, your number is <b className="num">{spaced(number)}</b>
+              You asked. If {name} wonders whether it's you, your number is <b className="num">{number}</b>
             </>
           )}
         </p>
@@ -288,8 +299,10 @@ function Paste({ close }: { close: () => void }) {
 }
 
 /** After somebody's link was opened, here or by a click elsewhere. */
-export function AskToConnect({ asking, named }: { asking: AskingView; named: boolean }) {
-  const { name, problem: bad } = asking;
+export function AskToConnect({ asking, connections }: { asking: AskingView; connections: ConnectionsView }) {
+  const { name, addsMac, problem: bad } = asking;
+  const { people, myMacs } = connections;
+  const named = connections.name != null || addsMac;
   const [mine, setMine] = useState("");
   const [problem, attempt] = useProblem();
   const close = () => void act({ do: "closeLink" });
@@ -309,7 +322,7 @@ export function AskToConnect({ asking, named }: { asking: AskingView; named: boo
     await act({ do: "askToConnect" });
   };
   return (
-    <Dialog title={`Connect with ${name}?`} close={close}>
+    <Dialog title={addsMac ? `Make this one of ${name}'s Macs?` : `Connect with ${name}?`} close={close}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -317,7 +330,14 @@ export function AskToConnect({ asking, named }: { asking: AskingView; named: boo
           void attempt(ask());
         }}
       >
-        <p className="soft">If {name} accepts, you can use each other's Macs while they're idle. You can disconnect at any time.</p>
+        {addsMac ? (
+          <>
+            <p className="soft">Only if you are {name}. This Mac then uses the Macs of the same people as {name}'s main Mac, and they can use it.</p>
+            {people.length + myMacs.length > 0 && <p className="problem">What this Mac is connected with by itself ends.</p>}
+          </>
+        ) : (
+          <p className="soft">If {name} accepts, you can use each other's Macs while they're idle. You can disconnect at any time.</p>
+        )}
         {!named && <NameField name={mine} change={setMine} />}
         <Problem>{problem}</Problem>
         <div className="buttons end">
@@ -325,7 +345,7 @@ export function AskToConnect({ asking, named }: { asking: AskingView; named: boo
             Cancel
           </button>
           <button type="submit" className="primary" disabled={!named && !mine.trim()}>
-            Ask to connect
+            {addsMac ? "Add this Mac" : "Ask to connect"}
           </button>
         </div>
       </form>
@@ -392,5 +412,134 @@ function You({ name }: { name: string }) {
   );
 }
 
-/** 482 913, easier to read out. */
-const spaced = (number: string) => `${number.slice(0, 3)} ${number.slice(3)}`;
+function YourMacs({ connections, hosts, advanced }: { connections: ConnectionsView; hosts: HostView[]; advanced: boolean }) {
+  const { isMain, myMacs } = connections;
+  const [removing, setRemoving] = useState<{ person: string; mac: string } | "this" | null>(null);
+  const [problem, attempt] = useProblem();
+  return (
+    <Panel title="Your Macs">
+      <div>
+        <div>This Mac</div>
+        <p className="cap">{isMain ? "Your main Mac: requests are answered here." : "It follows your main Mac. Requests are answered there, and Macs added or removed."}</p>
+      </div>
+      {myMacs.map(({ host: id, person }) => {
+        const host = hosts.find((h) => h.id === id);
+        return (
+          host && (
+            <Mac key={id} host={host} advanced={advanced}>
+              {person && (
+                <p>
+                  <button type="button" className="danger quiet" aria-label={`Remove ${host.mac}`} onClick={() => setRemoving({ person, mac: host.mac })}>
+                    Remove…
+                  </button>
+                </p>
+              )}
+            </Mac>
+          )
+        );
+      })}
+      <Problem>{problem}</Problem>
+      <div className="buttons">
+        {isMain ? (
+          <button type="button" onClick={() => attempt(act({ do: "addMac" }))}>
+            Add another Mac…
+          </button>
+        ) : (
+          <button type="button" className="danger" onClick={() => setRemoving("this")}>
+            Take this Mac out…
+          </button>
+        )}
+      </div>
+      {removing && (
+        <Dialog title={removing === "this" ? "Take this Mac out?" : `Remove ${removing.mac}?`} close={() => setRemoving(null)}>
+          <p className="soft">
+            {removing === "this" ? "This Mac" : "That Mac"} can't use your connections' Macs any more, and they can't use it. Runs between them end. Your connections stay on your main Mac.
+          </p>
+          <div className="buttons end">
+            <button type="button" autoFocus onClick={() => setRemoving(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                setRemoving(null);
+                void attempt(act(removing === "this" ? { do: "leaveMain" } : { do: "removeMac", person: removing.person }));
+              }}
+            >
+              {removing === "this" ? "Take it out" : "Remove"}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </Panel>
+  );
+}
+
+/** On the main Mac, from making the link to comparing the numbers. */
+function AddMac({ connections: { adding, newMac } }: { connections: ConnectionsView }) {
+  const [problem, attempt] = useProblem();
+  const stop = () => void attempt(act({ do: "stopAdding" }));
+  if (newMac)
+    return (
+      <Dialog title="Is this your Mac?" close={stop}>
+        <p className="soft">A Mac opened the link and shows a number. Add it only if that's the same as this one:</p>
+        <p className="big num">{newMac.number}</p>
+        <Problem>{problem}</Problem>
+        <div className="buttons end">
+          <button type="button" autoFocus onClick={stop}>
+            It's another number
+          </button>
+          <button type="button" className="primary" onClick={() => attempt(act({ do: "confirmMac", person: newMac.person }))}>
+            It's the same
+          </button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog title="Add another Mac" close={stop}>
+      <p className="soft">Open this link on your other Mac within 10 minutes. It works once, so send it only to yourself. Everybody you're connected with can then use that Mac too, and it can use theirs.</p>
+      {adding?.link ? (
+        <pre className="link" tabIndex={0}>
+          {adding.link}
+        </pre>
+      ) : (
+        <p className="cap">Making the link…</p>
+      )}
+      <Problem>{problem}</Problem>
+      <div className="buttons end">
+        <button type="button" onClick={stop}>
+          Cancel
+        </button>
+        {adding?.link && (
+          <CopyButton what="the link for your other Mac" text={adding.link} className="primary">
+            Copy link
+          </CopyButton>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** On the other Mac, until the main one agrees. */
+function Joining({ asked: { name, number, ended } }: { asked: WaitingView }) {
+  const [problem, attempt] = useProblem();
+  return (
+    <Panel title={ended ? "That link had ended" : "Confirm it on your main Mac"}>
+      {ended ? (
+        <p className="soft">It works once, for 10 minutes. Make a new one on {name}'s main Mac, under Connections.</p>
+      ) : (
+        <>
+          <p className="soft">PostLab on {name}'s main Mac asks whether the number is the same. This Mac's is:</p>
+          <p className="big num">{number}</p>
+        </>
+      )}
+      <Problem>{problem}</Problem>
+      <div className="buttons">
+        <button type="button" onClick={() => attempt(act({ do: "leaveMain" }))}>
+          {ended ? "Close" : "Cancel"}
+        </button>
+      </div>
+    </Panel>
+  );
+}

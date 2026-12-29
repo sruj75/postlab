@@ -564,6 +564,9 @@ button.open b {
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
+.big.num {
+  font-size: 30px;
+}
 .mac {
   border-top: 1px solid var(--line);
   padding-top: 10px;

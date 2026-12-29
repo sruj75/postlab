@@ -53,6 +53,19 @@ pub enum Action {
     Disconnect {
         person: String,
     },
+    /// Makes a link that adds one more Mac to mine.
+    AddMac,
+    /// No link any more, and no to a Mac that opened it.
+    StopAdding,
+    /// The number is the same on both, so it's mine.
+    ConfirmMac {
+        person: String,
+    },
+    RemoveMac {
+        person: String,
+    },
+    /// This Mac is on its own again, or doesn't ask any more to be somebody's.
+    LeaveMain,
 
     ChangeDraft {
         change: DraftChange,
@@ -128,6 +141,11 @@ impl App {
             Action::Decline { person } => return self.decline(&person),
             Action::StopWaiting { person } => return self.stop_waiting(&person),
             Action::Disconnect { person } => return self.disconnect(&person),
+            Action::AddMac => return self.add_mac(),
+            Action::StopAdding => return self.stop_adding(),
+            Action::ConfirmMac { person } => return self.confirm_mac(&person),
+            Action::RemoveMac { person } => return self.remove_mac(&person),
+            Action::LeaveMain => return self.leave_main(),
 
             Action::ChangeDraft { change } => self.change_draft(change),
             Action::UseSample => self.use_sample(),

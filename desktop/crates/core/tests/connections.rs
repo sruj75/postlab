@@ -29,8 +29,8 @@ fn connect(one: &Person, two: &Person) {
 fn one_asks_the_other_accepts() {
     let world = World::new();
     let (you, rahul) = (world.person("Srujan"), world.person("  Rahul   K "));
-    let (person, name) = rahul.list.read_link(&you.link()).unwrap();
-    assert_eq!((person, name.as_str()), (you.id(), "Srujan"));
+    let opened = rahul.list.read_link(&you.link()).unwrap();
+    assert_eq!((opened.person, opened.name.as_str(), opened.adds_mac), (you.id(), "Srujan", false));
     assert_eq!(rahul.list.ask(&you.link()), Ok(Asked::Waiting));
     rahul.send(&you);
     let request = &you.list.requests()[0];

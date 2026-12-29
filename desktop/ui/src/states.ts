@@ -43,15 +43,21 @@ const connections: ConnectionsView = {
   name: "Srujan",
   link: "https://connect.example/connect#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu",
   problem: null,
-  requests: [{ person: "p3", name: "Chen", number: "482913" }],
+  requests: [{ person: "p3", name: "Chen", number: "482 913" }],
   people: [{ person: "p1", name: "Asha", macs: ["h1"], yourRun: "Qwen 2.5 · 0.5B" }, ben],
   waiting: [
-    { person: "p4", name: "Dina", number: "071204", ended: false },
-    { person: "p5", name: HTML, number: "555001", ended: true },
+    { person: "p4", name: "Dina", number: "071 204", ended: false },
+    { person: "p5", name: HTML, number: "555 001", ended: true },
   ],
   asking: null,
   idle: 1,
+  isMain: true,
+  myMacs: [],
+  adding: null,
+  newMac: null,
+  joining: null,
 };
+const mini: HostView = { ...asha, id: "h5", name: "Srujan's Apple M4, 24 GB", mac: "Apple M4, 24 GB" };
 const alone: ConnectionsView = { ...connections, requests: [], people: [], waiting: [], idle: 0 };
 
 const draft: DraftView = {
@@ -215,7 +221,7 @@ const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f
 
 export const states: Record<string, View> = {
   welcome: on("start", { hosts: [], connections: { ...alone, name: null, link: null } }, { screen: "welcome" }),
-  "welcome, by a link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", problem: null } } }, { screen: "welcome" }),
+  "welcome, by a link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", addsMac: false, problem: null } } }, { screen: "welcome" }),
   setup: on("newJob", { hosts: [], connections: alone }, { screen: "setup", setup }),
   "setup failed": on("newJob", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   updating: on("newJob", {}, { updating: true }),
@@ -275,9 +281,19 @@ export const states: Record<string, View> = {
   "no connections, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null } }),
   connections: on("connections", { hosts: [holding, busy, offline] }, { requests: 1 }),
   "connections, all busy": on("connections", { hosts: [busy], connections: { ...connections, requests: [], waiting: [], people: [ben], idle: 0 } }),
-  "link opened": on("start", { connections: { ...connections, asking: { name: "Farid", problem: null } } }),
-  "link opened, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", problem: null } } }),
-  "link opened, no good": on("connections", { connections: { ...connections, asking: { name: "", problem: "This isn't a whole PostLab link. Ask for it again." } } }),
+  "link opened": on("start", { connections: { ...connections, asking: { name: "Farid", addsMac: false, problem: null } } }),
+  "link opened, no name": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Farid", addsMac: false, problem: null } } }),
+  "link opened, no good": on("connections", { connections: { ...connections, asking: { name: "", addsMac: false, problem: "This isn't a whole PostLab link. Ask for it again." } } }),
+
+  "adding a Mac": on("connections", { connections: { ...connections, adding: { link: "https://connect.example/connect#mac1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.T7xb2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.U3J1amFu", until: NOW + 6e5 } } }),
+  "a Mac to confirm": on("connections", { connections: { ...connections, newMac: { person: "p9", number: "739 204" } } }, { requests: 2 }),
+  "several Macs": on("connections", { hosts: [holding, busy, offline, mini], connections: { ...connections, myMacs: [{ host: "h5", person: "p9" }] } }),
+  "on another Mac": on("connections", { hosts: [asha, busy, offline, mini], connections: { ...connections, link: null, requests: [], waiting: [], isMain: false, myMacs: [{ host: "h5", person: null }] } }),
+  "on another Mac, nobody yet": on("connections", { hosts: [mini], connections: { ...alone, link: null, isMain: false, myMacs: [{ host: "h5", person: null }] } }),
+  "asked the main Mac": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, joining: { person: "p1", name: "Srujan", number: "739 204", ended: false } } }),
+  "asked the main Mac too late": on("connections", { hosts: [], connections: { ...alone, name: null, link: null, joining: { person: "p1", name: "Srujan", number: "739 204", ended: true } } }),
+  "Mac link opened": on("connections", { connections: { ...connections, asking: { name: "Srujan", addsMac: true, problem: null } } }),
+  "welcome, by a Mac link": on("start", { hosts: [], connections: { ...alone, name: null, link: null, asking: { name: "Srujan", addsMac: true, problem: null } } }, { screen: "welcome" }),
 
   "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let your connections use this Mac.", tone: "plain", on: false, reach: null, endpointId: null, relay: null } }),
   "share on": on("share", { share: { ...share, lidNotice: true } }, { shareBadge: "On" }),

@@ -16,24 +16,26 @@ function Alone({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A link was opened before PostLab was ready for it. */
-const Later = ({ asking }: { asking: AskingView | null }) => asking?.name && <p role="status">Once it's ready, PostLab asks whether to connect with {asking.name}.</p>;
+const Later = ({ asking }: { asking: AskingView | null }) => asking?.name && <p role="status">Once it's ready, PostLab asks whether to {asking.addsMac ? `make this one of ${asking.name}'s Macs` : `connect with ${asking.name}`}.</p>;
 
 export function Welcome({ asking }: { asking: AskingView | null }) {
   const [name, setName] = useState("");
   const [share, setShare] = useState(true);
   const [problem, attempt] = useProblem();
   const begin = async () => {
-    await act({ do: "setName", name });
+    if (!asking?.addsMac) await act({ do: "setName", name });
     await act({ do: "begin", page: asking ? "connections" : "start", share });
   };
   return (
     <Alone title="Welcome to PostLab">
       <p className="soft">Train models on your friends' idle Macs, and let them use yours. You connect with people you know: one asks, the other accepts.</p>
       <Later asking={asking} />
-      <div className="panel stack">
-        <NameField name={name} change={setName} />
-        <p className="cap">Only people you connect with see it. There's no account.</p>
-      </div>
+      {!asking?.addsMac && (
+        <div className="panel stack">
+          <NameField name={name} change={setName} />
+          <p className="cap">Only people you connect with see it. There's no account.</p>
+        </div>
+      )}
       <div className="panel stack">
         <div className="row">
           <h2>Share this Mac</h2>
@@ -42,7 +44,7 @@ export function Welcome({ asking }: { asking: AskingView | null }) {
         <p className="soft">Your connections can use it, one run at a time, while it's plugged in. They can't run programs or see your files. Until you're connected with someone, nobody can.</p>
       </div>
       <div className="buttons">
-        <button type="button" className="primary" disabled={!name.trim()} onClick={() => attempt(begin())}>
+        <button type="button" className="primary" disabled={!asking?.addsMac && !name.trim()} onClick={() => attempt(begin())}>
           Get started
         </button>
       </div>

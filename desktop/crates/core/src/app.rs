@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 
 use crate::applog;
 use crate::carryover;
-use crate::connections::{self, Connections, system_clock};
+use crate::connections::{self, Connections, Opened, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
@@ -271,6 +271,7 @@ struct Ui {
 /// Somebody's link was opened.
 struct Asking {
     name: String,
+    adds_mac: bool,
     /// The link, or what's wrong with it.
     link: Result<String, String>,
 }
@@ -714,11 +715,11 @@ impl App {
 
     /// Asks whether to connect with whoever the link belongs to.
     pub fn open_link(&self, text: &str) -> Result<(), String> {
-        let (person, name) = self.0.connections.read_link(text).map_err(|e| e.words())?;
-        if self.0.connections.connections().iter().any(|c| c.card.person == person) {
+        let Opened { person, name, adds_mac } = self.0.connections.read_link(text).map_err(|e| e.words())?;
+        if !adds_mac && self.0.connections.everyone().iter().any(|known| known.id == person) {
             return Err(format!("You're connected with {name} already."));
         }
-        self.change(|ui| ui.asking = Some(Asking { name, link: Ok(text.into()) }));
+        self.change(|ui| ui.asking = Some(Asking { name, adds_mac, link: Ok(text.into()) }));
         Ok(())
     }
 
@@ -727,7 +728,7 @@ impl App {
     pub fn open_link_from_outside(&self, text: &str) {
         self.show_page(Page::Connections);
         if let Err(why) = self.open_link(text) {
-            self.change(|ui| ui.asking = Some(Asking { name: String::new(), link: Err(why) }));
+            self.change(|ui| ui.asking = Some(Asking { name: String::new(), adds_mac: false, link: Err(why) }));
         }
     }
 
@@ -736,9 +737,11 @@ impl App {
     }
 
     pub fn ask_to_connect(&self) -> Result<(), String> {
-        let link = self.ui().asking.as_ref().and_then(|asking| asking.link.clone().ok());
-        let Some(link) = link else { return Ok(()) };
-        self.0.connections.ask(&link).map_err(|e| e.words())?;
+        let asking = self.ui().asking.as_ref().and_then(|a| Some((a.link.clone().ok()?, a.adds_mac)));
+        let Some((link, adds_mac)) = asking else { return Ok(()) };
+        let connections = &self.0.connections;
+        let asked = if adds_mac { connections.join(&link) } else { connections.ask(&link).map(drop) };
+        asked.map_err(|e| e.words())?;
         self.close_link();
         self.show_page(Page::Connections); // where it's waiting for an answer
         Ok(())
@@ -760,6 +763,29 @@ impl App {
         self.about(person, Connections::disconnect)
     }
 
+    /// Makes a link that adds one more Mac to mine.
+    pub fn add_mac(&self) -> Result<(), String> {
+        self.0.connections.add_mac().map_err(|e| e.words())
+    }
+
+    pub fn stop_adding(&self) -> Result<(), String> {
+        self.0.connections.stop_adding().map_err(|e| e.words())
+    }
+
+    pub fn confirm_mac(&self, person: &str) -> Result<(), String> {
+        self.about(person, Connections::confirm_mac)
+    }
+
+    pub fn remove_mac(&self, person: &str) -> Result<(), String> {
+        self.about(person, Connections::remove_mac)
+    }
+
+    /// This Mac is on its own again, or doesn't ask any more to be somebody's.
+    pub fn leave_main(&self) -> Result<(), String> {
+        let connections = &self.0.connections;
+        connections.stop_joining().and_then(|()| connections.leave()).map_err(|e| e.words())
+    }
+
     fn about(
         &self,
         person: &str,
@@ -770,8 +796,9 @@ impl App {
     }
 
     fn name_of(&self, person: &str) -> Option<String> {
-        let all = self.0.connections.connections();
-        all.into_iter().find(|c| c.card.person.to_string() == person).map(|c| c.card.name)
+        let (connections, mine) = (&self.0.connections, self.0.connections.me_and_name());
+        let mut all = connections.everyone().into_iter().map(|person| (person.id, person.name)).chain(mine);
+        all.find(|(id, _)| id.to_string() == person).map(|(_, name)| name)
     }
 
     // New fine-tune
@@ -1183,7 +1210,7 @@ impl App {
             version: self.0.version.clone(),
             job_running: self.0.jobs.current().is_some(),
             share_badge: self.0.sharing.snapshot().status.badge(),
-            requests: self.0.connections.requests().len() as u32,
+            requests: (self.0.connections.requests().len() + self.0.connections.new_mac().iter().len()) as u32,
             self_test_running: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
@@ -1209,17 +1236,31 @@ impl App {
     fn connections_view(&self) -> ConnectionsView {
         let Inner { connections, hosts, jobs, mail, link_page, .. } = &*self.0;
         let running = jobs.current().and_then(|job| jobs.meta(&job.id));
-        let person = |connection: connections::Connection| {
-            let lends: Vec<_> = connection.card.macs.iter().map(|mac| mac.lends.to_string()).collect();
+        let person = |person: connections::Person| {
+            let lends: Vec<_> = person.macs.iter().map(|mac| mac.lends.to_string()).collect();
             PersonView {
-                person: connection.card.person.to_string(),
-                name: connection.card.name,
+                person: person.id.to_string(),
+                name: person.name,
                 macs: lends.iter().filter_map(|id| Some(hosts.with_endpoint_id(id)?.id)).collect(),
                 your_run: running
                     .as_ref()
                     .filter(|run| run.host_id.as_ref().is_some_and(|id| lends.contains(id)))
                     .map(|run| run.name.clone().unwrap_or_else(|| model_name(&run.base_model).into())),
             }
+        };
+        let waiting = |w: connections::Waiting| WaitingView {
+            person: w.person.to_string(),
+            name: w.name,
+            number: w.number,
+            ended: w.ended,
+        };
+        let mac_link = |text: String| {
+            let works = mail.as_ref().is_some_and(Mail::mac_link_works);
+            link_page.as_ref().filter(|_| works).map(|page| format!("{page}#{text}"))
+        };
+        let my_mac = |mac: connections::MyMac| {
+            let host = hosts.with_endpoint_id(&mac.lends.to_string())?.id;
+            Some(MyMacView { host, person: mac.person.map(|id| id.to_string()) })
         };
         ConnectionsView {
             name: connections.name(),
@@ -1233,18 +1274,21 @@ impl App {
                 .into_iter()
                 .map(|r| RequestView { person: r.card.person.to_string(), name: r.card.name, number: r.number })
                 .collect(),
-            people: connections.connections().into_iter().map(person).collect(),
-            waiting: connections
-                .waiting()
-                .into_iter()
-                .map(|w| WaitingView { person: w.person.to_string(), name: w.name, number: w.number, ended: w.ended })
-                .collect(),
-            asking: self
-                .ui()
-                .asking
-                .as_ref()
-                .map(|asking| AskingView { name: asking.name.clone(), problem: asking.link.clone().err() }),
+            people: connections.everyone().into_iter().map(person).collect(),
+            waiting: connections.waiting().into_iter().map(waiting).collect(),
+            asking: self.ui().asking.as_ref().map(|asking| AskingView {
+                name: asking.name.clone(),
+                adds_mac: asking.adds_mac,
+                problem: asking.link.clone().err(),
+            }),
             idle: self.candidates().iter().filter(|c| c.status.can_take_jobs()).count() as u32,
+            is_main: connections.is_main(),
+            my_macs: connections.my_macs().into_iter().filter_map(my_mac).collect(),
+            adding: connections
+                .mac_link()
+                .map(|(text, until)| AddingView { link: mac_link(text), until: until as f64 * 1000.0 }),
+            new_mac: connections.new_mac().map(|mac| NewMacView { person: mac.person.to_string(), number: mac.number }),
+            joining: connections.joining().map(waiting),
         }
     }
 

@@ -1045,7 +1045,7 @@ fn two_people_connect_from_the_page() {
 
     rahul.app.open_link_from_outside(&link.replace("https://example.test/connect", "postlab://connect"));
     wait_until("it asks", || {
-        shown!(rahul, Connections).asking == Some(AskingView { name: "Srujan".into(), problem: None })
+        shown!(rahul, Connections).asking == Some(AskingView { name: "Srujan".into(), adds_mac: false, problem: None })
     });
     act(&rahul, says("askToConnect")).unwrap();
     wait_until("he waits", || shown!(rahul, Connections).waiting.len() == 1);
@@ -1076,6 +1076,61 @@ fn two_people_connect_from_the_page() {
     wait_until("on his side too", || {
         rahul.app.look_for_letters();
         shown!(rahul, Connections).people.is_empty()
+    });
+}
+
+/// One person's two Macs, as their pages have it.
+#[test]
+fn another_mac_is_added_from_the_page() {
+    let office = Arc::<FakeOffice>::default();
+    let open = |name: Option<&str>| {
+        let settings = Settings::in_memory(SettingsData::default());
+        let page = Window::build(&[], SetupConfig::NotNeeded, settings, false, Some(through(&office)), name);
+        page.app.begin(Page::Connections, true);
+        page
+    };
+    let (main, mini) = (open(Some("Srujan")), open(None));
+    let act = |page: &Window, action: serde_json::Value| page.app.act(serde_json::from_value(action).unwrap());
+    let says = |action: &str| serde_json::json!({ "do": action });
+    let about = |action: &str, person: &str| serde_json::json!({ "do": action, "person": person });
+    act(&main, says("addMac")).unwrap();
+    wait_until("the link works", || shown!(main, Connections).adding.is_some_and(|adding| adding.link.is_some()));
+    let adding = shown!(main, Connections).adding.unwrap();
+    let link = adding.link.unwrap();
+    assert!(link.starts_with("https://example.test/connect#mac1.") && adding.until > 1.7e12, "{link}");
+    assert_eq!(
+        act(&main, serde_json::json!({ "do": "openLink", "text": link })),
+        Err("Open this link on your other Mac.".into())
+    );
+
+    mini.app.open_link_from_outside(&link.replace("https://example.test/connect", "postlab://connect"));
+    wait_until("it asks", || shown!(mini, Connections).asking.is_some_and(|asking| asking.adds_mac));
+    act(&mini, says("askToConnect")).unwrap(); // without a name
+    wait_until("the main Mac asks", || {
+        main.app.look_for_letters();
+        shown!(main, Connections).new_mac.is_some() && shown!(main, App).requests == 1
+    });
+    let new = shown!(main, Connections).new_mac.unwrap();
+    assert_eq!(shown!(mini, Connections).joining.unwrap().number, new.number);
+    act(&main, about("confirmMac", &new.person)).unwrap();
+    wait_until("the main Mac has it", || {
+        let view = shown!(main, Connections);
+        view.my_macs.len() == 1 && view.my_macs[0].host == shown!(main, Hosts)[0].id && view.idle == 1
+    });
+    wait_until("it follows the main Mac", || {
+        mini.app.look_for_letters();
+        let view = shown!(mini, Connections);
+        !view.is_main && view.joining.is_none() && view.my_macs.len() == 1 && view.idle == 1
+    });
+    let view = shown!(mini, Connections);
+    assert!(view.link.is_none() && view.my_macs[0].person.is_none() && view.name.as_deref() == Some("Srujan"));
+    assert!(act(&mini, says("newLink")).unwrap_err().contains("main Mac"));
+
+    act(&main, about("removeMac", &new.person)).unwrap();
+    wait_until("it's gone", || shown!(main, Connections).my_macs.is_empty() && shown!(main, Hosts).is_empty());
+    wait_until("and on its own", || {
+        mini.app.look_for_letters();
+        shown!(mini, Connections).is_main && shown!(mini, Hosts).is_empty()
     });
 }
 

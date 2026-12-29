@@ -46,7 +46,7 @@ impl CardMac {
         }
     }
 
-    fn belongs_to(&self, person: &Id) -> bool {
+    pub(crate) fn belongs_to(&self, person: &Id) -> bool {
         let signed = |signature: &String| Signed { text: person.to_string(), signature: signature.clone() };
         signed(&self.lends_proof).is_by(&self.lends, "lending Mac")
             && signed(&self.uses_proof).is_by(&self.uses, "using Mac")

@@ -96,7 +96,7 @@ function Current({ view }: { view: View }) {
     case "connections":
       return <Connections connections={connections} hosts={hosts} advanced={advanced} />;
     case "share":
-      return <Share share={share} selfTest={selfTest} connections={connections.people.length} advanced={advanced} />;
+      return <Share share={share} selfTest={selfTest} connections={connections} advanced={advanced} />;
     case "selfTest":
       return <SelfTest test={selfTest} advanced={advanced} />;
   }
@@ -137,6 +137,6 @@ function Asked({ view: { app, connections, share } }: { view: View }) {
         They'll see that you stopped it. This Mac stays shared and can take another job.
       </Confirm>
     );
-  if (connections.asking) return <AskToConnect asking={connections.asking} named={connections.name != null} />;
+  if (connections.asking) return <AskToConnect asking={connections.asking} connections={connections} />;
   return null;
 }

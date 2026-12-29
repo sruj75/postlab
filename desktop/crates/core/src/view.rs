@@ -137,6 +137,45 @@ pub struct ConnectionsView {
     pub asking: Option<AskingView>,
     /// Macs that could take a run right now.
     pub idle: u32,
+    /// Requests are answered and Macs added here. On my other Macs there's only what this one says.
+    pub is_main: bool,
+    /// My Macs other than this one.
+    pub my_macs: Vec<MyMacView>,
+    /// The link for one more was made.
+    pub adding: Option<AddingView>,
+    /// A Mac opened it, and waits for a yes.
+    pub new_mac: Option<NewMacView>,
+    /// This Mac asked to be one of somebody's.
+    pub joining: Option<WaitingView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct MyMacView {
+    /// By the ID of the host.
+    pub host: String,
+    /// What to remove it by. None where it can't be.
+    pub person: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct AddingView {
+    /// None until it works.
+    pub link: Option<String>,
+    /// In milliseconds since 1970.
+    pub until: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct NewMacView {
+    pub person: String,
+    /// The same on both Macs, to be compared.
+    pub number: String,
 }
 
 /// Somebody who asks to connect.
@@ -178,6 +217,8 @@ pub struct WaitingView {
 #[serde(rename_all = "camelCase")]
 pub struct AskingView {
     pub name: String,
+    /// It makes this Mac one of theirs.
+    pub adds_mac: bool,
     /// The link that was opened is no good, and why.
     pub problem: Option<String>,
 }

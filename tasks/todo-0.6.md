@@ -206,8 +206,8 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
   - Looked at with two real apps on this Mac. macOS asks for permission in a signed build; the notification itself is still to be seen (D2)
 - Files: `ui/src/pages/{Connections,Setup,Share}.tsx`, `src-tauri/src/main.rs`, `src-tauri/tauri.conf.json`, tests. Needs: N6, N7. Size: L
 ### N9: Your other Macs
-- [ ] A second Mac is added with a link that works once, and removed again; everybody connected has it, or loses it, without a new request
-- Files: `core/src/connections.rs`, `ui/src/pages/Connections.tsx`, tests. Needs: N8. Size: M
+- [x] A second Mac is added with a link that works once, and removed again; everybody connected has it, or loses it, without a new request
+- Files: `core/src/connections.rs`, `core/src/connections/own.rs`, `ui/src/pages/Connections.tsx`, `service/src/page.ts`, tests. Needs: N8. Size: M
 
 ### Checkpoint N: Connections on this Mac
 - [x] You, Rahul and Priya, with real engines, iroh and a local service: your run goes to either; nothing of Rahul's reaches Priya or the other way round (`three_real`)

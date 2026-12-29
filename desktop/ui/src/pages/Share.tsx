@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { act } from "../api";
-import type { FriendsJobView, SelfTestView, ShareView } from "../core";
+import type { ConnectionsView, FriendsJobView, SelfTestView, ShareView } from "../core";
 import { ago, date, gb, loss, shortId } from "../format";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-/** `connections`: how many people I'm connected with. */
-export function Share({ share, selfTest, connections, advanced }: { share: ShareView; selfTest: SelfTestView; connections: number; advanced: boolean }) {
+export function Share({ share, selfTest, connections, advanced }: { share: ShareView; selfTest: SelfTestView; connections: ConnectionsView; advanced: boolean }) {
+  const { people, myMacs } = connections;
+  const who = [people.length === 1 ? "one connection" : people.length && `${people.length} connections`, myMacs.length && "other Macs"].filter(Boolean);
   return (
     <div className="grid">
       <div className="stack wide">
@@ -28,8 +29,8 @@ export function Share({ share, selfTest, connections, advanced }: { share: Share
         {share.job && <FriendsJob job={share.job} advanced={advanced} />}
         <Panel title="Who can use this Mac">
           <p className="soft">
-            {connections
-              ? `${connections === 1 ? "Your one connection" : `Your ${connections} connections`} can use this Mac${share.on ? "" : " while it's shared"}, one run at a time${share.onlyOnPower ? ", while it's plugged in" : ""}. They can't run programs or see your files.`
+            {who.length
+              ? `Your ${who.join(" and ")} can use this Mac${share.on ? "" : " while it's shared"}, one run at a time${share.onlyOnPower ? ", while it's plugged in" : ""}. They can't run programs or see your files.`
               : "Nobody yet: only people you're connected with can use it."}
           </p>
           {share.reach && (

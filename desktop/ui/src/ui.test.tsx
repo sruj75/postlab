@@ -293,6 +293,31 @@ describe("connections", () => {
   test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
 });
 
+describe("your other Macs", () => {
+  test("a link that works once, then the number to compare", () => {
+    expect(read("adding a Mac")).toContain("Open this link on your other Mac within 10 minutes. It works once");
+    expect(buttons("adding a Mac")).toContain("Copy link");
+    expect(read("a Mac to confirm")).toContain("739 204");
+    expect(buttons("a Mac to confirm")).toEqual(expect.arrayContaining(["It's the same", "It's another number"]));
+    expect(read("asked the main Mac")).toContain("asks whether the number is the same. This Mac's is: 739 204");
+    expect(read("asked the main Mac too late")).toContain("It works once, for 10 minutes.");
+  });
+  test("a link that adds this Mac says what that means, and wants no name", () => {
+    expect(read("Mac link opened")).toContain("Only if you are Srujan.");
+    expect(read("Mac link opened")).toContain("What this Mac is connected with by itself ends.");
+    expect(buttons("Mac link opened")).toContain("Add this Mac");
+    expect(buttons("welcome, by a Mac link")).toContain("Get started");
+    expect(read("welcome, by a Mac link")).not.toContain("Your name");
+  });
+  test("they're removed on the main Mac, and take themselves out elsewhere", () => {
+    expect(buttons("several Macs")).toEqual(expect.arrayContaining(["Add another Mac…", "Remove…"]));
+    const other = buttons("on another Mac");
+    expect(other).toContain("Take this Mac out…");
+    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy link", "Connect with a link…"]) expect(other).not.toContain(only);
+    expect(read("on another Mac, nobody yet")).toContain("Connect on your main Mac");
+  });
+});
+
 describe("which Mac", () => {
   test("any free one, and which that is now", () => expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook."));
   test("why a Mac can't take the job", () => {

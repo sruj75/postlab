@@ -128,9 +128,18 @@ impl Mail {
 
     /// The service knows the current link. Until then it turns away whoever has it.
     pub fn link_works(&self) -> bool {
+        self.told_about(|mailbox, link, _| link == mailbox.link)
+    }
+
+    /// The same for the link that adds another Mac.
+    pub fn mac_link_works(&self) -> bool {
+        self.told_about(|mailbox, _, stamps| mailbox.stamps.iter().all(|stamp| stamps.contains(stamp)))
+    }
+
+    fn told_about(&self, enough: impl Fn(&Mailbox, &str, &[String]) -> bool) -> bool {
         let told = self.0.told.locked().clone();
         let mailbox = self.0.connections.mailbox().ok().flatten();
-        mailbox.is_some_and(|mailbox| told.is_some_and(|(link, _)| link == mailbox.link))
+        mailbox.is_some_and(|mailbox| told.is_some_and(|(link, stamps)| enough(&mailbox, &link, &stamps)))
     }
 
     /// Why nothing can be sent or fetched right now.

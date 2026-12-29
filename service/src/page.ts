@@ -11,9 +11,11 @@ try {
   const bytes = Uint8Array.from(atob(parts[3].replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
   name = new TextDecoder("utf-8", { fatal: true }).decode(bytes).slice(0, 40);
 } catch {}
-const good = parts.length === 4 && parts[0] === "1" && /^[\\w-]{43}$/.test(parts[1]) && /^[\\w-]{43}$/.test(parts[2]) && name;
+const mac = parts[0] === "mac1"; // for another Mac of the same person
+const good = parts.length === 4 && (mac || parts[0] === "1") && /^[\\w-]{43}$/.test(parts[1]) && /^[\\w-]{43}$/.test(parts[2]) && name;
 if (good) {
-  document.getElementById("title").textContent = "Connect with " + name + "?";
+  document.getElementById("title").textContent = mac ? "Make this one of " + name + "'s Macs?" : "Connect with " + name + "?";
+  document.getElementById(mac ? "mac" : "person").hidden = false;
   document.getElementById("open").href = "postlab://connect#" + link;
 }
 document.getElementById(good ? "good" : "bad").hidden = false;
@@ -39,7 +41,8 @@ const html = `<!doctype html>
 <main>
   <div id="good" hidden>
     <h1 id="title"></h1>
-    <p>Connected people can use each other's Macs for training while they're idle. They get your request, and nothing happens until they accept.</p>
+    <p id="person" hidden>Connected people can use each other's Macs for training while they're idle. They get your request, and nothing happens until they accept.</p>
+    <p id="mac" hidden>Only if you are that person. Open this on the Mac you want to add, within 10 minutes. Your main Mac then asks you to compare a number.</p>
     <p><a class="open" id="open" href="#">Open in PostLab</a></p>
     <p>No PostLab yet? <a href="${DOWNLOAD}" rel="noreferrer">Download it for Mac</a>, then open this link again.</p>
   </div>

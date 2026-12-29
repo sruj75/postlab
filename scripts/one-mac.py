@@ -6,6 +6,7 @@ Your own Mac never trains for itself in PostLab. For proving a recipe it doesn't
 is.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -55,8 +56,21 @@ def main():
             "HF_HUB_DISABLE_PROGRESS_BARS": "1",
         }
         env["HF_HOME"] = env.get("HF_HOME") or str(Path.home() / ".cache/huggingface")
-        return subprocess.run([sys.executable, *sys.argv[1:]], env=env).returncode
+        code = subprocess.run([sys.executable, *sys.argv[1:]], env=env).returncode
+        until = time.monotonic() + 60  # a run's result comes here after the run is over
+        while not all(over(file) for file in jobs.glob("*/progress.jsonl")):
+            if time.monotonic() > until:
+                break
+            time.sleep(0.2)
+        return code
+
+
+def over(log):
+    last = log.read_text().splitlines()[-1:]
+    return bool(last) and json.loads(last[0])["event"] in ("done", "cancelled", "error")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    sys.stdout.flush()
+    os._exit(code)  # the two servers never end by themselves

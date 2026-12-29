@@ -65,7 +65,8 @@ fn recipe(renter: &PostLab, host: &PostLab, folder: &Path, disturb: bool) -> (Lo
     assert!(launched.status.success(), "{}", said(&launched));
     let id = String::from_utf8_lossy(&launched.stdout).trim().lines().last().unwrap().to_owned();
     say(&format!("launch() is back: {id}"));
-    within(120, "the run is open", || open_job(renter).is_some_and(|job| Some(&job.id) != before.as_ref()));
+    // Long before it has a Mac: its process still loads its libraries and the examples.
+    within(2, "the run is open", || open_job(renter).is_some_and(|job| Some(&job.id) != before.as_ref()));
     say("it's in the app");
     let name = renter.job().id;
     if disturb {

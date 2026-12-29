@@ -76,3 +76,26 @@ Building a DMG and publishing are asked for separately.
 **This release still works with one Mac per run and one run at a time.** Many Macs and RL are the next releases, in the map's order.
 So passes for Macs that don't know each other aren't built here. Stars, group links and login with X or LinkedIn come later, as SPEC-connections lists them.
 Recipes that need RL are listed as "later".
+
+## Phase 5b: Invite links and the welcome page
+
+Source spec: [SPEC-invite-links](../spec/SPEC-invite-links.md). **Proposed 2026-12-29, waiting for a yes.** It changes what Phase 5 built, before Phase 6 tries it on real Macs.
+
+```
+L1 service: one message per invitation ─ L2 press and connected ─ L3 quick enough ┬ L4 the page ─ L5 the install ┐
+                                                                                 ├ L6 Connections page ─────────┼ L8 the old way goes ─ [L] ─ L9 docs ─ D2
+                                                          L7 the welcome page ───┴──────────────────────────────┘
+```
+
+**Decisions**
+- **New beside old, then the old goes (L8).** So the app works after every step.
+- **The message that asks stays.** An invitation only changes who answers it: your PostLab instead of you. Cards, stamps, disconnecting and your other Macs' lists aren't touched.
+- **The service may change freely:** it has never been deployed.
+- **The riskiest first:** that the service can't use an invitation, and that two people can't use the same one (L1, L2).
+
+| Risk | Impact | What we do |
+|---|---|---|
+| Without a second yes, a mistake connects a stranger | High | L1 and L2 test a service that sees everything and tries; the check for strangers before the engine stays as it is |
+| The browser doesn't hand the invitation over after installing | Med | L5 is tried in Safari and Chrome; otherwise they press the link again, which still works |
+| A page in the browser at the first start annoys people who weren't invited | Low | Once ever, and it says it can be closed. It can be left out without touching the rest |
+| Links that were made cost requests | Low | Every minute only while one is open; at most 20 open, but one look serves all of them |

@@ -215,6 +215,55 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] The service down: everything works but connecting with someone new (also in `three_real`)
 - [x] Looked at in the real app (it's always dark)
 
+## Phase 5b: Invite links and the welcome page
+
+**Proposed 2026-12-29, waiting for a yes.** Spec: [SPEC-invite-links](../spec/SPEC-invite-links.md). Service: `(cd service && npm test)`.
+
+### L1: One message for each invitation
+- [ ] A mailbox takes one message per invitation, ever, and the same one again; the second person is refused at once
+- [ ] An ended or cancelled invitation is refused. What's stored holds nothing that opens a mailbox
+- Verify: `npm test` in `service/`. Files: `service/src/index.ts`, `service/test/`. Needs: the user's yes. Size: S
+### L2: Press, and connected
+- [ ] Connect on an open invitation connects both without another yes, with either Mac off; it works once, for 7 days, at most 20 open
+- [ ] A service that sees all it's sent can't connect anybody; two who invite each other end up with one connection
+- [ ] A used or ended invitation is said, and nobody waits on one for good
+- Verify: `cargo test`, and `the_real_service` against the local service. Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: L1. Size: M
+### L3: Quick enough
+- [ ] The mailbox is looked at every 10 s for 10 minutes after a link was made, every minute while one is open, else every 5 minutes, and never with nobody to hear from
+- Verify: `cargo test` with a clock that's turned. Files: `core/src/mailbox.rs`, `core/tests/mailbox.rs`. Needs: L2. Size: S
+
+### Checkpoint L-a: The core
+- [ ] Three people with real engines connect by invitation (`three_real`); all fast tests pass
+
+### L4: The page behind the link
+- [ ] With PostLab: **Open PostLab**. Without: **Download for Mac** starts the download itself (a release then also has a file whose name doesn't change)
+- [ ] On a phone: **Send to my Mac** and **Copy link**, and the invitation stays unused. The page still contacts nothing
+- Verify: `npm test`; looked at in Safari, Chrome and at a phone's size. Files: `service/src/page.ts`, `service/test/`, `scripts/{release,publish}.sh`. Needs: L2. Size: M
+### L5: The invitation survives the install
+- [ ] The page keeps it in the browser until it's handed over or 7 days old. PostLab opens that page at its first start ever, and never again
+- [ ] Tried from nothing in Safari and Chrome, with and without an invitation
+- Verify: tests, then by hand with a check build. Files: `service/src/page.ts`, `core/src/{app,settings}.rs`, `src-tauri/src/main.rs`, tests. Needs: L4. Size: M
+### L6: The Connections page
+- [ ] **Copy invite link**, the open links with **Copy again** and **Cancel**, your name with **Change**; "Connect with …?" with one button; "Connecting…"
+- [ ] A notification says who is connected. Every message in the spec's table can be seen
+- [ ] **Add another Mac…** needs no number; the main Mac says which Mac was added
+- Verify: `npm test`, `cargo test`, accessibility check. Files: `ui/src/pages/Connections.tsx`, `core/src/{app,view,action}.rs`, `core/src/connections/own.rs`, `src-tauri/src/notify.rs`, tests. Needs: L3. Size: L, as two commits: people, then your own Macs
+### L7: The welcome page
+- [ ] A new Mac installs by itself and gets to **Start** with no question; an invitation can be answered meanwhile. After an update it says "Setting up PostLab"
+- [ ] The name comes from the Mac's account, or "My Mac" if that can't be used. Sharing is on for a new install and stays as it was on an updated one
+- Verify: `cargo test`, `npm test`, and by hand from an empty folder. Files: `ui/src/pages/Setup.tsx`, `core/src/{app,window,action}.rs`, `core/src/platform/macos.rs`, tests. Needs: L2. Size: M
+### L8: The old way goes
+- [ ] "Your link", requests, Accept, Decline, pasting and the 6 digits are gone from app, core and service, with their tests
+- Verify: all tests; a search for the old words finds nothing. Files: those of L1, L2, L6. Needs: L5, L6, L7. Size: M
+
+### Checkpoint L: You try it
+- [ ] Two real apps on this Mac with a local service: invited, connected, disconnected; a second person with the same link is refused
+- [ ] Screenshots of every page for the user, **and their yes to how it looks and feels**, before L9
+
+### L9: Docs
+- [ ] SPEC-connections takes this in; SPEC-app-window, SPEC-app-shell, the map, README and `docs/two-mac-0.6.md` say what's there now
+- Needs: Checkpoint L. Size: S
+
 ## Phase 6: Real Macs
 
 ### D1: Docs

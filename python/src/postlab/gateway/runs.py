@@ -277,7 +277,12 @@ class Run:
         self.keep()
         self.numbers.checked()
         self.journal.add(
-            progress.Checkpoint(step=self.numbers.step, path=saved.path, kind=saved.kind)
+            progress.Checkpoint(
+                step=self.numbers.step,
+                path=saved.path,
+                kind=saved.kind,
+                time=saved.time.isoformat(),
+            )
         )
 
     async def save_live(self, sampler: Sampler) -> None:

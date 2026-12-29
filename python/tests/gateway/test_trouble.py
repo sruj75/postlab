@@ -7,6 +7,7 @@ import math
 import socket
 import threading
 import time
+from datetime import datetime
 
 import httpx
 import pytest
@@ -282,7 +283,9 @@ def test_what_is_written_down(gateway):
     steps = gateway.progress("step")
     assert ["loss" in e for e in steps] == [True, True, False]  # only the script knows its own
     assert steps[0]["examples"] == 3 and steps[0]["lr"] == 1e-2
-    assert gateway.progress("checkpoint")[0]["path"] == f"tinker://{tc.model_id}/weights/s"
+    saved = gateway.progress("checkpoint")[0]
+    assert saved["path"] == f"tinker://{tc.model_id}/weights/s"
+    assert datetime.fromisoformat(saved["time"]).tzinfo is not None
 
     folder = next(gateway.jobs.iterdir())
     about = json.loads((folder / "job.json").read_text())

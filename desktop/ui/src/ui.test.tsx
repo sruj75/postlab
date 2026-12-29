@@ -177,6 +177,51 @@ test("no outside brands", () => {
   for (const r of RECIPES) expect(`${JSON.stringify(r)} ${script(r, FIRST_MODEL, true)}`).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
 });
 
+describe("a run's page", () => {
+  test("no made-up total, percentage or time left when only the script knows", () => {
+    for (const advanced of [false, true]) expect(read("run from code", advanced).replace(/\d+%<\/b>/g, "")).not.toMatch(/Time left|of \d+ Loss|Step 62 of/);
+    expect(draw(states["run from code"])).not.toContain("%</span>");
+    expect(read("run from code")).toContain("Only your script knows how many are left.");
+    expect(read("run from a recipe")).toContain("Step 62 of 100");
+    expect(read("run from a recipe")).toContain("about 54 s");
+  });
+  test("held-out loss is a line of its own, in words too", () => {
+    expect(read("run from code")).toContain("Held-out examples are never trained on.");
+    expect(draw(states["run from code"])).toMatch(/aria-label="Loss \d\.\d\d at step 1, \d\.\d\d at step 62\. Held-out loss 4\.60 at step 0, 1\.39 at step 60"/);
+    expect(read("run done")).toContain("Your model is ready: held-out loss 4.60 → 1.39");
+  });
+  test("where it came from", () => {
+    expect(read("run from code")).toContain("first run From your code");
+    expect(read("run from a recipe")).toContain("Chat From a recipe");
+  });
+  test("where the time went, or that nobody knows", () => {
+    expect(read("run from code", true)).toContain("Most of each step is waiting for your script.");
+    expect(read("run from code", true)).toContain("Waiting for your script 57%");
+    expect(read("run on an older Mac", true)).toContain("too old to say");
+    expect(read("job running", true)).not.toContain("Where the time went"); // the form doesn't measure it
+  });
+  test("every number it has, the script's own too", () => {
+    const text = read("run from code", true);
+    for (const name of ["Learning rate", "Tokens per second", "Time per step", "Your script's own reward"]) expect(text).toContain(name);
+    expect(read("run from a recipe", true)).toContain("Better answer likelier of the held-back pairs 75%");
+  });
+  test("Continue only for a recipe whose state is still there", () => {
+    expect(buttons("run cut off")).toContain("Continue");
+    expect(read("run cut off")).toContain("It can carry on from step 50");
+    expect(buttons("run stopped")).toContain("Continue");
+    expect(buttons("run that can't carry on")).not.toContain("Continue");
+    expect(read("run that can't carry on")).toContain("its saved state is gone");
+  });
+  test("a run that saved nothing has no model to show", () => {
+    expect(read("run done, nothing saved")).toContain("The run is over");
+    expect(read("run done, nothing saved")).not.toContain("Your model is ready");
+  });
+  test("saved states have a path to copy", () => {
+    expect(buttons("run from code", true).filter((b) => b === "Copy path")).toHaveLength(2);
+    expect(read("run from code", true)).toContain("to ask, not to train on from");
+  });
+});
+
 test("the list says how far each run is, and which are from your code", () => {
   expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
 });

@@ -21,6 +21,7 @@
   --green: #4cc38a;
   --red: #ff5a4f;
   --red-text: #ff8a82;
+  --held: #d97a3f;
 }
 
 * {
@@ -433,7 +434,7 @@ dl .row dd {
   border-radius: 12px;
   padding: 11px 14px;
 }
-.note button {
+.note button:not(.primary) {
   background: #48484c;
 }
 .banner {
@@ -547,6 +548,103 @@ button.open b {
 }
 .spark {
   flex: none;
+  width: 110px;
+  height: 30px;
+}
+.minis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+.minis > div {
+  background: var(--sunk);
+  border-radius: 12px;
+  padding: 11px 14px;
+  min-width: 0;
+}
+.minis dt {
+  overflow-wrap: anywhere;
+}
+.minis .cap {
+  display: block;
+}
+.spark.held .line {
+  stroke: var(--held);
+}
+.buttons input[type="search"] {
+  width: 200px;
+}
+.minis .spark {
+  width: 100%;
+  height: 48px;
+  margin-top: 8px;
+}
+.bars {
+  display: block;
+  width: 100%;
+  height: 110px;
+}
+.bars .mac,
+.swatch.mac {
+  fill: #3d8fd1;
+  background: #3d8fd1;
+}
+.bars .sending,
+.swatch.sending {
+  fill: #d97a3f;
+  background: #d97a3f;
+}
+.bars .script,
+.swatch.script {
+  fill: #8f7be0;
+  background: #8f7be0;
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.key b {
+  color: var(--text);
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 3px;
+  background: var(--text);
+}
+.swatch.held {
+  background: var(--held);
+}
+.legend {
+  position: absolute;
+  left: 214px;
+  top: 24px;
+}
+.scroll {
+  overflow: auto;
+  max-height: 320px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  user-select: text;
+  -webkit-user-select: text;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--dim);
+  font-weight: 500;
 }
 @container (min-width: 600px) {
   .shelf {
@@ -590,6 +688,29 @@ button.open b {
   stroke-width: 2.5;
   stroke-linejoin: round;
 }
+.line.held {
+  stroke: var(--held);
+}
+circle.held {
+  fill: var(--held);
+  stroke: #1c2329;
+  stroke-width: 2;
+}
+.hair {
+  stroke: #ffffff66;
+}
+.mark path {
+  stroke: var(--soft);
+  stroke-dasharray: 2 4;
+}
+.tip {
+  position: absolute;
+  display: grid;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: #0c0c0ef2;
+  pointer-events: none;
+}
 .now path {
   fill: none;
   stroke: var(--yellow);
@@ -616,6 +737,8 @@ button.open b {
   color: var(--soft);
 }
 .pill {
+  display: inline-block;
+  margin-bottom: 4px;
   justify-self: start;
   border: 1.5px solid var(--text);
   border-radius: 8px;

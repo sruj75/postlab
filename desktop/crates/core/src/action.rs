@@ -52,6 +52,10 @@ pub enum Action {
         id: Option<String>,
     },
     CancelJob,
+    /// Goes on with a recipe's run that was cut off or stopped.
+    ContinueJob {
+        id: String,
+    },
     DeleteJob {
         id: String,
     },
@@ -113,6 +117,7 @@ impl App {
 
             Action::OpenJob { id } => self.open_job(id),
             Action::CancelJob => self.cancel_job(),
+            Action::ContinueJob { id } => return self.continue_job(&id),
             Action::DeleteJob { id } => return self.delete_job(&id),
             Action::FinishJob { id } => self.finish_job(&id),
             Action::OpenChat { id } => return self.open_chat(&id),

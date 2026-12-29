@@ -145,15 +145,15 @@ def quick(monkeypatch):
 
 def cut_at(monkeypatch, step, how):
     """``how`` happens once, after this step."""
-    tell, times = job.Job.tell, []
+    show, times = job.Job._show, []
 
     def then(self, numbers):
-        tell(self, numbers)
+        show(self, numbers)
         if self.run.step == step and "loss" in numbers and not times:
             times.append(1)
             how(self)
 
-    monkeypatch.setattr(job.Job, "tell", then)
+    monkeypatch.setattr(job.Job, "_show", then)
 
 
 def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick, monkeypatch):

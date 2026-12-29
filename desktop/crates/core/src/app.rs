@@ -34,7 +34,8 @@ use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
-use crate::process::ProcessRunner;
+use crate::process::{Command, ProcessRunner};
+use crate::run_page::{self, Recipe, thinned};
 use crate::secrets::{Keychain, Secrets};
 use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
@@ -180,7 +181,7 @@ pub enum Ask {
     StopJob,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum LogName {
@@ -617,13 +618,18 @@ impl App {
     /// The end of today's log, as the helpers wrote it.
     pub fn log_tail(&self, name: LogName) -> String {
         const LINES: usize = 40;
+        let recipe = self.ui().open_job.clone().and_then(|id| self.0.jobs.meta(&id)?.recipe_run().map(String::from));
         let module = match name {
             LogName::Job if self.open_run_is_code() => "postlab.gateway",
             LogName::Job => "postlab.recipes.sl_basic",
             LogName::Engine => "postlab.engine",
         };
         let mut end = Vec::new();
-        let read = File::open(self.0.paths.log(module)).and_then(|mut file| {
+        let log = match recipe {
+            Some(run) if name == LogName::Job => self.0.paths.rent_runs().join(run).join("run.log"),
+            _ => self.0.paths.log(module),
+        };
+        let read = File::open(log).and_then(|mut file| {
             let size = file.metadata()?.len();
             file.seek(SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
             file.read_to_end(&mut end)
@@ -850,6 +856,21 @@ impl App {
             self.0.gateway.stop_run(&run);
             (self.0.changed)();
         }
+    }
+
+    /// In the Python the user started it with. The run then has a process of its own, and shows up
+    /// again by itself, on the same page.
+    pub fn continue_job(&self, id: &str) -> Result<(), String> {
+        let recipe = self.recipe(id).filter(Recipe::can_carry_on).ok_or("This run can't carry on.")?;
+        let env = (self.0.helpers.command)("postlab", Vec::new()).env;
+        let command = Command { merge_stderr: true, ..recipe.carry_on(env) };
+        let mut running = self.0.helpers.runner.start(command).map_err(|e| e.reason())?;
+        let said = running.by_ref().last();
+        running.finish().map_err(|e| said.unwrap_or_else(|| e.reason()))
+    }
+
+    fn recipe(&self, id: &str) -> Option<Recipe> {
+        Recipe::of(&self.0.jobs.meta(id)?, &self.0.paths.rent_runs())
     }
 
     pub fn delete_job(&self, id: &str) -> Result<(), String> {
@@ -1194,7 +1215,7 @@ impl App {
             dataset: dataset_name(&job.dataset_name),
             host: job.host_name,
             created_at: millis(job.created_at),
-            status: job.status,
+            status: if job.is_code && job.status == "Cancelled" { "Stopped by you" } else { job.status },
             tone: match job.status {
                 "Done" => Tone::Good,
                 "Failed" => Tone::Bad,
@@ -1205,6 +1226,7 @@ impl App {
             curve: job.glance.curve,
             unfinished: job.data_on_host,
             is_code: job.is_code,
+            is_recipe: job.is_recipe,
             name: job.name,
             id: job.id,
         };
@@ -1289,6 +1311,12 @@ impl App {
         let trend = job.trend();
         let settings = meta.as_ref();
         let is_code = settings.is_some_and(|meta| meta.is_code());
+        let (status, tone) = if is_code { run_page::status(&job) } else { (status, tone) };
+        let over = !job.phase.is_running() && job.phase != Phase::Done;
+        let carry_on = self
+            .recipe(&id)
+            .filter(|_| over)
+            .map(|recipe| CarryOnView { can: recipe.can_carry_on(), text: recipe.words() });
         Some(JobView {
             model: meta.as_ref().map_or_else(|| "?".into(), |meta| model_name(&meta.base_model).into()),
             dataset: meta.as_ref().map_or_else(|| "?".into(), |meta| dataset_name(&meta.dataset_name)),
@@ -1302,8 +1330,13 @@ impl App {
             step: job.current_step(),
             total_steps: job.total_steps,
             examples: job.examples.map(|n| n as u32),
-            points: thinned(job.points.iter().filter_map(|p| Some((p.step, p.loss?))).collect()),
-            held_out: thinned(job.held_out.clone()),
+            points: thinned(job.points.iter().filter_map(|p| Some((p.step, p.loss?))).collect(), MOST_POINTS),
+            held_out: thinned(job.held_out.clone(), MOST_POINTS),
+            resumed_from: job.resumed_from,
+            cut_at: job.points.last().map(|p| p.step).filter(|_| !job.phase.is_running() && job.phase != Phase::Done),
+            numbers: run_page::numbers(&job),
+            time: run_page::time(&job),
+            saved: run_page::saved(&job),
             first_loss: job.points.iter().find_map(|p| p.loss),
             loss: job.points.iter().rev().find_map(|p| p.loss),
             trend: trend.words(),
@@ -1333,6 +1366,9 @@ impl App {
             has_adapter: job.adapter_dir.is_some(),
             is_code,
             name: meta.as_ref().and_then(|meta| meta.name.clone()),
+            recipe_run: meta.as_ref().and_then(|meta| meta.recipe_run().map(Into::into)),
+            carry_on,
+            seed: meta.as_ref().and_then(|meta| meta.more.get("seed")?.as_f64()),
             download: job.download_text(),
             result: self.held_view(&id, &job, meta.as_ref(), host.as_ref(), &host_name),
             host_id: host.map(|host| host.id),
@@ -1601,13 +1637,6 @@ fn setup_view(setup: &Setup) -> SetupView {
         lines: lines[lines.len().saturating_sub(shown)..].into(),
         log: setup.log().display().to_string(),
     }
-}
-
-/// Every nth point, and always the first and the last.
-fn thinned(points: Vec<(u32, f64)>) -> Vec<(u32, f64)> {
-    let every = points.len().div_ceil(MOST_POINTS).max(1);
-    let last = points.len().saturating_sub(1);
-    points.into_iter().enumerate().filter(|(i, _)| i % every == 0 || *i == last).map(|(_, point)| point).collect()
 }
 
 fn millis(date: OffsetDateTime) -> f64 {

@@ -24,6 +24,7 @@ pub mod pirate;
 pub mod platform;
 pub mod power;
 pub mod process;
+pub mod run_page;
 pub mod secrets;
 pub mod selftest;
 pub mod settings;

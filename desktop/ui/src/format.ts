@@ -28,6 +28,9 @@ const dayAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 export const date = (ms: number) => day.format(ms);
 export const dateTime = (ms: number) => dayAndTime.format(ms);
 
+/** What the script calls itself; otherwise the data it learns from. */
+export const nameOf = (job: { name: string | null; dataset: string }) => job.name || job.dataset || "Unnamed run";
+
 /** 7f3a…c91e */
 export const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id);
 

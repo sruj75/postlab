@@ -3,6 +3,7 @@
 {"event":"session","session_id":"s_3f9a2c"}
 {"event":"step","step":1,"loss":2.37,"tokens":912,"lr":0.0001,"elapsed_s":0.5}
 {"event":"held_out","step":1,"loss":2.33,"tokens":604}
+{"event":"numbers","step":10,"numbers":{"eval/better":0.8}}
 {"event":"checkpoint","step":10,"path":"postlab://s_3f9a2c/weights/step-10"}
 {"event":"waiting","reason":"on_battery"}
 {"event":"waiting","reason":"disk_full"}

@@ -229,6 +229,8 @@ pub struct JobRow {
     pub unfinished: bool,
     /// From the user's own code, and what the script calls itself.
     pub is_code: bool,
+    /// That code is one of PostLab's recipes.
+    pub is_recipe: bool,
     pub name: Option<String>,
 }
 
@@ -258,6 +260,12 @@ pub struct JobView {
     /// The same, on examples that aren't trained on.
     pub held_out: Vec<(u32, f64)>,
     pub checkpoints: Vec<u32>,
+    /// Where it was carried on after a break, or where it was cut off.
+    pub resumed_from: Option<u32>,
+    pub cut_at: Option<u32>,
+    pub numbers: Vec<NumberView>,
+    pub time: Option<TimeView>,
+    pub saved: Vec<SavedView>,
     pub first_loss: Option<f64>,
     pub loss: Option<f64>,
     pub trend: &'static str,
@@ -279,9 +287,66 @@ pub struct JobView {
     /// From the user's own code, and what the script calls itself.
     pub is_code: bool,
     pub name: Option<String>,
+    /// One of PostLab's recipes, and its run's ID in the command line.
+    pub recipe_run: Option<String>,
+    /// Cut off or stopped, and what Continue would do or why it can't.
+    pub carry_on: Option<CarryOnView>,
+    pub seed: Option<f64>,
     /// "65 MB in 15 s".
     pub download: Option<String>,
     pub result: Option<HeldView>,
+}
+
+/// One number over the steps: `loss`, `lr`, `tokens`, `examples`, `secondsPerStep`, `tokensPerSecond`, or the
+/// script's own name for it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct NumberView {
+    pub name: String,
+    pub points: Vec<(u32, f64)>,
+}
+
+/// Where the time of the latest steps went, in percent, and each step in seconds.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct TimeView {
+    pub text: String,
+    pub mac: u32,
+    pub sending: u32,
+    pub script: u32,
+    pub steps: Vec<TimeStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+pub struct TimeStep {
+    pub step: u32,
+    pub mac: f64,
+    pub sending: f64,
+    pub script: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct SavedView {
+    pub name: String,
+    pub path: String,
+    pub step: u32,
+    /// Only to ask the model, not to train on from.
+    pub to_ask: bool,
+    /// At least. Milliseconds since 1970.
+    pub kept_until: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct CarryOnView {
+    pub text: String,
+    pub can: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

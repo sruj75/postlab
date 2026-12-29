@@ -1,5 +1,6 @@
 import { act, updateNow, type View } from "./api";
 import type { AppView, Page } from "./core";
+import { nameOf } from "./format";
 import { Icon } from "./icons";
 import { Hosts } from "./pages/Hosts";
 import { JobPage } from "./pages/Job";
@@ -50,7 +51,10 @@ function Home({ view }: { view: View }) {
               All jobs
             </button>
           )}
-          <h1 data-tauri-drag-region>{open ? open.dataset : titleOf(app.page)}</h1>
+          <h1 data-tauri-drag-region>
+            {open ? nameOf(open) : titleOf(app.page)}
+            {open?.isCode && <span className="cap"> {open.recipeRun ? "From a recipe" : "From your code"}</span>}
+          </h1>
           <div className="seg" role="group" aria-label="Detail">
             {[false, true].map((on) => (
               <button type="button" key={String(on)} aria-pressed={app.advanced === on} onClick={() => act({ do: "setAdvanced", on })}>

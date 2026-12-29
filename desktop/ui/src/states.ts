@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { DraftView, HostView, JobView, ShareView } from "./core";
+import type { DraftView, HostView, JobView, NumberView, ShareView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -10,6 +10,14 @@ const curve = (steps: number, total = 100): [number, number][] =>
     const step = i + 1;
     return [step, 0.92 + 3.7 * Math.exp(-step / (total * 0.24)) + 0.12 * Math.sin(step * 2.1) * Math.exp(-step / 90) + 0.06 * Math.sin(step * 5.3)];
   });
+
+const numbers = (steps: number): NumberView[] => [
+  { name: "loss", points: curve(steps) },
+  { name: "lr", points: curve(steps).map(([step]) => [step, 1e-4]) },
+  { name: "tokens", points: curve(steps).map(([step]) => [step, 150 + ((step * 37) % 60)]) },
+  { name: "secondsPerStep", points: curve(steps).map(([step]) => [step, 1.4 + ((step * 7) % 10) / 20]) },
+  { name: "tokensPerSecond", points: curve(steps).map(([step]) => [step, 120 + ((step * 13) % 40)]) },
+];
 
 const asha: HostView = {
   id: "h1",
@@ -67,6 +75,11 @@ const running: JobView = {
   points: curve(62),
   heldOut: [],
   checkpoints: [25, 50],
+  resumedFrom: null,
+  cutAt: null,
+  numbers: numbers(62),
+  time: null,
+  saved: [],
   firstLoss: 4.52,
   loss: 1.27,
   trend: "Learning well",
@@ -83,6 +96,9 @@ const running: JobView = {
   hasAdapter: false,
   isCode: false,
   name: null,
+  recipeRun: null,
+  carryOn: null,
+  seed: null,
   download: null,
   result: null,
 };
@@ -111,6 +127,37 @@ const done: JobView = {
     problem: null,
   },
 };
+
+const code: JobView = {
+  ...running,
+  dataset: "",
+  name: "first run",
+  isCode: true,
+  totalSteps: null,
+  examples: null,
+  secondsLeft: null,
+  progress: "Step 62",
+  heldOut: [0, 20, 40, 60].map((step) => [step, 1.1 + 3.5 * Math.exp(-step / 24)]),
+  settings: { steps: null, batchSize: null, learningRate: null, rank: 32 },
+  seed: 7281,
+  numbers: [...numbers(62), { name: "examples", points: curve(62).map(([step]) => [step, 4]) }, { name: `reward ${HTML}`, points: curve(62) }],
+  time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
+  saved: [
+    { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5 },
+    { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: null },
+  ],
+};
+const recipe: JobView = {
+  ...code,
+  name: "Chat",
+  recipeRun: "calm-lark-103a6e767016",
+  totalSteps: 100,
+  examples: 400,
+  secondsLeft: 54,
+  progress: "Step 62 of 100",
+  numbers: [...numbers(62), { name: "eval/better", points: [[0, 0.4], [60, 0.75]] }],
+};
+const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "warn", secondsLeft: null, cutAt: 62, failure: { code: "on_battery", text: "The host Mac was unplugged." }, carryOn: { text: "It can carry on from step 50, with everything it had learned until then.", can: true } };
 
 const share: ShareView = {
   title: "Ready for a job",
@@ -148,7 +195,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, name: null } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null } as const;
 const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -182,6 +229,15 @@ export const states: Record<string, View> = {
   "job cut off": on("jobs", { hosts: [{ ...asha, status: "Offline", tone: "bad", advice: "Can't reach it. Is that Mac awake and online, with Share this Mac on?", canTakeJobs: false, specs: null, path: null }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["Can't reach Asha's MacBook right now. This carries on by itself once the connection is back. If that takes more than a minute, the job stops."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
   "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: can't be reached." } } }),
+  "run waiting for its first step": on("jobs", { job: { ...code, status: "Waiting for its first step", tone: "plain", progress: "Step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain" } }, { jobRunning: true }),
+  "run from code": on("jobs", { job: code }, { jobRunning: true }),
+  "run on an older Mac": on("jobs", { job: { ...code, time: null } }, { jobRunning: true }),
+  "run from a recipe": on("jobs", { job: { ...recipe, resumedFrom: 25 } }, { jobRunning: true }),
+  "run cut off": on("jobs", { job: cutOff }),
+  "run that can't carry on": on("jobs", { job: { ...cutOff, carryOn: { text: "It can't carry on: its saved state is gone. The Mac deletes it after 24 hours.", can: false } } }),
+  "run stopped": on("jobs", { job: { ...cutOff, status: "Stopped by you", tone: "plain", failure: null } }),
+  "run done": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", hasAdapter: true, result: { ...done.result!, text: "Asha's MacBook is free again. It keeps what this run saved for 24 hours, or until you finish." } } }),
+  "run done, nothing saved": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", heldOut: [], saved: [], result: { ...done.result!, canTry: false } } }),
   "job done": on("jobs", { hosts: [holding], job: done }),
   "job finished": on("jobs", { job: { ...done, result: { ...done.result!, text: "Asha's MacBook is free, and this job's data on it is deleted. The adapter on this Mac stays.", reachable: false, canTry: false, finished: true } } }),
   "job can't finish": on("jobs", { hosts: [{ ...holding, status: "Offline" }], job: { ...done, result: { ...done.result!, reachable: false, canTry: false, problem: "Couldn't finish: Asha's MacBook can't be reached right now. See Hosts for why." } } }),

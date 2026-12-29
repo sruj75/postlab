@@ -37,6 +37,11 @@ impl AppPaths {
         self.support.join("rent/jobs")
     }
 
+    /// The recipes' own folders, one for each run.
+    pub fn rent_runs(&self) -> PathBuf {
+        self.support.join("rent/runs")
+    }
+
     pub fn runtime(&self) -> PathBuf {
         self.support.join("runtime")
     }

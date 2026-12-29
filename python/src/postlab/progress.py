@@ -65,11 +65,20 @@ class HeldOut(_Event):
     tokens: int
 
 
+class Numbers(_Event):
+    """Others that the script works out by itself, by the names it gives them."""
+
+    event: Literal["numbers"] = "numbers"
+    step: int
+    numbers: dict[str, float]
+
+
 class Checkpoint(_Event):
     event: Literal["checkpoint"] = "checkpoint"
     step: int
     path: str
     kind: Literal["weights", "sampler_weights"] | None = None  # a run from code has both
+    time: str | None = None  # a run from code: the Mac keeps it for a day from then
 
 
 class Resumed(_Event):
@@ -136,6 +145,7 @@ AnyEvent = Annotated[
     | Session
     | Step
     | HeldOut
+    | Numbers
     | Checkpoint
     | Resumed
     | Waiting

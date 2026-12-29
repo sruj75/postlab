@@ -2,11 +2,8 @@ import { useState } from "react";
 import { act, showJob } from "../api";
 import type { JobRow } from "../core";
 import { Spark } from "../Curve";
-import { dateTime, loss } from "../format";
+import { dateTime, loss, nameOf } from "../format";
 import { Confirm, Panel, Problem, useProblem } from "../ui";
-
-/** What the script calls itself; otherwise the data it learns from. */
-const nameOf = (job: JobRow) => job.name ?? job.dataset;
 
 export function Jobs({ jobs }: { jobs: JobRow[] }) {
   const [deleting, setDeleting] = useState<JobRow | null>(null);
@@ -29,7 +26,7 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
             <button type="button" className="open" onClick={() => act({ do: "openJob", id: job.id })}>
               <b>{nameOf(job)}</b>
               <span className="cap">
-                {job.isCode && "From your code · "}
+                {job.isCode && `${job.isRecipe ? "From a recipe" : "From your code"} · `}
                 {job.model} on {job.host} · {dateTime(job.createdAt)}
               </span>
               {job.unfinished && <span className="cap yellow">Its data is still on {job.host}. Open it to finish.</span>}

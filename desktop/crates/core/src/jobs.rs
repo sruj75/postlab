@@ -108,6 +108,13 @@ impl JobMeta {
         self.source.as_deref() == Some("code")
     }
 
+    /// The ID of the recipe's run in `rent/runs`. None for a script's own run, and for the form's.
+    pub fn recipe_run(&self) -> Option<&str> {
+        let id = self.more.get("training_run_id")?.as_str()?;
+        let plain = !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\']);
+        plain.then_some(id)
+    }
+
     pub fn read(folder: &Path) -> Option<Self> {
         serde_json::from_slice(&fs::read(folder.join("job.json")).ok()?).ok()
     }
@@ -160,6 +167,29 @@ pub struct Point {
     pub tokens: u64,
     #[serde(skip)]
     pub elapsed: f64,
+    #[serde(skip)]
+    pub examples: Option<u32>,
+    #[serde(skip)]
+    pub lr: f64,
+    #[serde(skip)]
+    pub time: Option<StepTime>,
+}
+
+/// Seconds, and together the whole step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepTime {
+    pub mac: f64,
+    pub sending: f64,
+    pub script: f64,
+}
+
+/// On the Mac that trained it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved {
+    pub step: u32,
+    pub path: String,
+    pub kind: Option<String>,
+    pub time: Option<OffsetDateTime>,
 }
 
 /// What the loss says so far, by a fixed rule. It never claims the model is good.
@@ -194,7 +224,10 @@ pub struct Job {
     pub points: Vec<Point>,
     /// Step and loss, on examples that aren't trained on.
     pub held_out: Vec<(u32, f64)>,
+    /// The script's, by its own names.
+    pub own_numbers: BTreeMap<String, Vec<(u32, f64)>>,
     pub checkpoints: Vec<u32>,
+    pub saved: Vec<Saved>,
     pub resumed_from: Option<u32>,
     /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
     /// reach (`unavailable`), or this Mac's disk is full (`disk_full`): it carries on by itself later.
@@ -228,7 +261,9 @@ impl Job {
             examples: None,
             points: Vec::new(),
             held_out: Vec::new(),
+            own_numbers: BTreeMap::new(),
             checkpoints: Vec::new(),
+            saved: Vec::new(),
             resumed_from: None,
             waiting: None,
             waited: false,
@@ -350,13 +385,28 @@ impl Job {
             }
             ProgressEvent::Session { session_id } => self.session = Some(session_id),
             ProgressEvent::Step(s) => {
-                self.points.push(Point { step: s.step, loss: s.loss, tokens: s.tokens, elapsed: s.elapsed_s });
+                let time = s.mac_s.zip(s.sending_s).zip(s.script_s);
+                self.points.push(Point {
+                    step: s.step,
+                    loss: s.loss,
+                    tokens: s.tokens,
+                    elapsed: s.elapsed_s,
+                    examples: s.examples,
+                    lr: s.lr,
+                    time: time.map(|((mac, sending), script)| StepTime { mac, sending, script }),
+                });
                 if self.phase == Phase::Starting {
                     self.phase = Phase::Running;
                 }
             }
             ProgressEvent::HeldOut { step, loss } => self.held_out.push((step, loss)),
-            ProgressEvent::Checkpoint { step, .. } => {
+            ProgressEvent::Numbers { step, numbers } => {
+                for (name, value) in numbers {
+                    self.own_numbers.entry(name).or_default().push((step, value));
+                }
+            }
+            ProgressEvent::Checkpoint { step, path, kind, time } => {
+                self.saved.push(Saved { step, path, kind, time });
                 if !self.checkpoints.contains(&step) {
                     self.checkpoints.push(step);
                 }
@@ -365,6 +415,8 @@ impl Job {
                 // The steps after the checkpoint run again; only the new run counts. (It resumes
                 // from the latest checkpoint, so no checkpoint needs removing.)
                 self.points.retain(|p| p.step <= from_step);
+                self.held_out.retain(|(step, _)| *step <= from_step);
+                self.own_numbers.values_mut().for_each(|of| of.retain(|(step, _)| *step <= from_step));
                 self.resumed_from = Some(from_step);
                 self.waited = self.waiting.take().is_some();
                 self.pace_from = self.points.len();
@@ -441,6 +493,7 @@ pub struct JobSummary {
     /// nothing. `App` closes it once the host can be reached.
     pub left_session: Option<String>,
     pub is_code: bool,
+    pub is_recipe: bool,
     pub name: Option<String>,
     pub glance: Glance,
 }
@@ -938,6 +991,7 @@ impl Jobs {
             saved_states: is_code && may_be_there && job.session.is_some(),
             left_session: job.session.filter(|_| cut_off && may_be_there && !freed),
             is_code,
+            is_recipe: meta.as_ref().is_some_and(|m| m.recipe_run().is_some()),
             name: meta.as_ref().and_then(|m| m.name.clone()),
             glance,
         })

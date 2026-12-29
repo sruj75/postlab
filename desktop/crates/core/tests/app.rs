@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::*;
-use postlab_core::app::{App, Ask, Config, DraftChange, SetupConfig};
+use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
 use postlab_core::hosts::{HostConnection, HostInfo, HostProbe, HostStatus};
 use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
@@ -678,7 +678,10 @@ fn a_job_that_failed_frees_its_host_by_itself() {
     page.app.train();
     let job = page.end();
     assert!(!job.done);
-    wait_until("it's closed on the host", || recorded(&page.dir, ".close").contains("--session s_abc123"));
+    // Hosts are looked at every 5 seconds.
+    wait_up_to(Duration::from_secs(12), "it's closed on the host", || {
+        recorded(&page.dir, ".close").contains("--session s_abc123")
+    });
 }
 
 #[test]
@@ -880,8 +883,9 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
     });
     page.run_goes('a', &[r#"{"event":"cancelled","step":1,"why":"You stopped this run in PostLab."}"#]);
     page.app.open_job(Some("j_run".into()));
-    wait_until("it says so", || page.job().is_some_and(|job| job.status == "Cancelled"));
+    wait_until("it says so", || page.job().is_some_and(|job| job.status == "Stopped by you"));
     assert_eq!(page.app.quit_warning(), None);
+    assert_eq!(shown!(page, Jobs)[0].status, "Stopped by you");
 }
 
 #[test]
@@ -903,7 +907,54 @@ fn a_run_goes_with_its_gateway_and_frees_its_mac() {
     page.run_goes('a', &[STARTED, SESSION, STEP]);
     wait_until("it's on screen", || page.job().is_some_and(|job| job.step == 1));
     page.gateway_says("crash");
-    wait_until("the Mac was freed", || recorded(&page.dir, ".close").contains("--session s_1 --keep-saved"));
+    wait_up_to(Duration::from_secs(12), "the Mac was freed", || {
+        recorded(&page.dir, ".close").contains("--session s_1 --keep-saved")
+    });
     wait_until("scripts can connect again", || shown!(page, App).scripts.ready);
     assert_eq!(shown!(page, Jobs)[0].status, "Stopped");
+}
+
+#[test]
+fn a_cut_off_recipe_is_continued_with_the_python_it_ran_with() {
+    let page = Window::new(&[]);
+    let rent = page.dir.join("home/Library/Application Support/PostLab/rent");
+    let (job, run) = (rent.join("jobs/j_run"), rent.join("runs/calm-lark-1"));
+    std::fs::create_dir_all(&job).unwrap();
+    std::fs::create_dir_all(&run).unwrap();
+    let about = r#"{"job_id":"j_run","source":"code","created_at":"2026-12-29T10:00:00Z","name":"Chat","base_model":"m","host_name":"Studio","training_run_id":"calm-lark-1","seed":7}"#;
+    std::fs::write(job.join("job.json"), about).unwrap();
+    std::fs::write(
+        job.join("progress.jsonl"),
+        "{\"event\":\"error\",\"code\":\"on_battery\",\"message\":\"Unplugged.\"}\n",
+    )
+    .unwrap();
+    std::fs::write(run.join("run.json"), r#"{"status":"failed","state":null}"#).unwrap();
+    std::fs::write(run.join("run.log"), "step 3/9 loss=1.2\n").unwrap();
+    let python = page.dir.join("python");
+    std::fs::write(
+        &python,
+        format!(
+            "#!/bin/sh\necho \"$@\" > '{}'\necho 'PostLab isn'\\''t open.' >&2\nexit $(cat '{}')\n",
+            page.dir.join("asked").display(),
+            page.dir.join("code").display()
+        ),
+    )
+    .unwrap();
+    std::process::Command::new("chmod").arg("+x").arg(&python).status().unwrap();
+    std::fs::write(run.join("python"), python.display().to_string()).unwrap();
+
+    page.app.open_job(Some("j_run".into()));
+    wait_until("the page has it", || page.job().is_some());
+    let shown = page.job().unwrap();
+    assert_eq!((shown.status, shown.seed, shown.recipe_run.as_deref()), ("Cut off", Some(7.0), Some("calm-lark-1")));
+    assert!(shown.carry_on.unwrap().can);
+    assert_eq!(page.app.log_tail(LogName::Job), "step 3/9 loss=1.2");
+
+    std::fs::write(page.dir.join("code"), "1").unwrap();
+    assert_eq!(page.app.continue_job("j_run"), Err("PostLab isn't open.".into()));
+    std::fs::write(page.dir.join("code"), "0").unwrap();
+    assert_eq!(page.app.continue_job("j_run"), Ok(()));
+    let asked = std::fs::read_to_string(page.dir.join("asked")).unwrap();
+    assert_eq!(asked.trim(), "-m postlab.training.cli run resume calm-lark-1");
+    assert!(page.app.continue_job("j_other").is_err());
 }

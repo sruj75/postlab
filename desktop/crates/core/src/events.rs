@@ -1,8 +1,10 @@
 //! What the Python side prints, one JSON object per line.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 /// One line of the recipes' progress protocol (SPEC-recipes; fixture: spec/fixtures/progress.jsonl).
 /// Unknown fields are ignored, so Python can add some without breaking the app.
@@ -31,9 +33,18 @@ pub enum ProgressEvent {
         step: u32,
         loss: f64,
     },
+    /// Others that a script works out by itself, by its own names.
+    Numbers {
+        step: u32,
+        numbers: BTreeMap<String, f64>,
+    },
     Checkpoint {
         step: u32,
         path: String,
+        /// `weights` to go on from, or `sampler_weights` to ask.
+        kind: Option<String>,
+        #[serde(default, with = "time::serde::rfc3339::option")]
+        time: Option<OffsetDateTime>,
     },
     Resumed {
         from_step: u32,
@@ -77,8 +88,14 @@ pub struct Step {
     /// None: a custom loss, which only the script knows.
     pub loss: Option<f64>,
     pub tokens: u64,
+    pub examples: Option<u32>,
     pub lr: f64,
     pub elapsed_s: f64,
+    /// Where the time since the last step went. Only from a run from code, and a Mac that says how
+    /// long it computed.
+    pub mac_s: Option<f64>,
+    pub sending_s: Option<f64>,
+    pub script_s: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

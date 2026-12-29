@@ -259,7 +259,7 @@ class Job:
             process.write_json(path, make())
         return json.loads(path.read_text())
 
-    def report(self, **numbers: float) -> None:
+    def report(self, **numbers: Any) -> None:
         """``loss`` or ``held_out`` for the app's charts. Only for a loss that's worked out here:
         otherwise PostLab sees it by itself."""
         url, key = _connect.find()
@@ -274,10 +274,16 @@ class Job:
     def count(self, **numbers: float) -> None:
         """One more step is done, and this is how it went."""
         self.run.step += 1
-        self.tell(numbers)
+        self._show(numbers)
 
     def tell(self, numbers: dict[str, float]) -> None:
-        """Shows numbers of any name, in the log and the run's metrics."""
+        """Shows numbers of any name: in the app, the log and the run's metrics."""
+        self._show(numbers)
+        # The held-out loss has its own line there.
+        if others := {name: n for name, n in numbers.items() if name != "eval/loss"}:
+            self.report(numbers=others)
+
+    def _show(self, numbers: dict[str, float]) -> None:
         self.run.metrics |= numbers
         print(
             f"step {self.step}/{self.steps} "

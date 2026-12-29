@@ -261,6 +261,9 @@ def test_preferences_learns_to_prefer(here, pairs_file, tmp_path):
     run = go(started(pairs_file, prefer(num_rollout=12), eval_dataset=held_back))
     assert run.status is STATUS.COMPLETED, run.error
     assert run.metrics["eval/better"] == 1.0
+    shown = here.progress("numbers")  # the held-out loss has its own line
+    assert shown[-1]["numbers"] == {"eval/better": 1.0, "eval/gained": run.metrics["eval/gained"]}
+    assert (shown[0]["step"], shown[-1]["step"]) == (0, run.step)
     losses = [e["loss"] for e in here.progress("step")]
     assert losses[0] == pytest.approx(math.log(2)) and losses[-1] < 0.6 * losses[0]
     before, after = here.progress("held_out")

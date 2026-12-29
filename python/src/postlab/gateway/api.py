@@ -13,6 +13,7 @@ import sys
 import traceback
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, Request
@@ -390,11 +391,14 @@ def create_app(
 
     @api.post("/postlab/report")
     async def report(request: Request):
-        """Not in the SDK: a recipe with a loss of its own says what it was."""
+        """Not in the SDK: what a recipe worked out itself, such as a loss of its own."""
         b = await request.json()
         run = runs.run(b["model_id"])
         if run.numbers is not None:
-            run.numbers.told(b.get("loss"), b.get("held_out"))
+            if b.get("loss") is not None or b.get("held_out") is not None:
+                run.numbers.told(b.get("loss"), b.get("held_out"))
+            if numbers := {k: float(v) for k, v in b.get("numbers", {}).items() if isfinite(v)}:
+                run.journal.add(progress.Numbers(step=run.numbers.step, numbers=numbers))
         return {"status": "ok"}
 
     @api.post("/retrieve_future")

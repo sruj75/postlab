@@ -79,9 +79,10 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
   - Built from the mockup's version 3. The user wants to change the look later, so P0 stays open
 - Files: `ui/src/pages/{Start,NewJob,Jobs}.tsx`, tests. Needs: P0, T7. Size: M
 ### T9: A run's page
-- [ ] Every part and state in SPEC-dashboard, Basic and Advanced; held-out loss as a second line; no invented total or time left
-- [ ] "Where the time went" names the right cause when script, network or Mac is slowed on purpose
-- [ ] 10,000 steps open within a second; charts readable as tables
+- [x] Every part and state in SPEC-dashboard, Basic and Advanced; held-out loss as a second line; no invented total or time left
+- [x] "Where the time went" names the right cause when script, network or Mac is slowed on purpose
+- [x] 10,000 steps open within a second; charts readable as tables
+  - Checked with recorded numbers, not yet with a live run (Checkpoint B). The look is provisional, like the start page's
 - Files: `engine/app.py`, `gateway/runs.py`, `core/src/{jobs,events}.rs`, `ui/src/pages/Job.tsx`, `ui/src/Curve.tsx`, tests. Needs: P0, T7. Size: L
 
 ### Checkpoint B: All together on this Mac
@@ -115,9 +116,9 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 ### R3: Stopping and carrying on
 - [x] `resume_from_checkpoint` starts a new run with a fresh optimizer, schedule and count
 - [ ] An interrupted run carries on with everything kept, by itself after sleep, or with **Continue** and `postlab run resume`; same weights as one never stopped
-  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` after a kill. Open: **Continue** (T9), and a real sleep, by hand
+  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` after a kill. **Continue** is in the app. Open: pressing it after a real cut (Checkpoint B), and a real sleep, by hand
 - [ ] `launch()` and the page say that the run needs this Mac; a state that's gone gives a clear message
-  - Done: `launch()` and the messages. Open: the page (T9)
+  - Done, except a look at the page with a real run (Checkpoint B)
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R2, T5. Size: M
 ### R4: Afterwards
 - [ ] `checkpoints`, `Endpoint.launch(...).chat(...)`; `postlab run list · get · recipe · logs`; `postlab skills install`, tried with a real coding agent and one sentence

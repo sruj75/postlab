@@ -56,6 +56,7 @@ def start(module: str, folder: Path, held: int, env: dict[str, str] | None = Non
             start_new_session=True,
         )
     (folder / "pid").write_text(str(process.pid))
+    (folder / "python").write_text(sys.executable)  # for **Continue** in the app
 
 
 def stop(folder: Path) -> None:

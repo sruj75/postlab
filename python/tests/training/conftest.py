@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 
 import pytest
 
@@ -92,4 +93,13 @@ def adapter(here, run):
         for f in here.jobs.glob("*/job.json")
         if json.loads(f.read_text()).get("training_run_id") == run.training_run_id
     )
+    # The gateway frees the Mac first, then copies them here: the script doesn't wait for that.
+    until = time.monotonic() + 30
+    while not over(folder / "progress.jsonl"):
+        assert time.monotonic() < until, "the run's result never came"
+        time.sleep(0.05)
     return load_file(folder / "adapter/adapter_model.safetensors")
+
+
+def over(log):
+    return json.loads(log.read_text().splitlines()[-1])["event"] in ("done", "cancelled", "error")

@@ -67,8 +67,8 @@ export function Note({ children, action }: { children: ReactNode; action?: React
   );
 }
 
-/** Code or a command, with a button that copies it. `what` is its name for screen readers. */
-export function Copy({ what, text }: { what: string; text: string }) {
+/** `what` is its name for screen readers. */
+export function CopyButton({ what, text, children = "Copy" }: { what: string; text: string; children?: string }) {
   const [copied, setCopied] = useState(false);
   const [problem, attempt] = useProblem();
   useEffect(() => {
@@ -77,16 +77,63 @@ export function Copy({ what, text }: { what: string; text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="copy">
-      <pre tabIndex={0}>{text}</pre>
+    <>
       <button type="button" aria-label={`Copy ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
-        {copied ? "Copied" : "Copy"}
+        {copied ? "Copied" : children}
       </button>
       <span className="unseen" role="status">
         {copied && "Copied"}
       </span>
       <Problem>{problem}</Problem>
+    </>
+  );
+}
+
+/** Code or a command, with a button that copies it. */
+export function Copy({ what, text }: { what: string; text: string }) {
+  return (
+    <div className="copy">
+      <pre tabIndex={0}>{text}</pre>
+      <CopyButton what={what} text={text} />
     </div>
+  );
+}
+
+/** A chart's numbers, for whoever can't or doesn't want to read the chart. Made only when it's open. */
+export function Table({ name, head, rows }: { name: string; head: string[]; rows: () => ReactNode[][] }) {
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-label={name}>
+      <table>
+        <thead>
+          <tr>
+            {head.map((title) => (
+              <th key={title} scope="col">
+                {title}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows().map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, j) => (
+                <td key={j}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function AsTable(props: { name: string; head: string[]; rows: () => ReactNode[][] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{props.name}</summary>
+      {open && <Table {...props} />}
+    </details>
   );
 }
 

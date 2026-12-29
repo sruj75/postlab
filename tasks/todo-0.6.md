@@ -91,7 +91,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
   - It found: a killed or failed recipe said "Done". Fixed
   - Open: a recipe is in the app 3.6–4.2 s after it's started, 2.5 s after `launch()` is back. The spec says 2 s
 - [ ] Looked at in the real app (it has one look, dark)
-  - The start page and Jobs: yes, 2026-12-29. A run's page: drawn from real runs outside the app, not clicked through; no live run watched in the window yet
+  - The start page, Jobs and a finished run's page, 2026-12-29. Open: watching a live run in the window
 
 ## Phase 3: Models
 
@@ -120,7 +120,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 ### R3: Stopping and carrying on
 - [x] `resume_from_checkpoint` starts a new run with a fresh optimizer, schedule and count
 - [ ] An interrupted run carries on with everything kept, by itself after sleep, or with **Continue** and `postlab run resume`; same weights as one never stopped
-  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` after a kill. and **Continue** after a kill, with the same losses (Checkpoint B). Open: a real sleep, by hand
+  - Done: by itself after a lost Mac or a restarted PostLab, and `postlab run resume` and **Continue** after a kill, with the same losses (Checkpoint B). Open: a real sleep, by hand
 - [ ] `launch()` and the page say that the run needs this Mac; a state that's gone gives a clear message
   - Done, except a look at the page with a real run (Checkpoint B)
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R2, T5. Size: M

@@ -510,7 +510,7 @@ def test_cancel_while_waiting_leaves_nothing_on_the_host(battery, tmp_path):
 def test_waiting_gives_up_on_a_host_that_is_ready_but_wont_resume(battery, tmp_path, monkeypatch):
     """PostLab 0.4.0 as the host: it never takes a job back that it stopped on battery."""
 
-    def refuse(req):
+    def refuse(req, owner):
         raise APIError(503, "on_battery", "The host went on battery and stopped this job.")
 
     monkeypatch.setattr(battery.app.state.engine, "from_state", refuse)

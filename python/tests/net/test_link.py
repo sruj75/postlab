@@ -2,9 +2,12 @@
 
 import base64
 import json
+import signal
 import socket
 import subprocess
 import sys
+import threading
+import time
 
 import httpx
 import iroh
@@ -162,3 +165,158 @@ def test_hosts_know_a_link_by_its_identity_file(make_host, tmp_path):
         for link in (known, unknown):
             link.proc.kill()
             link.proc.wait(5)
+
+
+# Everybody we know. Two helpers on this Mac, each a program of its own, as in the app.
+
+
+class Friend:
+    """Somebody's helper, that can be killed, frozen and started again."""
+
+    def __init__(self, tmp_path):
+        identity = endpoint.new_identity()
+        self.id = str(iroh.SecretKey.from_bytes(identity).public())
+        self.file = tmp_path / self.id
+        self.file.write_text(base64.urlsafe_b64encode(identity).decode().rstrip("="))
+        self.file.chmod(0o600)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.start()
+
+    def start(self):
+        bind = f"127.0.0.1:{self.port}"
+        self.link = Link("--identity-file", str(self.file), "--bind", bind)
+        self.events, self.ready = [], threading.Condition()
+        threading.Thread(target=self._listen, args=(self.link.proc,), daemon=True).start()
+
+    def _listen(self, proc):
+        for line in proc.stdout:
+            with self.ready:
+                self.events.append((time.monotonic(), json.loads(line)))
+                self.ready.notify_all()
+
+    def knows(self, *friends):
+        self.send("peers", macs={f.id: [f"127.0.0.1:{f.port}"] for f in friends})
+
+    def send(self, cmd, **more):
+        self.link.send({"cmd": cmd, **more})
+
+    def hears(self, event, timeout=5.0, since=0.0, **what):
+        """The first event like this one after ``since``, and when it came."""
+        wanted = {"event": event, **what}
+
+        def found():
+            return next(
+                ((t, e) for t, e in self.events if t > since and wanted.items() <= e.items()), None
+            )
+
+        with self.ready:
+            assert self.ready.wait_for(found, timeout), f"no {wanted} in {self.events}"
+            return found()
+
+    def signal(self, name):
+        self.link.proc.send_signal(name)
+        return time.monotonic()
+
+
+@pytest.fixture
+def make_friend(tmp_path):
+    made = []
+
+    def make():
+        made.append(Friend(tmp_path))
+        return made[-1]
+
+    yield make
+    for friend in made:
+        friend.link.proc.kill()
+        friend.link.proc.wait(5)
+
+
+@pytest.fixture
+def friends(make_friend):
+    a, b = make_friend(), make_friend()
+    a.knows(b)
+    b.knows(a)
+    a.hears("peer", id=b.id, there=True, kind="direct", timeout=10)
+    b.hears("peer", id=a.id, there=True, timeout=10)
+    return a, b
+
+
+def test_two_helpers_tell_each_other_how_they_are_and_carry_messages(friends):
+    a, b = friends
+    a.send("say", id=b.id, state={"chip": "Apple M2", "name": "ünï\u2028"})
+    b.hears("state", id=a.id, state={"chip": "Apple M2", "name": "ünï\u2028"})
+    a.send("send", id=b.id, n=3, sealed="c2VhbGVk")
+    b.hears("message", id=a.id, n=3, sealed="c2VhbGVk")
+    b.send("took", id=a.id, n=3, how="saved")
+    a.hears("took", id=b.id, n=3, how="saved")
+
+
+def test_a_stranger_reaches_the_app_and_hears_its_answer(make_friend):
+    a, b = make_friend(), make_friend()
+    b.send("ask", id=a.id, n=9, sealed="c2VhbGVk", addresses=[f"127.0.0.1:{a.port}"])
+    _, asked = a.hears("stranger", id=b.id, sealed="c2VhbGVk", timeout=10)
+    a.send("answer", n=asked["n"], how="ended")
+    b.hears("took", id=a.id, n=9, how="ended")
+
+
+def test_a_killed_one_is_gone_within_seconds_and_back_at_once(friends):
+    a, b = friends
+    a.send("say", id=b.id, state={"n": 1})
+    killed = b.signal(signal.SIGKILL)
+    gone, _ = a.hears("peer", id=b.id, there=False, since=killed)
+    assert 2 < gone - killed < 5
+    b.start()
+    began = time.monotonic()
+    b.knows(a)
+    b.hears("state", id=a.id, state={"n": 1})
+    back, _ = a.hears("peer", id=b.id, there=True, since=gone)
+    assert back - began < 3
+
+
+def test_one_that_starts_again_before_it_was_missed_is_back_at_once(friends):
+    a, b = friends
+    a.send("say", id=b.id, state={"n": 1})
+    b.signal(signal.SIGKILL)
+    b.link.proc.wait(5)
+    b.start()
+    began = time.monotonic()
+    b.knows(a)
+    heard, _ = b.hears("state", id=a.id, state={"n": 1})
+    assert heard - began < 2
+
+
+@pytest.mark.parametrize("asleep_s", [8, 38])
+def test_a_frozen_one_is_gone_and_back_by_itself(friends, asleep_s):
+    # Like a Mac that slept without having said so. 38 s is longer than iroh keeps a connection.
+    a, b = friends
+    frozen = b.signal(signal.SIGSTOP)
+    gone, _ = a.hears("peer", id=b.id, there=False, since=frozen)
+    assert gone - frozen < 5
+    time.sleep(asleep_s - (time.monotonic() - frozen))
+    awake = b.signal(signal.SIGCONT)
+    back, _ = a.hears("peer", id=b.id, there=True, since=awake)
+    assert back - awake < 5
+    b.hears("peer", id=a.id, there=True, since=awake)
+
+
+def test_goodbye_before_sleep_and_everybody_again_after(friends):
+    a, b = friends
+    asked = time.monotonic()
+    b.send("sleep")
+    said, _ = b.hears("asleep", since=asked)
+    gone, _ = a.hears("peer", id=b.id, there=False, since=asked)
+    assert max(said, gone) - asked < 1
+    b.send("wake")
+    back, _ = a.hears("peer", id=b.id, there=True, since=gone)
+    assert back - gone < 2
+
+
+def test_quitting_says_goodbye(friends):
+    a, b = friends
+    quit_at = time.monotonic()
+    b.link.proc.stdin.close()
+    gone, _ = a.hears("peer", id=b.id, there=False, since=quit_at)
+    assert gone - quit_at < 1 and b.link.proc.wait(5) == 0

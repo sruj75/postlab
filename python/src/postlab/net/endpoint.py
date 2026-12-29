@@ -6,7 +6,7 @@ import asyncio
 import functools
 import resource
 import threading
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Sequence
 from concurrent.futures import Future
 from typing import Any
 
@@ -45,14 +45,20 @@ def allow_many_files() -> None:
 
 
 async def bind(
-    identity: bytes | None = None, relay: str = "public", accept: bool = False
+    identity: bytes | None = None,
+    relay: str = "public",
+    alpns: Sequence[bytes] = (),
+    at: str | None = None,
 ) -> iroh.Endpoint:
     """``relay``: "public" (iroh's), "off" (no relay and no lookup: direct addresses only), or
-    comma-separated relay URLs. Without ``identity``, a new one is made."""
+    comma-separated relay URLs. Without ``identity``, a new one is made.
+    ``alpns``: what others may connect to this one for. ``at``: a fixed address."""
     options: dict[str, Any] = {
         "preset": iroh.preset_minimal() if relay == "off" else iroh.preset_n0(),
-        "alpns": [ALPN] if accept else [],
+        "alpns": list(alpns),
     }
+    if at is not None:
+        options["bind_addr"] = at
     if identity is not None:
         options["secret_key"] = identity
     if relay not in ("public", "off"):

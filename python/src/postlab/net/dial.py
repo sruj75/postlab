@@ -14,6 +14,31 @@ from postlab.net.tunnel import ERRORS, pump
 OnPath = Callable[..., None]  # on_path(id=, kind="direct"|"relay"|"none", rtt_ms=)
 
 
+async def watch_paths(conn: iroh.Connection, report: Callable[[str, int | None], None]) -> None:
+    """Says how the other side is reached, now and whenever that changes: "direct", "relay", and
+    "none" once the connection is over."""
+    changed = asyncio.Event()
+
+    class Callback(iroh.PathChangeCallback):
+        async def on_change(self, paths):
+            changed.set()
+
+    handle = conn.watch_paths(Callback())
+    closed = asyncio.ensure_future(conn.closed())
+    closed.add_done_callback(lambda _: changed.set())
+    try:
+        while not closed.done():
+            changed.clear()
+            for path in conn.paths():
+                if path.is_selected:
+                    report("relay" if path.is_relay else "direct", path.rtt_ms)
+            await changed.wait()
+        report("none", None)
+    finally:
+        closed.cancel()
+        del handle  # stops the callback
+
+
 class _Link:
     """One host. Dials when first needed, and again whenever the connection has died."""
 
@@ -41,7 +66,7 @@ class _Link:
             self.conn = await ep.connect(addr, endpoint.ALPN)
         if self._watch:
             self._watch.cancel()
-        self._watch = asyncio.create_task(self._watch_paths(self.conn))
+        self._watch = asyncio.create_task(watch_paths(self.conn, self._report))
         return self.conn
 
     async def client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -56,28 +81,6 @@ class _Link:
             self._clients.discard(task)
             if not writer.is_closing():
                 writer.transport.abort()
-
-    async def _watch_paths(self, conn: iroh.Connection) -> None:
-        changed = asyncio.Event()
-
-        class Callback(iroh.PathChangeCallback):
-            async def on_change(self, paths):
-                changed.set()
-
-        handle = conn.watch_paths(Callback())
-        closed = asyncio.ensure_future(conn.closed())
-        closed.add_done_callback(lambda _: changed.set())
-        try:
-            while not closed.done():
-                changed.clear()
-                for path in conn.paths():
-                    if path.is_selected:
-                        self._report("relay" if path.is_relay else "direct", path.rtt_ms)
-                await changed.wait()
-            self._report("none", None)
-        finally:
-            closed.cancel()
-            del handle  # stops the callback
 
     def _report(self, kind: str, rtt_ms: int | None) -> None:
         if kind != self._kind:
@@ -102,17 +105,29 @@ class Dialer:
         on_path: OnPath | None = None,
         dial_timeout_s: float = 20.0,
         identity: bytes | None = None,
+        alpns: Sequence[bytes] = (),
+        at: str | None = None,
     ):
-        """``identity``: what hosts know this Mac by. Without it, a new one each time."""
+        """``identity``: what hosts know this Mac by. Without it, a new one each time. ``alpns``:
+        what others may contact it for, which ``peers.py`` answers. ``at``: a fixed address, for
+        tests."""
         self.relay, self.dial_timeout_s, self._identity = relay, dial_timeout_s, identity
+        self._alpns, self._at = alpns, at
         self.on_path: OnPath = on_path or (lambda **_: None)
         self._links: dict[str, _Link] = {}
         self._endpoint: asyncio.Task | None = None
 
     async def endpoint(self) -> iroh.Endpoint:
         if self._endpoint is None or (self._endpoint.done() and self._endpoint.exception()):
-            self._endpoint = asyncio.create_task(endpoint.bind(self._identity, self.relay))
+            self._endpoint = asyncio.create_task(
+                endpoint.bind(self._identity, self.relay, self._alpns, self._at)
+            )
         return await asyncio.shield(self._endpoint)
+
+    @property
+    def id(self) -> str:
+        """This Mac's, once the endpoint is there."""
+        return str(self._endpoint.result().id())
 
     async def open(self, host_id: str, port: int = 0, addresses: Sequence[str] = ()) -> int:
         """The localhost port that leads to this host. Opening it again keeps its port.

@@ -64,7 +64,9 @@ class Host:
         said_offline = False
         while True:
             try:
-                ep = await endpoint.bind(identity=self._identity, relay=self._relay, accept=True)
+                ep = await endpoint.bind(
+                    identity=self._identity, relay=self._relay, alpns=[endpoint.ALPN]
+                )
                 break
             except ERRORS:
                 if not said_offline:

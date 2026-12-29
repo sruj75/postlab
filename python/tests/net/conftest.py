@@ -73,7 +73,7 @@ class Host:
 
     def start(self):
         self.endpoint = endpoint.run(
-            endpoint.bind(identity=self.identity, relay="off", accept=True)
+            endpoint.bind(identity=self.identity, relay="off", alpns=[endpoint.ALPN])
         ).result(10)
         self.id = str(self.endpoint.id())
         self.addresses = self.endpoint.addr().direct_addresses()

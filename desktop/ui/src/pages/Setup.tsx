@@ -27,7 +27,7 @@ export function Welcome() {
         <p className="soft">Others who use PostLab can run fine-tune jobs here, one at a time, while it's plugged in. They can't run programs or see your files. You can turn this off at any time.</p>
       </div>
       <div className="buttons">
-        <button type="button" className="primary" onClick={() => act({ do: "begin", page: "newJob", share })}>
+        <button type="button" className="primary" onClick={() => act({ do: "begin", page: "start", share })}>
           Get started
         </button>
       </div>

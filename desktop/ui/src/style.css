@@ -491,6 +491,73 @@ button.open b {
   min-height: 300px;
 }
 
+/* Start page */
+.halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.recipes {
+  container-type: inline-size;
+}
+.shelf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 2px;
+}
+.pick button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  background: none;
+  font-weight: 500;
+  text-align: left;
+}
+.pick button:hover {
+  background: var(--raised);
+}
+.pick button[aria-pressed="true"] {
+  background: #3a3a3d;
+  font-weight: 600;
+}
+.pick .cap {
+  font-weight: 400;
+}
+.copy {
+  position: relative;
+}
+.copy pre {
+  padding-right: 88px;
+}
+.copy button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: #48484c;
+}
+.spark {
+  flex: none;
+}
+@container (min-width: 600px) {
+  .shelf {
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 22px;
+  }
+  .pick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Job page */
 .hero {
   position: relative;
@@ -737,7 +804,8 @@ dialog::backdrop {
 }
 
 @media (max-width: 1000px) {
-  .grid {
+  .grid,
+  .halves {
     grid-template-columns: minmax(0, 1fr);
   }
   .job {

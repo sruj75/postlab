@@ -440,6 +440,7 @@ fn past_jobs_are_read_back_from_their_folders() {
     assert_eq!(past.iter().map(|j| &j.id).collect::<Vec<_>>(), [&done, "j_old"]); // newest first, junk skipped
     assert_eq!((past[1].host_name.as_str(), past[1].status, past[1].host_id.as_ref()), ("friend", "Done", None));
     assert_eq!(past[1].final_loss, Some(1.5455904555046696));
+    assert_eq!((past[1].glance.step, past[1].glance.curve.len()), (30, 30));
     assert_eq!(f.jobs.meta("j_old").unwrap().finished_at, None);
 
     // Done today, but 0.4 can't reach a 0.2 host: there's nothing to open it for.
@@ -653,6 +654,8 @@ fn a_run_from_code_is_followed_and_blocks_the_form() {
     assert_eq!(f.jobs.start(&request()).unwrap(), None); // never both
     RUN.lines().for_each(|line| f.jobs.run_event("j_run", event(line)));
     let job = f.jobs.current().unwrap();
+    let glance = f.jobs.past().remove(0).glance; // as it is now, though nothing is on disk
+    assert_eq!((glance.step, glance.loss, glance.curve.len()), (2, job.points[0].loss, 1));
     assert_eq!((job.total_steps, job.eta(), job.progress_text().as_str()), (None, None, "Step 2"));
     assert_eq!((job.held_out.as_slice(), job.points[1].loss), ([(0, 2.33)].as_slice(), None));
     assert_eq!(f.jobs.cancel().as_deref(), Some("j_run")); // the gateway's to stop
@@ -692,6 +695,24 @@ fn a_run_that_is_carried_on_keeps_its_steps() {
     let job = f.jobs.current().unwrap();
     assert_eq!((job.phase.clone(), job.progress_text().as_str()), (Phase::Running, "Step 1 of 4"));
     assert_eq!((job.points.len(), job.held_out.len()), (1, 1));
+}
+
+#[test]
+fn the_running_one_is_on_top_and_a_long_curve_is_short_in_the_list() {
+    let f = setup(&[]);
+    let steps: String = (1..=10_000)
+        .map(|step| {
+            format!(
+                "{{\"event\":\"step\",\"step\":{step},\"loss\":2.0,\"tokens\":10,\"lr\":1e-4,\"elapsed_s\":{step}}}\n"
+            )
+        })
+        .collect();
+    write_run(&f, "j_long", "a1", &steps);
+    write_run(&f, "j_new", "a1", RUN);
+    f.jobs.run_changed("j_long");
+    let past = f.jobs.past();
+    assert_eq!((past[0].id.as_str(), past[0].status), ("j_long", "Running"));
+    assert_eq!((past[0].glance.step, past[0].glance.curve.len()), (10_000, 40));
 }
 
 #[test]

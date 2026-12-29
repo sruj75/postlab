@@ -89,6 +89,8 @@ pub struct ScriptsView {
     pub url: String,
     pub ready: bool,
     pub problem: Option<String>,
+    /// The command that puts PostLab in the user's own Python.
+    pub install: String,
 }
 
 /// A new version that's here and waits.
@@ -218,7 +220,11 @@ pub struct JobRow {
     pub created_at: f64,
     pub status: &'static str,
     pub tone: Tone,
-    pub final_loss: Option<f64>,
+    pub step: u32,
+    /// The latest.
+    pub loss: Option<f64>,
+    /// The loss so far, in at most 40 points.
+    pub curve: Vec<f64>,
     /// Done, but its data is still on the host.
     pub unfinished: bool,
     /// From the user's own code, and what the script calls itself.

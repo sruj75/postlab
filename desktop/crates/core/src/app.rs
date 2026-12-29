@@ -67,6 +67,8 @@ pub struct Config {
     pub keys: Arc<dyn Secrets>,
     pub setup: SetupConfig,
     pub sample: PathBuf,
+    /// What `pip` puts in the user's own Python: the app's wheel, or the repo's project.
+    pub package: PathBuf,
     pub version: String,
     pub probe: Arc<dyn HostProbe>,
     /// None: Macs are only paired by hand.
@@ -104,11 +106,15 @@ impl Config {
         base_env.insert("HOME".into(), home.display().to_string());
         let layout = Layout { root: paths.runtime() };
         let dev = Mode::from_env(&base_env, Some(&uv).filter(|uv| platform::is_executable(uv)).map(PathBuf::as_path));
-        let (setup, sample) = match &dev {
+        let (setup, sample, package) = match &dev {
             Some(Mode::Dev { project, .. }) => {
-                (SetupConfig::NotNeeded, project.join("src/postlab/recipes/data/pirate_toy.jsonl"))
+                (SetupConfig::NotNeeded, project.join("src/postlab/recipes/data/pirate_toy.jsonl"), project.clone())
             }
-            _ => (setup_config(&layout, uv, resources, &paths, version), resources.join("pirate_toy.jsonl")),
+            _ => {
+                let bundle = Bundle::find(uv, resources);
+                let package = bundle.as_ref().map(|bundle| bundle.wheel.clone()).unwrap_or_default();
+                (setup_config(&layout, bundle, &paths, version), resources.join("pirate_toy.jsonl"), package)
+            }
         };
         let mode = dev.unwrap_or_else(|| Mode::Runtime { python: layout.venv_python() });
         let launcher = PythonLauncher { mode, parent_pid: std::process::id(), base_env };
@@ -124,6 +130,7 @@ impl Config {
             keys: Arc::new(Keychain::new(bundle_id)), // so a check build keeps its own keys
             setup,
             sample,
+            package,
             version: version.into(),
             probe: Arc::new(HttpProbe::default()),
             list: None, // main.rs knows where it is
@@ -139,8 +146,8 @@ impl Config {
     }
 }
 
-fn setup_config(layout: &Layout, uv: PathBuf, resources: &Path, paths: &AppPaths, version: &str) -> SetupConfig {
-    let Some(bundle) = Bundle::find(uv, resources) else {
+fn setup_config(layout: &Layout, bundle: Option<Bundle>, paths: &AppPaths, version: &str) -> SetupConfig {
+    let Some(bundle) = bundle else {
         return SetupConfig::Impossible("it's missing its Python files".into());
     };
     match setup::sha256(&bundle.wheel) {
@@ -189,6 +196,7 @@ struct Inner {
     paths: AppPaths,
     settings: Settings,
     sample: PathBuf,
+    package: PathBuf,
     version: String,
     chip: String,
     memory_gb: f64,
@@ -301,6 +309,7 @@ impl App {
             login: config.login,
             ui: Mutex::new(Ui { visible: true, held: config.held, last_test, ..Ui::default() }),
             sample: config.sample,
+            package: config.package,
             chip: config.chip,
             helpers,
             paths,
@@ -369,7 +378,7 @@ impl App {
                     asked => asked.is_ok(),
                 };
                 let Some(app) = weak.upgrade().map(Self) else { return };
-                let shown = matches!(app.0.settings.get().page, Page::NewJob | Page::Jobs | Page::Hosts);
+                let shown = !matches!(app.0.settings.get().page, Page::Share | Page::SelfTest);
                 if shown && app.ui().visible && app.is_ready() {
                     let list = at_once || listed.is_none_or(|at| at.elapsed() >= LIST_EVERY);
                     if list {
@@ -1047,6 +1056,7 @@ impl App {
                 url: gateway::url(),
                 ready: self.0.gateway.is_ready(),
                 problem: self.0.gateway.problem(),
+                install: format!("pip install '{}[training]'", self.0.package.display()),
             },
             list_problem: self.0.group.problem().map(ListError::words),
             finds_macs: self.0.group.is_active(),
@@ -1190,7 +1200,9 @@ impl App {
                 "Failed" => Tone::Bad,
                 _ => Tone::Plain,
             },
-            final_loss: job.final_loss,
+            step: job.glance.step,
+            loss: job.glance.loss,
+            curve: job.glance.curve,
             unfinished: job.data_on_host,
             is_code: job.is_code,
             name: job.name,

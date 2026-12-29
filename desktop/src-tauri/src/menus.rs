@@ -13,7 +13,7 @@ use crate::{commands, open_window, quit};
 
 /// The first five are the pages, in the order of the window.
 const PAGES: [(&str, &str, Page); 5] = [
-    ("page1", "New fine-tune", Page::NewJob),
+    ("page1", "Start training", Page::Start),
     ("page2", "Jobs", Page::Jobs),
     ("page3", "Hosts", Page::Hosts),
     ("page4", "Share this Mac", Page::Share),

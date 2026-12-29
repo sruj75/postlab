@@ -93,6 +93,7 @@ impl Window {
             keys: Arc::<MemorySecrets>::clone(&keys),
             setup,
             sample,
+            package: "/Applications/PostLab.app/postlab.whl".into(),
             version: "0.5.0".into(),
             probe: probe.clone(),
             list: Some(list.clone()),
@@ -568,6 +569,7 @@ fn no_key_ever_reaches_the_page() {
     page.app.start_self_test(5);
     wait_until("the Self-test is over", || shown!(page, SelfTest).passed == Some(true));
     wait_until("scripts can connect", || shown!(page, App).scripts.ready);
+    assert_eq!(shown!(page, App).scripts.install, "pip install '/Applications/PostLab.app/postlab.whl[training]'");
     page.app.new_script_key().unwrap();
     page.app.shut_down();
     let secret = |account: &str| page.keys.get(account).unwrap().unwrap();

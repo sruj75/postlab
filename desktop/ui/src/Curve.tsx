@@ -39,6 +39,18 @@ export function ticks(from: number, to: number, count: number): number[] {
   return result;
 }
 
+/** The loss at a glance, beside the numbers that say it. */
+export function Spark({ values }: { values: number[] }) {
+  const [width, height] = [110, 30];
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const at = (value: number, i: number) => `${(2 + ((width - 4) * i) / (values.length - 1)).toFixed(1)} ${(3 + (height - 6) * (1 - (value - low) / (high - low || 1))).toFixed(1)}`;
+  return (
+    <svg width={width} height={height} aria-hidden="true" className="spark">
+      {values.length > 1 && <path d={`M${values.map(at).join("L")}`} className="line" />}
+    </svg>
+  );
+}
+
 /** Loss by step, as it comes in. */
 export function Curve({ points, total, checkpoints = [], left = 52, top = 24 }: Props) {
   const [ref, { width, height }] = useSize();

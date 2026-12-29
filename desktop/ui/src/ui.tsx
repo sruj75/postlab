@@ -1,5 +1,6 @@
 // The pieces every page is made of.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { copyText } from "./api";
 import type { Tone } from "./core";
 
 export function Panel(props: { title?: string; className?: string; children: ReactNode }) {
@@ -62,6 +63,29 @@ export function Note({ children, action }: { children: ReactNode; action?: React
     <div className="note">
       <p>{children}</p>
       {action}
+    </div>
+  );
+}
+
+/** Code or a command, with a button that copies it. `what` is its name for screen readers. */
+export function Copy({ what, text }: { what: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  const [problem, attempt] = useProblem();
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <div className="copy">
+      <pre tabIndex={0}>{text}</pre>
+      <button type="button" aria-label={`Copy ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <span className="unseen" role="status">
+        {copied && "Copied"}
+      </span>
+      <Problem>{problem}</Problem>
     </div>
   );
 }

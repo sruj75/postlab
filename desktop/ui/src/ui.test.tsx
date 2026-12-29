@@ -5,6 +5,7 @@ import type { View } from "./api";
 import { ticks } from "./Curve";
 import { clock, roughly, shortId } from "./format";
 import { ModelText } from "./ModelText";
+import { copyCommands, FIRST_MODEL, isReady, MODELS, proofOf, RECIPES, script } from "./recipes";
 import { HTML, states } from "./states";
 
 const draw = (view: View, advanced = false) => renderToStaticMarkup(<App view={{ ...view, app: { ...view.app, advanced } }} />);
@@ -102,7 +103,7 @@ describe("Advanced adds", () => {
     ["job running", "412 tok/s"],
     ["job running", "Checkpoint at step 25"],
     ["job done", "s_1a2b3c"],
-    ["new job", "client.create_lora_training_client("],
+    ["start", "New key…"],
     ["hosts", "18 ms"],
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
@@ -139,6 +140,45 @@ describe("what can be pressed", () => {
     expect(draw(states.welcome)).toMatch(/aria-checked="true"[^>]*aria-label="Share this Mac"/);
   });
   test("Pair again on a host from before", () => expect(buttons("hosts")).toContain("Pair again…"));
+});
+
+describe("the start page", () => {
+  const code = (name: string) => RECIPES.find((r) => r.name === name)!;
+
+  test("a recipe is ready only with a proof, and everything else says later", () => {
+    const list = [...draw(states.start).matchAll(/<li><button[^>]*>(.*?)<\/button><\/li>/gs)].map(([, inside]) => words(inside).trim());
+    expect(list).toEqual(RECIPES.map((r) => (isReady(r) ? r.title : `${r.title} later`)));
+    expect(isReady(code("Chat"))).toBe(true);
+    expect(isReady(code("Tools"))).toBe(false);
+  });
+  test("it says what a recipe is proven on, and with which model it isn't", () => {
+    expect(read("start")).toContain("Proven on this model: 3 of 3 test runs");
+    expect(proofOf(code("Chat"), "Qwen/Qwen3-32B")).toBe(0);
+  });
+  test("a recipe is described as in its own file", () => {
+    for (const r of RECIPES) if (r.code) for (const text of [`class ${r.name}(Recipe)`, r.does, r.brings, r.code.needs]) expect(r.code.source).toContain(text);
+  });
+  test("your own data is the default, and the code can be opened in Basic too", () => {
+    expect(read("start")).toContain('dataset="my-chats.jsonl",');
+    expect(buttons("start")).toEqual(expect.arrayContaining(["Copy", "Try a sample", "Open the code", "No code: use the form…"]));
+  });
+  test("the code has the chosen model", () => {
+    const other = "Qwen/Qwen3-1.7B";
+    expect(script(code("Chat"), other, false)).toContain(`model="${other}"`);
+    expect(copyCommands(code("Chat"), other)).toBe(`postlab recipes copy chat my_chat.py --model ${other}\npostlab start my_chat.py`);
+    expect(copyCommands(code("Chat"), FIRST_MODEL)).not.toContain("--model");
+    expect(MODELS.map((m) => m.name)).toContain(FIRST_MODEL);
+  });
+  test("why scripts can't connect", () => expect(read("start, scripts can't connect")).toContain("Another program uses the address"));
+});
+
+test("no outside brands", () => {
+  for (const name of Object.keys(states)) for (const advanced of [false, true]) expect(read(name, advanced)).not.toMatch(/tinker|thinking machines|modal|dojo|cookbook|spindle/i);
+  for (const r of RECIPES) expect(`${JSON.stringify(r)} ${script(r, FIRST_MODEL, true)}`).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
+});
+
+test("the list says how far each run is, and which are from your code", () => {
+  expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
 });
 
 describe("Macs find each other", () => {

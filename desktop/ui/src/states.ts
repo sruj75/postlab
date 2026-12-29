@@ -136,7 +136,7 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "newJob", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null }, updating: false, update: null },
+  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, findsMacs: true, listProblem: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
   hosts: [asha, busy],
   draft,
   jobs: [],
@@ -148,7 +148,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", finalLoss: 0.98, unfinished: true, isCode: false, name: null } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, name: null } as const;
 const friendsJob = { model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -160,7 +160,10 @@ export const states: Record<string, View> = {
   "update waiting": on("share", { share: { ...share, job: friendsJob } }, { update: { version: "0.5.1", text: "It installs when your friend's job on this Mac is over.", can: false } }),
   broken: on("newJob", {}, { broken: "it's missing its Python files" }),
 
-  "new job": home,
+  start: home,
+  "start, scripts can't connect": on("start", {}, { scripts: { ...home.app.scripts, ready: false, problem: "Another program uses the address PostLab needs for scripts." } }),
+
+  "new job": on("newJob", {}),
   "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }),
   "new job, paired by hand only": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "No other Mac is online yet." } }, { findsMacs: false }),
   "new job, no list": on("newJob", {}, { listProblem: "Can't look for other Macs right now. The ones PostLab already knows still work." }),
@@ -170,7 +173,7 @@ export const states: Record<string, View> = {
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
-  jobs: on("jobs", { jobs: [row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", finalLoss: null, unfinished: false }] }),
+  jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
   "job starting": on("jobs", { job: { ...running, status: "Starting…", tone: "plain", progress: "Starting…", step: 0, totalSteps: null, examples: null, points: [], checkpoints: [], firstLoss: null, loss: null, trend: "Too early to tell", trendTone: "plain", tokensPerSecond: null, secondsLeft: null, seconds: null } }, { jobRunning: true }),
   "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),

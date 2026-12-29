@@ -130,7 +130,15 @@ export type JobRow = { id: string, model: string, dataset: string, host: string,
 /**
  * Milliseconds since 1970, as JavaScript counts.
  */
-createdAt: number, status: string, tone: Tone, finalLoss: number | null, 
+createdAt: number, status: string, tone: Tone, step: number, 
+/**
+ * The latest.
+ */
+loss: number | null, 
+/**
+ * The loss so far, in at most 40 points.
+ */
+curve: Array<number>, 
 /**
  * Done, but its data is still on the host.
  */
@@ -197,7 +205,7 @@ tested: boolean, licence: string, };
 /**
  * The pages of the one window (SPEC-app-window), named as 0.2 saved them.
  */
-export type Page = "newJob" | "jobs" | "hosts" | "share" | "selfTest";
+export type Page = "start" | "newJob" | "jobs" | "hosts" | "share" | "selfTest";
 
 /**
  * One part of what's shown, sent when it has changed.
@@ -217,7 +225,11 @@ export type Screen = "welcome" | "setup" | "home";
 /**
  * Where people's own code reaches PostLab.
  */
-export type ScriptsView = { url: string, ready: boolean, problem: string | null, };
+export type ScriptsView = { url: string, ready: boolean, problem: string | null, 
+/**
+ * The command that puts PostLab in the user's own Python.
+ */
+install: string, };
 
 export type SelfTestView = { running: boolean, status: string, tone: Tone, steps: number, points: Array<[number, number]>, 
 /**

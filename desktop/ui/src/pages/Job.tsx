@@ -96,7 +96,7 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
           {job.running ? "You can close this window. Training carries on while PostLab is open." : `Started ${dateTime(job.createdAt)}`}
         </p>
         {!job.running && (
-          <button type="button" onClick={() => act({ do: "showPage", page: "newJob" })}>
+          <button type="button" onClick={() => act({ do: "showPage", page: "start" })}>
             New fine-tune
           </button>
         )}

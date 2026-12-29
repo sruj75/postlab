@@ -67,6 +67,12 @@ pub fn copy_pairing_code(app: &AppHandle) -> Result<(), String> {
     app.clipboard().write_text(code).map_err(|e| format!("Couldn't copy the code: {e}"))
 }
 
+/// Code and commands from the start page.
+#[tauri::command(async)]
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| format!("Couldn't copy it: {e}"))
+}
+
 /// Although the window is open. Never during a job.
 #[tauri::command(async)]
 pub fn update_now(updates: State<Updates>) {

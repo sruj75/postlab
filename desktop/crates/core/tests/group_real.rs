@@ -95,6 +95,7 @@ fn open(down: &Arc<AtomicBool>) -> PostLab {
         keys: Arc::<MemorySecrets>::default(),
         setup: SetupConfig::NotNeeded,
         sample: project.join("src/postlab/recipes/data/pirate_toy.jsonl"),
+        package: project.clone(),
         version: "0.5.0".into(),
         probe: Arc::new(HttpProbe::default()),
         list: Some(Arc::new(Service { list: HttpList::new(&url), down: down.clone() })),

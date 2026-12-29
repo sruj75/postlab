@@ -254,6 +254,17 @@ impl Job {
         Some(done as f64 / total as f64)
     }
 
+    fn glance(&self) -> Glance {
+        const MOST: usize = 40;
+        let losses: Vec<f64> = self.points.iter().filter_map(|point| point.loss).collect();
+        let share = losses.len().div_ceil(MOST).max(1);
+        Glance {
+            step: self.current_step(),
+            loss: losses.last().copied(),
+            curve: losses.chunks(share).map(|some| some.iter().sum::<f64>() / some.len() as f64).collect(),
+        }
+    }
+
     pub fn progress_text(&self) -> String {
         if let (Some(_), Some((done, total))) = (self.downloaded(), self.download) {
             let digits = usize::from(total < 10_000_000);
@@ -401,6 +412,16 @@ impl Job {
     }
 }
 
+/// How far it is, at a glance.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Glance {
+    pub step: u32,
+    /// The latest.
+    pub loss: Option<f64>,
+    /// The loss so far, in at most 40 points.
+    pub curve: Vec<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct JobSummary {
     pub id: String,
@@ -421,6 +442,7 @@ pub struct JobSummary {
     pub left_session: Option<String>,
     pub is_code: bool,
     pub name: Option<String>,
+    pub glance: Glance,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -579,8 +601,16 @@ impl Jobs {
         }
     }
 
+    /// Every job, running ones first and as they are now, then the newest.
     pub fn past(&self) -> Vec<JobSummary> {
-        self.0.state.locked().past.clone()
+        let state = self.0.state.locked();
+        let mut past = state.past.clone();
+        for job in state.current.iter().chain(state.code.values()) {
+            if let Some(summary) = past.iter_mut().find(|summary| summary.id == job.id) {
+                summary.glance = job.glance();
+            }
+        }
+        past
     }
 
     /// The running job, or a past one.
@@ -868,7 +898,7 @@ impl Jobs {
             .filter(|name| !name.starts_with('.'))
             .collect();
         let mut past: Vec<_> = names.iter().filter_map(|id| self.summary(id, running)).collect();
-        past.sort_by_key(|job| std::cmp::Reverse(job.created_at));
+        past.sort_by_key(|job| (job.status != "Running", std::cmp::Reverse(job.created_at)));
         past
     }
 
@@ -880,6 +910,7 @@ impl Jobs {
         let job = Job::replay(&folder)
             .or_else(|| running.cloned())
             .or_else(|| self.0.state.locked().ended.get(id).cloned())?;
+        let glance = job.glance();
         let meta = JobMeta::read(&folder);
         let created = || fs::metadata(&folder).and_then(|m| m.created()).ok().map(OffsetDateTime::from);
         let created_at = meta.as_ref().map(|m| m.created_at).or_else(created).unwrap_or(OffsetDateTime::UNIX_EPOCH);
@@ -908,6 +939,7 @@ impl Jobs {
             left_session: job.session.filter(|_| cut_off && may_be_there && !freed),
             is_code,
             name: meta.as_ref().and_then(|m| m.name.clone()),
+            glance,
         })
     }
 

@@ -74,8 +74,9 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [ ] The start page and a run's page with recorded numbers, clickable, as SPEC-dashboard lists them. The user has seen it and said yes
 - Files: an artifact, no app code. Needs: nothing. Size: S
 ### T8: The start page and Jobs
-- [ ] **Use a recipe**, one list with **Open the code**, and **Use your own code**, everything with **Copy**, **New key…** in Advanced; today's form one click away
-- [ ] Jobs with state, name, Mac, step, loss and small curve
+- [x] **Use a recipe**, one list with **Open the code**, and **Use your own code**, everything with **Copy**, **New key…** in Advanced; today's form one click away
+- [x] Jobs with state, name, Mac, step, loss and small curve
+  - Built from the mockup's version 3. The user wants to change the look later, so P0 stays open
 - Files: `ui/src/pages/{Start,NewJob,Jobs}.tsx`, tests. Needs: P0, T7. Size: M
 ### T9: A run's page
 - [ ] Every part and state in SPEC-dashboard, Basic and Advanced; held-out loss as a second line; no invented total or time left
@@ -108,8 +109,8 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] `launch()` returns at once and the run goes on by itself; `done`, `wait`, `result`, `from_id` from another script
 - [x] Only the assistant's words count, checked for each chat format; the loss is averaged Dojo's way
 - [x] `eval_dataset` works: held-out loss before, after and every `eval_interval` steps, without changing the training
-- [ ] Installs into a fresh Python with the command the start page shows
-  - Done with pip and the wheel, 2026-12-28. Open: the start page that shows the command (T8)
+- [x] Installs into a fresh Python with the command the start page shows
+  - Tried with pip and the wheel, 2026-12-28. Again with the real app: Checkpoint B
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R1, Checkpoint A. Size: M
 ### R3: Stopping and carrying on
 - [x] `resume_from_checkpoint` starts a new run with a fresh optimizer, schedule and count
@@ -126,8 +127,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 
 ### K1: Our names
 - [x] `postlab/dojo` is `postlab/training`; everything is imported from `postlab`; errors and messages have our names
-- [ ] A test finds outside brands in public names, messages, the command's output, the agent's instructions and the app's texts
-  - Done for names, messages, the command and the agent's instructions. Open: the app's texts (T8)
+- [x] A test finds outside brands in public names, messages, the command's output, the agent's instructions and the app's texts
 - [x] A `modal-dojo` script still runs with only its import changed
 - Files: `training/`, `postlab/__init__.py`, `tests/training/`. Needs: R4. Size: L, mostly moving
 ### K2: Own code

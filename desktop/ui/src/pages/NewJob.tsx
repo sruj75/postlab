@@ -68,18 +68,12 @@ export function NewJob({ draft, hosts, app }: { draft: DraftView; hosts: HostVie
         </div>
 
         {advanced && (
-          <>
-            <div className="numbers">
-              <NumberField label="Steps" value={settings.steps} save={(steps) => set({ steps: Math.round(steps) })} />
-              <NumberField label="Batch size" value={settings.batchSize} save={(batchSize) => set({ batchSize: Math.round(batchSize) })} />
-              <NumberField label="Learning rate" value={settings.learningRate} show={rate(settings.learningRate)} save={(learningRate) => set({ learningRate })} />
-              <NumberField label="LoRA rank" value={settings.rank} save={(rank) => set({ rank: Math.round(rank) })} />
-            </div>
-            <details>
-              <summary>The same job in Python</summary>
-              <pre tabIndex={0}>{sdk(draft)}</pre>
-            </details>
-          </>
+          <div className="numbers">
+            <NumberField label="Steps" value={settings.steps} save={(steps) => set({ steps: Math.round(steps) })} />
+            <NumberField label="Batch size" value={settings.batchSize} save={(batchSize) => set({ batchSize: Math.round(batchSize) })} />
+            <NumberField label="Learning rate" value={settings.learningRate} show={rate(settings.learningRate)} save={(learningRate) => set({ learningRate })} />
+            <NumberField label="LoRA rank" value={settings.rank} save={(rank) => set({ rank: Math.round(rank) })} />
+          </div>
         )}
         {!advanced && draft.custom && (
           <div className="note">
@@ -170,16 +164,3 @@ function CustomModel({ model }: { model: string }) {
     </label>
   );
 }
-
-const sdk = ({ baseModel, settings }: DraftView) => `import postlab
-from postlab import types
-
-# From the other Mac: Share this Mac, in Advanced
-client = postlab.ServiceClient("postlab://pair?n=…&k=…")
-trainer = client.create_lora_training_client(
-    base_model=${JSON.stringify(baseModel)}, rank=${settings.rank})
-
-for _ in range(${settings.steps}):
-    step = trainer.forward_backward(next_batch(), "cross_entropy")  # ${settings.batchSize} of your examples
-    trainer.optim_step(types.AdamParams(learning_rate=${rate(settings.learningRate)}))
-    print(step.result().metrics["loss:sum"])`;

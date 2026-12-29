@@ -9,6 +9,7 @@ fn main() {
         "show_job",
         "show_log",
         "copy_code",
+        "copy_text",
         "log_tail",
         "update_now",
     ];

@@ -8,15 +8,18 @@ import { NewJob } from "./pages/NewJob";
 import { SelfTest } from "./pages/SelfTest";
 import { Broken, Setup, Updating, Welcome } from "./pages/Setup";
 import { Share } from "./pages/Share";
+import { Start } from "./pages/Start";
 import { Confirm, Note } from "./ui";
 
-const PAGES: { page: Page; name: string; title: string }[] = [
-  { page: "newJob", name: "Fine-tune", title: "New fine-tune" },
+const PAGES: { page: Exclude<Page, "newJob">; name: string; title: string }[] = [
+  { page: "start", name: "Start", title: "Start training" },
   { page: "jobs", name: "Jobs", title: "Jobs" },
   { page: "hosts", name: "Hosts", title: "Hosts" },
   { page: "share", name: "Share", title: "Share this Mac" },
   { page: "selfTest", name: "Self-test", title: "Self-test" },
 ];
+// The form has no place of its own: Start leads there.
+const titleOf = (page: Page) => (page === "newJob" ? "New fine-tune" : PAGES.find((p) => p.page === page)?.title);
 
 const show = (page: Page) => void act({ do: "showPage", page });
 
@@ -37,12 +40,17 @@ function Home({ view }: { view: View }) {
       <Rail app={app} />
       <main>
         <header data-tauri-drag-region>
+          {app.page === "newJob" && (
+            <button type="button" onClick={() => show("start")}>
+              Back
+            </button>
+          )}
           {open && (
             <button type="button" onClick={() => act({ do: "openJob", id: null })}>
               All jobs
             </button>
           )}
-          <h1 data-tauri-drag-region>{open ? open.dataset : PAGES.find((p) => p.page === app.page)?.title}</h1>
+          <h1 data-tauri-drag-region>{open ? open.dataset : titleOf(app.page)}</h1>
           <div className="seg" role="group" aria-label="Detail">
             {[false, true].map((on) => (
               <button type="button" key={String(on)} aria-pressed={app.advanced === on} onClick={() => act({ do: "setAdvanced", on })}>
@@ -75,6 +83,8 @@ function Current({ view }: { view: View }) {
   const { app, hosts, draft, jobs, job, chat, share, selfTest } = view;
   const { advanced } = app;
   switch (app.page) {
+    case "start":
+      return <Start draft={draft} app={app} />;
     case "newJob":
       return <NewJob draft={draft} hosts={hosts} app={app} />;
     case "jobs":
@@ -97,7 +107,7 @@ function Rail({ app }: { app: AppView }) {
   return (
     <nav aria-label="Pages" data-tauri-drag-region>
       {PAGES.map(({ page, name }) => (
-        <button type="button" key={page} aria-current={app.page === page ? "page" : undefined} onClick={() => show(page)}>
+        <button type="button" key={page} aria-current={app.page === page || (page === "start" && app.page === "newJob") ? "page" : undefined} onClick={() => show(page)}>
           <Icon name={page} />
           {name}
           {badges[page] && <span className="tag">{badges[page]}</span>}

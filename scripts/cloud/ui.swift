@@ -146,7 +146,10 @@ case "set" where args.count == 3:
 case "wait" where args.count == 3:
   let end = Date().addingTimeInterval(Double(args[2]) ?? 60)
   repeat {
-    if let line = lines().first(where: { $0.contains(args[1]) }) { print("\(stamp()) \(line)"); exit(0) }
+    let all = lines()
+    if let line = all.first(where: { $0.contains(args[1]) }) { print("\(stamp()) \(line)"); exit(0) }
+    // A sentence with a number in it can come in pieces: "1", " ", "connection".
+    if all.joined().contains(args[1]) { print("\(stamp()) \(args[1])"); exit(0) }
     Thread.sleep(forTimeInterval: 1)
   } while Date() < end
   fail("“\(args[1])” didn't show up in \(args[2]) s")

@@ -5,7 +5,7 @@ the one table that says what works.
 
 ## Objective
 
-A Tinker user can look up any feature and see whether it works on PostLab. Whatever a network of Macs can do, it does.
+A Tinker user can look up any feature and see whether it works on PostLab. Whatever friends' Macs can do, it does.
 
 ## The whole of Tinker 0.43.0
 
@@ -26,12 +26,12 @@ A Tinker user can look up any feature and see whether it works on PostLab. Whate
 | Trying a saved model over the OpenAI and Anthropic interfaces | Yes, on localhost | here |
 | The `tinker` command line | Yes, for the calls above | here |
 | Long examples | 2,048 tokens today; here, whatever memory allows, measured per model | here |
-| Publishing a checkpoint | To your network, not to the world | later |
+| Publishing a checkpoint | To your connections, not to the world | later |
 | Images and sound | Not yet: our models are text only | later |
 | Dimuon | **Can't be done:** Thinking Machines hasn't published how it works | — |
 | Models of a hundred billion parameters | **Can't be done** on laptops. See [SPEC-models](SPEC-models.md) | — |
 | Billing, audit log, organisations | Not applicable: nothing is billed. The calls say so. Usage is shown as Mac hours | — |
-| Permissions per project | A network's owners and members ([SPEC-networks](SPEC-networks.md)) | `networks` |
+| Permissions per project | A run and its saved states belong to one person; no projects ([SPEC-connections](SPEC-connections.md)) | `connections` |
 | Tinker Serving, for products | Not planned: PostLab is for training | — |
 
 **Dimuon:** a script that asks for it gets an error naming AdamW as the alternative. PostLab never swaps it quietly, since its learning
@@ -53,7 +53,7 @@ rate is 10–100 times higher.
 - **Long examples:** each Mac measures once how long an example it can train per model, and keeps to it. A script is told the limit through
   `get_server_capabilities`; a longer example is refused, never cut.
 - **Saved states** live on the user's Mac once `movable-runs` is there, so finding and labelling them needs no Mac to be online.
-- **Trying a saved model** uses an idle Mac in the network, and gives it back after 5 minutes without a message.
+- **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a message.
 - **Expiry** deletes on the user's Mac and on hosts. The default stays "keep".
 
 ## How it's built

@@ -165,4 +165,4 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [ ] Before this: ask to build and to publish. Needs: the friend's Macs
 
 ### Checkpoint C: Done
-- [ ] All criteria met or listed as open here. Then: the plan for `networks`
+- [ ] All criteria met or listed as open here. Then: the plan for `connections`

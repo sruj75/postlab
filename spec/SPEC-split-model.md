@@ -36,7 +36,7 @@ gateway ──tokens──▶ Mac A: layers 1–9 ⇄ Mac B: 10–22 ⇄ Mac C: 
    └── order, saved copies, one decision for all (below)
 ```
 
-- **Two, five or more Macs, each talking to its neighbours directly.** Members of a network can check each other, so this needs no new keys. Through the
+- **Two, five or more Macs, each talking to its neighbours directly.** They let each other in with a pass for that run ([SPEC-connections](SPEC-connections.md)). Through the
   user's Mac, everything would travel twice and all of it over one connection.
 - **The gateway keeps the order and the saved copies,** as the coordinator does in Agora (2026), but doesn't carry the numbers.
 - **Only used when the model fits no single free Mac.** Then: as few Macs as possible, layers shared out by measured speed within

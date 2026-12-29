@@ -1,14 +1,14 @@
 # Spec: rl — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `rl` ([map](capability-map-0.6.md)). Builds on [SPEC-networks](SPEC-networks.md) and
+Status: **draft, waiting for the user's approval**. Module id: `rl` ([map](capability-map-0.6.md)). Builds on [SPEC-connections](SPEC-connections.md) and
 [SPEC-movable-runs](SPEC-movable-runs.md). Replaces "only SFT".
 
 ## Objective
 
-PostLab's RL [recipes](SPEC-ready-runs.md), and RL scripts people write themselves, run with **both halves of RL spread over the network's Macs**: writing answers, and
+PostLab's RL [recipes](SPEC-ready-runs.md), and RL scripts people write themselves, run with **both halves of RL spread over your connections' Macs**: writing answers, and
 learning from them. However many Macs are idle, the script is the same. tinker-cookbook's RL scripts, unchanged, are how we test that.
 
-## Why this suits a network of Macs
+## Why this suits many Macs
 
 In RL much of the time goes into the model writing answers, and each answer is separate work. So Macs hardly have to talk:
 
@@ -85,6 +85,7 @@ also uses the most likely tokens recorded while sampling. We use that one, and t
 - **A helper is used only if it saves time,** by measured speeds: writing its answers has to take longer than getting the adapter there. Over a
   relay that's rarely so.
 - **A helper gives way at once** when anybody's run is waiting for a Mac. Only the trainer keeps its place.
+- **Helpers of people who don't know each other** hand the adapter on with a pass for this run ([SPEC-connections](SPEC-connections.md)).
 - A helper that leaves loses only its unfinished answers, which another Mac writes again. The script notices nothing.
 - With one Mac, it does both in turn.
 - With several RL runs at once, idle Macs go where they save the most time.
@@ -114,7 +115,7 @@ also uses the most likely tokens recorded while sampling. We use that one, and t
 - 1, 3 and 8 engines with a tiny model, some slowed down, joining late or stopped halfway: the same set of answers for the same seed.
 - Passing the adapter along 8 engines, with one in the middle leaving.
 - The adapter used for an answer is never older than the script was promised.
-- **By hand:** a GSM8K run on all the real Macs in our network.
+- **By hand:** a GSM8K run on all the real Macs we have.
 
 ## Success criteria
 

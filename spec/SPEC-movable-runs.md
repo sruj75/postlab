@@ -1,7 +1,7 @@
 # Spec: movable-runs — V1
 
 Status: **draft, waiting for the user's approval**. Module id: `movable-runs` ([map](capability-map-0.6.md)). Builds on
-[SPEC-gateway](SPEC-gateway.md). Changes [SPEC-group](SPEC-group.md), where a job that has started is never moved.
+[SPEC-gateway](SPEC-gateway.md) and [SPEC-connections](SPEC-connections.md). Changes [SPEC-group](SPEC-group.md), where a job that has started is never moved.
 
 ## Objective
 
@@ -20,7 +20,7 @@ same losses, both from a saved state and from the very beginning. Both were on o
   busy, 1 is on battery".
 - **Which Mac:** the fastest free one that has room, by its own measured speed. A Mac we haven't measured is judged by
   memory, never by the name of its chip. When several of your runs wait, the one needing the most memory goes first.
-- **When several people wait,** a Mac that gets free goes to whoever has used that Mac least in the last 7 days. Each Mac decides
+- **When several people wait,** a Mac that gets free goes to the person who has used that Mac least in the last 7 days, with all their Macs counted together. Each Mac decides
   this itself, so nobody has to run a queue. A run that's going isn't interrupted for it.
 - Speeds come from real steps (tokens per second for each model) and are remembered on the user's Mac.
 - **A script that needs two runs at the same moment** and only gets one Mac would wait forever. After 2 minutes of one run waiting for a
@@ -76,7 +76,7 @@ connection", and step 3 applies. Our own relay would change that; it's a separat
 - For each kind of call, stop the Mac just before, during and just after it: the final weights are the same every time.
 - Copy cut off halfway, a full disk, a damaged copy (the one before is used), a new Mac that also disappears.
 - Twenty runs on 8 engines that come and go: all finish, never two on one Mac.
-- **By hand:** all the real Macs in our network, one put to sleep mid-run.
+- **By hand:** all the real Macs we have, one put to sleep mid-run.
 
 ## Success criteria
 

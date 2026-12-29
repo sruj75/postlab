@@ -50,7 +50,7 @@ from measurements, not an estimate.
 ## How it's built
 
 `gateway/share.py` hands out groups and tells the Macs the order of the ring. `engine/ring.py` passes the pieces on, from Mac to Mac over iroh, which
-[SPEC-networks](SPEC-networks.md) allows within a network.
+[SPEC-connections](SPEC-connections.md) allows with a pass for that run.
 `pick.rs` decides whether extra Macs are worth it.
 
 ## Testing
@@ -59,7 +59,7 @@ from measurements, not an estimate.
 - One engine made 5 times slower, stopped mid-batch or mid-ring, or joining halfway: the same weights.
 - Eight engines with slowed-down connections: the times follow the table above.
 - A fingerprint that's wrong on purpose is noticed and repaired.
-- **By hand:** Qwen 3 4B on all the real Macs in our network, with batches of 4 and 128.
+- **By hand:** Qwen 3 4B on all the real Macs we have, with batches of 4 and 128.
 
 ## Success criteria
 

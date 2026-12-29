@@ -14,25 +14,26 @@ start. PostLab is the network behind both and the dashboard in front.
 | `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `group`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
 | `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
-| `networks` | People create networks and invite who they know; Macs inside find each other | `group` | [SPEC-networks](SPEC-networks.md) | draft |
+| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | draft; replaces `networks` since 2026-12-29 |
 | `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
 | `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
-| `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `networks` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
+| `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
 | `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | draft |
 | `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | draft |
 | `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | draft |
 
 ```
-gateway + models ─▶ networks ─▶ movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
+gateway + models ─▶ connections ─▶ movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
    ├ ready-runs in two parts: recipes without RL with gateway, the others with rl
    ├ shared-models, full-training: after parity, each specified first
+   ├ standing: once people wait for each other's Macs, specified first
    ├ dashboard: first pages with gateway, then grows with each module
    └ alongside: a rough 14B split between real Macs, which decides whether split-model goes ahead as written
 ```
 
 ## Many Macs, always
 
-A network has any number of Macs up to 50, all different, coming and going. Nothing may be designed for two. There are four ways to use many, and people
+A person has up to 50 connections, each with one or more Macs, all different, coming and going. Nothing may be designed for two. There are four ways to use many, and people
 never choose between them:
 
 | Way | What each Mac does | Module |
@@ -48,12 +49,13 @@ never choose between them:
 3. Macs left over go where measured speeds say they save the most time.
 4. They're given back as soon as somebody's run needs them.
 
-Each person's PostLab decides this for their own runs, and each Mac decides whose turn it is on it. There's no central planner that can fail.
+Each person's PostLab decides this for their own runs, among their own connections' Macs, and each Mac decides whose turn it is on it. There's no central
+planner that can fail. Macs of people who don't know each other work on one run only with a pass from the person whose run it is ([SPEC-connections](SPEC-connections.md)).
 
 **Large data goes from Mac to Mac,** never all through one, so more Macs don't make the user's own connection the limit.
 
 **Tested with many:** every module that uses several Macs has a test with 8 engines on one computer, of different speeds, coming and going. Real Macs
-as many as our network has.
+as many as we have.
 
 Each is a release of its own, and useful if we stop there. Each gets its plan only when the one before it works on
 our real Macs, because what we measure there changes the next.
@@ -84,11 +86,16 @@ Not planned: running people's own code on friends' Macs.
 | RL spread over many Macs, both halves | `rl` for writing answers, `shared-batches` for training |
 | Models no single Mac can hold | `split-model` |
 | Runs carry on when a Mac leaves | `movable-runs` |
-| Create a network, send one invite link, never mix | `networks` |
-| Macs find each other and who's idle by themselves | `networks` |
-| Several networks at once | Later, agreed 2026-12-28 |
+| ~~Create a network, send one invite link, never mix~~ | Replaced by the user on 2026-12-29: connections instead of groups |
+| Friend requests, and compute only from direct connections | `connections` |
+| Your circles stay apart | `connections`: they never see each other, except Macs working on the same run |
+| Macs find each other and who's idle by themselves | `connections` |
+| ~~Several networks at once~~ | Not needed any more: friends and a lab can both be connections |
+| Encrypt it so the lender can't read it | Not possible on Macs; `connections` makes it hard: PostLab keeps examples in memory, never in a file on the lender's Mac |
+| Log in with X or LinkedIn and bring connections over | Bringing them over: no, see `connections`. Login as a badge: later |
+| Who lends more goes first, stars, a head start for newcomers | `standing` |
 | The app as live telemetry, like an F1 dashboard | `dashboard` |
 | Popular models from small up | `models` |
 | Pre-training | `full-training`, for small models; useful general ones are out of reach |
 
-**Not specified yet,** because they come after everything else: `shared-models`, `full-training`. Each gets its spec before it's built.
+**Not specified yet,** because they come after everything else: `shared-models`, `full-training`, `standing`. Each gets its spec before it's built.

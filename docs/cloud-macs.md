@@ -12,9 +12,10 @@ gh run watch                              # how it goes
 | Job | What it shows |
 |---|---|
 | Tests | Every fast test of Python, the app, its pages and the invite page |
-| Trains on the GPU | One real model learns, fits, and works in plain `peft` ([models](models.md)) |
-| Real engine | Three people; a recipe that loses its Mac, is killed and carried on; a job whose cord is pulled; a job over iroh |
+| Real engine | One real model learns, fits, and works in plain `peft` ([models](models.md)). Three people; a recipe that loses its Mac, is killed and carried on; a job whose cord is pulled; a job over iroh |
 | Two people | The real app on Macs of their own: it installs itself, one copies an invite link, the other presses it, a recipe trains, and a crash shows as **Offline**. Somebody who presses the used link is refused |
+
+**Macs can be scarce.** GitHub cancels a job that got no Mac within 15 minutes ("not acquired by Runner"). `gh run rerun <run> --failed` asks again, for those only.
 
 The people are played by [people.sh](../scripts/cloud/people.sh). It does only what a person can: read the window, press its buttons, open a link, type in a terminal. Pictures of the
 windows, their words and the logs are kept with the run for a week, as `seen-…`.

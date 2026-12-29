@@ -45,14 +45,16 @@ jobs:
           npm --prefix desktop run build
           cd desktop && cargo fmt --all --check && cargo test --workspace
 
-  gpu:
-    name: Trains on the GPU
+  real:
+    name: Real engine
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: desktop, shared-key: tests }
       - run: (cd python && uv sync --frozen --all-extras)
       - name: What this Mac has
         run: |
@@ -61,27 +63,21 @@ jobs:
           import torch
           print('mps', torch.backends.mps.is_available(), 'room', torch.mps.recommended_max_memory() / 2**30)
           x = torch.randn(512, 512, device='mps'); print('sum', (x @ x).sum().item())"
-      - name: The three checks of a model
+      - name: A model learns, fits, and works in plain peft
         run: cd python && .venv/bin/python ../scripts/check-model.py Qwen/Qwen3-0.6B
-
-  real:
-    name: Real engine (${{ matrix.test }})
-    needs: gpu
-    runs-on: macos-15
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # Three people. A recipe and a script, one of them cut off. A job with its cord out. One job over iroh.
-        test: [three_real, scripts_real, unplug_real, real]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: desktop, shared-key: tests }
-      - run: (cd python && uv sync --frozen --all-extras)
-      - run: cd desktop && cargo test -p postlab-core --test ${{ matrix.test }} -- --ignored --nocapture
+      # One after another, and each one even if another failed: Macs are scarce.
+      - name: Three people
+        if: success() || failure()
+        run: cd desktop && cargo test -p postlab-core --test three_real -- --ignored --nocapture
+      - name: A recipe that is cut off, and a script
+        if: success() || failure()
+        run: cd desktop && cargo test -p postlab-core --test scripts_real -- --ignored --nocapture
+      - name: A job whose cord is pulled
+        if: success() || failure()
+        run: cd desktop && cargo test -p postlab-core --test unplug_real -- --ignored --nocapture
+      - name: A job over iroh
+        if: success() || failure()
+        run: cd desktop && cargo test -p postlab-core --test real -- --ignored --nocapture
 
   build:
     name: Build the app

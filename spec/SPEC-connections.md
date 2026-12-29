@@ -1,6 +1,6 @@
 # Spec: connections — V1
 
-Status: **draft, waiting for the user's approval**; part of 0.6 since 2026-12-29 ([plan-0.6](../tasks/plan-0.6.md), Phase 5). Module id: `connections` ([map](capability-map-0.6.md)). Replaces the earlier draft `networks` (groups with
+Status: **approved** 2026-12-29, part of 0.6 ([plan-0.6](../tasks/plan-0.6.md), Phase 5). Module id: `connections` ([map](capability-map-0.6.md)). Replaces the earlier draft `networks` (groups with
 owners and invite links), and the one list for everybody in [SPEC-group](SPEC-group.md). Tech stack and code style as in
 [SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
 

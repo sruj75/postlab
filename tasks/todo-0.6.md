@@ -1,6 +1,6 @@
 # Tasks: 0.6 (plan: [plan-0.6.md](plan-0.6.md))
 
-Approved 2026-12-28, recipes (Phase 4, K1–K7) on 2026-12-29. **Phase 5 (connections) isn't approved yet.**
+Approved 2026-12-28, recipes (Phase 4, K1–K7) and connections (Phase 5) on 2026-12-29.
 
 Each task ends with its tests passing, the whole fast test suite passing, and the app still building.
 Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test --manifest-path desktop/Cargo.toml --workspace` and `npm --prefix desktop test`.
@@ -164,7 +164,7 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 
 ## Phase 5: Connections
 
-**Waiting for the user's yes to [SPEC-connections](../spec/SPEC-connections.md) and this phase. Don't start before.** After Checkpoint B, except N0 and N7, which can be done any time once approved.
+Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The pages (N8) wait for a yes to the mockup (N7).
 
 ### N0: Tries
 - [ ] Throwaway code: a card signed and sealed in Rust is checked and opened in Python, and its Mac IDs are the ones iroh reports

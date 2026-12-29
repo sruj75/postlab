@@ -7,7 +7,7 @@ Source specs: [SPEC-gateway](../spec/SPEC-gateway.md), [SPEC-models](../spec/SPE
 [capability-map-0.6](../spec/capability-map-0.6.md). Tasks: [todo-0.6.md](todo-0.6.md). Written 2026-12-28.
 
 **Approved by the user on 2026-12-28; recipes changed and approved on 2026-12-29** (Phase 4 is new).
-**Connections were put into 0.6 by the user on 2026-12-29** (Phase 5 is new). That phase and its spec wait for their yes; nothing of it is built before.
+**Connections were put into 0.6 by the user on 2026-12-29** (Phase 5 is new). Approved the same day.
 
 This is the first step, and the one the others stand on. It runs one script or fine-tuning recipe on one Mac. Whose Mac that can be is
 decided by connections: one person asks, the other accepts. Many Macs for one run and RL each get their own plan after it.

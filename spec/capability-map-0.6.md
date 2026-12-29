@@ -1,6 +1,6 @@
 # Capability map: 0.6 and after
 
-Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and waits for approval. `ready-runs`, the start page
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and approved the same day. `ready-runs`, the start page
 and how own code connects were changed and approved again on 2026-12-29. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
 
 **Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
@@ -14,7 +14,7 @@ start. PostLab is the network behind both and the dashboard in front.
 | `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `group`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
 | `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
-| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | draft, in 0.6; replaces `networks` since 2026-12-29 |
+| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | approved, in 0.6; replaces `networks` since 2026-12-29 |
 | `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
 | `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
 | `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |

@@ -97,7 +97,7 @@ fn pair_train_try_and_finish_over_iroh() {
     };
 
     let link_helpers = Helpers { runner: ProcessRunner::new(Duration::from_secs(3)), ..helpers.clone() };
-    let links = Arc::new(Links::new(link_helpers.clone(), unwatched()));
+    let links = Arc::new(Links::new(link_helpers.clone(), Arc::new(MemorySecrets::default()), unwatched()));
     let settings = Settings::in_memory(SettingsData::default());
     let secrets = Arc::new(MemorySecrets::default());
     let hosts = Hosts::new(settings, secrets, links, Arc::new(HttpProbe::default()), unwatched());

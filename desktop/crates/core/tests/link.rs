@@ -16,7 +16,11 @@ fn setup(env: &[(&str, &str)]) -> (Links, ProcessRunner, TempDir) {
     let dir = TempDir::new();
     let helpers = fake_helpers(&dir, env);
     let runner = helpers.runner.clone();
-    (Links::with_retry(helpers, unwatched(), Duration::from_millis(20)), runner, dir)
+    (
+        Links::with_retry(helpers, Arc::new(MemorySecrets::default()), unwatched(), Duration::from_millis(20)),
+        runner,
+        dir,
+    )
 }
 
 fn id(letter: char) -> String {
@@ -88,6 +92,9 @@ fn a_killed_helper_comes_back_on_the_same_ports() {
     let asked = |c, port| format!(r#"{{"cmd":"open","id":"{}","port":{port}}}"#, id(c));
     assert_eq!(lines(&dir, ".link")[2..], [asked('a', 45_001), asked('b', 45_002)]);
     wait_until("the path is known again", || direct(&links, 'a'));
+    let identities = lines(&dir, ".link-identity"); // what hosts know this Mac by
+    assert!(identities.len() == 2 && identities[0].len() == 43 && identities[0] == identities[1]);
+    assert!(!recorded(&dir, ".link-args").contains(&identities[0]));
     assert_eq!(links.problem(), None);
     end(&links, &runner);
 }
@@ -133,7 +140,11 @@ fn the_helper_never_sees_a_key() {
 fn a_change_is_announced() {
     let dir = TempDir::new();
     let (tell, told) = std::sync::mpsc::channel();
-    let links = Links::new(fake_helpers(&dir, &[]), Arc::new(move || tell.send(()).unwrap_or(())));
+    let links = Links::new(
+        fake_helpers(&dir, &[]),
+        Arc::new(MemorySecrets::default()),
+        Arc::new(move || tell.send(()).unwrap_or(())),
+    );
     links.keep(ids("a"));
     told.recv_timeout(Duration::from_secs(5)).unwrap();
     links.keep(ids(""));

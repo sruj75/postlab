@@ -14,7 +14,7 @@ use crate::keyfile;
 use crate::pairing::{PairingCode, is_key_text};
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessFailure;
-use crate::secrets::{SecretError, Secrets};
+use crate::secrets::{Secrets, load_or_create};
 use crate::settings::Settings;
 use crate::sync::LockExt;
 
@@ -539,16 +539,6 @@ impl Sharing {
         args
     }
 
-    fn load_or_create(&self, account: &str) -> Result<String, SecretError> {
-        let keys = &self.0.parts.keys;
-        if let Some(secret) = keys.get(account)?.filter(|s| !s.is_empty()) {
-            return Ok(secret);
-        }
-        let secret = keyfile::generate();
-        keys.set(account, &secret)?;
-        Ok(secret)
-    }
-
     fn launch(&self) {
         if self.state().pid.is_some() {
             return;
@@ -561,7 +551,7 @@ impl Sharing {
             s.settings_pending = false;
             s.generation
         });
-        let secret = |account| self.load_or_create(account).map_err(|e| e.to_string());
+        let secret = |account| load_or_create(&*self.0.parts.keys, account).map_err(|e| e.to_string());
         let file = |secret: &str| keyfile::write(secret, &helpers.run_dir).map_err(|e| e.to_string());
         let prepared = (|| {
             let (key, identity) = (secret(KEY_ACCOUNT)?, secret(IDENTITY_ACCOUNT)?);

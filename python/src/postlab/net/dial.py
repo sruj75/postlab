@@ -98,16 +98,21 @@ class _Link:
 
 class Dialer:
     def __init__(
-        self, relay: str = "public", on_path: OnPath | None = None, dial_timeout_s: float = 20.0
+        self,
+        relay: str = "public",
+        on_path: OnPath | None = None,
+        dial_timeout_s: float = 20.0,
+        identity: bytes | None = None,
     ):
-        self.relay, self.dial_timeout_s = relay, dial_timeout_s
+        """``identity``: what hosts know this Mac by. Without it, a new one each time."""
+        self.relay, self.dial_timeout_s, self._identity = relay, dial_timeout_s, identity
         self.on_path: OnPath = on_path or (lambda **_: None)
         self._links: dict[str, _Link] = {}
         self._endpoint: asyncio.Task | None = None
 
     async def endpoint(self) -> iroh.Endpoint:
         if self._endpoint is None or (self._endpoint.done() and self._endpoint.exception()):
-            self._endpoint = asyncio.create_task(endpoint.bind(relay=self.relay))
+            self._endpoint = asyncio.create_task(endpoint.bind(self._identity, self.relay))
         return await asyncio.shield(self._endpoint)
 
     async def open(self, host_id: str, port: int = 0, addresses: Sequence[str] = ()) -> int:

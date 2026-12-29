@@ -1,6 +1,6 @@
 """The app's way to paired hosts (SPEC-network): one localhost port per host, over iroh.
 
-    python -m postlab.link [--relay public] [--parent-pid N]
+    python -m postlab.link [--identity-file <path>] [--relay public] [--parent-pid N]
 
 Reads one JSON command per stdin line:
 ``{"cmd":"open","id":"<endpoint id>","port":0}`` and ``{"cmd":"close","id":"<endpoint id>"}``.
@@ -15,10 +15,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from postlab._keys import read_identity
 from postlab._parent import watch_parent
 from postlab.net import endpoint
 from postlab.net.dial import Dialer
@@ -67,12 +69,15 @@ def handle(dialer: Dialer, line: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m postlab.link")
+    ap.add_argument("--identity-file", type=Path, help="what hosts know this Mac by")
     ap.add_argument("--relay", default="public", help='"public", "off", or relay URLs')
     ap.add_argument("--parent-pid", type=int)
     args = ap.parse_args(argv)
+    identity = read_identity(args.identity_file) if args.identity_file else None
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
-    dialer = Dialer(relay=args.relay, on_path=lambda **path: say(event="path", **path))
+    on_path = lambda **path: say(event="path", **path)  # noqa: E731
+    dialer = Dialer(relay=args.relay, on_path=on_path, identity=identity)
     for line in sys.stdin:
         if line.strip():
             handle(dialer, line)

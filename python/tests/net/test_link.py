@@ -1,5 +1,6 @@
 """``python -m postlab.link``: the app's helper process, driven the way the app drives it."""
 
+import base64
 import json
 import socket
 import subprocess
@@ -8,6 +9,9 @@ import sys
 import httpx
 import iroh
 import pytest
+
+from postlab.net import endpoint
+from postlab.net.people import People
 
 
 class Link:
@@ -139,3 +143,22 @@ def test_an_unreachable_host_is_reported_as_no_path(link):
     with pytest.raises(httpx.TransportError):
         httpx.get(f"http://127.0.0.1:{port}", timeout=30)
     assert link.next("path")["kind"] == "none"
+
+
+def test_hosts_know_a_link_by_its_identity_file(make_host, tmp_path):
+    identity = endpoint.new_identity()
+    file = tmp_path / "identity"
+    file.write_text(base64.urlsafe_b64encode(identity).decode().rstrip("="))
+    file.chmod(0o600)
+    people = People()
+    people.set({str(iroh.SecretKey.from_bytes(identity).public()): "rahul"})
+    host = make_host(people=people)
+    known, unknown = Link("--identity-file", str(file)), Link()
+    try:
+        assert ok(known.open(host)["port"])
+        with pytest.raises(httpx.TransportError):
+            ok(unknown.open(host)["port"])
+    finally:
+        for link in (known, unknown):
+            link.proc.kill()
+            link.proc.wait(5)

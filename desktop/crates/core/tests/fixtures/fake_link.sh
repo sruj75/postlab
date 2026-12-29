@@ -6,6 +6,7 @@
 if [ "$FAKE_LINK_FAIL" = "1" ]; then echo "x" >> "$FAKE_ARGS_FILE.link-starts"; echo "No module named 'iroh'" >&2; exit 1; fi
 echo "x" >> "$FAKE_ARGS_FILE.link-starts"
 echo "$@" > "$FAKE_ARGS_FILE.link-args"
+if [ "$1" = "--identity-file" ]; then cat "$2" >> "$FAKE_ARGS_FILE.link-identity"; echo >> "$FAKE_ARGS_FILE.link-identity"; fi
 next=45001
 while IFS= read -r line; do
   echo "$line" >> "$FAKE_ARGS_FILE.link"

@@ -11,6 +11,7 @@ import iroh
 
 from postlab.net import endpoint
 from postlab.net.accept import Acceptor
+from postlab.net.people import People
 from postlab.net.tunnel import ERRORS
 
 RETRY_S = 5.0
@@ -31,8 +32,15 @@ def routes() -> tuple[str, ...]:
 
 
 class Host:
-    def __init__(self, identity: bytes, port: int, relay: str, on_network: OnNetwork):
-        self._identity, self._port, self._relay = identity, port, relay
+    def __init__(
+        self,
+        identity: bytes,
+        port: int,
+        relay: str,
+        on_network: OnNetwork,
+        people: People | None = None,
+    ):
+        self._identity, self._port, self._relay, self._people = identity, port, relay, people
         self._on_network = on_network
         self._id = str(iroh.SecretKey.from_bytes(identity).public())
         self._acceptor: Acceptor | None = None
@@ -62,7 +70,7 @@ class Host:
                     self._say(None)
                 said_offline = True
                 await asyncio.sleep(RETRY_S)
-        self._acceptor = Acceptor(ep, self._port)
+        self._acceptor = Acceptor(ep, self._port, people=self._people)
         await self._watch_relay(ep)
 
     async def _watch_relay(self, ep: iroh.Endpoint) -> None:

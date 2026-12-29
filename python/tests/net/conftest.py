@@ -98,12 +98,23 @@ def make_host(upstream):
 
 
 @pytest.fixture
-def dialer():
-    seen = []
-    d = Dialer(relay="off", on_path=lambda **path: seen.append(path))
-    d.seen = seen
-    yield d
-    endpoint.run(d.shutdown()).result(10)
+def make_dialer():
+    dialers = []
+
+    def make(**how):
+        seen = []
+        dialers.append(Dialer(relay="off", on_path=lambda **path: seen.append(path), **how))
+        dialers[-1].seen = seen
+        return dialers[-1]
+
+    yield make
+    for d in dialers:
+        endpoint.run(d.shutdown()).result(10)
+
+
+@pytest.fixture
+def dialer(make_dialer):
+    return make_dialer()
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@
 import pytest
 
 from .. import conftest as shared
-from ..net.conftest import dialer  # noqa: F401  (a fixture)
+from ..net.conftest import dialer, make_dialer  # noqa: F401  (fixtures)
 
 BOTH_WAYS = ("test_client", "test_download", "test_retries", "test_weights")
 

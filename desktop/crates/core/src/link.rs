@@ -9,16 +9,23 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::args;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostLinks, HostPath, PathKind};
-use crate::process::{Command, ProcessInput};
+use crate::keyfile;
+use crate::process::{Command, ProcessFailure, ProcessInput};
+use crate::secrets::{Secrets, load_or_create};
 use crate::sync::LockExt;
+
+/// What hosts know this Mac by, so it's the same at every start.
+const IDENTITY_ACCOUNT: &str = "link-identity";
 
 #[derive(Clone)]
 pub struct Links(Arc<Inner>);
 
 struct Inner {
     helpers: Helpers,
+    keys: Arc<dyn Secrets>,
     retry_after: Duration,
     changed: Changed,
     state: Mutex<State>,
@@ -68,25 +75,36 @@ struct Line {
 }
 
 impl Links {
-    pub fn new(helpers: Helpers, changed: Changed) -> Self {
-        Self::with_retry(helpers, changed, Duration::from_millis(500))
+    pub fn new(helpers: Helpers, keys: Arc<dyn Secrets>, changed: Changed) -> Self {
+        Self::with_retry(helpers, keys, changed, Duration::from_millis(500))
     }
 
-    pub fn with_retry(helpers: Helpers, changed: Changed, retry_after: Duration) -> Self {
-        Self(Arc::new(Inner { helpers, retry_after, changed, state: Mutex::default() }))
+    pub fn with_retry(helpers: Helpers, keys: Arc<dyn Secrets>, changed: Changed, retry_after: Duration) -> Self {
+        Self(Arc::new(Inner { helpers, keys, retry_after, changed, state: Mutex::default() }))
+    }
+
+    fn command(&self) -> Result<Command, ProcessFailure> {
+        let Inner { helpers, keys, .. } = &*self.0;
+        let failed = |why: String| ProcessFailure::LaunchFailed(format!("this Mac's ID isn't available: {why}"));
+        let identity = load_or_create(&**keys, IDENTITY_ACCOUNT).map_err(|e| failed(e.to_string()))?;
+        let file = keyfile::write(&identity, &helpers.run_dir).map_err(|e| failed(e.to_string()))?;
+        let mut command = (helpers.command)("postlab.link", args!["--identity-file", file.display()]);
+        command.with_input = true;
+        command.delete_after_exit.push(file);
+        Ok(command)
     }
 
     /// One helper after another, until `generation` is over.
     fn run(&self, generation: u64) {
-        let Inner { helpers, retry_after, changed, state } = &*self.0;
+        let Inner { helpers, retry_after, changed, state, .. } = &*self.0;
         loop {
-            let command = Command { with_input: true, ..(helpers.command)("postlab.link", vec![]) };
+            let command = self.command();
             let started = {
                 let mut state = state.locked();
                 if state.generation != generation {
                     return;
                 }
-                let started = helpers.runner.start(command);
+                let started = command.and_then(|command| helpers.runner.start(command));
                 if let Ok(child) = &started {
                     state.helper = Some((child.pid, child.input.clone()));
                     state.wanted.iter().for_each(|id| state.open(id));

@@ -282,7 +282,7 @@ impl App {
                 (Some(Setup::new(runner, layout, expected, steps, paths.setup_log(), changed.clone())), None)
             }
         };
-        let links = Arc::new(Links::new(helpers.clone(), changed.clone()));
+        let links = Arc::new(Links::new(helpers.clone(), keys.clone(), changed.clone()));
         let sharing = Sharing::new(SharingParts {
             helpers: helpers.clone(),
             keys: keys.clone(),

@@ -14,7 +14,7 @@ ever use the Macs of your **direct** connections, and only they can use yours. M
 ## Assumptions to correct
 
 1. A connection works both ways: each may use the other's Macs. Whoever doesn't want to lend turns sharing off, for everybody at once.
-2. A person can have several Macs, and connects once for all of them.
+2. A person can have several Macs, up to 6, and connects once for all of them.
 3. No accounts and no login. People are recognised by an ID their PostLab makes.
 4. No group links in this version.
 
@@ -90,7 +90,10 @@ The pass is agreed here and **built with the first module that needs it** (`rl`,
 
 - **IDs:** a person's ID is a key pair, kept in the main Mac's Keychain. Each Mac has two lasting ones, for lending and for using others, since those are two
   programs. Today the second is new at every start (`net/dial.py`), so a host can't recognise it.
-- **A card** says which Macs are a person's. It's signed with the person's key and numbered; the highest number counts. Connections keep each other's card.
+- **A card** says which Macs are a person's. It's signed with the person's key and numbered; the highest number counts. Every Mac on it has signed that it belongs
+  there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
+- **The 6-digit number** is made from both people's IDs, slowly: someone in between who wants the same number on both sides needs hours of computing. It's a good
+  check, not a proof; no short number can be.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
   Your other Macs get theirs from your main Mac.
 - **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.

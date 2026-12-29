@@ -21,7 +21,7 @@ use crate::sync::LockExt;
 pub const PORT: u16 = 8790;
 const KEY_ACCOUNT: &str = "host-key";
 /// The secret half of this Mac's endpoint ID. Kept for good, so codes work on any network.
-const IDENTITY_ACCOUNT: &str = "host-identity";
+pub const IDENTITY_ACCOUNT: &str = "host-identity";
 
 /// Taking jobs on battery ("Only when plugged in" off) stops a job at 30% and takes new ones from
 /// 40% (the engine's own check, SPEC-engine: Power), so one doesn't start only to stop minutes later.

@@ -5,13 +5,16 @@
 pub mod action;
 pub mod app;
 pub mod applog;
+pub mod card;
 pub mod carryover;
+pub mod connections;
 pub mod events;
 pub mod files;
 pub mod gateway;
 pub mod group;
 pub mod helpers;
 pub mod hosts;
+pub mod identity;
 pub mod jobs;
 pub mod keyfile;
 pub mod launcher;

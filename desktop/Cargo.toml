@@ -12,6 +12,11 @@ postlab-core = { path = "crates/core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Too slow to test with otherwise.
+[profile.dev.package]
+curve25519-dalek.opt-level = 3
+sha2.opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

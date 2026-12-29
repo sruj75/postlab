@@ -18,7 +18,7 @@ use crate::secrets::{Secrets, load_or_create};
 use crate::sync::LockExt;
 
 /// What hosts know this Mac by, so it's the same at every start.
-const IDENTITY_ACCOUNT: &str = "link-identity";
+pub const IDENTITY_ACCOUNT: &str = "link-identity";
 
 #[derive(Clone)]
 pub struct Links(Arc<Inner>);

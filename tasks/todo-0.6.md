@@ -181,8 +181,8 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - [x] `/v1/info` gives PostLab's version
 - Files: `engine/{app,checkpoints}.py`, `_types.py`, `net/accept.py`, `tests/engine/`. Needs: N1, T9. Size: M
 ### N3: IDs, cards and the list
-- [ ] A person's ID, cards and connections are kept over restarts. Refused: a forged card, an older one, one with somebody else's Mac
-- Files: `core/src/{connections,secrets,settings}.rs`, `core/tests/connections.rs`. Needs: N0. Size: M
+- [x] A person's ID, cards and connections are kept over restarts. Refused: a forged card, an older one, one with somebody else's Mac
+- Files: `core/src/{identity,card,connections}.rs`, `core/tests/connections.rs`. Needs: N0. Size: M
 ### N4: Mailboxes
 - [ ] Requests need the current link, the rest a stamp; only the owner can fetch; gone once fetched or after 30 days; limits kept
 - [ ] The page behind the link opens PostLab or offers the download, and sends the ID nowhere

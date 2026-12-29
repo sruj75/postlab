@@ -232,6 +232,23 @@ fn what_a_mac_had_of_its_own_ends_once_its_added() {
 }
 
 #[test]
+fn leaving_or_cancelling_loses_no_message_to_anybody_else() {
+    let world = World::new();
+    let (you, rahul, mini) = (world.person("You"), world.person("Rahul"), world.person("Mini"));
+    connect(&mini, &rahul);
+    connect(&mini, &you);
+    mini.list.set_name("Studio").unwrap();
+    mini.list.join(&mac_link(&you)).unwrap();
+    mini.list.stop_joining().unwrap();
+    mini.send(&you);
+    assert_eq!(names(&you), ["Studio"]);
+    add(&you, &mini);
+    mini.list.leave().unwrap(); // before Rahul heard that he isn't connected with it any more
+    mini.send(&rahul);
+    assert!(rahul.list.everyone().is_empty());
+}
+
+#[test]
 fn only_the_main_mac_connects() {
     let world = World::new();
     let (you, rahul, mini) = (world.person("You"), world.person("Rahul"), fresh(&world));

@@ -236,7 +236,7 @@ impl Connections {
         self.change(|w| {
             let macs = w.book.main_macs();
             let Some(main) = w.book.main.take() else { return Ok(()) };
-            w.book.letters.clear();
+            w.book.letters.retain(|letter| letter.to != main.person);
             let stamp = main.their_stamp;
             w.write(&main.person, macs, stamp.clone(), Says::Goodbye { stamp });
             Ok(())
@@ -303,7 +303,7 @@ impl Writer<'_> {
 
     fn stop_joining(&mut self) {
         if let Some(asked) = self.book.joining.take() {
-            self.book.letters.retain(|letter| letter.to != asked.person);
+            self.book.letters.retain(|letter| !letter.asks || letter.to != asked.person);
         }
     }
 

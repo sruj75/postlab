@@ -289,7 +289,6 @@ Not tried: the same between two real homes. Only at the end, with the friend's M
 - **All of 0.5's ways:** the old list, pairing codes, **Add host**, and everything that carried settings or hosts over. Nobody uses it.
 - **`service/`**, its address in the build, and what the app had for it. It was never deployed.
 - The old list in Cloudflare (`postlab-list`) is deleted, with the user's yes at that moment.
-- When this ships, SPEC-group, SPEC-network, SPEC-app-window and SPEC-gateway are brought up to date.
 
 ## Commands
 

@@ -10,6 +10,8 @@ user asked for: no more pairing codes, and no more downloading the `.dmg` for ev
 
 Specs: [SPEC-auto-update](SPEC-auto-update.md) · [SPEC-group](SPEC-group.md)
 
+Since 0.6 `group` is replaced by `connections` ([map](capability-map-0.6.md)).
+
 ## Order
 
 ```

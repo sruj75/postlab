@@ -31,11 +31,12 @@ Rent modes: a regular app with a Dock icon, one window and a menu bar item. Brin
 forward also orders it to the front on the active Space, found by its identifier (its title is the
 current page's). Closing it doesn't quit.
 
-**First launch:** the welcome page (which page to start on), runtime setup, then that page. The
-window shows setup whenever the runtime isn't ready, which includes after an upgrade.
+**First launch:** the welcome page, which installs by itself (SPEC-connections). The
+window shows the same steps whenever the runtime isn't ready, which includes after an upgrade. PostLab also opens its page in the browser
+once, at its very first start, so an invitation survives the download.
 
 **Runtime setup** runs once per app version and is shown with a progress screen. It
-takes about 400 MB and a few minutes (1.5 minutes on the 8 GB dev Mac with a cold cache):
+downloads about 200 MB and takes a few minutes:
 0. Remove any old `runtime/stamp.json` and `runtime/venv`, so nothing stale survives an upgrade.
 1. `uv python install 3.11 --no-bin`, with `UV_PYTHON_INSTALL_DIR`, `UV_CACHE_DIR` and `UV_NO_CONFIG=1`, into
    `~/Library/Application Support/PostLab/runtime/python`. `--no-bin` is required: without it, uv
@@ -77,8 +78,8 @@ main developer experience.
   (the reader threads that normally delete them may not get to run).
 
 **Secrets:**
-- Host and renter keys live in the Keychain, as generic passwords under the service
-  `com.srujan.postlab`.
+- Keys live in the Keychain, as generic passwords under the service `com.srujan.postlab`: `person` (who you are, on the main Mac only), `link-identity` and
+  `host-identity` (what others know this Mac by, for using theirs and for lending), and `host-key` (for programs on this Mac).
 - When a child needs a key, the app writes a key file in `…/PostLab/run/` (folder `0700`)
   just before launch. Each child gets its own file, created `0600` by `open(O_CREAT|O_EXCL)` so
   it is never readable by anyone else, even briefly. `Command.deleteAfterExit` makes

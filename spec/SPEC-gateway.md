@@ -37,7 +37,7 @@ Not tried yet: two Macs, a relay, a model above 0.6B.
 ```
 my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.0.1:p ══link, iroh══▶ engine on a friend's Mac
            localhost:8791     │  ▲
-                events, "I need a Mac"  │  "use this one", its key
+                events, "I need a Mac"  │  "use this one"
                               ▼  │
                              the app
 ```
@@ -45,7 +45,7 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 - **`python -m postlab.gateway`** is a new helper the app keeps running while PostLab is open, window or not.
 - It's separate from `postlab.link`: it knows nothing about iroh, and if it stops, no connection drops.
 - **The app picks the Mac**, with `pick.rs` as it is. The gateway asks for one over stdout, and gets its localhost
-  address and pairing key over stdin. A Mac that refuses before the first step is replaced by the next one.
+  address over stdin. A Mac that refuses before the first step is replaced by the next one.
 - **The engine stays simple:** it doesn't know about Tinker's API.
 
 ## Behavior
@@ -56,7 +56,7 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 - **Existing scripts** run unchanged with `postlab start my_script.py`, `import tinker` included.
 - **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
   script. `TINKER_BASE_URL` with `TINKER_API_KEY` still works and comes first. A key without an address is ignored, so a key for
-  another service never comes here, nor ours to another address. The file opens only the gateway on this Mac; pairing keys are never in it. **New key…** replaces it.
+  another service never comes here, nor ours to another address. The file opens only the gateway on this Mac, and nobody else's. **New key…** replaces it.
 - **Our older client,** `postlab.ServiceClient(base_url=…, api_key=…)` straight to one engine, moves inside: only the app's form uses it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.
@@ -134,6 +134,8 @@ desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac,
 - **`states-<run>.json`** in the job folder says where a run's saved states are, so a script can go on from them after PostLab was restarted.
 - **A name for the whole run:** a script that gives `training_run_id` in its `user_metadata` goes on in the same job folder when it comes back with that name, and its
   charts continue. `steps`, `examples` and `step` (the ones done so far) there are shown too. Our own recipes do this ([SPEC-ready-runs](SPEC-ready-runs.md)).
+  They also give an `attempt`, the same for as long as their process runs. After a failed call they start a new session, and by those two names the gateway knows that it's still the same run:
+  nothing is shown as ended, and **Stop** counts between two tries too.
 - **New dependency:** `protobuf`, in the app's runtime. In the tests only: `tinker-cookbook`.
 - The form keeps working.
 
@@ -169,8 +171,7 @@ npm --prefix desktop test
 
 - **Always:** require the key on every call; listen on `127.0.0.1` only; test against the exact `tinker` version we name.
 - **Ask first:** supporting another `tinker` version or another loss; anything sent outside the Macs.
-- **Never:** run a user's code on a host; write a pairing key to disk, arguments, environment or logs (it goes
-  over the helper's private stdin); pass on the SDK's own usage reports, which are accepted and thrown away; log examples.
+- **Never:** run a user's code on a host; write a key to arguments or logs; pass on the SDK's own usage reports, which are accepted and thrown away; log examples.
 
 ## Out of scope (deferred)
 

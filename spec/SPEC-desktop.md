@@ -49,7 +49,7 @@ A web page now sits next to code that starts processes, so:
   Markdown renderer that never emits HTML, links or images.
 - Strict content policy: bundled files only, no remote content, no inline scripts.
 - Only our own commands, each listed in the capability file. No shell or general file access for the page.
-- Pairing keys never reach the page. **Copy pairing code** happens in Rust.
+- Keys never reach the page. An invite link does: it's there to be copied.
 
 ## Carrying over from 0.3
 

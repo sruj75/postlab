@@ -11,7 +11,7 @@ Three images from the user, all versions of one drone-controller screen. What we
 | In the reference | In PostLab |
 |---|---|
 | Black window, charcoal panels, very round corners | The same, on every page |
-| Slim icon rail | Navigation: Fine-tune, Jobs, Hosts, Share this Mac, Self-test |
+| Slim icon rail | Navigation: Start, Jobs, Network, Share, Self-test |
 | Big live camera view | The live loss curve, the biggest thing on screen |
 | Recording pill with a timer | Job state and elapsed time, with Cancel beside it |
 | Drone card: name, battery, slider | The host Mac: chip, power, memory, connection |
@@ -43,8 +43,8 @@ One switch at the top of every page, remembered. Basic is the default.
 |---|---|---|
 | New fine-tune | Model, dataset, length (Quick 50, Standard 100, Thorough 300 steps), which Mac gets it and why others can't | Picking the Mac, exact steps, batch size, learning rate, LoRA rank, the same job as SDK code |
 | Job | Curve, step, time left, "Learning well" in words, result, Try it, Finish | Tokens/s, checkpoints on the curve, raw loss, settings used, log, session ID |
-| Hosts | Name, available or why not | Chip, memory limit, versions, direct or relay, round-trip time, endpoint ID, Add host |
-| Share this Mac | Switch, who can use it, current job, plugged-in only, open at login | Pairing code, memory limit slider, loss, relay, session ID, log |
+| Network | People, their Macs, idle or why not, direct or relay, invite links, your own Macs | Memory limit, versions, round-trip time through a relay, endpoint ID |
+| Share this Mac | Switch, who can use it, current job, plugged-in only, open at login | Memory limit slider, loss, relay, session ID, log |
 
 - **The switch changes what you see, never what runs.** Values set in Advanced stay in force in Basic,
   which then shows "Custom settings" with a **Reset**.

@@ -11,10 +11,10 @@ start. PostLab is the network behind both and the dashboard in front.
 
 | Module id | Responsibility | Depends on | Spec | Status |
 |---|---|---|---|---|
-| `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `group`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
+| `gateway` | The official Tinker SDK trains one run on one Mac, and the app shows it live | `engine`, `connections`, `desktop` | [SPEC-gateway](SPEC-gateway.md) | approved |
 | `models` | Which models can be trained, under Tinker's own names | `engine`, `gateway` | [SPEC-models](SPEC-models.md) | approved |
 | `dashboard` | The app as live telemetry of runs started from code | `gateway`, `desktop`; grows with every module | [SPEC-dashboard](SPEC-dashboard.md) | approved |
-| `connections` | People connect with who they know, by request; PostLab uses their idle Macs by itself | `group` | [SPEC-connections](SPEC-connections.md) | approved, in 0.6; replaces `networks` since 2026-12-29 |
+| `connections` | People connect with who they know, by link; PostLab uses their idle Macs by itself, and sees at once who's online. No server of ours | `network` | [SPEC-connections](SPEC-connections.md) | approved, in 0.6; replaces `networks` and 0.5's `group` |
 | `rl` | All of Tinker's RL, spread over many Macs | `movable-runs` | [SPEC-rl](SPEC-rl.md) | draft |
 | `ready-runs` | Recipes: one list of proven templates, and the way from a recipe to its code | `gateway`, later `rl` | [SPEC-ready-runs](SPEC-ready-runs.md) | part 1 approved |
 | `movable-runs` | Several runs at once; a run carries on elsewhere when its Mac leaves | `connections` | [SPEC-movable-runs](SPEC-movable-runs.md) | draft |
@@ -87,9 +87,9 @@ Not planned: running people's own code on friends' Macs.
 | Models no single Mac can hold | `split-model` |
 | Runs carry on when a Mac leaves | `movable-runs` |
 | ~~Create a network, send one invite link, never mix~~ | Replaced by the user on 2026-12-29: connections instead of groups |
-| Friend requests, and compute only from direct connections | `connections` |
+| Friends by link, and compute only from direct connections | `connections` |
 | Your circles stay apart | `connections`: they never see each other, except Macs working on the same run |
-| Macs find each other and who's idle by themselves | `connections` |
+| Macs find each other and who's idle by themselves, in real time and without a server of ours | `connections` |
 | ~~Several networks at once~~ | Not needed any more: friends and a lab can both be connections |
 | Encrypt it so the lender can't read it | Not possible on Macs; `connections` makes it hard: PostLab keeps examples in memory, never in a file on the lender's Mac |
 | Log in with X or LinkedIn and bring connections over | Bringing them over: no, see `connections`. Login as a badge: later |

@@ -2,6 +2,9 @@
 
 Status: **approved** 2026-12-20 (rev 2: one milestone tested through the app; Developer ID signing and notarization included in V1; rev 3, 2026-12-22: one window instead of Host and Rent modes, after the first two-Mac test)
 
+**This is V1's map.** What's there now: [0.5](capability-map-0.5.md), then [0.6 and after](capability-map-0.6.md). Since 0.6 people connect by link instead of pairing Macs
+([SPEC-connections](SPEC-connections.md)).
+
 ## Product in one paragraph
 
 PostLab is Tinker-style LoRA post-training for Apple Silicon Macs. Anyone installs the

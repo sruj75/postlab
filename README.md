@@ -3,8 +3,9 @@
 LoRA fine-tuning on a friend's Mac. One person shares an idle Apple Silicon Mac, another presses Train in the
 PostLab app: it finds a free Mac among those of their connections, trains there, and brings the adapter back. Or train from Python, with a proven recipe or a loop
 of your own, and watch it live in the app: see [training from code](docs/training-from-code.md). Scripts written for the `tinker` SDK run unchanged.
-Two people connect once: one opens the other's link and asks, the other accepts. From then on each can use the other's idle Macs. Nobody else can.
-Training from Python and connections are new in 0.6, which isn't released yet.
+Two people connect once: one sends a link, the other presses it. From then on each can use the other's idle Macs, and sees at once who's online. Nobody else can.
+There's no server of ours in between: the Macs talk to each other directly.
+Training from Python and connecting by link are new in 0.6, which isn't released yet.
 
 **Status:** 0.5.0, not released yet. New in it: the PyTorch engine, Macs that find each other, and updates by
 themselves. With 0.4, jobs between two Macs worked, also on different networks, and carried on after a network drop
@@ -34,7 +35,7 @@ npm --prefix desktop run build                               # the pages; the Ru
 (cd python && uv run --all-extras pytest tests -q)           # Python tests
 (cd desktop && cargo test --workspace)                       # Rust tests
 npm --prefix desktop test                                    # interface tests
-(cd service && npm ci && npm test)                           # the service's tests
+(cd page && npm ci && npm test)                              # the page behind an invitation
 
 POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev   # run it on this checkout's Python
 ```
@@ -45,7 +46,8 @@ POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev   # 
 ## Security
 
 Scripts on your Mac reach PostLab with a key that only your user can read. A shared Mac only lets in the Macs of people its owner is connected with, one run at a time;
-anyone else is turned away before their first request. A link only lets people ask, so it can be posted anywhere. The owner of a Mac that works on your run
+anyone else is turned away before their first request. Whoever presses a link first is
+connected, so send it only to the person it's for: it works once, for 7 days, and you can disconnect anybody at any time. The owner of a Mac that works on your run
 could read your examples: they're never saved there, but it has to open them to train. The Macs talk over an encrypted
 [iroh](https://www.iroh.computer) connection, directly when they can and otherwise through iroh's public relays, which
 can't read it. The host accepts data and settings, never code.

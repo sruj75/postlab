@@ -29,8 +29,9 @@ sampling_params)`. Field names and defaults on the wire match Tinker's types.
 
 ## HTTP API (`/v1`, JSON)
 
-Every path except `GET /v1/health` requires `Authorization: Bearer <key>`, unknown paths
-included, and the key is checked before the body is read. The key is
+From this Mac, every path except `GET /v1/health` requires `Authorization: Bearer <key>`, unknown paths
+included, and the key is checked before the body is read. From another Mac no key is needed: iroh has proven who it is, and only connected people's Macs get this
+far (SPEC-connections). The key is
 32 random bytes, URL-safe base64. The app generates it, passes it in through a key file,
 and the engine compares it in constant time. A wrong or missing key returns `401` with no
 detail.
@@ -40,7 +41,6 @@ detail.
 | `GET /health` | — | → `{ok: true, version}` (no auth) |
 | `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, engine, busy, on_battery, only_on_power, battery_low, max_model_gb, version, yours}`. `version` is PostLab's; `yours`: it's busy with a run of whoever asks (both added in 0.6). `engine` is what runs the model, for example `torch 2.16.0`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too, unless `battery_low` (added after G3: on battery below 40%) |
 | `PUT /people` | – | `{macs: {Mac ID: person ID}}` → `{ok}`. Only from the app on the same Mac, with `--connections` (SPEC-connections): the whole list of who may use this Mac. Whoever is gone from it is cut off, their run stopped and their data deleted |
-| `POST /letters` | up to 4 KB, sealed | `{ok}`. A message between two people's apps that came straight here instead of through the service. Only from a Mac on that list; the engine can't read it and hands it to the app |
 | `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
 | `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}`. `409` if another session is active; a checkpoint of the active session itself replaces it (the old one is unloaded, its files kept) |
 | `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |

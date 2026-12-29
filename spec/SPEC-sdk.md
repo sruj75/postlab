@@ -1,7 +1,8 @@
 # Spec: sdk — V1
 
 Status: **approved** 2026-12-20. Module id: `sdk`. Depends on the `engine` HTTP API (`SPEC-engine.md`).
-Inherits Tech Stack, Commands, Project Structure, Code Style and Boundaries from
+**Since 0.6 `import postlab` gives own code the official client under our name** ([SPEC-gateway](SPEC-gateway.md)); this
+older one is inside, for the app's form. Inherits Tech Stack, Commands, Project Structure, Code Style and Boundaries from
 `SPEC-engine.md`. Only differences are listed here.
 
 ## Objective
@@ -14,7 +15,7 @@ PostLab host by changing only the import and the client constructor:
 import postlab as tinker
 from postlab import types
 
-service = tinker.ServiceClient("postlab://pair?n=…&k=…")  # a pairing code; or base_url= and api_key=, or POSTLAB_BASE_URL / POSTLAB_API_KEY
+service = tinker.ServiceClient(base_url="http://127.0.0.1:…", api_key="…")  # or POSTLAB_BASE_URL / POSTLAB_API_KEY
 tc = service.create_lora_training_client(base_model="unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", rank=32)
 tok = tc.get_tokenizer()
 

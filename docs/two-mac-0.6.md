@@ -1,44 +1,49 @@
 # 0.6: training from code on real Macs
 
 What this Mac can't show by itself. **Yours** = the Mac you write code on. **Friends'** = every Mac that shares, on another network than yours.
-Not started: it needs the service (`service/`) deployed and a build with its address, which haven't been made.
+Not started. It needs a build of 0.6 and the page behind the links online (`page/`), and neither has been done. What a virtual Mac could show is done: losing the network,
+freezing, quitting and crashing ([SPEC-connections](../spec/SPEC-connections.md#from-mac-to-mac)).
 
 ## Before you start
 
-1. **All Macs:** the 0.6 build. **Friends':** plugged in, lid open, **Share this Mac** on. After updating from 0.5 nobody is connected: that's step 1.
+1. **Yours:** the 0.6 build, with **Share this Mac** on. **Friends':** plugged in, lid open, and at least one that never had PostLab. Everybody else has the 0.6 build.
 2. **Yours:** install PostLab for your Python with the command from **Start**. Put some data in `my-chats.jsonl` ([format](training-from-code.md)).
 
 ## Steps
 
 **Connecting**
 
-1. After the update, type your name on both sides. Send your link to every friend; each opens it and presses **Ask to connect**. macOS shows a notification on
-   **Yours**. **Note** how long it takes from opening the link to being connected, at most a minute.
-2. With one friend, compare the number over the phone before you accept.
-3. Ask a friend whose Mac is off. Turn it on an hour later. They have the request without doing anything.
-4. Two friends who aren't connected with each other: neither sees the other or their Macs, and with a run of yours on one, the other doesn't see whose it is.
-5. Add your second Mac with **Add another Mac…**. **Note** when every friend's page shows it, at most 5 minutes.
-6. Disconnect from a friend during their run on your Mac. It stops within 5 seconds and says why. Connect again.
-7. A week later, start a run. It must need nothing from anybody.
+1. Press **Copy invite link** once for every friend and send each their own. A friend with PostLab presses it, then **Open PostLab**, then **Connect**. **Note** how long it takes from
+   **Connect** to being connected: at most 5 seconds. macOS says so on **Yours**.
+2. The friend without PostLab presses theirs, downloads PostLab from that page and opens it. Nobody sends anything again. **Note** whether **Connect with …?** comes by itself, and which browser it was.
+3. Quit PostLab on **Yours**, then a friend presses their link and **Connect**. You're **Offline** on their page. Open PostLab again: you're connected without doing anything.
+4. Send a link that was used to somebody else. It connects nobody, and they're told.
+5. Two friends who aren't connected with each other: neither sees the other or their Macs, and with a run of yours on one, the other doesn't see whose it is.
+6. Add your second Mac with **Add another Mac…**. **Note** when every friend's page shows it: at most 5 seconds.
+7. A friend closes their Mac's lid. **Note** how long until it's **Offline** for you: at most 2 seconds. They open it again: back at most 5 seconds after it has internet.
+8. A friend turns their Wi-Fi off, then on. **Offline** within 5 seconds, back within 5.
+9. A friend turns **Share this Mac** off: **Offline** for you at once, and it doesn't say why.
+10. Disconnect from a friend during their run on your Mac. It stops within 5 seconds and says why. Connect again.
+11. A week later, start a run. It must need nothing from anybody.
 
 **A recipe**
 
-8. Copy the Chat recipe from **Start**, save it as `train.py`, run `python train.py`. It's in the app within 2 seconds, and the terminal is free again.
-9. Turn Advanced on. **Note** what "Where the time went" says is the biggest part, and whether the Mac is **Direct** or **Through a relay**.
-10. Around step 10, turn your Wi-Fi off for 30 seconds. The curve goes on by itself, without a gap.
-11. Close your Mac's lid for 3 minutes, then open it. The run carries on by itself.
-12. Restart your Mac while it trains. Open PostLab, open the run, press **Continue**. It carries on from its last saved state.
-13. At the end: **Try it**, then **Save adapter…**.
+12. Copy the Chat recipe from **Start**, save it as `train.py`, run `python train.py`. It's in the app within 2 seconds, and the terminal is free again.
+13. Turn Advanced on. **Note** what "Where the time went" says is the biggest part, and whether the Mac is **Direct** or **Through a relay**.
+14. Around step 10, turn your Wi-Fi off for 30 seconds. The curve goes on by itself, without a gap.
+15. Close your Mac's lid for 3 minutes, then open it. The run carries on by itself.
+16. Restart your Mac while it trains. Open PostLab, open the run, press **Continue**. It carries on from its last saved state.
+17. At the end: **Try it**, then **Save adapter…**.
 
 **Your own script**
 
-14. `postlab start my_script.py` with a script that says `import tinker`. **Note** which one, and anything it asked for that PostLab refused.
-15. Press **Stop** during a run. The script ends with an error that says it was stopped in PostLab.
+18. `postlab start my_script.py` with a script that says `import tinker`. **Note** which one, and anything it asked for that PostLab refused.
+19. Press **Stop** during a run. The script ends with an error that says it was stopped in PostLab.
 
 **More than one friend**
 
-16. With two or more friends' Macs free, start a run and see which one it takes. Unplug that Mac. **Note** what your page says.
-17. Train `Qwen/Qwen3-8B` on a Mac with 16 GB.
+20. With two or more friends' Macs free, start a run and see which one it takes. Unplug that Mac. **Note** what your page says.
+21. Train `Qwen/Qwen3-8B` on a Mac with 16 GB.
 
 ## Results
 

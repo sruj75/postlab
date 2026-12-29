@@ -7,8 +7,8 @@ Scripts written for the `tinker` SDK run unchanged.
 
 ## Before you start
 
-1. Open PostLab and leave it open. **Connections** must show at least one idle Mac. If you aren't connected with anyone yet, send a friend your link from
-   there: they open it, and you accept.
+1. Open PostLab and leave it open. **Network** must show at least one idle Mac. If you aren't connected with anyone yet, press **Copy invite link**
+   there and send it to a friend: they press it, and you're connected.
 2. Install PostLab for your Python (3.11 or later): copy the command from **Start** in the app.
 
 Scripts find PostLab by themselves. There's no key to copy.

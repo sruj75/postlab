@@ -1,6 +1,7 @@
 # Spec delta: Macs that find each other (0.5)
 
-Status: **approved** 2026-12-24; its one list for everybody is to be replaced by [SPEC-connections](SPEC-connections.md). No keys, no invite links, nothing to join. Module id:
+Status: **replaced** in 0.6 by [SPEC-connections](SPEC-connections.md): no list, no service, and only people you're connected with. Still true is **Sending the job**, except that
+PostLab needn't ask the Macs: each says how it's doing the moment that changes. The rest is kept as the record of 0.5, approved 2026-12-24. Module id:
 `group`. Changes [SPEC-network](SPEC-network.md) (pairing) and the Hosts, New fine-tune and Share this Mac pages of
 [SPEC-app-window](SPEC-app-window.md).
 

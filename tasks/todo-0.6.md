@@ -276,7 +276,7 @@ Spec: [SPEC-connections](../spec/SPEC-connections.md). Approved 2026-12-29. `cor
   - A virtual Mac can't sleep, and it stands still when this Mac does. So closing the lid is tried in D2, on two real Macs
 
 ### L11: Docs
-- [ ] SPEC-app-window, SPEC-app-shell, SPEC-network, SPEC-engine, SPEC-group, the map, README and `docs/two-mac-0.6.md` say what's there now
+- [x] SPEC-app-window, SPEC-app-shell, SPEC-network, SPEC-engine, SPEC-group, the map, README and `docs/two-mac-0.6.md` say what's there now
 - Needs: Checkpoint L. Size: S
 
 ## Phase 6: Real Macs

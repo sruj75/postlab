@@ -182,7 +182,11 @@ isRecipe: boolean, name: string | null, };
 
 export type JobSettings = { steps: number | null, batchSize: number | null, learningRate: number | null, rank: number | null, };
 
-export type JobView = { id: string, model: string, dataset: string, hostName: string, 
+export type JobView = { id: string, model: string, dataset: string, 
+/**
+ * Empty: no Mac has had it.
+ */
+hostName: string, 
 /**
  * The host as it is now, if its owner is still a connection.
  */

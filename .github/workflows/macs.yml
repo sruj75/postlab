@@ -19,7 +19,7 @@ permissions:
 jobs:
   mac:
     name: ${{ matrix.who }}
-    runs-on: ${{ matrix.who == 'Asker' && 'macos-26' || 'macos-15' }}
+    runs-on: macos-15 # GitHub has far fewer with macOS 26, and all three are needed at once
     timeout-minutes: 100
     strategy:
       fail-fast: false

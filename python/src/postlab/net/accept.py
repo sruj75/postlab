@@ -2,8 +2,8 @@
 
 Anyone who learns a host's ID can dial it. With ``people``, a Mac that isn't on the list is turned
 away before its first request, and the engine is told who each connection belongs to. Without, the
-engine checks the pairing key on every request, and this file only limits how much a stranger
-without one can hold open.
+engine checks its key on every request, and this file only limits how much a stranger without
+one can hold open.
 """
 
 from __future__ import annotations

@@ -195,7 +195,7 @@ Approved 2026-12-29, with [SPEC-connections](../spec/SPEC-connections.md). The p
 - Files: `core/src/{connections,mailbox}.rs`, `core/tests/{connections,mailbox}.rs`, `core/tests/people/`. Needs: N2, N3, N4. Size: L
 ### N6: Instead of the list
 - [x] Jobs, scripts and recipes go to connections' Macs only, by the same rules for picking; a Mac that's off stays on the page
-- [ ] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open
+- [x] The old list, pairing codes, **Add host** and the key between people are gone from app and engine; jobs from before 0.6 still open
 - Files: `core/src/{app,hosts,pick,sharing}.rs`, removes `core/src/{group,pairing}.rs` and `net/code.py`, tests. Needs: N5. Size: L
 ### N7: Mockup
 - [x] Clickable: setup with name and link, a request with its number, the Connections page empty and with people, Share this Mac. The user has seen it and said yes (2026-12-29: good enough for now; the look will change later)

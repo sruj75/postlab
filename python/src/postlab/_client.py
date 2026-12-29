@@ -15,7 +15,6 @@ from pydantic import BaseModel
 
 from postlab import _types as types
 from postlab._futures import APIFuture
-from postlab.net.code import PairingCode, is_pairing_code
 
 M = TypeVar("M", bound=BaseModel)
 OnProgress = Callable[[int, int], None]  # on_progress(done_bytes, total_bytes)
@@ -138,19 +137,16 @@ class _Http:
 class ServiceClient:
     """Entry point, like ``tinker.ServiceClient``. Reads POSTLAB_BASE_URL / POSTLAB_API_KEY.
 
-    ``base_url`` is a pairing code (``postlab://pair?…``), which carries the key and reaches the
-    host over iroh, or an ``http://`` address, which needs ``api_key``."""
+    ``base_url`` is an ``http://`` address, and ``api_key`` its key. ``postlab start`` sets both to
+    the PostLab on this Mac, which finds one of your connections' Macs."""
 
     def __init__(self, base_url: str | None = None, api_key: str | None = None):
         base_url = base_url or os.environ.get("POSTLAB_BASE_URL")
-        if base_url and is_pairing_code(base_url):
-            from postlab.net import dial  # imports iroh
-
-            code = PairingCode.parse(base_url)
-            base_url, api_key = dial.local_url(code.endpoint_id), api_key or code.key
         api_key = api_key or os.environ.get("POSTLAB_API_KEY")
         if not base_url:
             raise ValueError("No host: pass base_url= or set POSTLAB_BASE_URL")
+        if base_url.startswith("postlab:"):
+            raise ValueError("Pairing codes are gone: connect with that person in PostLab instead")
         if not api_key:
             raise ValueError("No key: pass api_key= or set POSTLAB_API_KEY")
         self.base_url = base_url

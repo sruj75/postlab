@@ -1,4 +1,4 @@
-"""The app's way to paired hosts (SPEC-network): one localhost port per host, over iroh.
+"""The app's way to other people's Macs (SPEC-network): one localhost port per host, over iroh.
 
     python -m postlab.link [--identity-file <path>] [--relay public] [--parent-pid N]
 
@@ -7,7 +7,6 @@ Reads one JSON command per stdin line:
 Writes ``{"event":"link_open","id","port"}``, ``{"event":"link_closed","id"}``,
 ``{"event":"link_error","id","message"}``, and whenever it changes
 ``{"event":"path","id","kind":"direct"|"relay"|"none","rtt_ms"}``. Runs until stdin closes.
-It never sees a pairing key: that's in the HTTP requests passing through.
 """
 
 from __future__ import annotations

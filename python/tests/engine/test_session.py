@@ -269,7 +269,7 @@ def test_saving_memory_changes_no_number(batch4, monkeypatch, tied, room):
 
 
 def test_only_whole_pieces_are_scored(batch4, monkeypatch):
-    """PyTorch 2.16 on Metal gives NaN gradients for some pieces of 11 to 15 tokens."""
+    """PyTorch 2.16 on Metal gives NaN gradients for some pieces of 10 to 15 tokens."""
     s = Session.create("s", types.CreateSessionRequest(base_model="tiny", rank=4), tiny_factory())
     sizes, score = [], session.checkpoint
 

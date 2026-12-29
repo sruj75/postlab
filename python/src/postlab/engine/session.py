@@ -302,7 +302,7 @@ class Session:
         def score(hidden: Tensor, targets: Tensor) -> Tensor:
             return F.cross_entropy(head(hidden).float(), targets, reduction="none")
 
-        # Whole pieces only: PyTorch 2.16 gives NaN gradients on Metal for some of 11 to 15 tokens
+        # Whole pieces only: PyTorch 2.16 gives NaN gradients on Metal for some of 10 to 15 tokens
         # (2026-12-29). What's added counts for nothing.
         count = batch.targets.numel()
         more = -count % SCORED_AT_ONCE

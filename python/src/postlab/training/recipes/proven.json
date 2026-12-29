@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "recipe": "Chat",
+    "model": "Qwen/Qwen3-0.6B",
+    "data": "HuggingFaceH4/no_robots",
+    "examples": 160,
+    "held_back": 40,
+    "steps": 30,
+    "settings": {
+      "lr": 0.0001,
+      "global_batch_size": 4,
+      "num_epoch": 1
+    },
+    "measure": "eval/loss",
+    "runs": [
+      {
+        "seed": 1,
+        "before": 3.163,
+        "after": 2.377,
+        "minutes": 27.6
+      },
+      {
+        "seed": 2,
+        "before": 3.163,
+        "after": 2.365,
+        "minutes": 22.9
+      },
+      {
+        "seed": 3,
+        "before": 3.163,
+        "after": 2.37,
+        "minutes": 31.1
+      }
+    ],
+    "date": "2026-12-29"
+  }
+]

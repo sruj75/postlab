@@ -16,7 +16,7 @@ themselves. With 0.4, jobs between two Macs worked, also on different networks, 
 |---|---|
 | `python/` | The engine that trains on the host (PyTorch), the gateway that scripts talk to, the recipes, the `postlab` command, and the network link (iroh) |
 | `desktop/` | The macOS app (Tauri): `crates/core` holds all the logic, `src-tauri` the window and menus, `ui` the pages (React) |
-| `service/` | Mailboxes for asking and accepting while the other Mac is off, and the page behind a link: a small Cloudflare service. It can't read the messages, and jobs never pass through it |
+| `page/` | The page behind an invitation: it opens PostLab, or offers the download. One file that contacts nothing |
 | `scripts/` | Build the app, and make a signed, notarized `.dmg` |
 | `spec/` | What each part does and why. Start with `capability-map.md`; each release has one of its own, the newest is `capability-map-0.6.md` |
 | `tasks/` | The plans and the task lists |

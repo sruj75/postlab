@@ -31,7 +31,7 @@ from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, LOST, Place
 from postlab.gateway.recordings import Recordings
-from postlab.gateway.sharing import MOVES, Sharing
+from postlab.gateway.sharing import MOVES, TOO_SOON_S, Sharing
 from postlab.gateway.shelf import Kind, Shelf, check_name, now, size_of, until
 from postlab.gateway.shown import Shown
 from postlab.gateway.team import CANT_WRITE, Hand, Team
@@ -1381,7 +1381,7 @@ class Runs:
             coming, count = self._coming(run), run.team.count
             layers = run.sharing.layers_for(run.team, coming, run.steps_left, place)
             if layers is None:
-                run.sharing.not_soon(place.id)
+                run.sharing.not_soon(place.id, TOO_SOON_S)
                 await place.close()
                 return True  # another one may be faster, or have more room
             layers = None if layers == (0, count) else layers

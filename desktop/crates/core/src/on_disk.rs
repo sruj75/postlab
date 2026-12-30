@@ -18,13 +18,36 @@ pub fn models(hugging_face: &Path) -> BTreeMap<String, f64> {
     let gb = |bytes: u64| bytes as f64 / f64::from(1 << 30);
     let found = MODELS.iter().filter_map(|model| {
         let name = model.id.replace('/', "--");
-        let whole = size(&hugging_face.join(format!("hub/models--{name}/blobs")), 0);
+        let repo = hugging_face.join(format!("hub/models--{name}"));
+        if is_whole(&repo) {
+            return Some((model.id.to_owned(), (model.weights_gb() * 10.0).round() / 10.0));
+        }
+        let whole = size(&repo.join("blobs"), 0);
         // Some layers of it, for a run that several Macs share.
         let parts = size(&hugging_face.join("postlab-parts").join(&name), 2);
         let there = (gb(whole.max(parts)) * 10.0).round() / 10.0;
         (there > 0.0).then(|| (model.id.to_owned(), there))
     });
     found.collect()
+}
+
+/// Whether nothing is left to fetch: all of its weights are there. How big they are is only known roughly.
+fn is_whole(repo: &Path) -> bool {
+    let names = |folder: &Path| -> Vec<String> {
+        // A link to what isn't there doesn't count.
+        let files = fs::read_dir(folder).into_iter().flatten().flatten().filter(|file| file.path().exists());
+        files.map(|file| file.file_name().to_string_lossy().into_owned()).collect()
+    };
+    let fetching = names(&repo.join("blobs")).iter().any(|name| name.ends_with(".incomplete"));
+    let versions = names(&repo.join("snapshots"));
+    !fetching
+        && versions.iter().any(|version| {
+            let files = names(&repo.join("snapshots").join(version));
+            let weights: Vec<_> = files.iter().filter_map(|name| name.strip_suffix(".safetensors")).collect();
+            // "model", or "model-00001-of-00002" and so on.
+            let parts = weights.iter().find_map(|name| name.rsplit_once("-of-")?.1.parse::<usize>().ok());
+            files.iter().any(|name| name == "config.json") && weights.len() >= parts.unwrap_or(1)
+        })
 }
 
 /// Of the files in it. A download that isn't whole yet doesn't count.

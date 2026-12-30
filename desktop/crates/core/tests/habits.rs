@@ -85,4 +85,17 @@ fn only_whole_downloads_of_models_on_offer_are_there() {
     let there: Vec<_> = there.iter().map(|(id, gb)| (id.as_str(), *gb)).collect();
     assert_eq!(there, [("unsloth/Qwen3-0.6B-bnb-4bit", 0.5), ("unsloth/Qwen3-8B-bnb-4bit", 2.0)]);
     assert!(MODELS.iter().any(|model| model.id == there[0].0));
+
+    // With all of its files there, nothing is left to fetch, however big they are.
+    let has = || on_disk::models(&dir.join("")).get("unsloth/Qwen3-1.7B-bnb-4bit").copied();
+    let repo = "hub/models--unsloth--Qwen3-1.7B-bnb-4bit";
+    write(&format!("{repo}/snapshots/1/config.json"), 0);
+    write(&format!("{repo}/snapshots/1/model-00001-of-00002.safetensors"), 100);
+    write(&format!("{repo}/snapshots/1/model-00002-of-00002.safetensors"), 100);
+    assert_eq!(has(), None); // b is still coming
+    fs::remove_file(dir.join(&format!("{repo}/blobs/b.incomplete"))).unwrap();
+    let about = MODELS.iter().find(|model| model.id == "unsloth/Qwen3-1.7B-bnb-4bit").unwrap();
+    assert!((has().unwrap() - about.weights_gb()).abs() <= 0.05);
+    fs::remove_file(dir.join(&format!("{repo}/snapshots/1/model-00002-of-00002.safetensors"))).unwrap();
+    assert_eq!(has(), None);
 }

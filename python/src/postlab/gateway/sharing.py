@@ -20,6 +20,7 @@ from postlab.gateway.team import GROUPS_EACH, Hand, Team
 
 LINK = 10e6  # bytes a second, until it's measured
 STRIKES = 3  # steps in a row for which another plan was better: then it's changed
+TOO_SOON_S = 60.0  # one that wouldn't help is looked at again: the run may turn out to be longer
 NOT_AGAIN_S = 10 * 60.0
 MOVE_EVERY_S = 60.0  # between two looks whether one of the Macs is of more use with other layers
 LOOKS_AT = 3  # of them, at most
@@ -97,8 +98,8 @@ class Sharing:
         now = time.monotonic()
         return {mac for mac, until in self._not_until.items() if until > now}
 
-    def not_soon(self, mac: str) -> None:
-        self._not_until[mac] = time.monotonic() + NOT_AGAIN_S
+    def not_soon(self, mac: str, wait_s: float = NOT_AGAIN_S) -> None:
+        self._not_until[mac] = time.monotonic() + wait_s
 
     def with_these(
         self, team: Team, more: list[Hand], steps: int, others: list[Mac] = ()

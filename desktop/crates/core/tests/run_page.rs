@@ -84,6 +84,61 @@ fn what_was_written_and_by_whom() {
     assert!(run_page::writing(&run).is_none());
 }
 
+fn trained(step: u32, macs: &[&str], seconds: f64) -> serde_json::Value {
+    let share = 1.0 / macs.len() as f64;
+    let macs: Vec<_> =
+        macs.iter().map(|name| serde_json::json!({"name": name, "share": share, "seconds": 2.0})).collect();
+    serde_json::json!({"event": "trained", "step": step, "macs": macs, "seconds": seconds, "alone_s": 8.0})
+}
+
+#[test]
+fn several_macs_and_what_it_gains() {
+    let mut run = job(&[step(1, 9.0, Some([3.0, 0.5, 0.5]))]);
+    let mut add = |line: serde_json::Value| {
+        run.apply(ProgressEvent::parse(&line.to_string()).unwrap());
+        (run_page::team(&run), run_page::time(&run).unwrap().text)
+    };
+    let why = "Each step is too small to be shared.";
+    let (team, time) = add(serde_json::json!({"event": "trained", "step": 1, "why": why}));
+    assert!(team.is_none());
+    assert_eq!(time, format!("Most of each step is training on the Mac. {why}"));
+    let (team, time) = add(trained(2, &["Air", "Studio"], 5.0));
+    let team = team.unwrap();
+    assert_eq!(team.text, "1.6× as fast as Air alone, measured in the latest step.");
+    assert_eq!((team.macs[1].share, team.macs[1].seconds, team.notes.len()), (50, Some(2.0), 0));
+    assert!(time.starts_with("Most of each step is training on the Macs."), "{time}");
+    // With another Mac it's counted from there.
+    add(trained(3, &["Air", "Studio", "Mini"], 4.0));
+    let (team, _) = add(trained(4, &["Air", "Studio", "Mini"], 2.4));
+    assert_eq!(team.unwrap().text, "2.5× as fast as Air alone, measured over the latest 2 steps.");
+    let (team, _) = add(trained(5, &["Air", "Studio"], 16.0));
+    assert!(team.unwrap().text.starts_with("0.5× as fast as Air alone, measured in the latest step. Macs that"));
+    let (team, _) = add(serde_json::json!({"event": "trained", "step": 6}));
+    assert!(team.is_none());
+}
+
+#[test]
+fn who_sees_what_of_a_split_model() {
+    let mut line = trained(1, &["Air", "Mini", "Studio"], 5.0);
+    for (i, layers) in [[0, 9], [9, 20], [20, 40]].into_iter().enumerate() {
+        line["macs"][i]["layers"] = serde_json::json!(layers);
+    }
+    line["macs"][1]["seconds"] = 3.0.into();
+    line["of_layers"] = 40.into();
+    let team = run_page::team(&job(&[line.to_string()])).unwrap();
+    assert_eq!(
+        team.text,
+        "The model is too big for one of these Macs, so each has some of its layers. The others wait for Mini most."
+    );
+    assert_eq!(
+        team.notes,
+        [
+            "Air and Studio have the first and last layers, so they see your examples. Mini, in between, gets numbers from which a determined owner could guess at them."
+        ]
+    );
+    assert_eq!(team.macs[1].layers.as_deref(), Some("10 to 20 of 40"));
+}
+
 #[test]
 fn a_run_that_writes_its_first_answers_is_training() {
     let mut run = job(&[r#"{"event":"started","job_id":"j"}"#.into()]);

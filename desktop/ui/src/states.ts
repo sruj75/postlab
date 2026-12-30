@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { AnswersView, DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView } from "./core";
+import type { AnswersView, DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView, TeamMacView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -103,6 +103,7 @@ const running: JobView = {
   numbers: numbers(62),
   time: null,
   writing: null,
+  team: null,
   rewards: null,
   learnsWith: null,
   saved: [],
@@ -183,6 +184,7 @@ const recipe: JobView = {
   progress: "Step 62 of 100",
   numbers: [...numbers(62), { name: "eval/better", points: [[0, 0.4], [60, 0.75]] }],
 };
+const teamMac = (name: string, share: number, seconds: number): TeamMacView => ({ name, share, seconds, layers: null, memoryGb: null, bytesPerSecond: 31_400_000 });
 const grows = (steps: number): [number, number][] => curve(steps).map(([step]) => [step, 0.62 - 0.5 * Math.exp(-step / 30) + (step % 7) / 90]);
 const rewards: JobView = {
   ...recipe,
@@ -293,6 +295,8 @@ export const states: Record<string, View> = {
   "run that moved": on("jobs", { job: { ...code, moves: [{ step: 40, text: "Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips." }], notes: ["Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips."] } }, { jobRunning: true }),
   "several runs": on("jobs", { jobs: [{ ...row, id: "j5", name: "lr 1e-4", isCode: true, status: "Waiting for a Mac", tone: "warn", running: true, host: "", step: 0, loss: null, curve: [], unfinished: false }, { ...row, id: "j4", name: "lr 3e-4", isCode: true, status: "Running", tone: "plain", running: true, step: 31, loss: 1.4, unfinished: false }, row] }, { jobRunning: true }),
   "run from code": on("jobs", { job: code }, { jobRunning: true }),
+  "run on several Macs": on("jobs", { job: { ...code, team: { text: "2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps.", notes: ["Another Mac would make each step slower: it takes too long to pass the results on."], macs: [teamMac("Asha's MacBook", 34, 4.1), teamMac("Studio", 48, 4.3), teamMac("Farid's Air", 18, 3.9)] } } }, { jobRunning: true }),
+  "run of a model split over several Macs": on("jobs", { job: { ...code, team: { text: "The model is too big for one of these Macs, so each has some of its layers. The others wait for Farid's Air most.", notes: ["Asha's MacBook and Studio have the first and last layers, so they see your examples. Farid's Air, in between, gets numbers from which a determined owner could guess at them."], macs: [{ ...teamMac("Asha's MacBook", 28, 9.2), layers: "1 to 11 of 40", memoryGb: 3.1 }, { ...teamMac("Farid's Air", 22, 14.8), layers: "12 to 20 of 40", memoryGb: 1.7 }, { ...teamMac("Studio", 50, 8.7), layers: "21 to 40 of 40", memoryGb: 4.6 }] } } }, { jobRunning: true }),
   "run on an older Mac": on("jobs", { job: { ...code, time: null } }, { jobRunning: true }),
   "run that learns from its answers": on("jobs", { job: rewards }, { jobRunning: true }),
   "run that learns from its answers, done": on("jobs", { job: { ...rewards, running: false, done: true, status: "Done", hasAdapter: true, secondsLeft: null, writing: { ...rewards.writing!, step: 62 } } }),

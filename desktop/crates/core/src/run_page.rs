@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use time::{Duration, OffsetDateTime};
 
-use crate::events::{MacWrote, Wrote};
+use crate::events::{MacTrained, MacWrote, Trained, Wrote};
 use crate::jobs::{Job, JobMeta, Move, Phase, Point, Saved, StepTime};
 use crate::process::Command;
 use crate::view::{
-    AnswersView, MoveView, NumberView, QuestionView, RewardsView, SavedView, TimeStep, TimeView, Tone, WriterView,
-    WritingView,
+    AnswersView, MoveView, NumberView, QuestionView, RewardsView, SavedView, TeamMacView, TeamView, TimeStep, TimeView,
+    Tone, WriterView, WritingView,
 };
 
 /// Each is a small chart, and a page has a dozen.
@@ -97,6 +97,70 @@ pub fn writing(job: &Job) -> Option<WritingView> {
     })
 }
 
+/// The Macs that trained the newest step, if they were several.
+pub fn team(job: &Job) -> Option<TeamView> {
+    let newest = job.trained.last().filter(|trained| trained.macs.len() > 1)?;
+    let names = |trained: &Trained| trained.macs.iter().map(|mac| mac.name.clone()).collect::<Vec<_>>();
+    let macs = newest.macs.iter().map(|mac| TeamMacView {
+        name: mac.name.clone(),
+        share: (100.0 * mac.share).round() as u32,
+        layers: mac.layers.zip(newest.of_layers).map(|((from, to), of)| format!("{} to {to} of {of}", from + 1)),
+        memory_gb: mac.gb,
+        seconds: mac.seconds,
+        bytes_per_second: mac.bytes_per_s,
+    });
+    let (text, note) = if newest.of_layers.is_some() {
+        split(newest)
+    } else {
+        let same: Vec<_> = job.trained.iter().rev().take_while(|trained| names(trained) == names(newest)).collect();
+        let sum = |of: fn(&Trained) -> Option<f64>| same.iter().filter_map(|trained| of(trained)).sum::<f64>();
+        (gain(&newest.macs[0].name, sum(|t| t.alone_s) / sum(|t| t.seconds), same.len()), None)
+    };
+    let notes = note.into_iter().chain(newest.why.clone()).collect();
+    Some(TeamView { text, notes, macs: macs.collect() })
+}
+
+fn gain(first: &str, times: f64, steps: usize) -> String {
+    let over = if steps == 1 { "in the latest step".into() } else { format!("over the latest {steps} steps") };
+    match times {
+        t if !t.is_finite() || t <= 0.0 => "They share the examples of each step.".into(),
+        t if t >= 1.05 => format!("{t:.1}× as fast as {first} alone, measured {over}."),
+        t if t > 0.95 => format!("As fast as {first} alone, measured {over}."),
+        t => format!("{t:.1}× as fast as {first} alone, measured {over}. Macs that keep slowing it down are let go."),
+    }
+}
+
+/// How a split model does, and who sees what.
+fn split(trained: &Trained) -> (String, Option<String>) {
+    let mut busy: Vec<_> = trained.macs.iter().filter_map(|mac| Some((mac.seconds?, &mac.name))).collect();
+    busy.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let slowest = match busy[..] {
+        [(most, name), (next, _), ..] if most > 1.2 * next => format!(" The others wait for {name} most."),
+        _ => String::new(),
+    };
+    let ends = |mac: &&MacTrained| mac.layers.is_some_and(|(from, to)| from == 0 || Some(to) == trained.of_layers);
+    let (sees, between): (Vec<_>, Vec<_>) = trained.macs.iter().partition(ends);
+    let named = |macs: Vec<&MacTrained>| list(&macs.iter().map(|mac| mac.name.as_str()).collect::<Vec<_>>());
+    let mut note = format!("{} have the first and last layers, so they see your examples.", named(sees));
+    if !between.is_empty() {
+        let gets = if between.len() == 1 { "gets" } else { "get" };
+        note += &format!(
+            " {}, in between, {gets} numbers from which a determined owner could guess at them.",
+            named(between)
+        );
+    }
+    (format!("The model is too big for one of these Macs, so each has some of its layers.{slowest}"), Some(note))
+}
+
+/// "A", "A and B", "A, B and C".
+fn list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).into(),
+        [all @ .., last] => format!("{} and {last}", all.join(", ")),
+    }
+}
+
 /// None if its script says none.
 pub fn rewards(job: &Job) -> Option<RewardsView> {
     let of = |name: &str| job.own_numbers.get(name).map(|points| thinned(points.clone(), MOST_POINTS));
@@ -157,12 +221,17 @@ pub fn time(job: &Job) -> Option<TimeView> {
     }
     let [writing, mac, sending, script] = parts.map(|part| (100.0 * part / whole).round() as u32);
     let most = writing.max(mac).max(sending).max(script);
+    let now = job.trained.last();
+    let several = now.is_some_and(|trained| trained.macs.len() > 1);
+    let why = now.and_then(|trained| trained.why.as_deref());
     let (what, so) = match most {
         _ if most == writing => ("writing answers", "Every other Mac that's idle and has the memory helps with that."),
-        _ if most == mac => ("training on the Mac", "A faster Mac would help most."),
+        _ if most == mac && several => ("training on the Macs", "Faster ones, or more of them, would help most."),
+        _ if most == mac => ("training on the Mac", why.unwrap_or("A faster Mac would help most.")),
         _ if most == script => {
             ("waiting for your script", "What it does between the calls is what slows this run down.")
         }
+        _ if several => ("passing results from Mac to Mac", "Their connections are what slows this run down."),
         _ => ("sending", "The connection is what slows this run down."),
     };
     let share = if most > 50 { "Most" } else { "The biggest part" };

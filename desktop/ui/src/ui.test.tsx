@@ -281,6 +281,14 @@ describe("a run that learns from its answers", () => {
     expect(read(name)).not.toContain("612");
     expect(read(name, true)).toContain("Studio 58 612 3.2 s Asha's MacBook 26 244 –");
   });
+  test("several Macs: who does how much, and what it gains", () => {
+    expect(read("run on several Macs")).toContain("3 Macs train it together 2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps. Mac Share of the work Asha's MacBook 34%");
+    expect(read("run on several Macs", true)).toContain("Studio 48% 4.3 s 31 MB a second");
+    const split = read("run of a model split over several Macs");
+    expect(split).toContain("Farid's Air 22% 12 to 20 of 40 about 1.7 GB");
+    expect(split).toContain("so they see your examples");
+    expect(read("run from code")).not.toContain("train it together");
+  });
   test("writing has its own part of the time, and only here", () => {
     expect(read(name, true)).toContain("Writing answers 66%");
     expect(read("run from code", true)).not.toContain("Writing answers");

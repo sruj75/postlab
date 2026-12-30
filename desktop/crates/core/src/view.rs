@@ -371,6 +371,8 @@ pub struct JobView {
     pub numbers: Vec<NumberView>,
     pub time: Option<TimeView>,
     pub writing: Option<WritingView>,
+    /// None: one Mac trains it.
+    pub team: Option<TeamView>,
     /// Its script says how good the answers are: that's the curve then, and higher is better.
     pub rewards: Option<RewardsView>,
     /// How it learns from its answers. None: it learns from examples.
@@ -429,6 +431,34 @@ pub struct WritingView {
     /// By themselves, in percent. The others got too long.
     pub ended: u32,
     pub macs: Vec<WriterView>,
+}
+
+/// Several Macs that train it together.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct TeamView {
+    /// What it gains.
+    pub text: String,
+    /// Who sees what, and why no more Macs help.
+    pub notes: Vec<String>,
+    pub macs: Vec<TeamMacView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMacView {
+    pub name: String,
+    /// Of the newest step, in percent.
+    pub share: u32,
+    /// "1 to 14 of 28". None: it has all of them.
+    pub layers: Option<String>,
+    pub memory_gb: Option<f64>,
+    /// That it computed.
+    pub seconds: Option<f64>,
+    /// To the next Mac.
+    pub bytes_per_second: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

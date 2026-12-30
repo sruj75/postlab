@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use time::macros::format_description;
 
 use crate::args;
-use crate::events::{Compare, Done, JobHost, ProgressEvent, Wrote};
+use crate::events::{Compare, Done, JobHost, ProgressEvent, Trained, Wrote};
 use crate::files::write_atomic;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
@@ -193,6 +193,9 @@ pub struct Point {
     pub time: Option<StepTime>,
 }
 
+/// The gain is an average of these.
+const TRAINED_KEPT: usize = 10;
+
 /// Seconds, and together the whole step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepTime {
@@ -248,6 +251,8 @@ pub struct Job {
     pub own_numbers: BTreeMap<String, Vec<(u32, f64)>>,
     /// The answers written for each step, the last of them perhaps not all yet.
     pub wrote: Vec<Wrote>,
+    /// Who trained the latest steps, if they were several, or why it's one.
+    pub trained: Vec<Trained>,
     pub checkpoints: Vec<u32>,
     pub saved: Vec<Saved>,
     pub resumed_from: Option<u32>,
@@ -305,6 +310,7 @@ impl Job {
             held_out: Vec::new(),
             own_numbers: BTreeMap::new(),
             wrote: Vec::new(),
+            trained: Vec::new(),
             checkpoints: Vec::new(),
             saved: Vec::new(),
             resumed_from: None,
@@ -478,6 +484,11 @@ impl Job {
                 self.wrote.pop_if(|last| last.step == wrote.step);
                 self.wrote.push(wrote);
             }
+            ProgressEvent::Trained(trained) => {
+                self.trained.push(trained);
+                let too_many = self.trained.len().saturating_sub(TRAINED_KEPT);
+                self.trained.drain(..too_many);
+            }
             ProgressEvent::HeldOut { step, loss } => self.held_out.push((step, loss)),
             ProgressEvent::Numbers { step, numbers } => {
                 for (name, value) in numbers {
@@ -497,6 +508,7 @@ impl Job {
                 self.held_out.retain(|(step, _)| *step <= from_step);
                 self.own_numbers.values_mut().for_each(|of| of.retain(|(step, _)| *step <= from_step));
                 self.wrote.retain(|wrote| wrote.step <= from_step);
+                self.trained.retain(|trained| trained.step <= from_step);
                 self.resumed_from = Some(from_step);
                 self.waited = self.waiting.take().is_some();
                 self.pace_from = self.points.len();

@@ -7,6 +7,7 @@ import { clock, dateTime, loss, rate, roughly } from "../format";
 import { HostCard } from "../HostCard";
 import { ModelText } from "../ModelText";
 import { Confirm, Note, Panel, Problem, Reading, Readings, useNow, useProblem } from "../ui";
+import { Together } from "./Together";
 import { LearnedFrom, WhoWrites } from "./Written";
 import { AllNumbers, CurveTable, latest, SavedStates, WhereTheTimeWent } from "./Numbers";
 
@@ -20,6 +21,7 @@ export function JobPage({ job, hosts, chat, advanced }: Props) {
       <div className="stack wide">
         {job.done ? <Result job={job} trying={chat?.jobId === job.id} /> : <Telemetry job={job} advanced={advanced} />}
         {job.answers.length > 0 && <Answers answers={job.answers} />}
+        {job.team && <Together team={job.team} advanced={advanced} />}
         {job.writing && <WhoWrites job={job} writing={job.writing} advanced={advanced} />}
         {job.learnsWith && <LearnedFrom key={job.id} job={job} learnsWith={job.learnsWith} />}
         {advanced ? (

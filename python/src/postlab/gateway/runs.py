@@ -415,6 +415,9 @@ class Run:
             self.calls.add("step", params.model_dump_json().encode())
             self.unstepped = False
             self.numbers.stepped(params.learning_rate, self.team.worked)
+            now = self.sharing.of_step(self.team, self.numbers.step, self.base_model)
+            if now is not None:
+                self.journal.add(now)
             await self._share()
             if time.monotonic() - self.copied_at >= COPY_EVERY_S:
                 await self.copy_now()

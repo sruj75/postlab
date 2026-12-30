@@ -74,6 +74,11 @@ def test_idle_macs_join_and_the_result_stays_the_same(many, gateway):
     client = trainer(macs)
     losses = train_until(client, lambda: len(hands(macs)) == 3)
     losses += train(client, 3)
+    said = macs.progress("trained")[-1]
+    assert said["step"] == len(losses) and len({mac["name"] for mac in said["macs"]}) == 3
+    assert sum(mac["share"] for mac in said["macs"]) == pytest.approx(1, abs=1e-3)
+    assert all(mac["seconds"] > 0 and mac["bytes_per_s"] for mac in said["macs"][1:])
+    assert said["alone_s"] > said["seconds"] > 0 and "of_layers" not in said
     alone = trainer(gateway)
     assert losses == pytest.approx(train(alone, len(losses)), abs=1e-4)
     assert macs.helping() == [1, 2]
@@ -87,6 +92,10 @@ def test_a_small_batch_is_not_worth_it(many, monkeypatch):
     train(trainer(macs), 6, BATCH[:3])
     time.sleep(0.2)
     assert macs.busy() == [0]
+    (said,) = macs.progress("trained")  # once, though its numbers change with every step
+    assert (
+        said["why"].startswith("A second Mac wouldn't help: a step takes 0.") and said["step"] > 1
+    )
 
 
 def test_the_runs_own_mac_leaves_and_another_one_is_it_now(many, gateway):
@@ -170,6 +179,9 @@ def test_a_split_model_trains_saves_moves_and_goes_on(tmp_path, quickly, slow, g
         losses += train(client, 2)
         assert len(macs.runs.active.macs) == 2 and "mac-1" not in macs.runs.active.macs
         assert len(macs.progress("moved")) == 1
+        said = macs.progress("trained")[-1]
+        assert [mac["layers"] for mac in said["macs"]] == [[0, 1], [1, 2]]
+        assert said["of_layers"] == 2 and said["seconds"] > 0 and "alone_s" not in said
         with pytest.raises(tinker.RequestFailedError, match="split over several Macs"):
             ask(client.save_weights_and_get_sampling_client(), 1, 1)
         client.save_weights_for_sampler("final").result()

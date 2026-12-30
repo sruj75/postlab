@@ -5,10 +5,11 @@ the Macs are timed, and get as many layers as they deserve (SPEC-split-model).""
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass
 
-from postlab import models
+from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway.place import Place
 from postlab.gateway.plan import Mac, Plan, Work, plan, shared
@@ -26,8 +27,10 @@ A_STEP = 4096, 8  # tokens and groups, before anything is known about the script
 class Sharing:
     def __init__(self) -> None:
         self.plan: Plan | None = None  # the newest, of Macs that are there
+        self.no_more = ""  # why, if another one wouldn't help
         self._strikes: dict[Hand, int] = {}
         self._not_until: dict[str, float] = {}  # by ID: Macs that made it slower
+        self._said: str | None = ""  # why it's only one. None: it was several
 
     def no_use(self) -> set[str]:
         now = time.monotonic()
@@ -57,6 +60,7 @@ class Sharing:
 
     def wants_another(self, team: Team, coming: int) -> bool:
         best = self.with_these(team, [], coming + 1)
+        self.no_more = best.why if best is not None else ""
         return best is not None and len(best.holds) > len(team.hands) + coming
 
     async def between_steps(self, team: Team, ready: list[Hand]) -> None:
@@ -77,6 +81,40 @@ class Sharing:
             left = {hand.id: hand.lost for hand in joining if hand not in team.hands}
             until = time.monotonic() + NOT_AGAIN_S
             self._not_until |= {mac: until for mac, e in left.items() if e and e.code == "no_way"}
+
+    def of_step(self, team: Team, step: int, base_model: str) -> progress.Trained | None:
+        """For the run's page: what the last step was, right after it. None: nothing new."""
+        why = (self.plan.why if self.plan is not None else "") or self.no_more
+        last, first = team.last, team.last.macs[0]
+        if len(last.macs) < 2:
+            said, self._said = self._said, re.sub(r"[\d.]+", "", why)
+            return None if said == self._said else progress.Trained(step=step, why=why or None)
+        self._said = None
+        whole = sum(did.work for did in last.macs) or 1.0
+        speed, shape = first.hand.speed, models.shape_of(base_model) if team.split else None
+
+        def about(layers: tuple[int, int]) -> float:
+            words = (layers[0] == 0) + (layers[1] == shape.layers)
+            return round((layers[1] - layers[0]) * shape.layer_gb + words * shape.words_gb, 2)
+
+        return progress.Trained(
+            step=step,
+            macs=[
+                progress.MacTrained(
+                    name=did.hand.place.name,
+                    share=round(did.work / whole, 4),
+                    seconds=None if did.seconds is None else round(did.seconds, 3),
+                    layers=did.hand.layers,
+                    gb=about(did.hand.layers) if shape else None,
+                    bytes_per_s=did.hand.link and round(did.hand.link),
+                )
+                for did in last.macs
+            ],
+            of_layers=team.count if team.split else None,
+            seconds=round(last.computing + last.adding_up, 3),
+            alone_s=round(whole / speed, 3) if speed and not team.split else None,
+            why=why or None,
+        )
 
 
 @dataclass(eq=False)

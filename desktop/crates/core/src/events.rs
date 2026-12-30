@@ -30,6 +30,7 @@ pub enum ProgressEvent {
     Step(Step),
     /// Answers that were written for a step. It comes again as more are written: the latest counts.
     Wrote(Wrote),
+    Trained(Trained),
     /// The loss on examples that aren't trained on, after this many steps.
     HeldOut {
         step: u32,
@@ -111,6 +112,33 @@ pub struct Step {
     pub mac_s: Option<f64>,
     pub sending_s: Option<f64>,
     pub script_s: Option<f64>,
+}
+
+/// Which Macs did a step together. Fewer than two: why it's only one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Trained {
+    pub step: u32,
+    #[serde(default)]
+    pub macs: Vec<MacTrained>,
+    /// The model is split: no Mac has all of them.
+    pub of_layers: Option<u32>,
+    pub seconds: Option<f64>,
+    /// The first one by itself, at the speed it had.
+    pub alone_s: Option<f64>,
+    pub why: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MacTrained {
+    pub name: String,
+    /// All of them together are 1.
+    pub share: f64,
+    /// That it computed. None: its PostLab is too old to say.
+    pub seconds: Option<f64>,
+    /// From the first, up to but not with the second.
+    pub layers: Option<(u32, u32)>,
+    pub gb: Option<f64>,
+    pub bytes_per_s: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

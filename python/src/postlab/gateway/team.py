@@ -16,7 +16,7 @@ import math
 import shutil
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +106,16 @@ class Took:
     tokens: int = 0
     computing: float = 0.0
     adding_up: float = 0.0
+    macs: list[Did] = field(default_factory=list)
+
+
+@dataclass
+class Did:
+    """What one Mac did of a step."""
+
+    hand: Hand
+    work: float  # layers x tokens
+    seconds: float | None  # that it computed
 
 
 class HandLost(APIError):
@@ -485,6 +495,8 @@ class Team:
         self._since, self._owed = [], None
         for hand in self.hands:
             worked = (hand.place.worked or 0.0) - hand.worked
+            known = hand.place.worked is not None
+            self.took.macs.append(Did(hand, hand.did, worked if known else None))
             if self.split and hand.did and worked > 0:
                 hand.speed = hand.did / worked
             hand.did, hand.worked = 0.0, hand.place.worked or 0.0

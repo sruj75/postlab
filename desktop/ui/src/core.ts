@@ -231,6 +231,10 @@ heldOut: Array<[number, number]>, checkpoints: Array<number>,
  */
 resumedFrom: number | null, cutAt: number | null, moves: Array<MoveView>, numbers: Array<NumberView>, time: TimeView | null, writing: WritingView | null, 
 /**
+ * None: one Mac trains it.
+ */
+team: TeamView | null, 
+/**
  * Its script says how good the answers are: that's the curve then, and higher is better.
  */
 rewards: RewardsView | null, 
@@ -437,6 +441,37 @@ export type ShareView = { title: string, detail: string, tone: Tone, on: boolean
  * None when this copy can't: it isn't in an Applications folder.
  */
 openAtLogin: boolean | null, };
+
+export type TeamMacView = { name: string, 
+/**
+ * Of the newest step, in percent.
+ */
+share: number, 
+/**
+ * "1 to 14 of 28". None: it has all of them.
+ */
+layers: string | null, memoryGb: number | null, 
+/**
+ * That it computed.
+ */
+seconds: number | null, 
+/**
+ * To the next Mac.
+ */
+bytesPerSecond: number | null, };
+
+/**
+ * Several Macs that train it together.
+ */
+export type TeamView = { 
+/**
+ * What it gains.
+ */
+text: string, 
+/**
+ * Who sees what, and why no more Macs help.
+ */
+notes: Array<string>, macs: Array<TeamMacView>, };
 
 export type TestAnswer = { prompt: string, base: string, finetuned: string, basePirate: boolean, finetunedPirate: boolean, };
 

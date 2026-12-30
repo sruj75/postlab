@@ -1563,6 +1563,7 @@ impl App {
             numbers: run_page::numbers(&job),
             time: run_page::time(&job),
             writing: run_page::writing(&job),
+            team: run_page::team(&job),
             rewards: run_page::rewards(&job),
             learns_with: meta.as_ref().and_then(|meta| meta.learns_with().map(Into::into)),
             saved: run_page::saved(&job, jobs.folder(&id).as_deref()),

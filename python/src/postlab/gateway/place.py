@@ -59,8 +59,11 @@ class TooSlow(Exception):
 
 
 class Place:
+    in_a_test = False  # where all Macs are one, and reach each other the way we do
+
     def __init__(self, url: str, key: str, name: str = "a Mac", id: str = ""):
         self.url, self.key, self.name, self.id = url, key, name, id
+        self.addresses: list[str] = []  # as other Macs may need them
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
         self.bringing = asyncio.Lock()  # one state at a time goes there
@@ -117,8 +120,20 @@ class Place:
         return await self._send("POST", path, types.OptimStepResponse, req)
 
     def member(self, session_id: str) -> types.Member:
-        """How another Mac reaches it."""
-        return types.Member(name=self.name, session_id=session_id, url=self.url, key=self.key)
+        """How another Mac reaches it. That one never gets the key, or the name."""
+        found = types.Member(session_id=session_id, mac=self.id, addresses=self.addresses)
+        if self.in_a_test:
+            found.url, found.key = self.url, self.key
+        return found
+
+    async def works_with(self, session_id: str, macs: list[str]) -> None:
+        """These may hand over their part of the run from now on."""
+        path, body = f"/v1/sessions/{session_id}/team", types.TeamRequest(macs=macs)
+        self.addresses = (await self._send("PUT", path, types.TeamResponse, body)).addresses
+
+    async def reach(self, session_id: str, to: list[types.Member]) -> list[float | None]:
+        path, body = f"/v1/sessions/{session_id}/reach", types.ReachRequest(to=to)
+        return (await self._send("POST", path, types.ReachResponse, body)).bytes_per_s
 
     async def part(self, session_id: str, ask: types.PartRequest) -> types.PartResponse:
         return await self._send("POST", f"/v1/sessions/{session_id}/part", types.PartResponse, ask)

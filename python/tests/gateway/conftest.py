@@ -20,6 +20,7 @@ from postlab.gateway.runs import NoMacNow, Runs
 from ..conftest import KEY, EngineServer
 from ..engine.conftest import tiny_factory
 
+Place.in_a_test = True
 TOKEN = "tml-postlab-test-0123456789"
 BASE = "unsloth/tiny-bnb-4bit"
 

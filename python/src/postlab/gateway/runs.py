@@ -71,6 +71,7 @@ LENT = "Its script is using this Mac for another run. It goes on here when it's 
 # A Mac that says no before the first step, in the engine's codes: another may say yes. The same
 # as the app's ``Cant::refusal`` for its own jobs.
 SAID_NO = {
+    "no_way",
     "busy",
     "on_battery",
     "low_battery",
@@ -232,7 +233,6 @@ class Run:
         self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
         self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
         self.sharing = Sharing()
-        self.together = True
         self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
         # For its page
         self.loss = ""  # the one it learns with
@@ -422,8 +422,6 @@ class Run:
 
     async def _share(self) -> None:
         """Between two steps, the Macs that take part may change."""
-        if not self.together:
-            return
         team = self.team
         there = [h.hand for h in self.helpers.values() if h.hand is not None and not h.why_gone]
         try:
@@ -689,7 +687,6 @@ class Runs:
     ):
         self.find_place, self.jobs, self.say = find_place, jobs, say
         self.find_helper, self._helping = find_helper, False
-        self.together = True  # Macs can reach each other, so several may train one run
         self.recordings = Recordings(jobs.with_name("recordings"))
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
@@ -757,7 +754,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move, run.together = self.move, self.together
+        run.move = self.move
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -1164,7 +1161,7 @@ class Runs:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
-    # Other Macs that write answers for a run
+    # Other Macs that help with a run
 
     async def _help_out(self) -> None:
         """Idle Macs go to the run that has the most left to write, one after another."""
@@ -1197,7 +1194,7 @@ class Runs:
 
     def _most_to_train(self) -> Run | None:
         """The one with the longest steps, if another Mac would make them faster."""
-        if not self.together or any(r.waits_for for r in self.going.values()):
+        if any(r.waits_for for r in self.going.values()):
             return None
         runs = [r for r in self.going.values() if r.team is not None and r.ended is None]
         for run in sorted(runs, key=lambda r: -r.team.last.computing):

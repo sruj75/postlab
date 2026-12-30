@@ -76,9 +76,9 @@ class ByHand:
         self.boxes, self.slow, self.bytes = boxes, slow, 0
 
     async def send(self, to, name, data):
-        await asyncio.sleep(0.002 if to.name in self.slow else 0)
+        await asyncio.sleep(0.002 if to.mac in self.slow else 0)
         self.bytes += len(data)
-        self.boxes[to.name].put(name, data)
+        self.boxes[to.mac].put(name, data)
 
 
 @pytest.mark.parametrize("macs", [1, 2, 3, 5, 8])
@@ -89,8 +89,8 @@ async def test_all_end_with_the_same_sum(macs, numbers, monkeypatch):
     rng = np.random.default_rng(0)
     each = [rng.standard_normal(numbers).astype(np.float32) for _ in range(macs)]
     right = np.sum(np.array(each, np.float64), 0)
-    ring = [types.Member(name=str(i), session_id="s") for i in range(macs)]
-    boxes = {m.name: Mailbox() for m in ring}
+    ring = [types.Member(session_id="s", mac=str(i)) for i in range(macs)]
+    boxes = {m.mac: Mailbox() for m in ring}
     post = ByHand(boxes, slow={"1"})
     await asyncio.gather(
         *(add_up(each[i], ring, i, "sum", boxes[str(i)], post) for i in range(macs))

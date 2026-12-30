@@ -67,7 +67,7 @@ class Acceptor:
     def _turn_away(self) -> None:
         """Somebody was taken off the list: what they have open ends now."""
         for peer, task in list(self._peers.items()):
-            if peer.mac and self._people.of(peer.mac) is None:
+            if peer.mac and not self._people.lets_in(peer.mac):
                 task.cancel()
 
     def _drop_idlest(self) -> bool:
@@ -82,7 +82,7 @@ class Acceptor:
             async with asyncio.timeout(10):
                 peer.conn = await (await incoming.accept()).connect()
             peer.mac = str(peer.conn.remote_id())
-            if self._people is not None and self._people.of(peer.mac) is None:
+            if self._people is not None and not self._people.lets_in(peer.mac):
                 return
             while True:
                 bi = await peer.conn.accept_bi()
@@ -118,10 +118,9 @@ class Acceptor:
             return await pump(reader, writer, bi, answers="local", head=head)
         port = writer.get_extra_info("sockname")[1]
         try:
-            person = self._people.of(peer.mac)
-            if person is None:  # taken off the list just now
+            if not self._people.lets_in(peer.mac):  # taken off the list just now
                 return writer.transport.abort()
-            self._people.calls_from(port, person)
+            self._people.calls_from(port, peer.mac)
             await pump(reader, writer, bi, answers="local", head=head)
         finally:
             self._people.hung_up(port)

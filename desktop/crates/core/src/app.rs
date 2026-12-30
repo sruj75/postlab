@@ -931,7 +931,7 @@ impl App {
         }
     }
 
-    /// An idle Mac that can write answers for that run, the fastest first.
+    /// An idle Mac that can help with that run, the fastest first.
     fn helper(&self, need: &NeedHelper) -> Option<Found> {
         let mut left = self.candidates();
         loop {
@@ -1668,9 +1668,7 @@ impl App {
             title: now.status.title(),
             detail: match (&now.status, &owner) {
                 (Status::Helping, Some(name)) => {
-                    format!(
-                        "It writes answers for {name}'s run on another Mac. Any job can still have this Mac at once."
-                    )
+                    format!("It helps with {name}'s run on another Mac. Any job can still have this Mac at once.")
                 }
                 (Status::Training, Some(name)) => {
                     format!("{name}'s run is on this Mac, which stays awake until it ends.")

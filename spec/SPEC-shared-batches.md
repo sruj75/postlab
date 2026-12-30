@@ -50,7 +50,7 @@ from measurements, not an estimate.
 ## How it's built
 
 `gateway/share.py` hands out groups and tells the Macs the order of the ring. `engine/ring.py` passes the pieces on, from Mac to Mac over iroh, which
-[SPEC-connections](SPEC-connections.md) allows with a pass for that run.
+[SPEC-connections](SPEC-connections.md) allows, for that run only.
 `pick.rs` decides whether extra Macs are worth it.
 
 ## Testing

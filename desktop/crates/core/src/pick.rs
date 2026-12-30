@@ -135,7 +135,7 @@ pub fn best<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Op
     to_help(candidates, need, speeds).or_else(any)
 }
 
-/// The same, to write answers for a run on another Mac. It's nobody's turn to make way for that.
+/// The same, to help with a run on another Mac. It's nobody's turn to make way for that.
 pub fn to_help<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
     fastest(candidates, need, speeds, |c| !c.helps())
 }

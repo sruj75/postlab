@@ -21,9 +21,9 @@
 - [x] C1 A session for some of the layers: the same gradients as the whole
 - [x] C2 Several Macs with one model: groups handed out, gradients added in a ring, one step for all
 - [x] C3 Parts and copies at once, with a limit on unfinished groups; clipping and overflow decided for all
-- [ ] C4 The planner: fits, keeps the batch, then the fastest; times a few groups first; says when more Macs would not help
-- [ ] C5 Passes, and Macs that talk directly
-- [ ] C6 Leaving, joining, being slow
+- [x] C4 The planner: fits, keeps the batch, then the fastest; times a few groups first; says when more Macs would not help
+- [x] C5 Macs that talk directly, though their owners don't know each other (told by the run's owner, no pass)
+- [x] C6 Leaving, joining, being slow
 - [ ] C7 The pages; three cloud Macs; the try with real Macs
 
 ## D: parity

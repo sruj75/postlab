@@ -10,9 +10,9 @@ import asyncio
 import itertools
 import json
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 import numpy as np
@@ -25,7 +25,10 @@ from postlab.engine.errors import APIError
 PIECE = 8 * 2**20  # of something big
 RATE_FROM = 256 * 1024  # with less, it's mostly the wait for the answer
 MOST_BYTES = 512 * 2**20  # that nobody here has asked for yet
+REACH = "reach"  # the name of mail that's only sent to see how fast it is
+TRY_BYTES = 2**20
 WAITS = (0.05, 0.2, 0.5, 1.0)  # between tries, the last one again and again
+_COUNT = 4  # bytes that say in how many pieces something comes
 _AS = {torch.bfloat16: torch.int16}  # NumPy doesn't know it: the same bits by another name
 
 
@@ -47,6 +50,13 @@ def unpacked(mail: bytes) -> Tensor:
         return plain.view(about["shape"]).view(kind)
     except (ValueError, KeyError, TypeError, RuntimeError):
         raise APIError(422, "invalid_request", "This mail can't be read.") from None
+
+
+class NoWay(Exception):
+    """To another Mac there's no direct way, only through a relay."""
+
+
+NO_WAY = (httpx.HTTPError, ConnectionError, NoWay)
 
 
 class CalledOff(APIError):
@@ -82,6 +92,13 @@ class Mailbox:
         self._wanted[name] = asyncio.get_running_loop().create_future()
         return await self._wanted[name]
 
+    async def get_whole(self, name: str) -> bytes:
+        """What ``Post.send_whole`` sent."""
+        first = await self.get(f"{name}-0")
+        count = int.from_bytes(first[:_COUNT], "big")
+        rest = [await self.get(f"{name}-{i}") for i in range(1, count)]
+        return b"".join([memoryview(first)[_COUNT:], *rest])
+
     def forget(self) -> None:
         """What was sent for work that's done or called off."""
         for wanted in self._wanted.values():
@@ -90,19 +107,21 @@ class Mailbox:
         self._here.clear(), self._taken.clear(), self._wanted.clear()
 
 
-# A Mac of the team → the address where its engine can be reached from here.
-Way = Callable[[types.Member], Awaitable[str]]
+class Ways(Protocol):
+    """How this Mac reaches the others: ``postlab.net.ways``."""
 
-
-async def _as_given(member: types.Member) -> str:
-    return member.url
+    async def url(self, to: types.Member) -> str: ...
+    def addresses(self) -> list[str]: ...
+    def keep(self, macs: Collection[str]) -> object: ...
 
 
 class Post:
     """Sends mail to the other Macs of a run."""
 
-    def __init__(self, way: Way = _as_given):
-        self._way = way
+    def __init__(self, ways: Ways | None = None):
+        """Without ``ways``, for tests, a Mac is where its ``url`` says. With them that's never
+        looked at: somebody else wrote it, and it could be anything on this Mac's network."""
+        self._ways = ways
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
         self.sent: list[tuple[int, float]] = []  # bytes and seconds
 
@@ -114,25 +133,46 @@ class Post:
         big = [(size, s) for size, s in self.sent if size >= RATE_FROM]
         return sum(size for size, _ in big) / max(sum(s for _, s in big), 1e-6) if big else None
 
+    async def send_whole(self, to: types.Member, name: str, data: bytes) -> None:
+        """Of any size. It goes in pieces, all on their way at once."""
+        pieces = [data[at : at + PIECE] for at in range(0, len(data), PIECE)] or [b""]
+        pieces[0] = len(pieces).to_bytes(_COUNT, "big") + pieces[0]
+        await together(*(self.send(to, f"{name}-{i}", p) for i, p in enumerate(pieces)))
+
+    async def _url(self, to: types.Member) -> str:
+        return to.url if self._ways is None else await self._ways.url(to)
+
+    async def _put(self, to: types.Member, name: str, data: bytes) -> httpx.Response:
+        return await self._http.put(
+            f"{await self._url(to)}/v1/sessions/{to.session_id}/mail/{name}",
+            content=data,
+            headers={"Authorization": f"Bearer {to.key}"} if to.key else {},
+        )
+
+    async def reach(self, to: types.Member) -> float | None:
+        """Bytes a second on the way there. None: there's no direct one."""
+        try:
+            (await self._put(to, REACH, b"")).raise_for_status()
+            began = time.monotonic()
+            (await self._put(to, REACH, bytes(TRY_BYTES))).raise_for_status()
+        except NO_WAY:
+            return None
+        return TRY_BYTES / max(time.monotonic() - began, 1e-4)
+
     async def send(self, to: types.Member, name: str, data: bytes) -> None:
         """Tried until it's there. The gateway notices a Mac that's gone, and calls this off."""
         waits = itertools.chain(WAITS, itertools.repeat(WAITS[-1]))
         while True:
             began = time.monotonic()
             try:
-                url = await self._way(to)
-                r = await self._http.put(
-                    f"{url}/v1/sessions/{to.session_id}/mail/{name}",
-                    content=data,
-                    headers={"Authorization": f"Bearer {to.key}"} if to.key else {},
-                )
+                r = await self._put(to, name, data)
                 if r.status_code < 400:
                     self.sent.append((len(data), time.monotonic() - began))
                     return
                 if r.status_code < 500:
-                    raise APIError(409, "not_taken", f"{to.name} didn't take the work: {r.text}")
-            except httpx.TransportError:
-                pass
+                    raise APIError(409, "not_taken", f"Another Mac didn't take the work: {r.text}")
+            except NO_WAY:
+                pass  # there was one, so there may be again
             await asyncio.sleep(next(waits))
 
 

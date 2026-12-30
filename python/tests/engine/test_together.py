@@ -32,7 +32,7 @@ class Mac:
         r = await self.http.post("/v1/sessions", content=req.model_dump_json())
         assert r.status_code == 200, r.text
         self.me = types.Member(
-            name=name, session_id=r.json()["session_id"], url=self.server.url, key=KEY
+            mac=name, session_id=r.json()["session_id"], url=self.server.url, key=KEY
         )
 
     async def __call__(self, what, body=None, key=None):

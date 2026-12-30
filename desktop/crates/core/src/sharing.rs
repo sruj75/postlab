@@ -108,7 +108,7 @@ pub enum Status {
     Starting,
     Available,
     Training,
-    /// It writes answers for a run on another Mac, and makes way for any job.
+    /// It helps with a run on another Mac, and makes way for any job.
     Helping,
     /// The friend's job is trained; they have yet to finish it.
     Trained,
@@ -145,7 +145,7 @@ impl Status {
             Self::Available => "Your connections can use it at any time.",
             Self::Training => "A connection's run is on this Mac, which stays awake until it ends.",
             Self::Helping => {
-                "It writes answers for a connection's run on another Mac. Any job can still have this Mac at once."
+                "It helps with a connection's run on another Mac. Any job can still have this Mac at once."
             }
             Self::Trained => {
                 "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use."
@@ -200,7 +200,7 @@ pub struct FriendsJob {
     pub trained: bool,
     /// Whose it is, by their ID.
     pub owner: Option<String>,
-    /// It only writes answers, for a run on another Mac. Nothing is lost when it ends.
+    /// It helps with a run on another Mac: writes answers, or trains a share. Nothing is lost when it ends.
     pub helping: bool,
 }
 

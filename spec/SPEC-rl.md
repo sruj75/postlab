@@ -94,7 +94,7 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 - **A helper is used only if it saves time,** by measured speeds: writing its answers has to take longer than getting the adapter there. Over a
   relay that's rarely so.
 - **A helper gives way at once** when anybody's run is waiting for a Mac. Only the trainer keeps its place.
-- **Helpers of people who don't know each other** hand the adapter on with a pass for this run ([SPEC-connections](SPEC-connections.md)).
+- **Helpers of people who don't know each other** hand the adapter on, let in for this run only ([SPEC-connections](SPEC-connections.md)).
 - A helper that leaves loses only its unfinished answers, which another Mac writes again. The script notices nothing.
 - With one Mac, it does both in turn.
 - With several RL runs at once, idle Macs go where they save the most time.

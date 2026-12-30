@@ -106,7 +106,6 @@ def say(**event: Any) -> None:
 class Helper:
     def __init__(self, jobs: Path):
         self.runs = Runs(self.find_place, jobs, say, self.find_helper)
-        self.runs.together = False  # until Macs have a way to each other (C5)
         self.key = ""
         self.has_key = asyncio.Event()
         self.quitting = asyncio.Event()
@@ -131,7 +130,7 @@ class Helper:
             return Place(answer.url, answer.key, answer.name, answer.id)
         if answer.wait:
             raise NoMacNow(answer.why)
-        if answer.together and self.runs.together:
+        if answer.together:
             return await self._together(run, answer)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
 
@@ -156,7 +155,7 @@ class Helper:
         return hands
 
     async def find_helper(self, run: Run, not_on: list[str]) -> Place | None:
-        """Another idle Mac, to write answers for the run. The app says at once if there's none."""
+        """Another idle Mac, to help with the run. The app says at once if there's none."""
         answer = await self._ask(
             "need_helper",
             id=run.journal.id,

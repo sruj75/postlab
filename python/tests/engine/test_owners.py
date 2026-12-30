@@ -39,7 +39,7 @@ class Mac:
         self.app = create_app(KEY, factory or tiny_factory(), sessions_dir=root, people=self.people)
         self.here = TestClient(self.app, headers={"Authorization": f"Bearer {KEY}"})
         for person, port in PORTS.items():
-            self.people.calls_from(port, person)
+            self.people.calls_from(port, f"mac of {person}")
             setattr(self, person, TestClient(self.app, client=("127.0.0.1", port)))
 
     def connect(self, *who):
@@ -101,6 +101,8 @@ def calls(sid, saved, adapter, coming):
             {"json": {"group": "g", "layers": [0, 2], **FB}},
         ),
         ("POST", "/v1/sessions/{session_id}/settle"): (f"{s}/settle", {"json": {"groups": {}}}),
+        ("PUT", "/v1/sessions/{session_id}/team"): (f"{s}/team", {"json": {"macs": ["ab"]}}),
+        ("POST", "/v1/sessions/{session_id}/reach"): (f"{s}/reach", {"json": {"to": []}}),
         ("PUT", "/v1/sessions/{session_id}/mail/{name}"): (f"{s}/mail/x", {"content": b"x"}),
         ("POST", "/v1/sessions/{session_id}/start_over"): (f"{s}/start_over", {}),
         ("POST", "/v1/sessions/{session_id}/add_up"): (

@@ -55,6 +55,8 @@ class _Server(uvicorn.Server):
     async def shutdown(self, sockets=None) -> None:
         if self._host:
             await asyncio.to_thread(self._host.stop)
+        if (team := self.config.app.state.engine.together) is not None:
+            team.call_off()  # else it waits for mail that nobody can bring any more
         await super().shutdown(sockets=sockets)
 
 
@@ -86,6 +88,11 @@ def main(argv: list[str] | None = None) -> None:
         part_bytes=guards.part_bytes,
     )
     people = People() if args.connections else None
+    ways = None
+    if identity is not None:
+        from postlab.net.ways import Ways  # imports iroh
+
+        ways = Ways()
     root = default_root()
     turns = Turns(root.with_name("used.json"))
     app = create_app(
@@ -95,6 +102,7 @@ def main(argv: list[str] | None = None) -> None:
         people=people,
         turns=turns,
         download=download,
+        ways=ways,
     )
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     host = None
@@ -107,6 +115,7 @@ def main(argv: list[str] | None = None) -> None:
             args.relay,
             on_network=lambda **state: log(event="network", **state),
             people=people,
+            ways=ways,
         )
     _Server(config, port, host).run(sockets=[sock])
 

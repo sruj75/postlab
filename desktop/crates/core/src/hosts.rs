@@ -35,7 +35,7 @@ pub struct HostInfo {
     pub version: String,
     /// It's busy with a run of ours.
     pub yours: bool,
-    /// It writes answers for a run on another Mac. Any job takes its place at once, so it isn't busy.
+    /// It helps with a run on another Mac. Any job takes its place at once, so it isn't busy.
     #[serde(default)]
     pub helping: bool,
 }

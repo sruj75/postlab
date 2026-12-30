@@ -187,8 +187,29 @@ class Team:
         made = await self._each(one)
         for hand, one_made in zip(self.hands, made, strict=True):
             hand.began(one_made)
+        await self._introduce(self.hands)
         self.knows(made)
         self._count_work()
+
+    async def _introduce(self, new: list[Hand]) -> None:
+        """All hear of each other, and the new ones look for a direct way to everybody else."""
+        if len(self.hands) < 2:
+            return
+        ids = [h.id for h in self.hands]
+        others = {h: [mac for mac in ids if mac != h.id] for h in self.hands}
+        await self._each(lambda h: h.place.works_with(h.session_id, others[h]))
+        known = [h for h in self.hands if h not in new]
+        to = {h: [*known, *new[:i]] for i, h in enumerate(new)}
+
+        async def look(hand: Hand) -> None:
+            rates = await hand.place.reach(hand.session_id, [h.me for h in to[hand]])
+            if None in rates:
+                other = to[hand][rates.index(None)].place.name
+                why = f"{hand.place.name} and {other} can't reach each other directly."
+                raise HandLost(hand, APIError(409, "no_way", why))
+            hand.link = min(rates)
+
+        await self._each(look, [h for h in new if to[h]])
 
     def knows(self, made: list[types.CreateSessionResponse]) -> None:
         info = made[0].model_info
@@ -401,16 +422,24 @@ class Team:
         now, usual, stretches = time.monotonic(), self._usual(), self._stretches()
         most = 1 if self.whole else len(stretches) + 1
         way: list[tuple[Hand, types.Layers]] = []
-        for layers, hands in stretches:
+        for n, (layers, hands) in enumerate(stretches):
+            left = {hand for hand, _ in way[:-1]}  # a group comes to each Mac only once
+            last = way[-1][0] if way else None
+
+            def leads_on(hand: Hand, left: set = left, last: Hand | None = last, n: int = n):
+                out = left if hand is last else {*left, last}
+                return all(any(h not in out for h in some) for _, some in stretches[n:])
+
+            hands = [h for h in hands if h not in left and leads_on(h)]
 
             def ready(hand: Hand, work: float = tokens * (layers[1] - layers[0])) -> float:
                 return max(hand.free_at, now) + work / (hand.speed or usual)
 
             # As it is with the Mac before, if that's no slower: nothing has to be sent.
-            hand = min(hands, key=lambda h: (ready(h), not way or h is not way[-1][0], h.under_way))
+            hand = min(hands, key=lambda h: (ready(h), h is not last, h.under_way))
             if hand.under_way >= most:
                 return ()
-            if way and way[-1][0] is hand:
+            if hand is last:
                 way[-1] = hand, (way[-1][1][0], layers[1])
             else:
                 way.append((hand, layers))
@@ -571,15 +600,17 @@ class Team:
         if self._since or self._owed is not None or not self.whole:
             return
         first = self.whole[0]
+        all_new = hands
         for hand in hands:
             hand.worked = hand.place.worked or 0.0
         self.hands = [*self.hands, *hands]
         try:
             await self._start_over()  # they may have trained before
+            hands = await self._reachable(hands)
             await self._copy((0, self.count), first, hands)
         except HandLost:
             # The first one is gone, and nobody knows what the new ones have by now.
-            for hand in [h for h in self.hands if h in hands]:
+            for hand in [h for h in self.hands if h in all_new]:
                 self.hands.remove(hand)
                 self.gone(hand)
             if not self.hands:
@@ -587,6 +618,16 @@ class Team:
                 raise
         if self._patience_s is not None:
             self.be_patient(self._patience_s)
+
+    async def _reachable(self, new: list[Hand]) -> list[Hand]:
+        """Those of them that can stay."""
+        while new := [h for h in new if h in self.hands]:
+            try:
+                await self._introduce(new)
+                break
+            except HandLost as e:
+                self._lose(e)
+        return new
 
     async def _start_over(self) -> None:
         """Nothing counts any more that was done since the last step."""

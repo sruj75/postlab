@@ -50,7 +50,7 @@ class Together:
         """This Mac's layers for one group: forward, and back."""
         came = None
         if ask.before is not None:
-            came = unpacked(await self.mailbox.get(f"{ask.group}-on"))
+            came = unpacked(await self.mailbox.get_whole(f"{ask.group}-on"))
         went = await self.on_worker(
             self.relay.forward,
             ask.group,
@@ -69,7 +69,7 @@ class Together:
             return types.PartResponse(good=True, output=output)
         grad = None
         if ask.after is not None:
-            grad = unpacked(await self.mailbox.get(f"{ask.group}-back"))
+            grad = unpacked(await self.mailbox.get_whole(f"{ask.group}-back"))
         back, good = await self.on_worker(self.relay.backward, ask.group, grad)
         if ask.before is not None:
             await self._send(ask.before, f"{ask.group}-back", back)
@@ -78,7 +78,7 @@ class Together:
         return types.PartResponse(good=good, output=output)
 
     async def _send(self, to: types.Member, name: str, tensor: Tensor) -> None:
-        await self.post.send(to, name, await self.on_worker(packed, tensor))
+        await self.post.send_whole(to, name, await self.on_worker(packed, tensor))
 
     def settle(self, groups: dict[str, bool]) -> None:
         for group, counts in groups.items():

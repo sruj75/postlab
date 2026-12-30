@@ -3,6 +3,7 @@ SPEC-split-model). Real engines, each behind its own way there, which can be cut
 
 import asyncio
 import functools
+import itertools
 import random
 import time
 
@@ -202,6 +203,25 @@ async def test_a_mac_leaves_whose_layers_another_one_has(macs, alone, call, nth,
     macs[2].leaves_at(call, nth, moment)
     assert await train(team, range(6)) == same(macs[:2], alone, 6)
     assert [h.id for h in team.went] == ["mac-2"]
+
+
+def test_a_group_comes_to_each_mac_only_once():
+    rng = random.Random(0)
+    places = [Place("http://127.0.0.1", KEY, id=str(i)) for i in range(4)]
+    for _ in range(3000):
+        cuts = sorted(rng.sample(range(1, 12), rng.randrange(0, 4)))
+        parts = list(itertools.pairwise([0, *cuts, 12]))
+        held = [(max(0, a - rng.randrange(4)), min(12, b + rng.randrange(4))) for a, b in parts]
+        hands = [Hand(place, layers) for place, layers in zip(places, held, strict=False)]
+        team = Team(hands)
+        team.count = 12
+        for hand in hands:
+            hand.speed = rng.choice([None, 10.0, 100.0, 1000.0])
+            hand.free_at = time.monotonic() + rng.choice([-1, 0.01, 0.1, 1])
+        way = team._way(100)
+        assert len({id(hand) for hand, _ in way}) == len(way)
+        assert [0, *(b for _, (_, b) in way)] == [*(a for _, (a, _) in way), 12]
+        assert all(hand.has(layers) for hand, layers in way)
 
 
 @in_a_loop

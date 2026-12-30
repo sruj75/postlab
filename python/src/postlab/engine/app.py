@@ -32,7 +32,7 @@ from postlab.engine import guards as host
 from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
-from postlab.engine.mail import CalledOff, Post, Way
+from postlab.engine.mail import REACH, CalledOff, Post, Ways
 from postlab.engine.session import ModelFactory, Session, load_model
 from postlab.engine.together import Together
 from postlab.engine.turns import Turns
@@ -64,6 +64,8 @@ MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 4
 _GAVE_WAY = "It helped with a run, and made room for another one."
 _GLOBAL = "_"
 _spent: ContextVar[list[float] | None] = ContextVar("spent", default=None)  # seconds computed
+_MAIL = re.compile(r"/v1/sessions/([\w-]+)/mail/[\w.-]+")
+WORKS_ON_IT = "a Mac of the same run"  # nobody's ID: those are hexadecimal
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
 
 
@@ -121,7 +123,13 @@ class RequireKey:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        person = self.people.at(scope["client"][1]) if self.people is not None else None
+        port, person = scope["client"][1], None
+        if self.people is not None:
+            person = self.people.at(port)
+            mail = scope["method"] == "PUT" and _MAIL.fullmatch(scope["path"])
+            if mail and self.people.works_at(port, mail[1]):
+                scope["postlab.who"] = WORKS_ON_IT
+                return await self.app(scope, receive, send)
         scope["postlab.who"] = person or HERE
         if person is None and scope["path"] != "/v1/health":
             given = dict(scope["headers"]).get(b"authorization", b"")
@@ -182,6 +190,7 @@ class EngineState:
         self.guards = guards
         self.turns = turns
         self._session: Session | None = None
+        self.ways: Ways | None = None  # to other Macs
         self.together: Together | None = None  # the same session, if it trains with other Macs
         # A session being made: its model may have to download first, which takes minutes.
         self.loading = False
@@ -234,6 +243,10 @@ class EngineState:
         if (team := self.together) is not None and team.session is not session:
             self.together = None
             self.on_loop(team.call_off)
+            if self.people is not None:
+                self.people.works_with("", ())
+            if self.ways is not None:
+                self.ways.keep(())
         if session is None:
             self.turns.ended()
         elif not session.request.helping:  # that keeps nobody from using this Mac
@@ -575,7 +588,7 @@ def create_app(
     people: People | None = None,
     turns: Turns | None = None,
     download: Callable[[str], object] = lambda _: None,
-    way: Way | None = None,
+    ways: Ways | None = None,
 ) -> FastAPI:
     """The engine's app. ``people``: who may use this Mac over the network, until then nobody;
     without it, whoever has the key. ``guards`` defaults to no memory estimate and no battery rule;
@@ -583,7 +596,8 @@ def create_app(
     if not api_key:
         raise ValueError("api_key must not be empty")
     state = EngineState(factory, Store(sessions_dir), guards or Guards(), people, turns or Turns())
-    post = Post(*([way] if way is not None else []))
+    state.ways = ways
+    post = Post(ways)
     doing: OrderedDict[str, asyncio.Task] = OrderedDict()  # work with other Macs
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 
@@ -935,6 +949,27 @@ def create_app(
                 raise CalledOff from None
             raise
 
+    @api.put("/sessions/{session_id}/team")
+    async def works_with(
+        request: Request, session_id: str, req: types.TeamRequest
+    ) -> types.TeamResponse:
+        """Who else trains this run. They can hand over their work from now on."""
+        together(request, session_id)
+        if people is not None:
+            people.works_with(session_id, req.macs)
+        if ways is None:
+            return types.TeamResponse(addresses=[])
+        ways.keep(req.macs)
+        return types.TeamResponse(addresses=ways.addresses())
+
+    @api.post("/sessions/{session_id}/reach")
+    async def reach(
+        request: Request, session_id: str, req: types.ReachRequest
+    ) -> types.ReachResponse:
+        """Whether there's a direct way to those, and how fast it is."""
+        owner_only(request, session_id)
+        return types.ReachResponse(bytes_per_s=[await post.reach(to) for to in req.to])
+
     @api.post("/sessions/{session_id}/part")
     async def part(request: Request, session_id: str, req: types.PartRequest) -> types.PartResponse:
         team = together(request, session_id)
@@ -968,7 +1003,12 @@ def create_app(
     @api.put("/sessions/{session_id}/mail/{name}")
     async def mail(request: Request, session_id: str, name: str) -> types.Ok:
         """From another Mac of the run."""
-        together(request, session_id).mailbox.put(name, await request.body())
+        if who(request) != WORKS_ON_IT:
+            owner_only(request, session_id)
+        if (team := state.together) is None or team.session.session_id != session_id:
+            raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+        if name != REACH:
+            team.mailbox.put(name, await request.body())
         return types.Ok(ok=True)
 
     app.include_router(api)

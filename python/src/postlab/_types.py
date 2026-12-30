@@ -321,15 +321,33 @@ class ForwardBackwardRequest(_Wire):
 
 
 class Member(_Wire):
-    """One of the Macs, as another of them reaches it."""
+    """One of the Macs, as another of them reaches it. Whose it is doesn't concern them."""
 
-    name: str
     session_id: str
+    mac: str = ""  # its ID
+    addresses: list[str] = []  # as it says itself
+    # Only in tests, where all are on one Mac:
     url: str = ""
     key: str = ""
 
 
 Layers = tuple[int, int]  # from the first, up to but not with the second
+
+
+class TeamRequest(_Wire):
+    macs: list[str]  # IDs of the others
+
+
+class TeamResponse(_Wire):
+    addresses: list[str]  # of the Mac that's asked
+
+
+class ReachRequest(_Wire):
+    to: list[Member]
+
+
+class ReachResponse(_Wire):
+    bytes_per_s: list[float | None]  # None: there's no direct way
 
 
 class PartRequest(_Wire):

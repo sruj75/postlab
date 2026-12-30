@@ -182,7 +182,7 @@ pub enum EngineEvent {
         base_model: String,
         /// The person, by their ID. None: a program on this Mac.
         owner: Option<String>,
-        /// It only writes answers, for a run on another Mac.
+        /// It helps with a run on another Mac: writes answers, or trains a share.
         #[serde(default)]
         helping: bool,
     },

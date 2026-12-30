@@ -74,6 +74,9 @@ class Sharing:
         self._strikes = {h: n for h, n in self._strikes.items() if h in team.hands}
         if joining := [hand for hand in ready if hand.id in best.holds]:
             await team.admit(joining)
+            left = {hand.id: hand.lost for hand in joining if hand not in team.hands}
+            until = time.monotonic() + NOT_AGAIN_S
+            self._not_until |= {mac: until for mac, e in left.items() if e and e.code == "no_way"}
 
 
 @dataclass(eq=False)

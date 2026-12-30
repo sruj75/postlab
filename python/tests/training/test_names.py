@@ -25,6 +25,7 @@ FORMAT = {
     "slime",
     "slime_git_repository",
     "slime_git_revision",
+    "pip install -U tinker",
     "tinker checkpoint download",  # what their tools call a download
     "tinker_cookbook.weights.download",
 }

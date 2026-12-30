@@ -31,6 +31,7 @@ from postlab.gateway.shelf_api import FILES, Links, is_download, routes
 from postlab.gateway.wire import AGAIN, STOPPED, Refused, not_yet
 
 OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
+UPDATE = "pip install -U tinker"
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
@@ -170,8 +171,8 @@ def create_app(
         b = await request.json()
         if _older(version := str(b.get("sdk_version", "")), OLDEST):
             raise Refused(
-                f"PostLab needs tinker {OLDEST} or later, and this script has {version}. "
-                "Update it with: pip install -U tinker"
+                f"This script's training library is {version}, and PostLab needs {OLDEST} or "
+                f"later. Update it with: {UPDATE}"
             )
         pid = await _pid(request.client.port)
         about = (b.get("display_name"), b.get("user_metadata"), pid, b.get("project_id"))

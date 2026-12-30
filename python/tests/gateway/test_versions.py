@@ -38,7 +38,7 @@ def test_one_that_is_too_old_is_told_at_once(gateway, version):
     )
     if version in ("0.37.0", "0.9.3"):
         assert r.status_code == 400
-        assert f"0.38 or later, and this script has {version}." in r.json()["error"]
+        assert f"library is {version}, and PostLab needs 0.38 or later." in r.json()["error"]
     else:
         assert r.status_code == 200
 

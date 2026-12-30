@@ -17,6 +17,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 
+from postlab import models
 from postlab.gateway import trace
 from postlab.gateway.runs import Run, Runs, Saved, Script
 from postlab.gateway.shelf import DOWNLOADS, check_name, now
@@ -184,6 +185,8 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     async def weights_info(request: Request):
         run = runs.state((await request.json())["tinker_path"]).run
         lora = {f"train_{k}": run.lora.get(f"train_{k}", True) for k in ("unembed", "mlp", "attn")}
+        if (shape := models.shape_of(run.base_model)) is not None and shape.tied:
+            lora["train_unembed"] = False  # it has none of its own
         return {
             "base_model": run.base_model,
             "is_lora": True,

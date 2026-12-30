@@ -2,13 +2,12 @@
 
 import math
 
-import httpx
 import pytest
 import tinker
 
 from postlab.gateway.runs import Runs
 
-from .conftest import BASE, TOKEN
+from .conftest import BASE
 from .test_training import ROWS, theirs
 
 BATCH = [theirs(*row) for row in ROWS]
@@ -164,76 +163,6 @@ def test_reading_about_a_run(gateway):
     assert (info.base_model, info.lora_rank, info.train_mlp) == (BASE, 4, False)
     listed = rest.list_checkpoints(tc.model_id).result().checkpoints
     assert [c.checkpoint_id for c in listed] == ["sampler_weights/b", "weights/a"]
-
-
-# Every public method of the SDK is on one of these lists. A new one fails the test below until
-# somebody decides which.
-WORKS = {
-    "ServiceClient": "close copy_weights create_custom_loss create_lora_training_client "
-    "create_rest_client "
-    "create_sampling_client "
-    "create_training_client_from_state create_training_client_from_state_with_optimizer "
-    "get_server_capabilities get_telemetry",
-    "TrainingClient": "create_sampling_client forward forward_backward forward_backward_custom "
-    "get_info get_telemetry get_tokenizer optim_step save_state save_weights_external "
-    "save_weights_and_get_sampling_client save_weights_for_sampler",
-    "SamplingClient": "compute_logprobs create from_sampler_handle get_base_model "
-    "get_sampler_handle get_telemetry get_tokenizer on_queue_state_change sample",
-    "RestClient": "assign_session_project copy_weights delete_checkpoint "
-    "delete_checkpoint_from_tinker_path export_session_trace external_weights_upload_finish "
-    "external_weights_upload_start get_current_checkpoint_storage_usage get_external_weights_urls "
-    "get_sampler get_server_capabilities get_session get_telemetry get_training_run "
-    "get_training_run_by_tinker_path get_weights_info_by_tinker_path list_checkpoints "
-    "list_sessions list_training_runs list_user_checkpoints search_checkpoints search_sessions "
-    "set_checkpoint_ttl_from_tinker_path",
-    "AdminClient": "get_current_checkpoint_storage_usage get_telemetry",
-}
-# What reaches the gateway for each of the others, and a word of its answer.
-REFUSED = {
-    "ServiceClient": {
-        "get_console_url": None,  # makes a link to Tinker's website, without asking anybody
-    },
-    "TrainingClient": {"get_console_url": None},
-    "SamplingClient": {},
-    "RestClient": {
-        "get_audit_log": ("GET", "audit", "no audit log"),
-        "get_billing_usage": ("GET", "billing/usage/events", "Nothing is billed"),
-        "publish_checkpoint_from_tinker_path": (
-            "POST",
-            "training_runs/r/checkpoints/weights/a/publish",
-            "doesn't publish",
-        ),
-        "unpublish_checkpoint_from_tinker_path": (
-            "DELETE",
-            "training_runs/r/checkpoints/weights/a/publish",
-            "doesn't publish",
-        ),
-        "whoami": None,  # the SDK refuses it itself
-    },
-    "AdminClient": {
-        "get_audit_log": ("GET", "audit", "no audit log"),
-        "get_billing_usage": ("GET", "billing/usage/events", "Nothing is billed"),
-    },
-}
-
-
-def test_every_method_works_or_is_refused_with_its_name(gateway):
-    from tinker.lib.public_interfaces.rest_client import RestClient
-
-    clients = [tinker.ServiceClient, tinker.TrainingClient, tinker.SamplingClient, RestClient]
-    for c in (*clients, tinker.AdminClient):
-        public = {
-            n.removesuffix("_async")
-            for n in dir(c)
-            if not n.startswith("_") and callable(getattr(c, n))
-        }
-        works, refused = set(WORKS[c.__name__].split()), set(REFUSED[c.__name__])
-        assert public == works | refused and not works & refused, c.__name__
-        for call in filter(None, REFUSED[c.__name__].values()):
-            method, path, why = call
-            url = f"{gateway.url}/api/v1/{path}"
-            r = httpx.request(method, url, headers={"X-API-Key": TOKEN})
-            assert r.status_code == 400 and why in r.json()["error"], path
 
 
 def test_a_named_run_that_is_carried_on_stays_one_run(gateway):

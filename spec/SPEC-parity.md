@@ -72,7 +72,7 @@ rate is 10–100 times higher.
 ## How it's built
 
 `gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
-SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table above moves to `docs/tinker-parity.md` and each line links to its test.
+SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table for users is [docs/tinker-parity.md](../docs/tinker-parity.md), by call and by setting: each line names its test, and a test reads the page.
 
 ## Testing
 

@@ -35,7 +35,7 @@ export function JobPage({ job, hosts, chat, advanced }: Props) {
       ) : (
         <section className="panel stack" aria-label="Host: none">
           <h2>{job.running ? "No Mac yet" : "No Mac"}</h2>
-          <p className="cap">{job.running ? "PostLab picks one once this run is ready to train." : "This run ended before a Mac took it."}</p>
+          <p className="cap">{job.status === "Waiting for a Mac" ? "It takes the first one that's free." : job.running ? "PostLab picks one once this run is ready to train." : "This run ended before a Mac took it."}</p>
         </section>
       )}
       <Dial step={job.step} total={job.totalSteps ?? job.settings.steps} running={job.running} />
@@ -55,6 +55,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
         checkpoints={advanced ? job.checkpoints : []}
         resumedFrom={job.resumedFrom}
         cutAt={job.cutAt}
+        moves={job.moves}
         left={214}
         top={76}
       />
@@ -85,7 +86,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
       </div>
       <div className="corner">
         {job.running && (
-          <button type="button" className="danger" disabled={job.cancelling} onClick={() => act({ do: "cancelJob" })}>
+          <button type="button" className="danger" disabled={job.cancelling} onClick={() => act({ do: "cancelJob", id: job.id })}>
             {job.isCode ? "Stop" : "Cancel"}
           </button>
         )}

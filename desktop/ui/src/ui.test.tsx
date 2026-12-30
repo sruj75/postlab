@@ -235,7 +235,19 @@ describe("a run's page", () => {
     expect(read("run done, nothing saved")).toContain("The run is over");
     expect(read("run done, nothing saved")).not.toContain("Your model is ready");
   });
+  test("a run without a Mac says what it waits for, and one that moved where", () => {
+    expect(read("run waiting for a Mac")).toContain("Studio: on battery. This starts by itself once one is free.");
+    expect(read("run waiting for a Mac")).toContain("It takes the first one that's free.");
+    expect(buttons("run waiting for a Mac")).toContain("Stop");
+    expect(read("run that moved")).toContain("Moved to Apple M1 Pro at step 40, 6 steps done again.");
+    expect(draw(states["run that moved"])).toContain(">moved<");
+  });
+  test("several runs at once, each with its state", () => {
+    expect(read("several runs")).toMatch(/lr 1e-4 .*Waiting for a Mac.*lr 3e-4 .*Running Step 31, loss 1\.40/);
+    expect(draw(states["several runs"]).match(/disabled=""/g)).toHaveLength(2); // Delete, of the two that go
+  });
   test("saved states have a path to copy", () => {
+    expect(read("run from code", true)).toContain("On this Mac");
     expect(buttons("run from code", true).filter((b) => b === "Copy path")).toHaveLength(2);
     expect(read("run from code", true)).toContain("to ask, not to train on from");
   });

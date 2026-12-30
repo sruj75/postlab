@@ -142,21 +142,21 @@ export function SavedStates({ job }: { job: JobView }) {
     <Panel title="Saved states">
       <Table
         name="Saved states"
-        head={["Name", "Step", "Kept until at least", "Path"]}
+        head={["Name", "Step", "Kept", "Path"]}
         rows={() =>
           job.saved.map((s) => [
             <>
               {s.name} {s.toAsk && <span className="cap">to ask, not to train on from</span>}
             </>,
             s.step,
-            s.keptUntil == null ? "–" : s.keptUntil < now ? "May be gone" : dateTime(s.keptUntil),
+            s.here ? "On this Mac" : s.keptUntil == null ? "–" : s.keptUntil < now ? "May be gone" : `Until ${dateTime(s.keptUntil)}, at least`,
             <CopyButton key={s.path} what={`of ${s.name}`} text={s.path}>
               Copy path
             </CopyButton>,
           ])
         }
       />
-      <p className="cap">They're on {job.hostName}. A script can go on from any of them.</p>
+      <p className="cap">A script can go on from any of them, on any Mac once it's on this one. Until then it's on {job.hostName}.</p>
     </Panel>
   );
 }

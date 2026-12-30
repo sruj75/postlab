@@ -23,7 +23,11 @@ impl Desk for FakeDesk {
     fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound> {
         self.asked.lock().unwrap().push(need.clone());
         if need.refused.is_some() {
-            return Err(NotFound { why: "No Mac could take this job. Studio: busy with a job.".into(), room_gb: 6.0 });
+            return Err(NotFound {
+                why: "No Mac could take this job. Studio: busy with a job.".into(),
+                room_gb: 6.0,
+                wait: true,
+            });
         }
         let host = HostConnection { endpoint_id: "a".repeat(64), port: 45_001, key: "the-macs-key".into() };
         Ok(Found { host, name: "Studio".into() })

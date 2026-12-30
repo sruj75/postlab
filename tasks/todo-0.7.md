@@ -5,8 +5,8 @@
 - [x] A2 The gateway keeps a copy and every call since; a run whose Mac is gone goes on elsewhere with the same numbers
 - [x] A3 Several runs at once; one that finds no free Mac waits and says why
 - [x] A4 Saved states are on the user's Mac, and a script goes on from them anywhere
-- [ ] A5 Which Mac: the fastest by its own measured speed; whoever used a Mac least goes first there
-- [ ] A6 The app: several runs, waiting ones with the reason, where a run moved
+- [x] A5 Which Mac: the fastest by its own measured speed; whoever used a Mac least goes first there
+- [x] A6 The app: several runs, waiting ones with the reason, where a run moved
 - [ ] A7 20 runs on 8 engines that come and go; three cloud Macs, one of which leaves for good
 
 ## B: rl

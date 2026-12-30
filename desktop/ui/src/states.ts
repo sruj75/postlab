@@ -98,6 +98,7 @@ const running: JobView = {
   heldOut: [],
   checkpoints: [25, 50],
   resumedFrom: null,
+  moves: [],
   cutAt: null,
   numbers: numbers(62),
   time: null,
@@ -165,8 +166,8 @@ const code: JobView = {
   numbers: [...numbers(62), { name: "examples", points: curve(62).map(([step]) => [step, 4]) }, { name: `reward ${HTML}`, points: curve(62) }],
   time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
   saved: [
-    { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5 },
-    { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: null },
+    { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5, here: true },
+    { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: NOW + 864e5, here: false },
   ],
 };
 const recipe: JobView = {
@@ -217,7 +218,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null, running: false } as const;
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -244,7 +245,7 @@ export const states: Record<string, View> = {
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
-  jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
+  jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", running: true, tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
   "job starting": on("jobs", { job: { ...running, status: "Starting…", tone: "plain", progress: "Starting…", step: 0, totalSteps: null, examples: null, points: [], checkpoints: [], firstLoss: null, loss: null, trend: "Too early to tell", trendTone: "plain", tokensPerSecond: null, secondsLeft: null, seconds: null } }, { jobRunning: true }),
   "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
@@ -255,6 +256,9 @@ export const states: Record<string, View> = {
   "job nobody took": on("jobs", { job: { ...running, hostId: null, hostName: "", running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: offline." } } }),
   "run waiting for its first step": on("jobs", { job: { ...code, status: "Waiting for its first step", tone: "plain", progress: "Step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain" } }, { jobRunning: true }),
   "run getting ready": on("jobs", { job: { ...code, hostId: null, hostName: "", status: "Waiting for its first step", tone: "plain", progress: "Step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain" } }, { jobRunning: true }),
+  "run waiting for a Mac": on("jobs", { job: { ...code, hostId: null, hostName: "", status: "Waiting for a Mac", tone: "warn", progress: "Waiting at step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain", notes: ["No Mac could take this job. Asha's MacBook: has another run of yours. Studio: on battery. This starts by itself once one is free. Keep PostLab open."] } }, { jobRunning: true }),
+  "run that moved": on("jobs", { job: { ...code, moves: [{ step: 40, text: "Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips." }], notes: ["Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips."] } }, { jobRunning: true }),
+  "several runs": on("jobs", { jobs: [{ ...row, id: "j5", name: "lr 1e-4", isCode: true, status: "Waiting for a Mac", tone: "warn", running: true, host: "", step: 0, loss: null, curve: [], unfinished: false }, { ...row, id: "j4", name: "lr 3e-4", isCode: true, status: "Running", tone: "plain", running: true, step: 31, loss: 1.4, unfinished: false }, row] }, { jobRunning: true }),
   "run from code": on("jobs", { job: code }, { jobRunning: true }),
   "run on an older Mac": on("jobs", { job: { ...code, time: null } }, { jobRunning: true }),
   "run from a recipe": on("jobs", { job: { ...recipe, resumedFrom: 25 } }, { jobRunning: true }),

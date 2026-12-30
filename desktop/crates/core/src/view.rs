@@ -319,6 +319,7 @@ pub struct JobRow {
     /// Milliseconds since 1970, as JavaScript counts.
     pub created_at: f64,
     pub status: &'static str,
+    pub running: bool,
     pub tone: Tone,
     pub step: u32,
     /// The latest.
@@ -364,6 +365,7 @@ pub struct JobView {
     /// Where it was carried on after a break, or where it was cut off.
     pub resumed_from: Option<u32>,
     pub cut_at: Option<u32>,
+    pub moves: Vec<MoveView>,
     pub numbers: Vec<NumberView>,
     pub time: Option<TimeView>,
     pub saved: Vec<SavedView>,
@@ -440,6 +442,17 @@ pub struct SavedView {
     pub to_ask: bool,
     /// At least. Milliseconds since 1970.
     pub kept_until: Option<f64>,
+    /// On this Mac too: it stays until the run is deleted.
+    pub here: bool,
+}
+
+/// Where a run went on at another Mac.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct MoveView {
+    pub step: u32,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

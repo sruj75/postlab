@@ -45,7 +45,7 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
             <button type="button" aria-label={`Show in Finder: ${nameOf(job)}`} onClick={() => showJob(job.id)}>
               Show in Finder
             </button>
-            <button type="button" className="danger" aria-label={`Delete ${nameOf(job)}`} disabled={job.status === "Running"} onClick={() => setDeleting(job)}>
+            <button type="button" className="danger" aria-label={`Delete ${nameOf(job)}`} disabled={job.running} onClick={() => setDeleting(job)}>
               Delete…
             </button>
           </li>

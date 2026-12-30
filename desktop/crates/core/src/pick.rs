@@ -1,6 +1,7 @@
 //! Which Mac gets the job, and why the others can't have it (SPEC-connections).
 
 use crate::hosts::{HostStatus, SavedHost};
+use crate::speeds::Speeds;
 use crate::words::MODELS;
 
 /// What the job needs of a Mac.
@@ -10,6 +11,10 @@ pub struct Need<'a> {
     pub version: &'a str,
     /// This Mac, in case it's among them.
     pub own_endpoint: Option<&'a str>,
+    /// Macs that have another run of ours.
+    pub taken: &'a [String],
+    /// Macs that said no to this run for good.
+    pub not_on: &'a [String],
 }
 
 pub struct Candidate {
@@ -25,6 +30,8 @@ pub enum Cant {
     Offline,
     NotLetIn,
     HoldsYourJob,
+    HasYourRun,
+    SaidNo,
     Busy,
     OnBattery,
     LowBattery,
@@ -40,12 +47,19 @@ impl Cant {
             Self::Offline => "offline",
             Self::NotLetIn => "didn't let this Mac in",
             Self::HoldsYourJob => "still has your last job. Finish it in Jobs to free this Mac",
+            Self::HasYourRun => "has another run of yours",
+            Self::SaidNo => "didn't keep this run",
             Self::Busy => "busy with a job",
             Self::OnBattery => "on battery",
             Self::LowBattery => "battery low",
             Self::OtherVersion => "has another version of PostLab",
             Self::TooSmall => "not enough memory for this model",
         }
+    }
+
+    /// It may be able to in a while, without anybody doing more than using their Mac.
+    pub fn passes(self) -> bool {
+        matches!(self, Self::HoldsYourJob | Self::HasYourRun | Self::Busy | Self::OnBattery | Self::LowBattery)
     }
 
     /// A Mac's own refusal of a job it was sent. None for any other failure: that one would happen
@@ -70,8 +84,15 @@ impl Candidate {
             return Some(Cant::ThisMac);
         }
         let HostStatus::Online(info) = &self.status else { return Some(Cant::Offline) };
+        let among = |macs: &[String]| macs.iter().any(|id| *id == self.host.endpoint_id);
         let model = MODELS.iter().find(|model| model.id == need.base_model);
-        if info.busy {
+        if among(need.not_on) {
+            Some(Cant::SaidNo)
+        } else if model.is_some_and(|model| !model.fits(info)) {
+            Some(Cant::TooSmall) // first: it never will, however long a run waits
+        } else if among(need.taken) {
+            Some(Cant::HasYourRun)
+        } else if info.busy {
             Some(if self.holds_ours { Cant::HoldsYourJob } else { Cant::Busy })
         } else if info.paused_for_battery() {
             Some(Cant::OnBattery)
@@ -79,8 +100,6 @@ impl Candidate {
             Some(Cant::LowBattery)
         } else if info.version != need.version {
             Some(Cant::OtherVersion)
-        } else if model.is_some_and(|model| !model.fits(info)) {
-            Some(Cant::TooSmall)
         } else {
             None
         }
@@ -95,8 +114,13 @@ impl Candidate {
     }
 }
 
-/// The one with the most memory for jobs, of those that can. The first one listed, if it's even.
-pub fn best<'a>(candidates: &'a [Candidate], need: &Need) -> Option<&'a Candidate> {
+/// The fastest with this model, of those that can, as measured on this user's own runs. One that hasn't
+/// run it yet is judged by its memory, next to those that have. The first one listed, if it's even.
+pub fn best<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
+    let measured = |c: &Candidate| speeds.of(&c.host.endpoint_id, need.base_model);
+    let known: Vec<f64> = candidates.iter().filter_map(|c| Some(measured(c)? / c.room().max(1.0))).collect();
+    let per_gb = if known.is_empty() { 1.0 } else { known.iter().sum::<f64>() / known.len() as f64 };
+    let speed = |c: &Candidate| measured(c).unwrap_or(c.room() * per_gb);
     let able = candidates.iter().filter(|c| c.cant(need).is_none());
-    able.reduce(|best, next| if next.room() > best.room() { next } else { best })
+    able.reduce(|best, next| if speed(next) > speed(best) { next } else { best })
 }

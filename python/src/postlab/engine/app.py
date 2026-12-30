@@ -33,6 +33,7 @@ from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 from postlab.engine.session import ModelFactory, Session, load_model
+from postlab.engine.turns import Turns
 from postlab.net.people import People
 
 
@@ -169,7 +170,8 @@ class EngineState:
         self.factory = factory
         self.store = store
         self.guards = guards
-        self.session: Session | None = None
+        self.turns = Turns(store.root / "used.json")
+        self._session: Session | None = None
         # A session being made: its model may have to download first, which takes minutes.
         self.loading = False
         self.replays = ReplayCache()
@@ -202,6 +204,23 @@ class EngineState:
         """Somebody else's session doesn't exist, also with the right ID."""
         if who != HERE and self.store.owner(session_id) != who:
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
+
+    @property
+    def session(self) -> Session | None:
+        return self._session
+
+    @session.setter
+    def session(self, session: Session | None) -> None:
+        self._session = session
+        if session is None:
+            self.turns.ended()
+        else:
+            self.turns.began(self.store.owner(session.session_id) or HERE)
+
+    async def wait_for_turn(self, who: str) -> None:
+        """Only if more than one person could want this Mac."""
+        if self.people is not None and self.people.count() > 1 and self.session is None:
+            await self.turns.wait(who)
 
     def forget_strangers(self) -> None:
         """Stops the runs of people who aren't connected any more, and deletes their data."""
@@ -580,12 +599,14 @@ def create_app(
     async def create_session(
         request: Request, req: types.CreateSessionRequest
     ) -> types.CreateSessionResponse:
+        await state.wait_for_turn(who(request))
         return await once(request, _GLOBAL, state.create, req, who(request))
 
     @api.post("/sessions/from_state")
     async def from_state(
         request: Request, req: types.FromStateRequest
     ) -> types.CreateSessionResponse:
+        await state.wait_for_turn(who(request))
         return await once(request, _GLOBAL, state.from_state, req, who(request))
 
     @api.delete("/sessions/{session_id}")

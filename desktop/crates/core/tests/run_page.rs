@@ -80,7 +80,8 @@ fn saved_states_have_our_name_and_the_newest_of_each() {
         saved(10, "final", "sampler_weights"),
         saved(15, "carry-on-0", "weights"),
     ]);
-    let shown: Vec<_> = run_page::saved(&run).into_iter().map(|s| (s.step, s.path, s.to_ask, s.kept_until)).collect();
+    let shown: Vec<_> =
+        run_page::saved(&run, None).into_iter().map(|s| (s.step, s.path, s.to_ask, s.kept_until)).collect();
     let until = Some(1_798_624_800_000.0); // a day later
     assert_eq!(
         shown,
@@ -89,6 +90,11 @@ fn saved_states_have_our_name_and_the_newest_of_each() {
             (10, "postlab://r:train:0/sampler_weights/final".into(), true, until),
         ]
     );
+    // As `gateway/runs.py` names them.
+    let folder = TempDir::new();
+    std::fs::create_dir_all(folder.join("states/r-train-0-weights-carry-on-0")).unwrap();
+    let here: Vec<_> = run_page::saved(&run, Some(&folder.join(""))).into_iter().map(|s| s.here).collect();
+    assert_eq!(here, [true, false]);
 }
 
 #[test]

@@ -26,6 +26,7 @@ use postlab_core::setup::{Layout, Stamp, Step};
 use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
+use postlab_core::words::MODELS;
 
 const LINK_PAGE: &str = "https://example.test/connect/";
 
@@ -591,7 +592,7 @@ fn a_cancelled_job_says_so_and_can_be_deleted() {
     wait_until("one at a time", || shown!(page, Draft).missing == Some("Your other fine-tune is still running."));
     page.app.show_page(Page::Jobs); // opens the running one
     wait_until("it's open again", || page.job().is_some_and(|job| job.running));
-    page.app.cancel_job();
+    page.app.cancel_job(&page.job().unwrap().id);
     wait_until("it's cancelled", || page.job().is_some_and(|job| job.status == "Cancelled"));
     let id = page.job().unwrap().id;
     page.app.open_job(None);
@@ -955,13 +956,36 @@ fn a_saved_state_is_used_on_the_mac_that_has_it() {
     assert_eq!(gone["why"], "The Mac that has this saved state isn't in PostLab any more.");
 }
 
+/// The Macs of its other runs are left out, and one that's only busy is worth waiting for.
 #[test]
-fn a_script_waits_its_turn_behind_the_form() {
-    let page = Window::with_friends(&[("FAKE_HANG", "1")], &['a']);
-    page.train_on_the_sample();
-    wait_until("it trains", || page.job().is_some_and(|job| job.running));
-    let answer = page.script_asks(1, None, None);
-    assert!(answer["why"].as_str().unwrap().contains("One run at a time"), "{answer}");
+fn a_script_with_several_runs_waits_for_a_mac() {
+    let page = Window::with_friends(&[], &['a', 'b', 'c']);
+    page.says('b', |mac| mac.busy = true);
+    page.says('c', |mac| mac.max_model_gb = 0.5);
+    wait_until("they've said so", || {
+        let hosts = shown!(page, Hosts);
+        let small = |host: &&HostView| host.specs.as_ref().is_some_and(|specs| specs.max_model_gb == 0.5);
+        hosts.iter().any(|host| host.status == "Training") && hosts.iter().filter(small).count() == 1
+    });
+    let ask = |ask: u32, taken: &[String], not_on: &[String]| {
+        page.gateway_says(
+            &serde_json::json!({
+                "event": "need_mac", "ask": ask, "id": "j_2", "name": null, "base_model": MODELS[1].id,
+                "only": null, "refused": null, "taken": taken, "not_on": not_on,
+            })
+            .to_string(),
+        );
+        let answer = || page.gateway_heard().into_iter().find(|line| line["ask"] == ask);
+        wait_until("it's answered", || answer().is_some());
+        answer().unwrap()
+    };
+    assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Apple M2, 8 GB");
+    let busy = ask(2, &[page.mac('a')], &[]);
+    assert_eq!((&busy["cmd"], &busy["wait"]), (&"none".into(), &true.into()));
+    let why = busy["why"].as_str().unwrap();
+    assert!(why.contains("Asha's Apple M2, 8 GB: has another run of yours. Ben's"), "{why}");
+    let never = ask(3, &[], &[page.mac('a'), page.mac('b')]);
+    assert_eq!((&never["cmd"], &never["wait"]), (&"none".into(), &false.into()));
 }
 
 #[test]
@@ -977,9 +1001,7 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
         (Some("my first"), Some(2.5), &[(0, 2.33)][..])
     );
     assert!(page.app.quit_warning().unwrap().contains("script"));
-    page.app.show_page(Page::NewJob);
-    wait_until("the form waits too", || shown!(page, Draft).missing.is_some());
-    page.app.cancel_job();
+    page.app.cancel_job("j_run");
     wait_until("the gateway was told", || {
         page.gateway_heard().last() == Some(&serde_json::json!({"cmd": "stop", "id": "j_run"}))
     });

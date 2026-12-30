@@ -4,12 +4,15 @@ import json
 import struct
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from postlab import __version__
+from postlab.engine import turns
 from postlab.engine.app import create_app
 from postlab.net.people import People
 
@@ -200,7 +203,7 @@ def test_disconnecting_stops_their_run_and_deletes_only_their_data(tmp_path):
     start(mac.rahul)
     mac.connect("priya")
     mac.priya.post(f"/v1/sessions/{kept}/optim_step", json={})  # waits behind the deleting
-    assert {d.name for d in tmp_path.iterdir()} == {kept, own}
+    assert {d.name for d in tmp_path.glob("s_*")} == {kept, own}
     assert not mac.here.get("/v1/info").json()["busy"]
 
 
@@ -224,7 +227,7 @@ def test_someone_removed_while_their_model_loads_gets_no_run(tmp_path):
         thread.join(20)
         mac.here.delete("/v1/sessions/s_000000000000")  # waits behind it all
         assert not mac.here.get("/v1/info").json()["busy"]
-        assert list(tmp_path.iterdir()) == []
+        assert list(tmp_path.glob("s_*")) == []
 
 
 def test_runs_belong_to_the_same_person_after_a_restart(tmp_path):
@@ -280,3 +283,21 @@ def test_examples_are_in_no_file_and_no_log_of_the_hosts(tmp_path, monkeypatch, 
         ("log", (out.out + out.err).encode())
     ]:
         assert not [form for form in forms if form in data], where
+
+
+def test_a_freed_mac_goes_to_whoever_used_it_least(mac, monkeypatch):
+    monkeypatch.setattr(turns, "LISTENS_S", 0.5)
+    mac.rahul.delete(f"/v1/sessions/{start(mac.rahul)}")
+    with ThreadPoolExecutor(2) as pool:
+        rahul = pool.submit(mac.rahul.post, "/v1/sessions", json=CREATE)
+        priya = pool.submit(mac.priya.post, "/v1/sessions", json=CREATE)
+    assert priya.result().status_code == 200
+    assert code(rahul.result()) == (409, "busy")
+
+
+def test_a_mac_with_one_person_on_it_is_never_kept_waiting(mac):
+    mac.connect("rahul")
+    mac.rahul.delete(f"/v1/sessions/{start(mac.rahul)}")
+    began = time.monotonic()
+    start(mac.rahul)
+    assert time.monotonic() - began < 1

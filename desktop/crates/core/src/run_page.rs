@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use time::{Duration, OffsetDateTime};
 
-use crate::jobs::{Job, JobMeta, Phase, Point, Saved};
+use crate::jobs::{Job, JobMeta, Move, Phase, Point, Saved};
 use crate::process::Command;
-use crate::view::{NumberView, SavedView, TimeStep, TimeView, Tone};
+use crate::view::{MoveView, NumberView, SavedView, TimeStep, TimeView, Tone};
 
 /// Each is a small chart, and a page has a dozen.
 const MOST_POINTS: usize = 240;
@@ -82,7 +82,13 @@ pub fn time(job: &Job) -> Option<TimeView> {
 }
 
 /// The newest first. One that was saved again under its name is there once.
-pub fn saved(job: &Job) -> Vec<SavedView> {
+///
+/// `folder`: the run's own. A state in it is on this Mac, and stays.
+pub fn saved(job: &Job, folder: Option<&Path>) -> Vec<SavedView> {
+    let is_here = |path: &str| {
+        let name = path.split_once("://").map_or(path, |(_, rest)| rest).replace([':', '/'], "-");
+        folder.is_some_and(|folder| folder.join("states").join(name).is_dir())
+    };
     let mut found: Vec<SavedView> = Vec::new();
     for Saved { step, path, kind, time } in job.saved.iter().rev() {
         let path = path.replacen("tinker://", "postlab://", 1); // both work in a script
@@ -91,6 +97,7 @@ pub fn saved(job: &Job) -> Vec<SavedView> {
                 name: path.rsplit('/').next().unwrap_or_default().into(),
                 step: *step,
                 to_ask: kind.as_deref() == Some("sampler_weights"),
+                here: is_here(&path),
                 // The Mac counts from when the run last used it, so never earlier than this.
                 kept_until: time.map(|time| (time + KEPT_FOR).unix_timestamp() as f64 * 1000.0),
                 path,
@@ -100,11 +107,59 @@ pub fn saved(job: &Job) -> Vec<SavedView> {
     found
 }
 
+/// Why a run from code isn't training now.
+pub fn waiting(reason: &str) -> (&'static str, Tone) {
+    match reason {
+        "no_mac" => ("Waiting for a Mac", Tone::Warn),
+        "moving" => ("Moving to another Mac", Tone::Warn),
+        "lent" => ("Its script uses another run", Tone::Plain),
+        _ => ("No connection", Tone::Warn),
+    }
+}
+
+/// Where it went on at another Mac, and what that means for its numbers.
+pub fn moves(job: &Job) -> Vec<MoveView> {
+    let words = |m: &Move| {
+        let again = match m.again {
+            0 => String::new(),
+            1 => ", 1 step done again".into(),
+            n => format!(", {n} steps done again"),
+        };
+        let chip = if m.other_chip { " Tiny rounding differences are normal between chips." } else { "" };
+        format!("Moved to {} at step {}{again}.{chip}", m.host.chip, m.step)
+    };
+    job.moves.iter().map(|m| MoveView { step: m.step, text: words(m) }).collect()
+}
+
+/// What to know about a run from code while it goes on.
+pub fn notes(job: &Job, host_name: &str) -> Vec<String> {
+    let mut notes: Vec<_> = moves(job).into_iter().map(|m| m.text).collect();
+    if !job.phase.is_running() {
+        return notes;
+    }
+    let why = job.why_waiting.clone().unwrap_or_default();
+    match job.waiting.as_deref() {
+        Some("no_mac") => notes.push(format!("{why} This starts by itself once one is free. Keep PostLab open.")),
+        Some("moving") => notes.push(format!("{why} This goes on at another Mac, from where it was.")),
+        Some("lent") => notes.push(why),
+        Some(_) => notes.push(format!(
+            "Can't reach {host_name} right now. If it isn't back in 2 minutes, this goes on at another Mac."
+        )),
+        None => {}
+    }
+    if job.cant_move {
+        notes.push(format!(
+            "Can't move: slow connection. If {host_name} leaves, another Mac has to do this run's steps again."
+        ));
+    }
+    notes
+}
+
 /// A run from code, in its own words.
 pub fn status(job: &Job) -> (&'static str, Tone) {
     match &job.phase {
         _ if job.cancelling && job.phase.is_running() => ("Stopping…", Tone::Plain),
-        Phase::Starting | Phase::Running if job.is_waiting() => ("No connection", Tone::Warn),
+        Phase::Starting | Phase::Running if job.is_waiting() => waiting(job.waiting.as_deref().unwrap_or_default()),
         Phase::Starting | Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
         Phase::Starting | Phase::Running if job.points.is_empty() => ("Waiting for its first step", Tone::Plain),
         Phase::Starting | Phase::Running => ("Training", Tone::Good),

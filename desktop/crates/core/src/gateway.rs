@@ -37,6 +37,11 @@ pub struct NeedMac {
     pub only: Option<String>,
     /// What the last Mac answered, as an error code.
     pub refused: Option<String>,
+    /// The Macs that other runs of this user have, and those that this run was sent away from.
+    #[serde(default)]
+    pub taken: Vec<String>,
+    #[serde(default)]
+    pub not_on: Vec<String>,
 }
 
 pub struct Found {
@@ -48,6 +53,8 @@ pub struct NotFound {
     /// What the script is told.
     pub why: String,
     pub room_gb: f64,
+    /// One may get free: the run asks again in a moment.
+    pub wait: bool,
 }
 
 /// What the gateway needs of the rest of PostLab.
@@ -241,6 +248,8 @@ fn answer(need: &NeedMac, found: Result<Found, NotFound>) -> Value {
         Ok(Found { host, name }) => json!({
             "cmd": "use", "ask": need.ask, "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
         }),
-        Err(NotFound { why, room_gb }) => json!({"cmd": "none", "ask": need.ask, "why": why, "room_gb": room_gb}),
+        Err(NotFound { why, room_gb, wait }) => {
+            json!({"cmd": "none", "ask": need.ask, "why": why, "room_gb": room_gb, "wait": wait})
+        }
     }
 }

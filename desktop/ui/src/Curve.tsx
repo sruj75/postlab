@@ -11,6 +11,8 @@ type Props = {
   checkpoints?: number[];
   resumedFrom?: number | null;
   cutAt?: number | null;
+  /** Where it went on at another Mac. */
+  moves?: { step: number; text: string }[];
   /** Room kept free on the left, for what lies over the curve. */
   left?: number;
   top?: number;
@@ -60,7 +62,7 @@ export function Spark({ values, className = "" }: { values: number[]; className?
 const nearest = (points: Points, step: number) => points.reduce<[number, number] | undefined>((best, p) => (!best || Math.abs(p[0] - step) < Math.abs(best[0] - step) ? p : best), undefined);
 
 /** Loss by step, as it comes in. */
-export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFrom, cutAt, left = 52, top = 24 }: Props) {
+export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFrom, cutAt, moves = [], left = 52, top = 24 }: Props) {
   const [ref, { width, height }] = useSize();
   const [over, setOver] = useState<number | null>(null);
   const fill = useId();
@@ -117,6 +119,9 @@ export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFr
             <path d={`M${x(step)} ${top}V${floor}`} />
             <title>{`Checkpoint at step ${step}`}</title>
           </g>
+        ))}
+        {moves.map(({ step, text }) => (
+          <Mark key={`${step} ${text}`} x={x(step)} top={top} floor={floor} word="moved" />
         ))}
         {resumedFrom != null && points.length > 0 && <Mark x={x(resumedFrom)} top={top} floor={floor} word="carried on" />}
         {first && last && (

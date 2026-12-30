@@ -31,6 +31,9 @@ class People:
     def __contains__(self, person: str) -> bool:
         return person in self._macs.values()
 
+    def count(self) -> int:
+        return len(set(self._macs.values()))
+
     # Set before a connection's first byte is sent, and gone before its port is free again.
 
     def calls_from(self, port: int, person: str) -> None:

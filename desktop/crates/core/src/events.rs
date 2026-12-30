@@ -50,10 +50,21 @@ pub enum ProgressEvent {
         from_step: u32,
     },
     /// The host paused the job (`on_battery`, `low_battery`): `Resumed` follows. Or the result doesn't
-    /// fit on this Mac (`disk_full`): `Adapter` follows.
+    /// fit on this Mac (`disk_full`): `Adapter` follows. Or a run from code has no Mac (`no_mac`), is
+    /// on its way to another (`moving`), or its script uses its Mac for another run (`lent`): `Started`
+    /// or `Moved` follows, and `why` says more.
     Waiting {
         reason: String,
+        why: Option<String>,
     },
+    /// A run from code goes on at another Mac. `again`: steps before `step` that were done twice.
+    Moved {
+        step: u32,
+        again: u32,
+        host: JobHost,
+    },
+    /// The connection is too slow to keep a copy of the run on this Mac.
+    CantMove {},
     /// The adapter on its way here: at most one a second, and always one at the end.
     Download {
         done_bytes: u64,

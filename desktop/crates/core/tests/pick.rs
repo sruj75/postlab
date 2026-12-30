@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use postlab_core::hosts::{HostInfo, HostStatus, SavedHost};
 use postlab_core::pick::*;
+use postlab_core::speeds::Speeds;
 use postlab_core::words::MODELS;
 
 fn mac(letter: char, status: HostStatus) -> Candidate {
@@ -24,7 +25,11 @@ fn online(letter: char, change: impl FnOnce(&mut HostInfo)) -> Candidate {
     mac(letter, HostStatus::Online(info))
 }
 
-const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoint: None };
+fn unmeasured() -> Speeds {
+    Speeds::new("/nonexistent".into())
+}
+
+const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoint: None, taken: &[], not_on: &[] };
 
 #[test]
 fn each_reason_a_mac_cant() {
@@ -39,7 +44,7 @@ fn each_reason_a_mac_cant() {
         (mac('a', HostStatus::Offline), Some(Cant::Offline)),
     ] {
         assert_eq!(mac.cant(&NEED), cant);
-        assert_eq!(best(&[mac], &NEED).is_some(), cant.is_none());
+        assert_eq!(best(&[mac], &NEED, &unmeasured()).is_some(), cant.is_none());
     }
     let ours = Candidate { holds_ours: true, ..online('a', |i| i.busy = true) };
     assert_eq!(ours.cant(&NEED), Some(Cant::HoldsYourJob));
@@ -55,11 +60,11 @@ fn the_most_memory_for_jobs_wins_and_never_this_mac() {
         online('c', |i| i.max_model_gb = 12.0),
         online('d', |i| (i.max_model_gb, i.busy) = (48.0, true)),
     ];
-    let picked = |need: &Need| best(&macs, need).map(|c| c.host.id.clone());
+    let picked = |need: &Need| best(&macs, need, &unmeasured()).map(|c| c.host.id.clone());
     assert_eq!(picked(&NEED).as_deref(), Some("b"));
     let own = id('b');
     assert_eq!(picked(&Need { own_endpoint: Some(&own), ..NEED }).as_deref(), Some("c"));
-    assert!(best(&[], &NEED).is_none());
+    assert!(best(&[], &NEED, &unmeasured()).is_none());
 }
 
 #[test]
@@ -69,4 +74,39 @@ fn only_a_macs_own_refusal_sends_a_job_on() {
         assert_eq!(Cant::refusal(code), None, "{code}");
     }
     assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Asha's Mac a: busy with a job");
+}
+
+#[test]
+fn the_fastest_by_its_own_measured_speed_and_the_others_by_their_memory() {
+    let dir = TempDir::new();
+    let speeds = Speeds::new(dir.join("speeds.json"));
+    let macs = [
+        online('a', |i| i.max_model_gb = 6.0),
+        online('b', |i| i.max_model_gb = 12.0),
+        online('c', |i| i.max_model_gb = 9.0),
+    ];
+    let model = MODELS[0].id;
+    let picked = |speeds: &Speeds| best(&macs, &NEED, speeds).unwrap().host.id.clone();
+    assert_eq!(picked(&speeds), "b");
+    speeds.saw(&id('a'), model, 600, 1.0);
+    assert_eq!(picked(&speeds), "b"); // 100 for each GB, so it's likely faster
+    speeds.saw(&id('b'), model, 100, 1.0);
+    assert_eq!(picked(&speeds), "a"); // it wasn't
+    speeds.saw(&id('c'), "another model", 9000, 1.0);
+    assert_eq!(picked(&speeds), "a");
+    speeds.keep();
+    assert_eq!(picked(&Speeds::new(dir.join("speeds.json"))), "a");
+    // One odd step doesn't decide it.
+    speeds.saw(&id('a'), model, 1, 1.0);
+    assert_eq!(picked(&speeds), "a");
+}
+
+#[test]
+fn macs_with_other_runs_and_macs_that_said_no_are_left_out() {
+    let macs = [online('a', |_| {}), online('b', |i| i.busy = true), online('c', |i| i.max_model_gb = 0.5)];
+    let (taken, not_on) = ([id('a')], [id('b')]);
+    let need = Need { taken: &taken, not_on: &not_on, ..NEED };
+    let cant = macs.each_ref().map(|mac| mac.cant(&need).unwrap());
+    assert_eq!(cant, [Cant::HasYourRun, Cant::SaidNo, Cant::TooSmall]);
+    assert_eq!(cant.map(Cant::passes), [true, false, false]); // what a run waits for
 }

@@ -25,6 +25,8 @@ FORMAT = {
     "slime",
     "slime_git_repository",
     "slime_git_revision",
+    "tinker checkpoint download",  # what their tools call a download
+    "tinker_cookbook.weights.download",
 }
 SEEN = ["_connect.py", "_own_code.py", "models.py", *(f"{d}/*.py" for d in ("training", "gateway"))]
 

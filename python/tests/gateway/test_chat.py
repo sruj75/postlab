@@ -242,6 +242,8 @@ def test_small_things():
     assert _sure("so far EN", ["END"]) == "so far "
     assert _sure("a\ufffd", []) == "a"
     assert parts_of("What does <think> do?") == ("", "What does <think> do?")
+    assert parts_of("Hello") == parts_of("<think>\n\n</think>\n\nHello") == ("", "Hello")
+    assert parts_of("<think>\nA greeting.\n</think>\n\nHi") == ("A greeting.", "Hi")
     assert parts_of("<think>\nIt was cut off") == ("It was cut off", "")
     text = 'Wait. <tool_call>\n{"name": "add", "arguments": {"a": 1}}\n</tool_call>'
     said, (call,) = calls_in(text)

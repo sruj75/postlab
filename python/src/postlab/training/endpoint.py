@@ -1,7 +1,7 @@
 """Ask a trained model.
 
-A process on this Mac takes the questions, in the format of OpenAI's chat completions, and another
-Mac answers. For now that's the one that trained the model (SPEC-ready-runs).
+A process on this Mac takes the questions, as chat completions, and an idle Mac of a connection
+answers (SPEC-ready-runs).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from postlab.training.models import ModelConfig, known_model
 from postlab.training.run import Checkpoint, postlab_is_there
 
 ENDING_S = 30.0
+NO_MAC = 503
 
 
 def endpoints_dir() -> Path:
@@ -131,7 +132,8 @@ class Endpoint:
                 r = httpx.get(f"{self.url}/v1/models", headers=self._headers(), timeout=left)
             except httpx.TimeoutException:
                 continue
-            return _check(r)
+            if r.status_code != NO_MAC:  # one is still waited for
+                return _check(r)
 
     def chat(
         self,
@@ -150,6 +152,8 @@ class Endpoint:
                     headers=self._headers(),
                     timeout=timeout,
                 )
+                if r.status_code == NO_MAC and attempt < max_attempts:
+                    continue
                 _check(r)
                 return r.json()["choices"][0]["message"]
             except httpx.RequestError:

@@ -56,6 +56,7 @@ class Question:
     template: dict[str, Any] = field(default_factory=dict)
     count: int = 1
     stream: bool = False
+    pid: int | None = None
 
 
 @dataclass
@@ -169,7 +170,7 @@ def tokenizer_of(base_model: str) -> Any:
 class Chat:
     def __init__(self, runs: Runs, tokenizer: Callable[[str], Any] | None = None):
         self.runs, self._load = runs, tokenizer
-        self._samplers: dict[str, Sampler] = {}
+        self._samplers: dict[tuple[str, int | None], Sampler] = {}
 
     async def tokenizer(self, base_model: str) -> Any:
         try:
@@ -178,8 +179,9 @@ class Chat:
             print(f"no tokenizer for {base_model}: {e}", file=sys.stderr, flush=True)
             raise Refused(f"The chat format of {base_model} couldn't be downloaded.") from None
 
-    def sampler(self, model: str) -> Sampler:
-        """The same one each time, so that its weights are brought only once."""
+    def sampler(self, model: str, pid: int | None = None) -> Sampler:
+        """The same one each time, so that its weights are brought only once. ``pid``: the process
+        it's for, if the Mac can be given back once that ends."""
         saved = None
         if "://" in model:
             saved = self.runs.state(model)
@@ -190,18 +192,18 @@ class Chat:
                 models.file_for(model)
             except ValueError as e:
                 raise Refused(str(e)) from None
-        known = self._samplers.get(model)
+        known = self._samplers.get((model, pid))
         if known is None or known.saved is not saved:
-            script = Script("chat-" + secrets.token_hex(6), "Chat", {})
+            script = Script("chat-" + secrets.token_hex(6), "Chat", {}, pid)
             base_model = saved.run.base_model if saved is not None else model
             known = Sampler(script.id, script, base_model, saved=saved)
             known.path = saved.path if saved is not None else None
-            self._samplers[model] = known
+            self._samplers[model, pid] = known
         return known
 
     async def answer(self, q: Question, number: int = 0) -> AsyncIterator[Answer]:
         """The whole answer so far, again and again until it's ``done``."""
-        sampler = self.sampler(q.model)
+        sampler = self.sampler(q.model, q.pid)
         tokenizer = await self.tokenizer(sampler.base_model)
         prompt = await asyncio.to_thread(_prompt, tokenizer, q)
         so_far = Answer()
@@ -339,6 +341,8 @@ def routes(runs: Runs, chat: Chat | None = None) -> APIRouter:
     async def chat_completions(request: Request):
         try:
             q = from_openai(await request.json())
+            asker = request.headers.get("postlab-asker", "")
+            q.pid = int(asker) if asker.isdecimal() else None
             about = {
                 "id": "chatcmpl-" + secrets.token_hex(12),
                 "created": int(time.time()),

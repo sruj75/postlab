@@ -78,6 +78,9 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   uses, in steps of 0.5 GB and never more than the cap. Once it isn't available, somebody's run ends after the group of examples it's in, with
   `503 not_available`; an engine that still has it after 7 seconds is ended and started again. The owner's own runs stay, whatever they do. The page says "Ready once
   you're away".
+- **What connections also hear** (0.7): the chance that this Mac stays another hour (`stays`, in steps of 10%), the hours it worked for others in the last 7 days
+  (`helped_h`), and how many GB of each model on offer are on its disk (`has_gb`; other models aren't mentioned). When exactly it was free stays on this Mac, in
+  `habits.json`, for 4 weeks.
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
   external display." It shows on the page, not as an alert, until dismissed. Only on Macs with an internal battery; remembered in

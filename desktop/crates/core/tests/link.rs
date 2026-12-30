@@ -114,12 +114,14 @@ fn what_a_mac_says_of_itself_counts_until_its_gone() {
         "state",
         json!({"state": {"chip": format!("Big\nMac\u{202e}{}", "x".repeat(900)), "memory_gb": -5.0,
         "macos": "26", "busy": true, "on_battery": false, "only_on_power": true, "battery_low": false,
-        "max_model_gb": 1e300, "room_gb": -1.0, "available": true, "version": "0.7.0", "yours": false, "new": "in 0.7"}}),
+        "max_model_gb": 1e300, "room_gb": -1.0, "available": true, "stays": 7.0, "helped_h": -1.0,
+        "has_gb": {"unsloth/Qwen3-0.6B-bnb-4bit": 0.5, "<b>evil</b>": 1.0}, "version": "0.7.0", "yours": false, "new": "in 0.7"}}),
     );
     wait_until("it's busy", || links.state(&real_id('a')).is_some_and(|mac| mac.busy));
     info = links.state(&real_id('a')).unwrap();
     assert!(info.chip.starts_with("BigMacxxx") && info.chip.len() == 40);
     assert_eq!((info.memory_gb, info.max_model_gb), (0.0, 4096.0));
+    assert_eq!((info.stays, info.helped_h, info.has_gb.len()), (1.0, 0.0, 1));
     says("state", json!({"state": {"another": "version"}}));
     wait_until("it can't be read", || links.state(&real_id('a')).is_none());
     says("state", json!({"state": host_info("info_idle.json")}));

@@ -40,7 +40,7 @@ from postlab import models
 from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
-from postlab.gateway.place import Place
+from postlab.gateway.place import Facts, Place
 from postlab.gateway.plan import Plan
 from postlab.gateway.runs import NeedsOwnMac, NoMacNow, Run, Runs, SomebodyWasFaster
 from postlab.gateway.sharing import Candidate, NotAll, could_hold, split
@@ -64,13 +64,10 @@ class Use(_Command):
     key: str
     id: str
     name: str
-    room_gb: float | None = None  # for a model
-    speed: float | None = None  # tokens a second with this model, in runs before
+    facts: Facts = Facts()
 
     def place(self) -> Place:
-        place = Place(self.url, self.key, self.name, self.id)
-        place.room_gb, place.speed = self.room_gb, self.speed
-        return place
+        return Place(self.url, self.key, self.name, self.id, self.facts)
 
 
 class Part(BaseModel):
@@ -80,7 +77,7 @@ class Part(BaseModel):
     key: str
     id: str
     name: str
-    room_gb: float
+    facts: Facts
     free: bool
 
 
@@ -136,6 +133,7 @@ class Helper:
             refused=refused,
             taken=self.runs.taken(run),
             not_on=list(run.not_there),
+            tokens=run.tokens_left,
         )
         if isinstance(answer, Use):
             return answer.place()
@@ -151,7 +149,7 @@ class Helper:
         rank, macs = run.lora.get("rank", 32), answer.together
 
         def whole(macs: list[Part]) -> Plan:
-            return could_hold(run.base_model, rank, [m.room_gb for m in macs])
+            return could_hold(run.base_model, rank, [m.facts.room_gb or 0.0 for m in macs])
 
         if answer.own is not None and not whole(macs).holds:
             if whole([*macs, answer.own]).holds and not answer.own_allowed:
@@ -160,7 +158,7 @@ class Helper:
                     "It will be slow to use meanwhile."
                 )
             macs = [*macs, answer.own]
-        free = [Candidate(Place(m.url, m.key, m.name, m.id), m.room_gb) for m in macs if m.free]
+        free = [Candidate(Place(m.url, m.key, m.name, m.id, m.facts)) for m in macs if m.free]
         if whole(macs).holds and not whole([m for m in macs if m.free]).holds:
             for mac in free:
                 await mac.place.close()
@@ -183,6 +181,7 @@ class Helper:
             base_model=models.file_for(run.base_model),
             not_on=not_on,
             part=part,
+            tokens=run.tokens_left,
         )
         return answer.place() if isinstance(answer, Use) else None
 

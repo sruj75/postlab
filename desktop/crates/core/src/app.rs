@@ -1,7 +1,7 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -16,7 +16,8 @@ use time::OffsetDateTime;
 use crate::applog;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
-use crate::gateway::{self, CouldShare, Desk, Found, Gateway, NeedHelper, NeedMac, NotFound};
+use crate::gateway::{self, CouldShare, Desk, Facts, Found, Gateway, NeedHelper, NeedMac, NotFound};
+use crate::habits::Habits;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
@@ -28,6 +29,7 @@ use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
 use crate::login::LoginItem;
 use crate::mail::{Carrier, Mail};
+use crate::on_disk;
 use crate::paths::AppPaths;
 use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
@@ -229,6 +231,7 @@ struct Inner {
     link_page: String,
     jobs: Jobs,
     speeds: Speeds,
+    hugging_face: PathBuf,
     gateway: Gateway,
     sharing: Sharing,
     self_test: SelfTest,
@@ -333,6 +336,7 @@ impl App {
             power: config.power,
             sleep: config.sleep,
             spare: config.spare,
+            habits: Habits::new(paths.support.join("habits.json")),
             look_every: spare::LOOK_EVERY,
             offline_after: Duration::from_secs(15),
             changed: changed.clone(),
@@ -345,6 +349,7 @@ impl App {
             mail,
             link_page: config.link_page,
             speeds: Speeds::new(paths.support.join("speeds.json")),
+            hugging_face: on_disk::hugging_face(&paths.home),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             own_mac_for: Mutex::default(),
             self_test: SelfTest::new(
@@ -457,6 +462,7 @@ impl App {
     fn tell_about_this_mac(&self) {
         let Inner { connections, links, sharing, settings, chip, macos, memory_gb, version, .. } = &*self.0;
         let shared = sharing.snapshot();
+        let has_gb = if shared.lending { on_disk::models(&self.0.hugging_face) } else { BTreeMap::new() };
         let about = |person: Id| HostInfo {
             chip: chip.clone(),
             memory_gb: *memory_gb,
@@ -471,6 +477,9 @@ impl App {
             version: version.clone(),
             yours: shared.job.as_ref().is_some_and(|job| job.owner == Some(person.to_string())),
             helping: shared.job.as_ref().is_some_and(|job| job.helping),
+            stays: shared.tends.stays,
+            helped_h: shared.tends.helped_h,
+            has_gb: has_gb.clone(),
         };
         let people = connections.people().into_iter();
         links.know(people.map(|(mac, person)| (mac, shared.lending.then(|| about(person)))).collect());
@@ -848,7 +857,7 @@ impl App {
     fn with_need<T>(&self, base_model: &str, then: impl FnOnce(&Need) -> T) -> T {
         let own = self.0.sharing.snapshot().endpoint_id;
         let version = &self.0.version;
-        then(&Need { base_model, version, own_endpoint: own.as_deref(), taken: &[], not_on: &[] })
+        then(&Need { base_model, version, own_endpoint: own.as_deref(), taken: &[], not_on: &[], tokens: None })
     }
 
     /// Starts the job and opens it. What went wrong shows on the page.
@@ -883,7 +892,7 @@ impl App {
         let (app, mut search) = (self.clone(), Search { now: Some(first), refused: Vec::new() });
         Box::new(move |code| {
             let note = search.refused(code);
-            let (host, name) = app.next_mac(&mut search, &base_model, &[], &[])?;
+            let (host, name) = app.next_mac(&mut search, &base_model, None)?;
             Ok(OtherHost { host, name, note })
         })
     }
@@ -893,14 +902,15 @@ impl App {
         &self,
         search: &mut Search,
         base_model: &str,
-        taken: &[String],
-        not_on: &[String],
+        run: Option<&NeedMac>,
     ) -> Result<(HostConnection, String), String> {
+        let (taken, not_on) = run.map_or((&[][..], &[][..]), |run| (&run.taken, &run.not_on));
+        let tokens = run.and_then(|run| run.tokens);
         let mut left = self.candidates();
         left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
         loop {
             let best = self.with_need(base_model, |need| {
-                pick::best(&left, &Need { taken, not_on, ..*need }, &self.0.speeds).map(|c| c.host.clone())
+                pick::best(&left, &Need { taken, not_on, tokens, ..*need }, &self.0.speeds).map(|c| c.host.clone())
             });
             let Some(host) = best else { break };
             if let Some(connection) = self.0.hosts.connection(&host.id) {
@@ -944,10 +954,17 @@ impl App {
     /// With what a planner has to know of it.
     fn found(&self, host: HostConnection, name: String, base_model: &str) -> Found {
         let candidates = self.candidates();
-        let status = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id).map(|c| &c.status);
-        let room_gb = status.and_then(HostStatus::info).map(HostInfo::room);
-        let speed = self.0.speeds.of(&host.endpoint_id, base_model);
-        Found { host, name, room_gb, speed }
+        let mac = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id);
+        let info = mac.and_then(|mac| mac.status.info());
+        let facts = Facts {
+            room_gb: info.map(HostInfo::room),
+            speed: self.0.speeds.of(&host.endpoint_id, base_model),
+            link: self.0.speeds.link(&host.endpoint_id),
+            join_s: mac.map(|mac| mac.join_s(base_model)),
+            stays: info.map(|info| info.stays),
+            helped: info.map(|info| info.helped_h),
+        };
+        Found { host, name, facts }
     }
 
     /// An idle Mac that can help with that run, the fastest first.
@@ -955,7 +972,7 @@ impl App {
         let mut left = self.candidates();
         loop {
             let best = self.with_need(&need.base_model, |all| {
-                let idle = Need { not_on: &need.not_on, ..*all };
+                let idle = Need { not_on: &need.not_on, tokens: need.tokens, ..*all };
                 pick::to_help(&left, &idle, &self.0.speeds, need.part).map(|c| c.host.clone())
             })?;
             if let Some(host) = self.0.hosts.connection(&best.id) {
@@ -994,8 +1011,7 @@ impl App {
                 let cant = c.cant_take_part(&need);
                 let host = self.0.hosts.connection(&c.host.id)?;
                 let mac = self.found(host, c.host.display_name(), &run.base_model);
-                let room_gb = c.status.info()?.room();
-                cant.is_none_or(Cant::passes).then_some(CouldShare { mac, room_gb, free: cant.is_none() })
+                cant.is_none_or(Cant::passes).then_some(CouldShare { mac, free: cant.is_none() })
             };
             candidates.iter().filter_map(part).collect()
         })
@@ -1004,9 +1020,10 @@ impl App {
     /// This Mac's room for some layers of the user's own run, and whether they said yes.
     fn own_share(&self, run: &str) -> Option<(CouldShare, bool)> {
         let (host, free) = self.0.sharing.for_own_runs()?;
-        let mac = Found { host, name: "This Mac".into(), room_gb: None, speed: None };
+        let facts = Facts { room_gb: Some(self.0.sharing.memory_cap_gb()), ..Facts::default() };
+        let mac = Found { host, name: "This Mac".into(), facts };
         let allowed = self.0.own_mac_for.locked().contains(run);
-        Some((CouldShare { mac, room_gb: self.0.sharing.memory_cap_gb(), free }, allowed))
+        Some((CouldShare { mac, free }, allowed))
     }
 
     /// The run asked for this Mac too. It asks again by itself in a moment.
@@ -1026,7 +1043,7 @@ impl App {
             let name = host.display_name();
             let connection = self.0.hosts.connection(&host.id).filter(|_| self.is_online(&host));
             let connection = connection.ok_or(format!("This saved state is on {name}, which is offline."))?;
-            Ok(Found { host: connection, name, room_gb: None, speed: None })
+            Ok(Found { host: connection, name, facts: Facts::default() })
         })
     }
 
@@ -1035,15 +1052,29 @@ impl App {
         self.0.gateway.new_key().map_err(|e| format!("Couldn't keep the new key: {e}"))
     }
 
-    /// How fast its Mac is, for choosing the next time.
+    /// How fast its Macs are, for choosing the next time.
     fn measure(&self, id: &str, event: &ProgressEvent) {
-        let ProgressEvent::Step(step) = event else { return self.0.speeds.keep() };
+        let speeds = &self.0.speeds;
         let Some(meta) = self.0.jobs.meta(id) else { return };
+        let step = match event {
+            ProgressEvent::Step(step) => step,
+            ProgressEvent::Trained(trained) => {
+                for mac in &trained.macs {
+                    let Some(id) = &mac.id else { continue };
+                    if let (Some(tokens), Some(seconds)) = (trained.tokens, mac.seconds) {
+                        speeds.saw(id, &meta.base_model, tokens as f64 * mac.share, seconds);
+                    }
+                    speeds.saw_link(id, mac.bytes_per_s.unwrap_or(0.0));
+                }
+                return;
+            }
+            _ => return speeds.keep(),
+        };
         if self.0.jobs.job(id).is_some_and(|job| run_page::team(&job).is_some()) {
             return; // the step was several Macs' work
         }
         if let (Some(mac), Some(seconds)) = (&meta.host_id, step.mac_s) {
-            self.0.speeds.saw(mac, &meta.base_model, step.tokens, seconds);
+            speeds.saw(mac, &meta.base_model, step.tokens as f64, seconds);
         }
     }
 
@@ -1848,7 +1879,7 @@ impl ForScripts {
         if let Some(code) = &need.refused {
             search.refused(code);
         }
-        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model, &need.taken, &need.not_on))?;
+        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model, Some(need)))?;
         self.searches.locked().insert(need.id.clone(), search);
         Ok(app.found(host, name, &need.base_model))
     }

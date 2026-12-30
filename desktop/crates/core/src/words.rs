@@ -40,6 +40,11 @@ impl ModelSuggestion {
         self.need_gb.ceil() as u32
     }
 
+    /// The file's size, of which `need_gb` is worked out.
+    pub fn weights_gb(&self) -> f64 {
+        (self.need_gb - 0.5) / 1.5
+    }
+
     pub fn licence(&self) -> &'static str {
         if self.id.contains("Llama") { "Llama Community License" } else { "Apache 2.0" }
     }

@@ -41,15 +41,15 @@ Speed and size are what we want. These decide what's possible:
 
 | | Why it matters | Built by 2026-12-30 |
 |---|---|---|
-| 1. Memory that's free now | A Mac that swaps is many times slower | 75% of all memory, whatever is open |
-| 2. Whether its owner is using it | One slow laptop holds up all the others | Not looked at |
+| 1. Memory that's free now | A Mac that swaps is many times slower | What no app uses, looked at every 2 seconds |
+| 2. Whether its owner is using it | One slow laptop holds up all the others | Yes: others have it only while its owner is away |
 | 3. Its speed on this model, lately | The same chip varies widely with heat and other apps | Measured, and used for choosing |
-| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Measured when the Macs of a run reach each other and at every step, and used for sharing batches. Before that, and for choosing who splits a model, 10 MB/s is assumed |
-| 5. How long it tends to stay | A lid closes; everyone's evenings are at the same time | Not known |
+| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Measured when the Macs of a run reach each other and at every step, and used for sharing batches. Remembered for the next run. A Mac that was never measured is taken for 10 MB/s |
+| 5. How long it tends to stay | A lid closes; everyone's evenings are at the same time | The chance that it stays another hour, from the last 4 weeks at this time of the week. Until it's known: 80% |
 | 6. Work in one step | With small steps, more laptops make it slower | Used |
-| 7. Whether it has the model already | A 14B is a 9 GB download | Not known |
+| 7. Whether it has the model already | A 14B is a 9 GB download | Yes. Downloads are taken for 10 MB/s |
 | 8. Power, battery, heat | It's somebody's laptop | Power and battery yes, heat no |
-| 9. Who else is waiting | One person must not take everything | Whoever used a Mac least in 7 days goes first there. Holding several at once: not yet |
+| 9. Who else is waiting | One person must not take everything | Whoever used a Mac least in 7 days goes first there. A run that needs several gets all or none |
 | 10. Kind of GPU | A Windows laptop's GPU has its own, smaller memory | Mac only |
 
 ## 1. What a laptop offers
@@ -81,11 +81,14 @@ loading what's missing + steps left × time per step + what's lost if somebody l
 
 Time per step = work ÷ what the laptops do together with their links + adding up the gradients. The first part is a small linear program, as in Modal's own planner for machines.
 
+**When somebody leaves** that the run can't do without, it costs 7 minutes: 2 until that laptop is given up, and what was done since the last copy, 5 minutes on average. How often it
+happens follows from the chance to stay: 80% an hour is once in 4½ hours.
+
 It takes the earliest finish, under these rules:
 1. Every block is held by somebody, within each laptop's offer.
 2. If one laptop can hold the model, more are used only if the run ends at least **1.25 times** as fast as on the best one alone. Each further laptop has to make it end at least
    **10%** sooner. If none can hold it, the run starts on laptops that hold it together, and the 10% counts from there. With small steps, that often leaves one.
-3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately.
+3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately (hours in the last 7 days, said by each).
 4. Never through a relay, except a run on one laptop.
 5. Runs that wait come before speeding up runs that already go.
 

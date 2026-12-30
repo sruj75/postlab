@@ -9,7 +9,7 @@ import tinker
 from postlab import models
 from postlab.engine.part import Relay
 from postlab.gateway import sharing
-from postlab.gateway.place import Place
+from postlab.gateway.place import Facts, Place
 from postlab.gateway.plan import Plan
 from postlab.gateway.sharing import Candidate, could_hold, split
 from postlab.gateway.team import Hand, Team
@@ -243,7 +243,7 @@ def test_a_faster_mac_gets_more_layers():
 
     class Timed(Place):
         def __init__(self, name, speed):
-            super().__init__("http://127.0.0.1:1", "", name, name)
+            super().__init__("http://127.0.0.1:1", "", name, name, Facts(room_gb=12.0))
             self.speed = speed
 
         async def measure(self):
@@ -253,11 +253,44 @@ def test_a_faster_mac_gets_more_layers():
             pass
 
     async def go():
-        macs = [Candidate(Timed("slow", 2e4), 12.0), Candidate(Timed("fast", 6e4), 12.0)]
+        macs = [Candidate(Timed("slow", 2e4)), Candidate(Timed("fast", 6e4))]
         return await split("Qwen/Qwen3-14B", 32, macs)
 
     layers = {hand.id: hand.layers[1] - hand.layers[0] for hand in asyncio.run(go())}
     assert sum(layers.values()) == 40 and layers["fast"] >= 2 * layers["slow"]
+
+
+@pytest.mark.parametrize(
+    "facts, chosen",
+    [
+        ({}, "b"),  # so each of these facts has to change something
+        ({"b": {"link": 2e5}}, "a"),
+        ({"b": {"join_s": 900.0}}, "a"),  # it has to download the model first
+        ({"b": {"stays": 0.1}, "a": {"stays": 0.9}}, "a"),
+        ({"b": {"helped": 30.0}, "a": {"helped": 2.0}}, "a"),
+    ],
+)
+def test_what_is_known_of_a_mac_decides_who_shares_a_model(facts, chosen, monkeypatch):
+    """Two are enough: c, which has the most room, and one of the others. All are equally fast."""
+    monkeypatch.setattr("postlab.gateway.plan.SOONER", 0.3)
+
+    class Same(Place):
+        async def measure(self):
+            return 6e4
+
+        async def hold(self, _ticket):
+            pass
+
+    async def go():
+        def mac(name, room_gb):
+            about = Facts(room_gb=room_gb, **facts.get(name, {}))
+            return Candidate(Same("http://127.0.0.1:1", "", name, name, about))
+
+        return await split("Qwen/Qwen3-14B", 32, [mac("a", 9.0), mac("b", 9.0), mac("c", 14.0)])
+
+    import asyncio
+
+    assert {hand.id for hand in asyncio.run(go())} == {chosen, "c"}
 
 
 def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
@@ -280,7 +313,7 @@ def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
         assert part  # it's asked for Macs that hold only a part of the model too
         place = await find(run, no, part)
         if place is not None:
-            place.room_gb = 2.5  # for one of the two layers
+            place.facts.room_gb = 2.5  # for one of the two layers
         return place
 
     macs.runs.find_helper = small

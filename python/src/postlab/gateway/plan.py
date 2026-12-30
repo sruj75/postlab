@@ -23,7 +23,9 @@ SOONER = 0.9
 STAYS = 0.98  # the same for one that takes part already, so that it doesn't come and go
 SAME = 1.05  # times as long: then it's about who else is there
 LATENCY_S = 0.05  # from one Mac to another
-NEW_TEAM_S = 120.0  # until a run goes on without a Mac that it needs
+# What it costs a run when a Mac leaves that it needs: 2 minutes until it's given up, and what was
+# done since the last copy, which is made every 10 minutes.
+NEW_TEAM_S = 2 * 60.0 + 5 * 60.0
 # What a Mac needs, by the engine's own rule: the model's weights x 1.5, and 0.5 GB.
 FACTOR, EXTRA_GB = 1.5, 0.5
 MOST_SETS = 3000  # of Macs that are compared
@@ -41,7 +43,7 @@ class Mac:
     room_gb: float
     speed: float  # tokens a second if it had the whole model
     link: float = math.inf  # bytes a second to other Macs, one way
-    join_s: float = 0.0  # until it has loaded its layers
+    join_s: float = 0.0  # until it has loaded all layers. Less for some of them
     stays: float = 1.0  # the chance that it's still there an hour later
     helped: float = 0.0  # hours, lately
     loaded: Layers | None = None  # it can only have some of these
@@ -161,9 +163,15 @@ def _until_over(held: Held, work: Work, step_s: Callable[[Held, Work], float]) -
     steps = work.steps * step
     needed = _only_one_has(held, work)
     lost = sum(
-        (1 - m.stays ** (steps / 3600)) * (NEW_TEAM_S if m.id in needed else step) for m, _ in held
+        _leaves_an_hour(m) * steps / 3600 * (NEW_TEAM_S if m.id in needed else step)
+        for m, _ in held
     )
     return steps + lost + sum(_change_s(m, layers, work) for m, layers in held)
+
+
+def _leaves_an_hour(mac: Mac) -> float:
+    """How many times. It may come back, or another one that's like it."""
+    return -math.log(max(mac.stays, 0.05))
 
 
 def _only_one_has(held: Held, work: Work) -> dict[str, int]:
@@ -245,7 +253,8 @@ def _change_s(mac: Mac, layers: Layers, work: Work) -> float:
     if kept == b - a:
         return 0.0
     sent = work.state_bytes * (b - a - kept) / work.layers / mac.link
-    return TWICE * (sent + (mac.join_s if mac.has is None else 0.0))
+    joins = mac.join_s * (b - a) / work.layers if mac.has is None else 0.0
+    return TWICE * (sent + joins)
 
 
 # Who takes part

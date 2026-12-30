@@ -219,7 +219,7 @@ def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):
 
 def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
     """In the words that the app knows (desktop/crates/core/tests/gateway.rs)."""
-    run = SimpleNamespace(base_model=BASE, journal=SimpleNamespace(id="j_1"))
+    run = SimpleNamespace(base_model=BASE, journal=SimpleNamespace(id="j_1"), tokens_left=5e4)
 
     async def go():
         helper = gateway.Helper(tmp_path)
@@ -232,8 +232,7 @@ def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
                 "key": KEY,
                 "id": "b",
                 "name": "Mini",
-                "room_gb": 5.3,
-                "speed": 97.0,
+                "facts": {"room_gb": 5.3, "speed": 97.0, "stays": None},
             },
         ):
             asking = asyncio.create_task(helper.find_helper(run, ["a"], True))
@@ -246,10 +245,11 @@ def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
                 "base_model": BASE,
                 "not_on": ["a"],
                 "part": True,
+                "tokens": 5e4,
             }
             found.append(await asking)
         assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
-        assert (found[1].room_gb, found[1].speed) == (5.3, 97.0)
+        assert (found[1].facts.room_gb, found[1].facts.speed) == (5.3, 97.0)
 
     asyncio.run(go())
 
@@ -267,7 +267,7 @@ def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypat
 
     def ask(rooms, own=None, allowed=False, free=True):
         def part(name, room):
-            about = {"id": name, "name": name, "room_gb": room, "free": free}
+            about = {"id": name, "name": name, "facts": {"room_gb": room}, "free": free}
             return gateway.Part(url="http://a", key="k", **about)
 
         answer = gateway.NoMac(

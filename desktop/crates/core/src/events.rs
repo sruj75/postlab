@@ -120,6 +120,8 @@ pub struct Trained {
     pub step: u32,
     #[serde(default)]
     pub macs: Vec<MacTrained>,
+    /// In this step.
+    pub tokens: Option<u64>,
     /// The model is split: no Mac has all of them.
     pub of_layers: Option<u32>,
     pub seconds: Option<f64>,
@@ -131,6 +133,8 @@ pub struct Trained {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct MacTrained {
     pub name: String,
+    /// Its endpoint ID.
+    pub id: Option<String>,
     /// All of them together are 1.
     pub share: f64,
     /// That it computed. None: its PostLab is too old to say.

@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::applog;
 use crate::args;
 use crate::events::EngineEvent;
+use crate::habits::{Habits, Tends};
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, loopback_agent, now};
 use crate::keyfile;
@@ -262,6 +263,7 @@ pub struct Snapshot {
     pub loading: bool,
     /// What others can have of it now.
     pub offer: Offer,
+    pub tends: Tends,
     pub reach: Option<Reach>,
     pub endpoint_id: Option<String>,
     pub relay: Option<String>,
@@ -289,6 +291,7 @@ pub struct Parts {
     pub client: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub spare: Arc<dyn Spare>,
+    pub habits: Habits,
     pub look_every: Duration,
     pub sleep: Arc<dyn SleepBlocker>,
     /// How long "Connecting…" lasts before it's called no internet: changing networks takes a moment.
@@ -336,6 +339,7 @@ struct State {
     told: Option<People>,
     /// What it was told others can have. Before that, nobody is let in.
     offered: Option<Offer>,
+    tends: Tends,
     /// Since when it should be rid of somebody's run.
     makes_way: Option<Instant>,
     /// The settings the running engine got, to tell whether a change needs a restart.
@@ -413,6 +417,7 @@ impl Sharing {
             key: None,
             told: None,
             offered: None,
+            tends: Tends::default(),
             makes_way: None,
             launched_with: None,
             job: None,
@@ -497,6 +502,7 @@ impl Sharing {
             job: state.job.clone(),
             loading: state.loading,
             offer: state.offered.unwrap_or(Offer { available: false, room_gb: 0.0 }),
+            tends: state.tends,
             reach: state.reach,
             endpoint_id: state.endpoint_id.clone(),
             relay: state.relay.clone(),
@@ -641,6 +647,7 @@ impl Sharing {
                 }
             });
         }
+        self.remember(offer);
         let too_long = {
             let mut state = self.state();
             let theirs = state.job.as_ref().is_some_and(|job| job.owner.is_some()) || state.loading_theirs;
@@ -654,6 +661,19 @@ impl Sharing {
         if too_long {
             applog::note("the engine still had somebody's run when its owner was back, so it's started again");
             self.enqueue(Transition::Cut);
+        }
+    }
+
+    /// For the next weeks: when it's free, and when it works for others.
+    fn remember(&self, offer: Offer) {
+        let habits = &self.0.parts.habits;
+        let snapshot = self.snapshot();
+        let helps = snapshot.job.is_some_and(|job| job.owner.is_some());
+        let paused = matches!(snapshot.status, Status::Paused | Status::LowBattery | Status::NoInternet);
+        habits.saw(offer.available && !paused, helps, now());
+        let tends = habits.tends(now());
+        if tends != snapshot.tends {
+            self.change(|s| s.tends = tends);
         }
     }
 

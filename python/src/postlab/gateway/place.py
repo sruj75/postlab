@@ -59,13 +59,25 @@ class TooSlow(Exception):
     """The connection is too slow for a copy of the run."""
 
 
+class Facts(BaseModel):
+    """What the app knows of a Mac, for the plan (SPEC-planner)."""
+
+    room_gb: float | None = None  # for layers
+    speed: float | None = None  # tokens a second with this model, in runs before
+    link: float | None = None  # bytes a second to other Macs, the same
+    join_s: float | None = None  # until all of the model is on it
+    stays: float | None = None  # the chance that it's still available in an hour
+    helped: float | None = None  # hours that it worked for others, lately
+
+
 class Place:
     in_a_test = False  # where all Macs are one, and reach each other the way we do
 
-    def __init__(self, url: str, key: str, name: str = "a Mac", id: str = ""):
+    def __init__(
+        self, url: str, key: str, name: str = "a Mac", id: str = "", facts: Facts | None = None
+    ):
         self.url, self.key, self.name, self.id = url, key, name, id
-        self.room_gb: float | None = None  # for layers. None: the app didn't say
-        self.speed: float | None = None  # tokens a second with this model, in runs before
+        self.facts = facts or Facts()
         self.addresses: list[str] = []  # as other Macs may need them
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say

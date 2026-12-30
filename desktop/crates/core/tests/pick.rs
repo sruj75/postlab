@@ -29,7 +29,8 @@ fn unmeasured() -> Speeds {
     Speeds::new("/nonexistent".into())
 }
 
-const NEED: Need = Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoint: None, taken: &[], not_on: &[] };
+const NEED: Need =
+    Need { base_model: MODELS[0].id, version: "0.5.0", own_endpoint: None, taken: &[], not_on: &[], tokens: None };
 
 #[test]
 fn each_reason_a_mac_cant() {
@@ -101,17 +102,48 @@ fn the_fastest_by_its_own_measured_speed_and_the_others_by_their_memory() {
     let model = MODELS[0].id;
     let picked = |speeds: &Speeds| best(&macs, &NEED, speeds).unwrap().host.id.clone();
     assert_eq!(picked(&speeds), "b");
-    speeds.saw(&id('a'), model, 600, 1.0);
+    speeds.saw(&id('a'), model, 600.0, 1.0);
     assert_eq!(picked(&speeds), "b"); // 100 for each GB, so it's likely faster
-    speeds.saw(&id('b'), model, 100, 1.0);
+    speeds.saw(&id('b'), model, 100.0, 1.0);
     assert_eq!(picked(&speeds), "a"); // it wasn't
-    speeds.saw(&id('c'), "another model", 9000, 1.0);
+    speeds.saw(&id('c'), "another model", 9000.0, 1.0);
     assert_eq!(picked(&speeds), "a");
     speeds.keep();
     assert_eq!(picked(&Speeds::new(dir.join("speeds.json"))), "a");
     // One odd step doesn't decide it.
-    speeds.saw(&id('a'), model, 1, 1.0);
+    speeds.saw(&id('a'), model, 1.0, 1.0);
     assert_eq!(picked(&speeds), "a");
+}
+
+#[test]
+fn where_the_run_is_over_first() {
+    let qwen = |name: &str| MODELS.iter().find(|m| m.id.contains(name)).unwrap();
+    let (small, big) = (qwen("Qwen3-0.6B"), qwen("Qwen3-1.7B"));
+    let has = |i: &mut HostInfo| i.has_gb = [(big.id.to_owned(), big.weights_gb())].into();
+    let macs = [online('a', |_| {}), online('b', has)];
+    let dir = TempDir::new();
+    let speeds = Speeds::new(dir.join("speeds.json"));
+    // Known from another model: the first is 1.5 times as fast.
+    speeds.saw(&id('a'), small.id, 300.0, 1.0);
+    speeds.saw(&id('b'), small.id, 200.0, 1.0);
+    let ratio = small.weights_gb() / big.weights_gb();
+    assert!((speeds.of(&id('a'), big.id).unwrap() - 300.0 * ratio).abs() < 1e-6);
+    let picked = |macs: &[Candidate], tokens: f64| {
+        let need = Need { base_model: big.id, tokens: Some(tokens), ..NEED };
+        best(macs, &need, &speeds).unwrap().host.id.clone()
+    };
+    assert_eq!(picked(&macs, 5_000.0), "b"); // before the other one has the model, it's over
+    assert_eq!(picked(&macs, 500_000.0), "a");
+    // It's likely to leave, and then some of it is done again.
+    let leaves = [online('a', |i| i.stays = 0.1), online('b', |i| i.stays = 1.0)];
+    assert_eq!(picked(&leaves, 500_000.0), "a"); // still faster
+    speeds.saw(&id('b'), small.id, 600.0, 1.0);
+    assert_eq!(picked(&leaves, 500_000.0), "b");
+    // Nearly even: the one that did less for others lately.
+    let even = [online('a', |i| i.helped_h = 9.0), online('b', |i| i.helped_h = 2.0)];
+    speeds.saw(&id('a'), big.id, 101.0, 1.0);
+    speeds.saw(&id('b'), big.id, 100.0, 1.0);
+    assert_eq!(picked(&even, 500_000.0), "b");
 }
 
 #[test]

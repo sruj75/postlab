@@ -27,6 +27,20 @@ TIMED_WIDTH = 2048  # of the layer that the engine times: so many numbers in, an
 A_STEP = 4096, 8  # tokens and groups, before anything is known about the script
 
 
+def known(place: Place, room_gb: float, speed: float) -> Mac:
+    """``speed``: if it was never measured with this model."""
+    facts = place.facts
+    return Mac(
+        place.id,
+        room_gb,
+        facts.speed or speed,
+        facts.link or LINK,
+        join_s=facts.join_s or 0.0,
+        stays=1.0 if facts.stays is None else facts.stays,
+        helped=facts.helped or 0.0,
+    )
+
+
 class Sharing:
     """What a run's Macs do for each other, worked out again after every step."""
 
@@ -59,12 +73,13 @@ class Sharing:
         whole = (0, team.count)
 
         def about(hand: Hand) -> Mac:
-            there = hand in team.hands
-            return Mac(
-                hand.id,
-                math.inf,
-                (hand.speed / team.count) if hand.speed else hand.place.speed or usual,
-                hand.link or (math.inf if there else LINK),
+            there, facts = hand in team.hands, hand.place.facts
+            mac = known(hand.place, math.inf, usual)
+            return replace(
+                mac,
+                speed=(hand.speed / team.count) if hand.speed else mac.speed,
+                link=hand.link or (math.inf if there else facts.link or LINK),
+                join_s=0.0,  # it has them already
                 loaded=hand.loaded or whole,
                 has=(hand.layers or whole) if there else None,
             )
@@ -101,9 +116,8 @@ class Sharing:
         self, team: Team, coming: list[Hand], steps: int, place: Place
     ) -> types.Layers | None:
         """Which ones this Mac should have. None: it wouldn't help."""
-        room = math.inf if place.room_gb is None else place.room_gb
-        new = Mac(place.id, room, place.speed or math.nan, LINK)
-        best = self.with_these(team, coming, steps, [new])
+        room = math.inf if place.facts.room_gb is None else place.facts.room_gb
+        best = self.with_these(team, coming, steps, [known(place, room, math.nan)])
         return best.holds.get(place.id) if best is not None else None
 
     async def between_steps(self, team: Team, ready: list[Hand], steps: int) -> None:
@@ -149,6 +163,7 @@ class Sharing:
             macs=[
                 progress.MacTrained(
                     name=did.hand.place.name,
+                    id=did.hand.id,
                     share=round(did.work / whole, 4),
                     seconds=None if did.seconds is None else round(did.seconds, 3),
                     layers=(did.hand.layers or (0, team.count)) if team.parted else None,
@@ -157,6 +172,7 @@ class Sharing:
                 )
                 for did in last.macs
             ],
+            tokens=last.tokens,
             of_layers=team.count if team.parted else None,
             seconds=round(last.computing + last.adding_up, 3),
             alone_s=round(whole / speed, 3) if speed and team.writers else None,
@@ -169,8 +185,11 @@ class Candidate:
     """A Mac that's free, and too small for all of the model."""
 
     place: Place
-    room_gb: float
     speed: float = 1.0
+
+    @property
+    def mac(self) -> Mac:
+        return replace(known(self.place, self.place.facts.room_gb or 0.0, 1.0), speed=self.speed)
 
 
 def _work(base_model: str, rank: int) -> Work | None:
@@ -237,7 +256,7 @@ async def split(base_model: str, rank: int, macs: list[Candidate]) -> list[Hand]
 
     there = await asyncio.gather(*(time_it(mac) for mac in macs))
     ready = {mac.place.id: mac for mac, ok in zip(macs, there, strict=True) if ok}
-    found = plan([Mac(i, m.room_gb, m.speed, LINK) for i, m in ready.items()], work)
+    found = plan([mac.mac for mac in ready.values()], work)
     for mac in macs:
         if mac.place.id not in found.holds:
             await mac.place.close()

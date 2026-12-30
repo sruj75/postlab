@@ -81,6 +81,7 @@ class Wrote(_Event):
 class MacTrained(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
+    id: str | None = None
     share: float  # of this step's work: all of them together are 1
     seconds: float | None = None  # that it computed
     layers: tuple[int, int] | None = None  # from the first, up to but not with the second
@@ -94,6 +95,7 @@ class Trained(_Event):
     event: Literal["trained"] = "trained"
     step: int
     macs: list[MacTrained] = []
+    tokens: int | None = None  # in this step
     of_layers: int | None = None  # the model is split: no Mac has all of them
     seconds: float | None = None  # how long they took together
     alone_s: float | None = None  # and the first one by itself, at the speed it had

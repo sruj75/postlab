@@ -1,17 +1,19 @@
 //! The Macs of my connections: which there are, and how each is doing (SPEC-connections).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::connections::TheirMac;
+use crate::habits::Tends;
 use crate::helpers::Changed;
 use crate::identity::Id;
 use crate::keyfile;
 use crate::settings::Settings;
 use crate::sync::LockExt;
+use crate::words::MODELS;
 
 /// Whose Mac it was is remembered this long, in seconds, so it returns with its number.
 const FORGOTTEN_AFTER: f64 = 30.0 * 24.0 * 3600.0;
@@ -43,6 +45,19 @@ pub struct HostInfo {
     /// It helps with a run on another Mac. Any job takes its place at once, so it isn't busy.
     #[serde(default)]
     pub helping: bool,
+    /// How likely it's still available in an hour, from 0 to 1.
+    #[serde(default = "likely")]
+    pub stays: f64,
+    /// Hours that it worked for others in the last 7 days.
+    #[serde(default)]
+    pub helped_h: f64,
+    /// GB of each model that are on it already.
+    #[serde(default)]
+    pub has_gb: BTreeMap<String, f64>,
+}
+
+fn likely() -> f64 {
+    Tends::default().stays
 }
 
 /// More than any Mac has.
@@ -62,6 +77,9 @@ impl HostInfo {
             memory_gb: info.memory_gb.clamp(0.0, MOST_GB),
             max_model_gb: info.max_model_gb.clamp(0.0, MOST_GB),
             room_gb: info.room_gb.clamp(0.0, MOST_GB),
+            stays: info.stays.clamp(0.0, 1.0),
+            helped_h: info.helped_h.clamp(0.0, 7.0 * 24.0),
+            has_gb: info.has_gb.into_iter().filter(|(id, _)| MODELS.iter().any(|model| model.id == id)).collect(),
             ..info
         })
     }

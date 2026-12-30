@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::args;
@@ -42,6 +42,8 @@ pub struct NeedMac {
     pub taken: Vec<String>,
     #[serde(default)]
     pub not_on: Vec<String>,
+    /// About how many it still has to train on.
+    pub tokens: Option<f64>,
 }
 
 /// A run has many answers to write, and other Macs could write some of them.
@@ -56,15 +58,31 @@ pub struct NeedHelper {
     /// It may have room for some layers of the model only.
     #[serde(default)]
     pub part: bool,
+    /// As in `NeedMac`.
+    pub tokens: Option<f64>,
 }
 
 pub struct Found {
     pub host: HostConnection,
     pub name: String,
+    pub facts: Facts,
+}
+
+/// What a planner has to know of a Mac, as far as it's known (SPEC-planner).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Facts {
     /// For a model, now.
     pub room_gb: Option<f64>,
     /// Tokens a second with this model, in this user's runs before.
     pub speed: Option<f64>,
+    /// Bytes a second to other Macs, the same.
+    pub link: Option<f64>,
+    /// Seconds until all of the model is there.
+    pub join_s: Option<f64>,
+    /// The chance that it's still available in an hour.
+    pub stays: Option<f64>,
+    /// Hours that it worked for others in the last 7 days.
+    pub helped: Option<f64>,
 }
 
 pub struct NotFound {
@@ -82,7 +100,6 @@ pub struct NotFound {
 /// A Mac that could hold some layers of a model.
 pub struct CouldShare {
     pub mac: Found,
-    pub room_gb: f64,
     /// Not busy with something else.
     pub free: bool,
 }
@@ -287,10 +304,9 @@ pub fn url() -> String {
 }
 
 fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
-    let way = |Found { host, name, room_gb, speed }: Found| {
+    let way = |Found { host, name, facts }: Found| {
         json!({
-            "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
-            "room_gb": room_gb, "speed": speed,
+            "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name, "facts": facts,
         })
     };
     let mut answer = match found {
@@ -300,9 +316,9 @@ fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
             answer
         }
         Err(NotFound { why, room_gb, wait, together, own }) => {
-            let part = |CouldShare { mac, room_gb, free }: CouldShare| {
+            let part = |CouldShare { mac, free }: CouldShare| {
                 let mut part = way(mac);
-                (part["room_gb"], part["free"]) = (room_gb.into(), free.into());
+                part["free"] = free.into();
                 part
             };
             let together: Vec<Value> = together.into_iter().map(part).collect();

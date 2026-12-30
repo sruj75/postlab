@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::*;
+use postlab_core::habits::Habits;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
@@ -63,6 +64,7 @@ impl Mac {
             power: power.clone(),
             sleep: sleep.clone(),
             spare: spare.clone(),
+            habits: Habits::new(dir.join("habits.json")),
             look_every: Duration::from_millis(50),
             offline_after,
             connections: ForConnections { people: Arc::new(People::new) },

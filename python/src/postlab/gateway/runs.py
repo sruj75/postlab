@@ -250,6 +250,7 @@ class Run:
         self.keep_it: Callable[[Run], None] = lambda _: None
         self.asked = now()
         self.team: Team | None = None
+        self.step_tokens = 0  # in the last one
         self.macs: list[str] = []  # the IDs of those that it can't do without
         self.session_id = ""  # on the first of them
         self.journal: Journal | None = None
@@ -477,6 +478,7 @@ class Run:
             self.calls.add("step", params.model_dump_json().encode())
             self.unstepped = False
             self.numbers.stepped(params.learning_rate, self.team.worked)
+            self.step_tokens = self.team.last.tokens
             now = self.sharing.of_step(self.team, self.numbers.step, self.base_model)
             if now is not None:
                 self.journal.add(now)
@@ -504,6 +506,11 @@ class Run:
         """A script that doesn't say how many: as many again as it did already."""
         done, steps = self.numbers.step, whole(self.script.metadata.get("steps"))
         return max(steps - done, 1) if steps else max(done, UNKNOWN_STEPS)
+
+    @property
+    def tokens_left(self) -> float | None:
+        """To train on. None: nothing is known about a step yet."""
+        return float(self.step_tokens * self.steps_left) if self.step_tokens else None
 
     async def _save_there(self, saved: Saved) -> None:
         async def work(team: Team) -> None:

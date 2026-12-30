@@ -1,6 +1,6 @@
 # Spec: planner — V1
 
-Status: **draft, waiting for the user's approval**. Written 2026-12-29. Module id: `planner` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("i approve them for the same 0.7"), tasks E1–E6 of [todo-0.7](../tasks/todo-0.7.md). Written 2026-12-29. Module id: `planner` ([map](capability-map-0.6.md)). Builds on
 [SPEC-connections](SPEC-connections.md) and [SPEC-movable-runs](SPEC-movable-runs.md). It would replace the choice of Macs in
 [SPEC-shared-batches](SPEC-shared-batches.md) and [SPEC-split-model](SPEC-split-model.md); how those two move numbers between Macs stays.
 
@@ -239,7 +239,7 @@ Before 5, the rough try in SPEC-split-model on two real Macs still decides.
 - SPEC-movable-runs: holding several laptops at once, above.
 - capability-map: "How PostLab divides them" points here, and RL on one Mac comes before `movable-runs`.
 
-## Open questions
+## Open questions, answered as suggested when the spec was approved
 
 1. **When the owner is back at their laptop: stop, or go on slowly?** Suggested: stop. Going on could be a setting later.
 2. **May a recipe go on while your own laptop sleeps?** Another laptop would then be in charge and hold your whole dataset for that time. Suggested: not in the first version; later, as a choice for each run.

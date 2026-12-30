@@ -1,6 +1,6 @@
 # Capability map: 0.6 and after
 
-Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; `movable-runs`, `rl`, `shared-batches`, `split-model` and `parity` 2026-12-30 (plan: [plan-0.7](../tasks/plan-0.7.md)); the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and approved the same day. `ready-runs`, the start page
+Status: 0.6 (`gateway`, `models`, `dashboard`, `ready-runs` part 1) **approved** 2026-12-28; `movable-runs`, `rl`, `shared-batches`, `split-model`, `parity` and `planner` 2026-12-30 (plan: [plan-0.7](../tasks/plan-0.7.md)); the rest are drafts. `connections` was put into 0.6 on 2026-12-29 and approved the same day. `ready-runs`, the start page
 and how own code connects were changed and approved again on 2026-12-29. Plan for the first step: [plan-0.6](../tasks/plan-0.6.md).
 
 **Goal:** training like on Tinker or Modal, on the Macs of people who know each other. Researchers write the training; PostLab takes care of the
@@ -21,9 +21,10 @@ start. PostLab is the network behind both and the dashboard in front.
 | `parity` | The rest of the Tinker SDK, and the table of what works | `movable-runs`, `rl` | [SPEC-parity](SPEC-parity.md) | approved 2026-12-30 |
 | `split-model` | One model across several Macs, each holding some of the layers | `movable-runs`, `models` | [SPEC-split-model](SPEC-split-model.md) | approved 2026-12-30 |
 | `shared-batches` | One run made faster by Macs sharing each batch | `movable-runs` | [SPEC-shared-batches](SPEC-shared-batches.md) | approved 2026-12-30 |
+| `planner` | For each Mac, which layers it holds: none, some or all. One choice for size and speed, by what's free now | `split-model`, `shared-batches`, `rl` | [SPEC-planner](SPEC-planner.md) | approved 2026-12-30 |
 
 ```
-0.6: gateway + models ─▶ connections ─▶ after it: movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity
+0.6: gateway + models ─▶ connections ─▶ after it: movable-runs ─▶ rl ─▶ shared-batches ─▶ split-model ─▶ parity ─▶ planner
    ├ ready-runs in two parts: recipes without RL with gateway, the others with rl
    ├ shared-models, full-training: after parity, each specified first
    ├ standing: once people wait for each other's Macs, specified first

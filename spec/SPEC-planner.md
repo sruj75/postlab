@@ -1,7 +1,7 @@
 # Spec: planner — V1
 
 Status: **approved** 2026-12-30 ("i approve them for the same 0.7"), tasks E1–E6 of [todo-0.7](../tasks/todo-0.7.md). Written 2026-12-29. Module id: `planner` ([map](capability-map-0.6.md)). Builds on
-[SPEC-connections](SPEC-connections.md) and [SPEC-movable-runs](SPEC-movable-runs.md). It would replace the choice of Macs in
+[SPEC-connections](SPEC-connections.md) and [SPEC-movable-runs](SPEC-movable-runs.md). It replaces the choice of Macs in
 [SPEC-shared-batches](SPEC-shared-batches.md) and [SPEC-split-model](SPEC-split-model.md); how those two move numbers between Macs stays.
 
 ## Objective
@@ -39,17 +39,17 @@ only now and then, which changes the result. We train LoRA, whose gradients are 
 
 Speed and size are what we want. These decide what's possible:
 
-| | Why it matters | Today |
+| | Why it matters | Built by 2026-12-30 |
 |---|---|---|
 | 1. Memory that's free now | A Mac that swaps is many times slower | 75% of all memory, whatever is open |
 | 2. Whether its owner is using it | One slow laptop holds up all the others | Not looked at |
-| 3. Its speed on this model, lately | The same chip varies widely with heat and other apps | Measured, not used for choosing |
-| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Shown, not used |
+| 3. Its speed on this model, lately | The same chip varies widely with heat and other apps | Measured, and used for choosing |
+| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Measured when the Macs of a run reach each other and at every step, and used for sharing batches. Before that, and for choosing who splits a model, 10 MB/s is assumed |
 | 5. How long it tends to stay | A lid closes; everyone's evenings are at the same time | Not known |
-| 6. Work in one step | With small steps, more laptops make it slower | Not used |
+| 6. Work in one step | With small steps, more laptops make it slower | Used |
 | 7. Whether it has the model already | A 14B is a 9 GB download | Not known |
 | 8. Power, battery, heat | It's somebody's laptop | Power and battery yes, heat no |
-| 9. Who else is waiting | One person must not take everything | First come, first served |
+| 9. Who else is waiting | One person must not take everything | Whoever used a Mac least in 7 days goes first there. Holding several at once: not yet |
 | 10. Kind of GPU | A Windows laptop's GPU has its own, smaller memory | Mac only |
 
 ## 1. What a laptop offers
@@ -68,6 +68,11 @@ Each laptop works out its own offer, and only it can. It answers with what it ca
 
 ## 2. Choosing
 
+In this order:
+1. **The model has to fit** in what the laptops offer.
+2. **The batch size is given.** The script or recipe sets it, because it affects how well the model learns. PostLab never changes it.
+3. **Then speed.**
+
 For every way to share out the layers, PostLab estimates when the run would be **finished**:
 
 ```
@@ -78,10 +83,18 @@ Time per step = work ÷ what the laptops do together with their links + adding u
 
 It takes the earliest finish, under these rules:
 1. Every block is held by somebody, within each laptop's offer.
-2. Another laptop joins only if the run ends at least 10% sooner. With small steps, that often leaves one.
+2. If one laptop can hold the model, more are used only if the run ends at least **1.25 times** as fast as on the best one alone. Each further laptop has to make it end at least
+   **10%** sooner. If none can hold it, the run starts on laptops that hold it together, and the 10% counts from there. With small steps, that often leaves one.
 3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately.
 4. Never through a relay, except a run on one laptop.
 5. Runs that wait come before speeding up runs that already go.
+
+**Laptops that wouldn't help are left free** for other runs. If that's because of the batch, the run's page says so: "This batch is too small for more laptops to help." The user decides
+whether to change it.
+
+**Measure first.** A run times a few groups before it settles on a plan.
+
+**A split model has a limit on unfinished groups,** since each one takes memory on every laptop it has passed through.
 
 **Every kind of training uses this same choice;** see the next section.
 
@@ -113,11 +126,12 @@ never needs to know the method. A new method needs no new planner.
 **PostLab learns what a run is made of by watching its first steps:** how many answers, how long, how many tokens are learned from, how long your code takes. It plans again when that changes, as
 in RL, where answers get longer or shorter as the model learns.
 
-**What Spindle and Dojo have and we don't, yet:**
+**What Spindle and Dojo have, and where it stands (2026-12-30):**
 
 | | Where |
 |---|---|
-| RL: its losses, many answers at once, rewards, tools | `rl`, and RL recipes in `ready-runs` |
+| RL: its losses, many answers at once, rewards | `rl`: built, with two recipes. The larger tests are open (B6 in [todo-0.7](../tasks/todo-0.7.md)) |
+| Writing with a model that's split, and so RL on one | Not yet, see SPEC-split-model |
 | Several runs on one loaded model | `shared-models` |
 | All weights | `full-training`, small models only |
 | Images and sound | `parity`, "later"; no plan yet |
@@ -151,7 +165,7 @@ A run that needs four laptops must not hold two and wait forever, while another 
 | When laptops come or go, else every 10 minutes | Plan anew. Change only if it saves twice what the move costs | planner |
 
 After each step it compares its estimate with what happened, and corrects speeds and links by it. If it's off by over 25% three steps in a row, it plans again, and trusts itself less: it
-then wants 20% instead of 10% before adding a laptop.
+then wants 20% instead of 10% before adding a further laptop.
 
 ## Who's in charge
 
@@ -182,6 +196,15 @@ are twice as fast, every link carries 10 MB/s each way. One step has 51,200 toke
 | planner | **26.1** | **19.9** | **13.4** | **9.1** |
 
 - "Only split" is the fewest laptops that hold the model, as in our draft. 8B gains most: it fits a 16 GB Mac, so the draft never splits it and 8 GB Macs stay unused.
+- **Smaller batches gain much less.** The table above is a good case: 128 examples and 10 MB/s. Again at 7 MB/s, on 4 laptops (2 × 8 and 2 × 16 GB), against the better of one laptop
+  and only splitting:
+
+  | Examples a step | 4B | 8B | 14B |
+  |---|---|---|---|
+  | 8 | 1.0× | 1.1× | 1.0× |
+  | 32 | 2.2× | 2.2× | 1.3× |
+  | 128 | 2.7× | 2.8× | 1.5× |
+
 - **Small steps:** 4B with 1,000 tokens a step stays on one laptop, whatever is there.
 - **Simulated group by group,** these plans took 0–15% longer than estimated, and 30% in the worst case (4B on 6). There, all laptops were busy within 5 points of each other.
 - **Links:** the best plan for 14B on 4 laptops takes 13.4 min at 10 MB/s, 13.5 at 4 and 17.1 at 1, but 149 through the relay. Big models compute long for each number they send.
@@ -195,18 +218,10 @@ too slow for 8 laptops; it has to take under a second.
 
 ## Order of building
 
-Each is useful if we stop there.
+In [plan-0.7](../tasks/plan-0.7.md): `movable-runs`, `rl`, sharing and splitting as one mechanism, `parity`, and then what's left of this spec (E1–E6 of
+[todo-0.7](../tasks/todo-0.7.md)). Windows and Linux come after that: offers for NVIDIA GPUs, and the same result across kinds.
 
-| | What | Then you have |
-|---|---|---|
-| 1 | **Offers**: truly idle, memory that's free, measured speeds and links, stopping for the owner | Runs pick the right Mac and don't annoy its owner |
-| 2 | **RL on one Mac**: the losses, many answers at once, the first RL recipes | Every method works, with small models |
-| 3 | `movable-runs` | Nothing is lost when a laptop leaves |
-| 4 | The planner with whole models: writing, scoring and learning spread | All methods get faster with more laptops |
-| 5 | Parts of a model | Bigger models, and small laptops help on all of them |
-| 6 | Windows and Linux: offers for NVIDIA GPUs, and the same result across kinds | More laptops |
-
-Before 5, the rough try in SPEC-split-model on two real Macs still decides.
+The rough try in SPEC-split-model on real Macs is still open. Until then, the criteria for real Macs are too.
 
 ## Testing
 
@@ -232,12 +247,12 @@ Before 5, the rough try in SPEC-split-model on two real Macs still decides.
 - **Ask first:** any change to the maths to save traffic; keeping going while the owner is there.
 - **Never:** decide by a chip's name; share a run when it's slower than one laptop; send when somebody is at their laptop to anyone, only "not available".
 
-## What it changes in other drafts
+## What it changed in other specs (2026-12-30)
 
-- SPEC-split-model: "only used when the model fits no single free Mac" and criterion 5, "a model that fits one Mac is never split", go. "Splitting and sharing at once" isn't deferred any more.
-- SPEC-shared-batches: a ring per block instead of one for the whole adapter.
-- SPEC-movable-runs: holding several laptops at once, above.
-- capability-map: "How PostLab divides them" points here, and RL on one Mac comes before `movable-runs`.
+- SPEC-split-model: a model that fits one Mac may be split too, if that's faster. Splitting and sharing at once isn't deferred any more.
+- SPEC-shared-batches: a ring for each part of the model, instead of one for the whole adapter; 10% for each further Mac.
+- SPEC-movable-runs: a run that needs several Macs takes them all at once.
+- capability-map: "How PostLab divides them" points here.
 
 ## Open questions, answered as suggested when the spec was approved
 

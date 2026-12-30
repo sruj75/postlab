@@ -23,15 +23,16 @@ time hardly grows with the number of Macs, where sending everything through one 
 For Qwen 3 8B it's about 1.5 times as long. Rank 8 takes a quarter. All of this is calculated, not measured.
 
 - **Tinker scripts often send 128 examples per step,** and RL ones up to 2,048. On laptops that's minutes of work, and sharing should pay off. With 4 examples it never does.
-- **PostLab decides per run, and how many Macs:** it adds a Mac only if measured speeds say the step gets faster with it, and starts at all only
-  for a gain of at least 1.25 times. Only Macs that would otherwise be idle are used. A waiting run gets a Mac first.
+- **PostLab decides per run, and how many Macs** ([SPEC-planner](SPEC-planner.md)): it starts at all only for a gain of at least 1.25 times against the
+  best Mac alone, and each further Mac has to make the run end at least 10% sooner, by measured speeds. It never changes the batch size. Only Macs that would otherwise be idle are used. A waiting run gets a Mac first.
 - A ring is as fast as its slowest connection, so a Mac with a slow one is left out if that's quicker for everyone.
 
 ## How it works
 
 1. `gateway` already cuts a batch into small groups. Each Mac takes the next group when it's done with the last, so a faster Mac
    does more. Nobody has to guess the split.
-2. At `optim_step`, the Macs add up their gradients in the ring and all end with the same sum.
+2. At `optim_step`, the Macs add up their gradients in the ring and all end with the same sum. If the model is split too, the Macs that hold the same
+   layers have a ring of their own.
 3. Every Mac takes the same step. They compare a fingerprint of their weights; if chips rounded differently, all take the
    first Mac's.
 
@@ -77,4 +78,4 @@ from measurements, not an estimate.
 
 ## Out of scope (deferred)
 
-Gradients in half the size (it changes the last digits; worth a test once this works), sharing a split model.
+Gradients in half the size (it changes the last digits; worth a test once this works).

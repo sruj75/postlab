@@ -207,6 +207,7 @@ class ForwardBackwardOutput(_Wire):
 
 class OptimStepResponse(_Wire):
     metrics: dict[str, float] | None = None
+    fingerprints: list[str] | None = _if_any()  # if they were asked for
 
 
 class SaveWeightsResponse(_Wire):
@@ -263,6 +264,9 @@ class CreateSessionRequest(_Wire):
     train_unembed: bool = True
     # Only writes answers, for a run on another Mac. Any run may take its place.
     helping: bool = _if_so()
+    # Only these of the model's layers: from the first, up to but not with the second. Other Macs
+    # have the rest.
+    layers: tuple[int, int] | None = _if_any()
 
 
 class CreateSessionResponse(_Wire):
@@ -273,6 +277,7 @@ class CreateSessionResponse(_Wire):
 class FromStateRequest(_Wire):
     path: str
     with_optimizer: bool = False
+    layers: tuple[int, int] | None = _if_any()  # only these of a whole state
 
 
 class Ok(_Wire):
@@ -308,7 +313,76 @@ class ForwardBackwardRequest(_Wire):
     loss_fn_config: dict[str, float | str] | None = None
 
 
+# Several Macs that train one run together: who does what is up to the gateway.
+
+
+class Member(_Wire):
+    """One of the Macs, as another of them reaches it."""
+
+    name: str
+    session_id: str
+    url: str = ""
+    key: str = ""
+
+
+Layers = tuple[int, int]  # from the first, up to but not with the second
+
+
+class PartRequest(_Wire):
+    """Some layers' work for a group of examples. ``before`` and ``after`` have the layers around
+    them."""
+
+    group: str = Field(pattern=r"^[\w.-]{1,80}$")
+    layers: Layers
+    data: list[Datum] = Field(min_length=1)
+    loss_fn: LossFnType = "cross_entropy"
+    loss_fn_config: dict[str, float | str] | None = None
+    scale: float = Field(default=1.0, gt=0, le=1)
+    forward_only: bool = False
+    before: Member | None = None
+    after: Member | None = None
+
+
+class PartResponse(_Wire):
+    good: bool  # if not on every Mac, all of them do the group again at a smaller scale
+    output: ForwardBackwardOutput | None = None  # from the Mac with the last layer
+
+
+class SettleRequest(_Wire):
+    groups: dict[str, bool]  # whether each counts
+
+
+class Ring(_Wire):
+    """The Macs that have these layers, in the order they pass gradients on."""
+
+    layers: Layers
+    members: list[Member] = Field(min_length=1)
+    place: int = Field(ge=0)  # of the Mac that's asked
+
+
+class AddUpRequest(_Wire):
+    name: str = Field(pattern=r"^[\w.-]{1,80}$")
+    rings: list[Ring]
+
+
+class AddUpResponse(_Wire):
+    squares: list[float]  # of all gradients of each ring's layers, added up
+
+
+class CopyRequest(_Wire):
+    """These layers as they are on ``sender``. None: that's you, and ``to`` are the others."""
+
+    name: str = Field(pattern=r"^[\w.-]{1,80}$")
+    layers: Layers
+    sender: Member | None = None
+    to: list[Member] = []
+
+
 class OptimStepRequest(_Wire):
+    # How long the whole gradient is, if other Macs have some of it.
+    grad_norm: float | None = _if_any()
+    # After the step: these layers' weights are the same on all Macs that have them.
+    fingerprints_of: list[Layers] | None = _if_any()
     adam_params: AdamParams = Field(default_factory=AdamParams)
 
 

@@ -6,15 +6,20 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import hashlib
 import math
 import os
+import re
 import secrets
 import sys
+import tempfile
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,8 +33,9 @@ from postlab import _losses
 from postlab import _types as types
 from postlab._losses import Settings
 from postlab._types import LossFnType
-from postlab.engine import device, losses
-from postlab.engine.errors import APIError
+from postlab.engine import device, losses, part_file
+from postlab.engine import part as parts
+from postlab.engine.errors import APIError, finite, not_finite
 
 # For the app's own jobs, whose learning rate was chosen with it. PEFT's lora_alpha = scale × rank.
 # A request can name another alpha: Tinker always uses 32.
@@ -42,7 +48,8 @@ GRAD_SCALES = (1.0, 2.0**-6, 2.0**-12)
 # What a model needs from its repository. Weights only as safetensors, and never any code.
 MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.jinja", "tokenizer.model"]
 
-ModelFactory = Callable[[str], tuple[nn.Module, Any]]  # base_model -> (model, tokenizer)
+# base_model (and which layers, if not all) -> (model, tokenizer)
+ModelFactory = Callable[..., tuple[nn.Module, Any]]
 
 
 def download(base_model: str) -> str:
@@ -52,12 +59,22 @@ def download(base_model: str) -> str:
     return snapshot_download(base_model, allow_patterns=MODEL_FILES)
 
 
-def load_model(base_model: str) -> tuple[nn.Module, Any]:
-    """Loads from the snapshot's absolute path, so a folder that happens to be named like the model
-    in the working directory is never used."""
+def load_model(base_model: str, layers: parts.Layers | None = None) -> tuple[nn.Module, Any]:
+    """All of it, or only these layers."""
+    if layers is None:
+        return _load(download(base_model))
+    with tempfile.TemporaryDirectory(prefix="postlab-part-") as folder:
+        held = part_file.write(base_model, layers, Path(folder))
+        model, tokenizer = _load(folder)
+    model.postlab_held = held
+    return model, tokenizer
+
+
+def _load(path: str) -> tuple[nn.Module, Any]:
+    """``path`` is absolute, so a folder that happens to be named like the model in the working
+    directory is never used."""
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    path = download(base_model)
     # One thread reads the weights. With several, two can deadlock inside safetensors 0.8.0 the
     # first time they read, and the job hangs forever (seen once, 2026-12-24).
     os.environ["HF_DEACTIVATE_ASYNC_LOAD"] = "1"
@@ -96,24 +113,6 @@ def likelihoods(logits: Tensor, tokens: Tensor) -> Tensor:
     return logits.float().log_softmax(-1).gather(1, tokens)
 
 
-def _settings(loss: str, config: Settings | None) -> Settings:
-    try:
-        return _losses.settings_of(loss, config)
-    except _losses.BadLoss as e:
-        raise _invalid(str(e)) from None
-
-
-def _not_finite() -> APIError:
-    message = "The training's numbers got too large to compute with. Try a lower learning rate."
-    return APIError(422, "not_finite", message)
-
-
-def _finite(loss: float) -> float:
-    if not math.isfinite(loss):
-        raise _not_finite()
-    return loss
-
-
 def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[str]:
     """Names of the linear layers inside the transformer blocks, split into attention and MLP."""
     names: set[str] = set()
@@ -123,6 +122,19 @@ def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[st
             if (is_attn and train_attn) or (not is_attn and train_mlp):
                 names.add(path.rpartition(".")[2])
     return names
+
+
+_LAYER = re.compile(r"\.layers\.(\d+)\.")
+
+
+def _name_in_the_whole(name: str, first: int) -> str:
+    """A Mac with some of the layers counts them from 0."""
+    return _LAYER.sub(lambda m: f".layers.{int(m[1]) + first}.", name, count=1)
+
+
+def layer_of(name: str) -> int | None:
+    """None: it comes after the last one."""
+    return int(found[1]) if (found := _LAYER.search(name)) else None
 
 
 def _set_starting_weights(params: dict[str, nn.Parameter], seed: int | None) -> None:
@@ -245,7 +257,9 @@ class Session:
     model_info: dict[str, Any]
     request: types.CreateSessionRequest
     params: dict[str, nn.Parameter]  # the LoRA weights, by their name in a PEFT adapter file
-    grads: list[Tensor] | None = None  # in the order of ``params``
+    held: parts.Held
+    # In the order of ``params``. None in it: no example has passed those layers here.
+    grads: list[Tensor | None] | None = None
     optimizer: torch.optim.AdamW | None = None
     last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
     room: float | None = None  # bytes this model and its training may take; None: plenty
@@ -260,11 +274,12 @@ class Session:
     def create(
         cls, session_id: str, req: types.CreateSessionRequest, factory: ModelFactory
     ) -> Session:
-        model, tokenizer = factory(req.base_model)
+        model, tokenizer = factory(req.base_model, *([req.layers] if req.layers else []))
+        held = parts.held_by(model)
+        if held.layers != (req.layers or (0, held.count)):
+            raise _invalid(f"{req.base_model} has {held.count} layers.")
         targets = _lora_targets(model, req.train_attn, req.train_mlp)
-        head = model.get_output_embeddings()
-        tied = head is None or head.weight is model.get_input_embeddings().weight
-        unembed = req.train_unembed and not tied
+        unembed = req.train_unembed and not held.tied and held.has_last
         if unembed:
             targets.add("lm_head")
         if not targets:
@@ -284,7 +299,7 @@ class Session:
         model.activation_checkpointing_enable({"use_reentrant": False})
         model.eval()
         params = {
-            name.replace(".default.", "."): p
+            _name_in_the_whole(name.replace(".default.", "."), held.layers[0]): p
             for name, p in model.named_parameters()
             if p.requires_grad
         }
@@ -298,8 +313,10 @@ class Session:
             "train_mlp": req.train_mlp,
             "unembed_lora": unembed,
             "trainable_params": sum(p.numel() for p in params.values()),
+            "layers": list(held.layers),
+            "of_layers": held.count,
         }
-        return cls(session_id, req.base_model, model, tokenizer, info, req, params)
+        return cls(session_id, req.base_model, model, tokenizer, info, req, params, held)
 
     def adapter_config(self) -> dict[str, Any]:
         """``adapter_config.json`` in PEFT's format, so ``PeftModel.from_pretrained`` loads it."""
@@ -318,7 +335,7 @@ class Session:
         for name, p in self.params.items():
             p.data = weights[name].to(p.device, p.dtype)
 
-    def _new_optimizer(self) -> torch.optim.AdamW:
+    def new_optimizer(self) -> torch.optim.AdamW:
         return torch.optim.AdamW(self.params.values())  # hyperparameters come with optim_step
 
     def optimizer_state(self) -> dict[str, Tensor] | None:
@@ -337,7 +354,7 @@ class Session:
                 raise APIError(422, "invalid_request", "checkpoint does not match this model")
             if key != "step" and value.shape != self.params[name].shape:
                 raise APIError(422, "invalid_request", "checkpoint does not match this model")
-        self.optimizer = self._new_optimizer()
+        self.optimizer = self.new_optimizer()
         for full, value in state.items():
             name, _, key = full.rpartition("/")
             p = self.params[name]
@@ -357,7 +374,7 @@ class Session:
             return math.inf
         weights = {t.data_ptr(): t.nbytes for t in self.model.state_dict().values()}
         adapter = sum(p.nbytes for p in self.params.values())
-        scores = SCORED_AT_ONCE * self.model.config.get_text_config().vocab_size * 20
+        scores = SCORED_AT_ONCE * self.held.words * 20 if self.held.has_last else 0
         # Beside the adapter itself: its gradients twice, and Adam's two.
         return self.room - sum(weights.values()) - 4 * adapter - scores
 
@@ -378,13 +395,15 @@ class Session:
         kept *= 2 if self.model.dtype in (torch.float16, torch.bfloat16) else 4
         return int(0.8 * self._room() / (kept * tokens))
 
-    def _logprobs(self, batch: Batch, tokens: Tensor) -> Tensor:
-        """``tokens``: (examples, positions, how many at each)."""
+    def _logprobs(self, batch: Batch, tokens: Tensor, hidden: Tensor | None = None) -> Tensor:
+        """``tokens``: (examples, positions, how many at each). ``hidden``: what the last layer made
+        of the batch, if that's known."""
         shape, tokens = tokens.shape, tokens.flatten(0, 1)
-        if self.model.config.model_type not in PLAIN_SCORES:
+        if hidden is None and self.model.config.model_type not in PLAIN_SCORES:
             logits = self.model(input_ids=batch.inputs, use_cache=False).logits
             return likelihoods(logits.flatten(0, 1), tokens).view(shape)
-        hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
+        if hidden is None:
+            hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
         head = self.model.get_output_embeddings()
 
         def score(hidden: Tensor, tokens: Tensor) -> Tensor:
@@ -402,25 +421,28 @@ class Session:
         found = [checkpoint(score, h, t, use_reentrant=False) for h, t in pieces]
         return torch.cat(found)[:count].view(shape)
 
-    def _loss(
-        self, batch: Batch, loss: LossFnType = "cross_entropy", settings: Settings | None = None
+    def loss(
+        self,
+        batch: Batch,
+        loss: LossFnType = "cross_entropy",
+        settings: Settings | None = None,
+        hidden: Tensor | None = None,
     ) -> tuple[Tensor, Tensor, dict[str, float]]:
         """The loss, the targets' log-probabilities, and what else to report."""
         targets = batch.targets if batch.targets.dim() == 3 else batch.targets[..., None]
         many = targets.shape[-1]
         if batch.top_tokens is not None:
             targets = torch.cat([targets, batch.top_tokens], -1)
-        found = self._logprobs(batch, targets)
+        found = self._logprobs(batch, targets, hidden)
         logprobs, top = found[..., :many].view_as(batch.targets), found[..., many:]
         value, metrics = losses.compute(loss, logprobs, top, batch, settings or {})
         return value, logprobs.detach(), metrics
 
-    def _batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
+    def batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
         self.last_used = time.monotonic()
-        known = self.model.config.get_text_config().vocab_size
-        return make_batch(data, where=self.model.device, loss=loss, known=known)
+        return make_batch(data, where=self.model.device, loss=loss, known=self.held.words)
 
-    def _output(
+    def output(
         self, loss: float, logprobs: Tensor, metrics: dict[str, float], batch: Batch
     ) -> types.ForwardBackwardOutput:
         rows = logprobs.cpu().numpy()
@@ -435,24 +457,31 @@ class Session:
         )
 
     def _loss_and_grads(self, batch: Batch, *loss) -> tuple[float, Tensor, dict, list[Tensor]]:
-        # When it would fill half the memory, a layer's work is done again on the way back instead
-        # of kept: a third more work, but a Mac that has to swap is several times slower.
-        self.model.train(batch.inputs.numel() * self._bytes_per_token()[0] > self._room() / 2)
-        try:
+        with self.saving_memory(batch):
             return self._try_loss_and_grads(batch, *loss)
+
+    @contextlib.contextmanager
+    def saving_memory(self, batch: Batch, others: int = 0) -> Iterator[None]:
+        """When it would fill half the memory, a layer's work is done again on the way back instead
+        of kept: a third more work, but a Mac that has to swap is several times slower.
+        ``others``: how many groups like it are here at the same time."""
+        kept = batch.inputs.numel() * self._bytes_per_token()[0] * (1 + others)
+        self.model.train(kept > self._room() / 2)
+        try:
+            yield
         finally:
             self.model.eval()
 
     def _try_loss_and_grads(self, batch: Batch, *how) -> tuple[float, Tensor, dict, list[Tensor]]:
         for scale in GRAD_SCALES:
-            loss, logprobs, metrics = self._loss(batch, *how)
-            value = _finite(loss.item())
+            loss, logprobs, metrics = self.loss(batch, *how)
+            value = finite(loss.item())
             # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
             grads = torch.autograd.grad(loss * scale, list(self.params.values()))
             if math.isfinite(nn.utils.get_total_norm(grads).item()):
                 grads = [g / scale for g in grads] if scale != 1 else list(grads)
                 return value, logprobs, metrics, grads
-        raise _not_finite()
+        raise not_finite()
 
     def forward(
         self,
@@ -461,11 +490,11 @@ class Session:
         config: Settings | None = None,
     ) -> types.ForwardBackwardOutput:
         """Loss and logprobs only: no gradients, nothing in the session changes."""
-        settings = _settings(loss_fn, config)
-        batch = self._batch(data, loss_fn)
+        settings = parts.settings_of(loss_fn, config)
+        batch = self.batch(data, loss_fn)
         with torch.no_grad():
-            loss, logprobs, metrics = self._loss(batch, loss_fn, settings)
-        return self._output(_finite(loss.item()), logprobs, metrics, batch)
+            loss, logprobs, metrics = self.loss(batch, loss_fn, settings)
+        return self.output(finite(loss.item()), logprobs, metrics, batch)
 
     def forward_backward(
         self,
@@ -473,19 +502,44 @@ class Session:
         loss_fn: LossFnType = "cross_entropy",
         config: Settings | None = None,
     ) -> types.ForwardBackwardOutput:
-        settings = _settings(loss_fn, config)
-        batch = self._batch(data, loss_fn)
+        settings = parts.settings_of(loss_fn, config)
+        batch = self.batch(data, loss_fn)
         value, logprobs, metrics, grads = self._loss_and_grads(batch, loss_fn, settings)
-        if self.grads is None:
-            self.grads = grads
-        else:
-            self.grads = [a + b for a, b in zip(self.grads, grads, strict=True)]
-        self.tokens_seen += sum(batch.lengths)
-        self._loss_sum += value
-        self._weight_sum += batch.weights.sum().item()
-        return self._output(value, logprobs, metrics, batch)
+        self.add(range(len(grads)), grads)
+        self.saw(batch, value)
+        return self.output(value, logprobs, metrics, batch)
 
-    def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
+    def add(self, places: Iterable[int], grads: list[Tensor]) -> None:
+        """To the gradients of this step. ``places``: whose they are, in ``params``."""
+        if self.grads is None:
+            self.grads = [None] * len(self.params)
+        for i, grad in zip(places, grads, strict=True):
+            self.grads[i] = grad if self.grads[i] is None else self.grads[i] + grad
+
+    def saw(self, batch: Batch, loss: float) -> None:
+        self.tokens_seen += sum(batch.lengths)
+        self._loss_sum += loss
+        self._weight_sum += batch.weights.sum().item()
+
+    def forget_gradients(self) -> None:
+        self.grads = None
+        self._loss_sum = self._weight_sum = 0.0
+
+    @functools.cached_property
+    def param_list(self) -> list[nn.Parameter]:
+        return list(self.params.values())
+
+    def places_of(self, layers: parts.Layers) -> list[int]:
+        """Of the LoRA weights in these layers, in ``params``. What comes after the last layer
+        belongs to it."""
+        last = self.held.count - 1
+        found = (last if (at := layer_of(name)) is None else at for name in self.params)
+        return [i for i, at in enumerate(found) if layers[0] <= at < layers[1]]
+
+    def optim_step(
+        self, params: types.AdamParams, norm: float | None = None
+    ) -> types.OptimStepResponse:
+        """``norm``: how long the whole gradient is, if other Macs have some of it."""
         self.last_used = time.monotonic()
         if self.grads is None:
             raise APIError(422, "invalid_request", "optim_step called with no gradients")
@@ -493,10 +547,12 @@ class Session:
         for p, grad in zip(self.params.values(), self.grads, strict=True):
             p.grad = grad
         if params.grad_clip_norm > 0:
-            norm = nn.utils.clip_grad_norm_(self.params.values(), params.grad_clip_norm)
+            grads = [p.grad for p in self.params.values()]
+            norm = nn.utils.get_total_norm(grads) if norm is None else torch.tensor(norm)
+            nn.utils.clip_grads_with_norm_(self.params.values(), params.grad_clip_norm, norm)
             metrics["grad_norm"] = norm.item()
         if self.optimizer is None:
-            self.optimizer = self._new_optimizer()
+            self.optimizer = self.new_optimizer()
         self.optimizer.param_groups[0].update(
             lr=params.learning_rate,
             betas=(params.beta1, params.beta2),

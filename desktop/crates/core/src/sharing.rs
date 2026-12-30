@@ -13,7 +13,7 @@ use crate::applog;
 use crate::args;
 use crate::events::EngineEvent;
 use crate::helpers::{Changed, Helpers};
-use crate::hosts::{loopback_agent, now};
+use crate::hosts::{HostConnection, loopback_agent, now};
 use crate::keyfile;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessFailure;
@@ -590,6 +590,16 @@ impl Sharing {
             let sharing = self.clone();
             thread::spawn(move || sharing.end_session(&session, reason));
         }
+    }
+
+    /// This Mac as the user's own runs reach it, and whether nothing is on it. None: it isn't lent, so its engine
+    /// isn't running.
+    pub fn for_own_runs(&self) -> Option<(HostConnection, bool)> {
+        let free = self.snapshot().status == Status::Available;
+        let state = self.state();
+        let way =
+            HostConnection { endpoint_id: state.endpoint_id.clone()?, port: state.port?, key: state.key.clone()? };
+        Some((way, free))
     }
 
     // The engine

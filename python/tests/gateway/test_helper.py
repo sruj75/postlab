@@ -242,3 +242,43 @@ def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
         assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
 
     asyncio.run(go())
+
+
+def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypatch):
+    """Qwen 3 8B takes about 9 GB, and more if it's shared out."""
+    run = SimpleNamespace(base_model="Qwen/Qwen3-8B", lora={"rank": 8})
+    took = []
+
+    async def split(_model, _rank, macs):
+        took.append([mac.place.id for mac in macs])
+        return ["hands"]
+
+    monkeypatch.setattr(gateway, "split", split)
+
+    def ask(rooms, own=None, allowed=False, free=True):
+        def part(name, room):
+            about = {"id": name, "name": name, "room_gb": room, "free": free}
+            return gateway.Part(url="http://a", key="k", **about)
+
+        answer = gateway.NoMac(
+            cmd="none",
+            ask=1,
+            why="No.",
+            room_gb=max(rooms),
+            together=[part(f"m{i}", room) for i, room in enumerate(rooms)],
+            own=None if own is None else part("own", own),
+            own_allowed=allowed,
+        )
+        helper = gateway.Helper(tmp_path)
+        return asyncio.run(helper._together(run, answer))
+
+    with pytest.raises(gateway.NeedsOwnMac, match="It will be slow to use meanwhile"):
+        ask([5.2], own=5.2)
+    ask([5.2], own=5.2, allowed=True)
+    ask([5.2, 5.2], own=5.2, allowed=True)
+    assert took == [["m0", "own"], ["m0", "m1"]]  # not when the others can without it
+    with pytest.raises(gateway.Refused, match="all Macs together have room") as e:
+        ask([2.0], own=2.0)
+    assert not isinstance(e.value, gateway.NoMacNow)
+    with pytest.raises(gateway.NoMacNow, match="some are busy"):
+        ask([5.2], own=5.2, allowed=True, free=False)

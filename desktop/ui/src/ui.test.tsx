@@ -289,6 +289,10 @@ describe("a run that learns from its answers", () => {
     expect(split).toContain("so they see your examples");
     expect(read("run from code")).not.toContain("train it together");
   });
+  test("a model that needs your own Mac asks first", () => {
+    expect(read("run that needs your Mac too")).toContain("It will be slow to use meanwhile. Use this Mac too");
+    expect(read("run waiting for a Mac")).not.toContain("Use this Mac too");
+  });
   test("writing has its own part of the time, and only here", () => {
     expect(read(name, true)).toContain("Writing answers 66%");
     expect(read("run from code", true)).not.toContain("Writing answers");

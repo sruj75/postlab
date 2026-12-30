@@ -101,6 +101,14 @@ FindHelper = Callable[["Run", list[str]], Awaitable[Place | None]]
 class NoMacNow(Refused):
     """None that can take the run, but one may later."""
 
+    reason: Literal["no_mac", "own_mac"] = "no_mac"
+
+
+class NeedsOwnMac(NoMacNow):
+    """With the user's own Mac it could begin. They're asked first."""
+
+    reason = "own_mac"
+
 
 @dataclass
 class Script:
@@ -904,7 +912,7 @@ class Runs:
                 if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
                     raise
                 refused, tried = None, {}
-                await self._wait(run, str(e))
+                await self._wait(run, str(e), getattr(e, "reason", "no_mac"))
                 continue
             first = team.hands[0].place
             run.journal.about(host_name=first.name, host_id=first.id)
@@ -986,7 +994,7 @@ class Runs:
 
         self._soon(tell())
 
-    async def _wait(self, run: Run, why: str) -> None:
+    async def _wait(self, run: Run, why: str, reason: str) -> None:
         """For a Mac: until it's worth asking again."""
         if await self._make_room(run):
             return
@@ -994,7 +1002,7 @@ class Runs:
         waits.sort(key=lambda r: -models.need_gb(r.base_model))
         if why != run.waits_for:
             run.waits_for = why
-            run.journal.add(progress.Waiting(reason="no_mac", why=why))
+            run.journal.add(progress.Waiting(reason=reason, why=why))
         with contextlib.suppress(TimeoutError):
             # The one that needs the most memory asks first.
             async with asyncio.timeout(WAIT_S + 0.02 * waits.index(run)):

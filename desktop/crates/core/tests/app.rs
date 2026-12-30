@@ -1029,6 +1029,17 @@ fn a_model_too_big_for_every_mac_is_offered_all_of_them() {
     assert_eq!(macs.iter().filter(|mac| mac["free"] == true).count(), 2);
     assert!(macs.len() == 3 && macs.iter().all(|mac| mac["room_gb"] == 6.0 && mac["key"].is_string()));
     assert_eq!(ask(2, big, &[page.mac('a')])["together"].as_array().unwrap().len(), 2);
+    // This Mac could hold some too, once the user says so, and only for that run.
+    assert!(answer["own"].is_null(), "it isn't lent, so its engine isn't running");
+    page.app.set_sharing(true, true);
+    wait_until("this Mac is lent", || shown!(page, Share).title == "Ready for a job");
+    let own = ask(4, big, &[]);
+    assert_eq!((&own["own"]["name"], &own["own"]["free"]), (&"This Mac".into(), &true.into()));
+    assert_eq!((&own["own"]["room_gb"], &own["own_allowed"]), (&6.0.into(), &false.into()));
+    page.app.use_this_mac("another run");
+    assert_eq!(ask(5, big, &[])["own_allowed"], false);
+    page.app.use_this_mac("j_3");
+    assert_eq!(ask(6, big, &[])["own_allowed"], true);
     // Its Mac is only busy, so it isn't shared out.
     let fits = ask(3, MODELS[1].id, &[page.mac('a'), page.mac('c')]);
     assert_eq!((&fits["wait"], fits["together"].as_array().unwrap().len()), (&true.into(), 0));

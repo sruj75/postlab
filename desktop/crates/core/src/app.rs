@@ -1,7 +1,7 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -229,6 +229,8 @@ struct Inner {
     gateway: Gateway,
     sharing: Sharing,
     self_test: SelfTest,
+    /// Runs of the user's own that may use this Mac too.
+    own_mac_for: Mutex<HashSet<String>>,
     login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
@@ -339,6 +341,7 @@ impl App {
             link_page: config.link_page,
             speeds: Speeds::new(paths.support.join("speeds.json")),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
+            own_mac_for: Mutex::default(),
             self_test: SelfTest::new(
                 helpers.clone(),
                 config.sample.clone(),
@@ -981,6 +984,19 @@ impl App {
         })
     }
 
+    /// This Mac's room for some layers of the user's own run, and whether they said yes.
+    fn own_share(&self, run: &str) -> Option<(CouldShare, bool)> {
+        let (host, free) = self.0.sharing.for_own_runs()?;
+        let mac = Found { host, name: "This Mac".into() };
+        let allowed = self.0.own_mac_for.locked().contains(run);
+        Some((CouldShare { mac, room_gb: self.0.sharing.memory_cap_gb(), free }, allowed))
+    }
+
+    /// The run asked for this Mac too. It asks again by itself in a moment.
+    pub fn use_this_mac(&self, run: &str) {
+        self.0.own_mac_for.locked().insert(run.into());
+    }
+
     fn is_online(&self, host: &SavedHost) -> bool {
         matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)))
     }
@@ -1564,6 +1580,7 @@ impl App {
             time: run_page::time(&job),
             writing: run_page::writing(&job),
             team: run_page::team(&job),
+            asks_for_this_mac: job.phase.is_running() && job.waiting.as_deref() == Some("own_mac"),
             rewards: run_page::rewards(&job),
             learns_with: meta.as_ref().and_then(|meta| meta.learns_with().map(Into::into)),
             saved: run_page::saved(&job, jobs.folder(&id).as_deref()),
@@ -1819,11 +1836,14 @@ impl Desk for ForScripts {
             let app = self.app();
             let wait = need.only.is_none() && app.as_ref().is_some_and(|app| app.may_get_free(need));
             let together = app.as_ref().filter(|_| need.only.is_none()).map(|app| app.together(need));
+            let own = app.as_ref().filter(|_| together.as_ref().is_some_and(|macs| !macs.is_empty()));
+            let own = own.and_then(|app| app.own_share(&need.id));
             NotFound {
                 why,
                 room_gb: app.map_or(0.0, |app| app.room_gb()),
                 wait,
                 together: together.unwrap_or_default(),
+                own,
             }
         })
     }

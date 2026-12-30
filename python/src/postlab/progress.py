@@ -152,9 +152,9 @@ class Waiting(_Event):
     is too full for the result, and ``adapter`` follows once there's room."""
 
     event: Literal["waiting"] = "waiting"
-    # The last three are from code: there's no Mac for the run, it's on its way to another one, or
-    # its script uses its Mac for another run.
-    reason: Literal["on_battery", "low_battery", "disk_full", "no_mac", "moving", "lent"]
+    # The others are from code: there's no Mac for the run, or only with the user's own, which they
+    # have to allow, it's on its way to another one, or its script uses its Mac for another run.
+    reason: Literal["on_battery", "low_battery", "disk_full", "no_mac", "own_mac", "moving", "lent"]
     why: str | None = None
 
 

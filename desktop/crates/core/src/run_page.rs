@@ -268,6 +268,7 @@ pub fn saved(job: &Job, folder: Option<&Path>) -> Vec<SavedView> {
 pub fn waiting(reason: &str) -> (&'static str, Tone) {
     match reason {
         "no_mac" => ("Waiting for a Mac", Tone::Warn),
+        "own_mac" => ("Needs your Mac too", Tone::Warn),
         "moving" => ("Moving to another Mac", Tone::Warn),
         "lent" => ("Its script uses another run", Tone::Plain),
         _ => ("No connection", Tone::Warn),
@@ -298,7 +299,7 @@ pub fn notes(job: &Job, host_name: &str) -> Vec<String> {
     match job.waiting.as_deref() {
         Some("no_mac") => notes.push(format!("{why} This starts by itself once one is free. Keep PostLab open.")),
         Some("moving") => notes.push(format!("{why} This goes on at another Mac, from where it was.")),
-        Some("lent") => notes.push(why),
+        Some("lent" | "own_mac") => notes.push(why),
         Some(_) => notes.push(format!(
             "Can't reach {host_name} right now. If it isn't back in 2 minutes, this goes on at another Mac."
         )),

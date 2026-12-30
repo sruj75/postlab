@@ -68,6 +68,8 @@ pub struct NotFound {
     pub wait: bool,
     /// The model is too big for each of them, but they could share its layers out.
     pub together: Vec<CouldShare>,
+    /// This Mac, if it could hold some too, and whether the user said that it may.
+    pub own: Option<(CouldShare, bool)>,
 }
 
 /// A Mac that could hold some layers of a model.
@@ -249,6 +251,7 @@ impl Gateway {
                         room_gb: 0.0,
                         wait: false,
                         together: Vec::new(),
+                        own: None,
                     };
                     self.send(&answer(need.ask, desk.find_helper(&need).ok_or_else(none)));
                 }
@@ -284,14 +287,18 @@ fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
             answer["cmd"] = "use".into();
             answer
         }
-        Err(NotFound { why, room_gb, wait, together }) => {
+        Err(NotFound { why, room_gb, wait, together, own }) => {
             let part = |CouldShare { mac, room_gb, free }: CouldShare| {
                 let mut part = way(mac);
                 (part["room_gb"], part["free"]) = (room_gb.into(), free.into());
                 part
             };
             let together: Vec<Value> = together.into_iter().map(part).collect();
-            json!({"cmd": "none", "why": why, "room_gb": room_gb, "wait": wait, "together": together})
+            let mut answer = json!({"cmd": "none", "why": why, "room_gb": room_gb, "wait": wait, "together": together});
+            if let Some((own, allowed)) = own {
+                (answer["own"], answer["own_allowed"]) = (part(own), allowed.into());
+            }
+            answer
         }
     };
     answer["ask"] = ask.into();

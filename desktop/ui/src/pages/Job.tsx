@@ -156,7 +156,18 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
       </Readings>
       {job.downloaded != null && <progress value={job.downloaded} aria-label="Adapter download" />}
       {job.notes.map((note) => (
-        <Note key={note}>{note}</Note>
+        <Note
+          key={note}
+          action={
+            job.asksForThisMac && (
+              <button type="button" className="primary" onClick={() => act({ do: "useThisMac", id: job.id })}>
+                Use this Mac too
+              </button>
+            )
+          }
+        >
+          {note}
+        </Note>
       ))}
       <hr />
       <div className="row">

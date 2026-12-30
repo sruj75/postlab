@@ -155,8 +155,9 @@ fn script(renter: &PostLab, folder: &Path) {
     adapter_is_here(renter, &job.id);
 }
 
-/// A folder with chats and a short recipe.
+/// A folder with chats and a short recipe, once scripts can use PostLab.
 fn mine(renter: &PostLab, steps: u32) -> PathBuf {
+    within(120, "scripts can connect", || shown!(renter, App).is_some_and(|app| app.scripts.ready));
     let folder = renter.dir.join("mine");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("my-chats.jsonl"), chats().join("\n")).unwrap();
@@ -180,7 +181,6 @@ fn assert_same(calm: &(Losses, Losses), disturbed: &(Losses, Losses)) {
 #[ignore = "runs the real engine, and needs the internet and port 8791"]
 fn a_recipe_and_a_script_train_on_a_friends_mac() {
     let (host, renter) = two();
-    within(60, "scripts can connect", || shown!(renter, App).is_some_and(|app| app.scripts.ready));
     let folder = mine(&renter, STEPS);
     let code = from_the_docs(3).replace("from postlab import", "from tinker import");
     std::fs::write(folder.join("script.py"), code).unwrap();

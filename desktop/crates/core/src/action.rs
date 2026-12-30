@@ -67,6 +67,10 @@ pub enum Action {
     ContinueJob {
         id: String,
     },
+    /// The model is too big for the others alone, and the run asked.
+    UseThisMac {
+        id: String,
+    },
     DeleteJob {
         id: String,
     },
@@ -133,6 +137,7 @@ impl App {
 
             Action::OpenJob { id } => self.open_job(id),
             Action::CancelJob { id } => self.cancel_job(&id),
+            Action::UseThisMac { id } => self.use_this_mac(&id),
             Action::ContinueJob { id } => return self.continue_job(&id),
             Action::DeleteJob { id } => return self.delete_job(&id),
             Action::FinishJob { id } => self.finish_job(&id),

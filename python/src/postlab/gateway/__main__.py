@@ -40,7 +40,8 @@ from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
-from postlab.gateway.runs import NoMacNow, Run, Runs
+from postlab.gateway.plan import Plan
+from postlab.gateway.runs import NeedsOwnMac, NoMacNow, Run, Runs
 from postlab.gateway.sharing import Candidate, could_hold, split
 from postlab.gateway.team import Hand
 from postlab.gateway.wire import Refused
@@ -82,6 +83,8 @@ class NoMac(_Command):
     room_gb: float
     wait: bool = False
     together: list[Part] = []
+    own: Part | None = None  # the user's Mac, if it could hold some too
+    own_allowed: bool = False  # and they said that it may
 
 
 class Room(_Command):
@@ -130,28 +133,34 @@ class Helper:
             return Place(answer.url, answer.key, answer.name, answer.id)
         if answer.wait:
             raise NoMacNow(answer.why)
-        if answer.together:
+        if answer.together:  # else there's no other Mac at all
             return await self._together(run, answer)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
 
     async def _together(self, run: Run, answer: NoMac) -> list[Hand]:
-        """The model fits none of them, but maybe all together."""
-        free = [
-            Candidate(Place(m.url, m.key, m.name, m.id), m.room_gb)
-            for m in answer.together
-            if m.free
-        ]
-        rank = run.lora.get("rank", 32)
-        whole = could_hold(run.base_model, rank, [m.room_gb for m in answer.together])
-        if whole.holds and not could_hold(run.base_model, rank, [m.room_gb for m in free]).holds:
+        """The model fits none of them, but maybe all together. The user's own Mac only takes part
+        if it doesn't work without, and never without asking them."""
+        rank, macs = run.lora.get("rank", 32), answer.together
+
+        def whole(macs: list[Part]) -> Plan:
+            return could_hold(run.base_model, rank, [m.room_gb for m in macs])
+
+        if answer.own is not None and not whole(macs).holds:
+            if whole([*macs, answer.own]).holds and not answer.own_allowed:
+                raise NeedsOwnMac(
+                    f"{answer.why} Together with your own Mac they have room for it. "
+                    "It will be slow to use meanwhile."
+                )
+            macs = [*macs, answer.own]
+        free = [Candidate(Place(m.url, m.key, m.name, m.id), m.room_gb) for m in macs if m.free]
+        if whole(macs).holds and not whole([m for m in macs if m.free]).holds:
             for mac in free:
                 await mac.place.close()
             raise NoMacNow(f"{answer.why} It takes several Macs together, and some are busy.")
-        hands = await split(run.base_model, rank, free) if whole.holds else []
+        hands = await split(run.base_model, rank, free) if whole(macs).holds else []
         if not hands:
-            raise Refused(
-                f"{answer.why} {whole.why}" + models.instead_of(run.base_model, answer.room_gb)
-            )
+            instead = models.instead_of(run.base_model, answer.room_gb)
+            raise Refused(f"{answer.why} {whole(macs).why}" + instead)
         return hands
 
     async def find_helper(self, run: Run, not_on: list[str]) -> Place | None:

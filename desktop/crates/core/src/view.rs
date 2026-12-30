@@ -373,6 +373,8 @@ pub struct JobView {
     pub writing: Option<WritingView>,
     /// None: one Mac trains it.
     pub team: Option<TeamView>,
+    /// The model is too big for the others alone.
+    pub asks_for_this_mac: bool,
     /// Its script says how good the answers are: that's the curve then, and higher is better.
     pub rewards: Option<RewardsView>,
     /// How it learns from its answers. None: it learns from examples.

@@ -28,6 +28,7 @@ impl Desk for FakeDesk {
                 room_gb: 6.0,
                 wait: true,
                 together: Vec::new(),
+                own: None,
             });
         }
         let host = HostConnection { endpoint_id: "a".repeat(64), port: 45_001, key: "the-macs-key".into() };

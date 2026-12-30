@@ -159,6 +159,20 @@ def test_one_bad_question_fails_alone():
     run(work)
 
 
+def test_what_is_too_much_together_goes_one_by_one():
+    async def work(answers):
+        mac = Mac(answers)
+        full = APIError(500, "gpu_failed", "its memory was full")
+        mac.wrong = lambda asks: full if len(asks) > 1 else None
+        found = await asyncio.gather(*(answers.ask("w", asked(2, (p,), seed=p)) for p in (1, 2, 3)))
+        assert [ids(r)[0] for r in found] == ["1/0", "2/0", "3/0"]
+        mac.wrong = lambda _: full
+        with pytest.raises(APIError, match="full"):
+            await answers.ask("w", asked(1, (4,), seed=4))
+
+    run(work)
+
+
 def test_a_failure_reaches_everybody_in_the_group_and_nobody_after():
     async def work(answers):
         mac = Mac(answers)

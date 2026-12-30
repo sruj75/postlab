@@ -643,6 +643,7 @@ def create_app(
             return await asyncio.get_running_loop().run_in_executor(worker, timed)
         except (torch.AcceleratorError, torch.OutOfMemoryError) as e:
             traceback.print_exception(e)  # to the log: the renter gets it in plain words
+            device.free_unused()
             message = "The host's GPU gave up, most likely because its memory was full."
             raise APIError(500, "gpu_failed", message) from e
 

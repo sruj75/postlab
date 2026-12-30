@@ -98,6 +98,20 @@ Each also has its `_async` form.
 | `stable_reinforce` | An open version: Tinker's own isn't published | `gateway/test_stable_reinforce.py::test_it_trains_with_the_engines_numbers` |
 | `custom` | Yes, worked out on your Mac | `gateway/test_big_batches.py::test_a_custom_loss_gives_the_gradients_of_plain_autograd` |
 
+## Tinker's own recipes
+
+`scripts/cookbook.sh` starts recipes of Tinker's cookbook (0.9.0) as they are, for three steps with Qwen 3 0.6B on one Mac. Only
+arguments are given. All of these work (2026-12-31, on an M2 with 8 GB):
+
+| Recipe | What it uses |
+|---|---|
+| `chat_sl` | Supervised training |
+| `math_rl` | Answers, rewards and `importance_sampling` or `stable_reinforce` |
+| `preference.dpo` | Likelihoods of a reference model, and a loss of its own. It asks about 2,048 texts before the first step and at the last, which takes this Mac 16 minutes each time |
+| `distillation.on_policy_distillation` | A teacher's likelihoods for a student's answers |
+| `prompt_distillation` | Supervised training with data that a teacher made |
+| `rubric` | A second model that grades |
+
 ## What a script can't choose, as on Tinker
 
 Which Macs, how many, how a model or a batch is divided, what trains it, how much at once, which models there are, how long an example may

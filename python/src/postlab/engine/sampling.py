@@ -27,12 +27,12 @@ from torch import Tensor, nn
 from postlab import _losses, models
 from postlab import _types as types
 from postlab.engine.errors import APIError
-from postlab.engine.session import Session
+from postlab.engine.session import SCORED_AT_ONCE, Session
 
 MOST_AT_ONCE = 64  # more isn't faster on an M2
 RECORDED = _losses.TOP
 RECORDED_FROM = math.log(1e-6)
-PROMPT_CHUNK = 256  # tokens scored at once: a long text's scores for every word would fill a Mac
+PROMPT_CHUNK = 256  # tokens worked through at once
 
 
 @contextlib.contextmanager
@@ -148,14 +148,15 @@ def _pack_recorded(tokens: np.ndarray, logprobs: np.ndarray) -> types.Likely:
 
 
 @torch.inference_mode()
-def about_prompt(model: nn.Module, ask: types.Ask, seed: str) -> dict[str, Any]:
+def about_prompt(model: nn.Module, ask: types.Ask, seed: str) -> tuple[dict[str, Any], Any]:
     """What the model thinks of the prompt's tokens, each given those before it: all that was
-    asked. The first token has nothing before it, so nothing is said about it."""
+    asked. The first token has nothing before it, so nothing is said about it. And the scores for
+    what comes after the prompt, if anything was asked."""
     prompt = ask.prompt
     whole = ask.prompt_targets is not None or ask.prompt_others
     if not (whole or ask.prompt_logprobs or ask.prompt_top):
-        return {}
-    n = len(prompt) - 1
+        return {}, None
+    n = len(prompt) - 1  # nothing is asked about what comes after the last one
     scored_from = 0 if ask.prompt_last_n is None else max(0, n - ask.prompt_last_n)
     targets = None
     if ask.prompt_targets is not None:
@@ -166,12 +167,19 @@ def about_prompt(model: nn.Module, ask: types.Ask, seed: str) -> dict[str, Any]:
             raise APIError(422, "invalid_request", "target_prompt_logprobs has an unknown token")
     found, top, wanted, others = [], [], [], []
     cache = None
-    for start in range(0, n, PROMPT_CHUNK):  # the last token is only looked up
-        end = min(start + PROMPT_CHUNK, n)
-        ids = torch.tensor([prompt[start:end]], device=model.device)
-        out = model(input_ids=ids, cache=cache, use_cache=True)
+    for start in range(0, n + 1, PROMPT_CHUNK):
+        end = min(start + PROMPT_CHUNK, n + 1)
+        # Only a few different lengths, so that the scores of one piece take the place of
+        # another's. Otherwise a Mac with 8 GB was full after a few prompts.
+        ids = prompt[start:end] + [0] * (-(end - start) % SCORED_AT_ONCE)
+        out = model(input_ids=torch.tensor([ids], device=model.device), cache=cache, use_cache=True)
         cache = out.cache
-        logprobs = out.logits[0].float().log_softmax(-1)
+        if end == n + 1:
+            next_scores = out.logits[:, n - start].clone()
+            end = n
+            if start == n:
+                break
+        logprobs = out.logits[0].float().log_softmax(-1)[: end - start]
         after = torch.tensor(prompt[start + 1 : end + 1], device=model.device)
         found += logprobs.gather(1, after[:, None])[:, 0].tolist()
         if ask.prompt_top:
@@ -202,7 +210,7 @@ def about_prompt(model: nn.Module, ask: types.Ask, seed: str) -> dict[str, Any]:
     if ask.prompt_others and n:
         tokens, values = (np.concatenate(x) for x in zip(*others, strict=True))
         result["prompt_others"] = types.Likely.pack(tokens, values)
-    return result
+    return result, next_scores
 
 
 def _start(model: nn.Module, rows: list[Row]) -> tuple[Any, Tensor, Tensor | None]:
@@ -240,14 +248,19 @@ def _places(real: Tensor | None, start: int, end: int) -> dict[str, Tensor]:
 
 @torch.inference_mode()
 def write(
-    model: nn.Module, tokenizer: Any, rows: list[Row], check: Callable[[int], None] = lambda _: None
+    model: nn.Module,
+    tokenizer: Any,
+    rows: list[Row],
+    check: Callable[[int], None] = lambda _: None,
+    scores: Tensor | None = None,
 ) -> None:
     """Writes all of these answers at the same time. ``check`` is called before each token
-    with how many are being written, and raises if they're no longer wanted."""
+    with how many are being written, and raises if they're no longer wanted. ``scores``: for their
+    first token, if they're known and there's no second one."""
     rows = [r for r in rows if r.most > 0]
     if not rows:
         return
-    cache, logits, real = _start(model, rows)
+    cache, logits, real = _start(model, rows) if scores is None else (None, scores, None)
     choice = Choice([r.ask.sampling_params for r in rows], model.device)
     random_numbers = [random.Random(r.seed) for r in rows]
     top = max(max(r.ask.top, RECORDED if r.ask.record else 0) for r in rows)
@@ -321,6 +334,7 @@ def answer(
         if not (min(ask.prompt) >= 0 and max(ask.prompt) < known):
             raise APIError(422, "invalid_request", f"prompt {i} has an unknown token")
     rows: list[Row] = []
+    unwritten: list[Row] = []
     abouts = []
     for ask in asks:
         params = ask.sampling_params
@@ -330,11 +344,19 @@ def answer(
         if params.stop != []:  # as with Tinker, an empty list means not even the model's own end
             ends |= _eos_ids(model, tokenizer)
         numbers = range(ask.first, ask.first + ask.num_samples)
-        rows += [Row(ask, n, f"{seed}/{n}", ends) for n in numbers]
-        abouts.append(about_prompt(model, ask, seed))
+        its = [Row(ask, n, f"{seed}/{n}", ends) for n in numbers]
+        rows += its
+        check(0)
+        about, scores = about_prompt(model, ask, seed)
+        abouts.append(about)
+        if scores is not None and params.max_tokens == 1:
+            # What a script asks that only wants to know how likely a text is.
+            write(model, tokenizer, its, check, scores.expand(len(its), -1))
+        else:
+            unwritten += its
     start = 0
-    while start < len(rows):
-        together = rows[start : start + MOST_AT_ONCE]
+    while start < len(unwritten):
+        together = unwritten[start : start + MOST_AT_ONCE]
         fit = max(1, min(at_once(max(len(r.ask.prompt) + r.most for r in together)), MOST_AT_ONCE))
         write(model, tokenizer, together[:fit], check)
         start += fit

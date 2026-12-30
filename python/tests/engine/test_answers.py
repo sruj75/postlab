@@ -138,7 +138,7 @@ def test_a_stop_does_not_wait_for_the_last_token(model):
     left = iter([None] * 5)
 
     def check(writing):
-        assert writing == 4
+        assert writing in (0, 4)  # 0 before the first
         if next(left, "over") == "over":
             raise APIError(410, "stopped_by_host", "The host stopped this job.")
 
@@ -175,6 +175,7 @@ def test_what_is_recorded_for_stable_reinforce(model):
 
 
 def test_what_the_model_thinks_of_a_prompt(model, monkeypatch):
+    monkeypatch.setattr(sampling, "SCORED_AT_ONCE", 1)
     monkeypatch.setattr(sampling, "PROMPT_CHUNK", 3)  # in pieces
     prompt = PROMPTS[1]
     lp, own = alone(model, prompt[:1], prompt[1:])

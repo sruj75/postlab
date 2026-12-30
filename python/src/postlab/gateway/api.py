@@ -406,7 +406,7 @@ def create_app(
             again = {"type": "try_again", "request_id": request_id, "queue_state": "active"}
             if (why := runs.waits_for(request_id)) is not None:  # the SDK shows it
                 again |= {"queue_state": "paused_capacity", "queue_state_reason": why.rstrip(".")}
-            return again
+            return JSONResponse(again, 408)  # with 200 the SDK prints a warning each time
         try:
             result = answer.result()
         except asyncio.CancelledError:

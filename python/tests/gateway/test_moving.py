@@ -241,5 +241,6 @@ def test_the_script_hears_why_it_waits(macs, monkeypatch, caplog):
     one.leave(0)
     late = tc.forward_backward(BATCH, "cross_entropy")
     until(lambda: "is paused. Reason: Every Mac is busy or gone." in caplog.text)
+    assert "try_again" not in caplog.text  # a wait is nothing to warn of
     one.back(0)
     late.result()

@@ -360,8 +360,9 @@ class Answers:
 
     def _failed(self, group: Group, e: Exception) -> None:
         whose = {id(asked): asked for asked, _, _ in group}.values()
-        if len(whose) > 1 and isinstance(e, APIError) and e.status in (413, 422):
-            # One of them can't be answered. Which one shows when each goes alone.
+        alone = isinstance(e, APIError) and (e.status in (413, 422) or e.code == "gpu_failed")
+        if len(whose) > 1 and alone:
+            # One of them can't be answered, or they're too much together. Each goes alone now.
             for asked in whose:
                 asked.alone = True
             self._back(group)

@@ -56,7 +56,8 @@ def main():
             "HF_HUB_DISABLE_PROGRESS_BARS": "1",
         }
         env["HF_HOME"] = env.get("HF_HOME") or str(Path.home() / ".cache/huggingface")
-        code = subprocess.run([sys.executable, *sys.argv[1:]], env=env).returncode
+        python = os.environ.get("SCRIPT_PYTHON") or sys.executable  # with its own libraries
+        code = subprocess.run([python, *sys.argv[1:]], env=env).returncode
         until = time.monotonic() + 60  # a run's result comes here after the run is over
         while not all(over(file) for file in jobs.glob("*/progress.jsonl")):
             if time.monotonic() > until:

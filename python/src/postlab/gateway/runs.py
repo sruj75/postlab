@@ -82,6 +82,8 @@ NO_LONGER_THERE = (
     "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
     "or when PostLab is restarted there."
 )
+NOT_ASKED = "Nobody asked it anything for 5 minutes."
+GAVE_WAY = "A run of yours needed the Mac."
 CUT_OFF = "The run's process on this Mac ended early."
 # The run is gone from that Mac, or the Mac itself is. Its owner may have wanted that, so it isn't
 # asked again.
@@ -121,6 +123,7 @@ class Script:
     created: datetime = field(default_factory=now)
     said: str | None = None  # how it ended, in its own word
     before: bool = False  # it's from before PostLab was restarted
+    only_asks: bool = False  # it isn't one: somebody asks a model that no run is training
     seen: float = field(default_factory=time.monotonic)
 
     def to_keep(self) -> dict[str, Any]:
@@ -147,7 +150,7 @@ class Script:
         if self.pid is not None and not alive(self.pid):
             return "The script ended."
         if self.silent_for() > SILENT_S:
-            return "The script went silent for 5 minutes."
+            return NOT_ASKED if self.only_asks else "The script went silent for 5 minutes."
         return None
 
     def is_same_run(self, other: Script) -> bool:
@@ -758,6 +761,7 @@ class Runs:
         self.samplers: dict[str, Sampler] = {}
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # runs that end, and Macs that runs left
+        self._one_asks = asyncio.Lock()
         self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
         self.stopped: set[str] = set()  # attempts of recipes: they try again by themselves
         self.coming: dict[str, tuple[Journal, int | None]] = {}  # by ``training_run_id``
@@ -922,6 +926,9 @@ class Runs:
         run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
         run.copied_at = time.monotonic()
         host, _ = await self._or_finish(run, self._settle(run))
+        if run.script.only_asks and not run.team.whole:
+            await self.finish(run, progress.Error(code="cant_write", message=CANT_WRITE))
+            raise Refused(CANT_WRITE)
         run.keep()
         run.journal.add(
             progress.Started(
@@ -1078,12 +1085,17 @@ class Runs:
             if (why := other.script.why_over()) or other.script.silent_for() > GONE_S:
                 await self.finish(other, other.script.end(why or "The script went silent."))
                 return True
+            if other.script.only_asks and other.is_quiet and _quiet_for(other) > QUIET_S:
+                await self.finish(other, progress.Done(why=GAVE_WAY))
+                return True
         for other in sorted(others, key=lambda r: r.quiet_since):
-            same = other.script is run.script or (
-                other.script.pid is not None and other.script.pid == run.script.pid
+            same = (
+                run.script.only_asks
+                or other.script is run.script
+                or (other.script.pid is not None and other.script.pid == run.script.pid)
             )
             goes_on = run.origin is not None and run.origin[0].run is other
-            quiet = time.monotonic() - other.quiet_since > (0 if goes_on else QUIET_S)
+            quiet = _quiet_for(other) > (0 if goes_on else QUIET_S)
             if same and quiet and await self._lend(other):
                 return True
         return False
@@ -1144,6 +1156,7 @@ class Runs:
             how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
         if not goes_on:
             run.numbers.checked()
+            run.numbers.written()
             run.journal.add(how)
         run.journal.close()
         run.calls.close()
@@ -1220,6 +1233,8 @@ class Runs:
             await asyncio.sleep(1)
             self.shelf.tidy()
             for run in list(self.going.values()):
+                if run.script.only_asks and not run.is_quiet:
+                    run.script.is_there()
                 if run.ended is None and (why := run.script.why_over()):
                     self.finish_soon(run, run.script.end(why))
             for run_id, (_, pid) in list(self.coming.items()):
@@ -1322,6 +1337,7 @@ class Runs:
             r
             for r in self.going.values()
             if r.base_model == sampler.base_model
+            and (saved is None or shape(r) == shape(saved.run))
             and (saved is None or saved.here or r is saved.run or saved.on.keys() & {*r.macs})
         ]
         # Best one that has a Mac, then the run it's from, then one of the same script.
@@ -1335,12 +1351,31 @@ class Runs:
         return found[-1] if found else None
 
     async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
-        sampler.at = self._with(sampler)
-        if sampler.at is None:
-            raise Refused(
-                f"{sampler.base_model} can only be asked while a run with it is going, for now."
-            )
+        async with self._one_asks:  # so that questions that come together get one Mac, not each one
+            sampler.at = self._with(sampler) or await self._only_to_ask(sampler)
+        if sampler.at.script.only_asks:
+            sampler.at.script.is_there()
         return await sampler.at.sample(sampler, ask)
+
+    async def _only_to_ask(self, sampler: Sampler) -> Run:
+        """No run with this model is going, so one of your connections' idle Macs gets it, until
+        nobody asks any more."""
+        if sampler.gone:
+            raise Refused(sampler.gone)
+        like = sampler.saved.run if sampler.saved is not None else None
+        if like is None:  # it'll probably be compared with what was trained from it
+            of_it = [r for r in self.runs.values() if r.base_model == sampler.base_model]
+            like = of_it[-1] if of_it else None
+        lora = {**(like.lora if like is not None else {"rank": 32}), "seed": 0}
+        what = sampler.saved.name if sampler.saved is not None else sampler.base_model
+        script = Script("ask-" + secrets.token_hex(6), f"Asking {what}", {}, sampler.script.pid)
+        script.only_asks = True
+        run = Run(script, 0, sampler.base_model, lora)
+        run.move = self.move
+        starting = self._soon(self.start(run))
+        starting.add_done_callback(lambda t: t.cancelled() or t.exception())  # ``finish`` said why
+        await asyncio.sleep(0)  # from now on the run has its ``order``, and a question waits for it
+        return run
 
     def asked(self, of: Run | Sampler, number: int | str) -> bool:
         return f"{of.id}:{number}" in self._answers
@@ -1391,6 +1426,16 @@ class Runs:
         of, _ = self._answers[request_id]
         run = of if isinstance(of, Run) else of.at
         return (run.ended if run is not None else None) or "The run it sampled from has ended."
+
+
+def _quiet_for(run: Run) -> float:
+    return time.monotonic() - run.quiet_since
+
+
+def shape(run: Run) -> tuple[Any, ...]:
+    """A Mac can write with an adapter only if the run's own on it is made the same way."""
+    parts = (run.lora.get(f"train_{part}", True) for part in ("mlp", "attn", "unembed"))
+    return run.lora.get("rank", 32), *parts
 
 
 def is_team(mac: str) -> bool:

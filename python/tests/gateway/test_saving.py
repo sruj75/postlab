@@ -122,9 +122,6 @@ def test_the_untrained_model_answers_too(gateway):
     a = base.compute_logprobs(PROMPT).result()
     train(tc, 5)
     assert base.compute_logprobs(PROMPT).result()[1:] == pytest.approx(a[1:], abs=1e-5)
-    other = gateway.client().create_sampling_client(base_model="unsloth/other-bnb-4bit")
-    with pytest.raises(tinker.RequestFailedError, match="while a run with it is going"):
-        other.compute_logprobs(PROMPT).result()
 
 
 def test_many_questions_at_once_and_training_between_them(gateway):

@@ -39,6 +39,34 @@ MODELS = [
     _model("Qwen/Qwen3-14B", 14.4),
     _model("Qwen/Qwen3-32B", 27.3),
 ]
+
+
+@dataclass(frozen=True)
+class Shape:
+    """For sharing a model out (SPEC-split-model), as measured from its file."""
+
+    layers: int
+    layer_gb: float
+    words_gb: float  # what turns words into numbers
+    tied: bool  # and the same turns them back. Else there's another one as big at the end
+    width: int  # numbers for each token, from one layer to the next
+
+
+SHAPES = {
+    "Qwen/Qwen2.5-0.5B-Instruct": Shape(24, 0.0072, 0.254, True, 896),
+    "Qwen/Qwen3-0.6B": Shape(28, 0.0076, 0.290, True, 1024),
+    "meta-llama/Llama-3.2-1B-Instruct": Shape(16, 0.0292, 0.489, True, 2048),
+    "Qwen/Qwen2.5-1.5B-Instruct": Shape(28, 0.0225, 0.435, True, 1536),
+    "Qwen/Qwen3-1.7B": Shape(28, 0.0242, 0.580, True, 2048),
+    "meta-llama/Llama-3.2-3B-Instruct": Shape(28, 0.0484, 0.734, True, 3072),
+    "Qwen/Qwen3-4B": Shape(36, 0.0485, 0.724, True, 2560),
+    "Qwen/Qwen3-4B-Instruct-2507": Shape(36, 0.0485, 0.724, True, 2560),
+    "Qwen/Qwen2.5-7B-Instruct": Shape(28, 0.1120, 1.015, False, 3584),
+    "meta-llama/Llama-3.1-8B-Instruct": Shape(32, 0.1048, 0.979, False, 4096),
+    "Qwen/Qwen3-8B": Shape(36, 0.0927, 1.159, False, 4096),
+    "Qwen/Qwen3-14B": Shape(40, 0.1587, 1.449, False, 5120),
+    "Qwen/Qwen3-32B": Shape(64, 0.2343, 1.449, False, 5120),
+}
 EXPERTS = "is a mixture of experts. Those don't shrink to 4 bits, so they don't fit on a Mac"
 TOO_BIG = "is too big for one Mac"
 # The first that matches says why.
@@ -67,6 +95,10 @@ def file_for(name: str) -> str:
 def need_gb(name: str) -> float:
     """0 for one we don't know."""
     return next((m.need_gb for m in MODELS if name in (m.name, m.file)), 0.0)
+
+
+def shape_of(name: str) -> Shape | None:
+    return next((SHAPES[m.name] for m in MODELS if name in (m.name, m.file)), None)
 
 
 def that_fit(room_gb: float) -> list[Model]:

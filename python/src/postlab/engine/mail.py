@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import time
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,6 +23,7 @@ from postlab import _types as types
 from postlab.engine.errors import APIError
 
 PIECE = 8 * 2**20  # of something big
+RATE_FROM = 256 * 1024  # with less, it's mostly the wait for the answer
 MOST_BYTES = 512 * 2**20  # that nobody here has asked for yet
 WAITS = (0.05, 0.2, 0.5, 1.0)  # between tries, the last one again and again
 _AS = {torch.bfloat16: torch.int16}  # NumPy doesn't know it: the same bits by another name
@@ -102,14 +104,21 @@ class Post:
     def __init__(self, way: Way = _as_given):
         self._way = way
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
+        self.sent: list[tuple[int, float]] = []  # bytes and seconds
 
     async def close(self) -> None:
         await self._http.aclose()
+
+    def rate(self) -> float | None:
+        """Bytes a second on the way to the others, as far as anything big was sent."""
+        big = [(size, s) for size, s in self.sent if size >= RATE_FROM]
+        return sum(size for size, _ in big) / max(sum(s for _, s in big), 1e-6) if big else None
 
     async def send(self, to: types.Member, name: str, data: bytes) -> None:
         """Tried until it's there. The gateway notices a Mac that's gone, and calls this off."""
         waits = itertools.chain(WAITS, itertools.repeat(WAITS[-1]))
         while True:
+            began = time.monotonic()
             try:
                 url = await self._way(to)
                 r = await self._http.put(
@@ -118,6 +127,7 @@ class Post:
                     headers={"Authorization": f"Bearer {to.key}"} if to.key else {},
                 )
                 if r.status_code < 400:
+                    self.sent.append((len(data), time.monotonic() - began))
                     return
                 if r.status_code < 500:
                     raise APIError(409, "not_taken", f"{to.name} didn't take the work: {r.text}")

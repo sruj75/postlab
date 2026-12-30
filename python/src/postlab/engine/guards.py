@@ -189,6 +189,19 @@ def _unknown_size(base_model: str) -> int | None:
     return None
 
 
+def _unknown_part(base_model: str, layers: tuple[int, int]) -> int | None:
+    return None
+
+
+def part_bytes(base_model: str, layers: tuple[int, int]) -> int | None:
+    from postlab.engine import part_file
+
+    try:
+        return part_file.bytes_of(base_model, layers)
+    except (OSError, ValueError, KeyError):  # loading will report the real error
+        return None
+
+
 def _no_battery() -> int | None:
     return None
 
@@ -202,6 +215,7 @@ class Guards:
     on_battery: Callable[[], bool] = on_battery
     battery_percent: Callable[[], int | None] = _no_battery
     model_bytes: Callable[[str], int | None] = _unknown_size
+    part_bytes: Callable[[str, tuple[int, int]], int | None] = _unknown_part
 
     def battery_low(self) -> bool:
         """Taking jobs on battery, but below START_FROM_PERCENT: new jobs are refused."""
@@ -222,15 +236,15 @@ class Guards:
                 "This host's battery is low; it takes jobs again once it's charged.",
             )
 
-    def check_memory(self, base_model: str) -> None:
-        size = self.model_bytes(base_model)
+    def check_memory(self, base_model: str, layers: tuple[int, int] | None = None) -> None:
+        size = self.part_bytes(base_model, layers) if layers else self.model_bytes(base_model)
         if size is None:
             return
         need = size * MEMORY_FACTOR / _GIB + MEMORY_EXTRA_GB
         if need > self.max_model_gb:
+            what = f"Layers {layers[0]} to {layers[1]} of {base_model}" if layers else base_model
             raise APIError(
                 507,
                 "insufficient_memory",
-                f"{base_model} needs about {need:.1f} GB; this host allows "
-                f"{self.max_model_gb:.1f} GB.",
+                f"{what} needs about {need:.1f} GB; this host allows {self.max_model_gb:.1f} GB.",
             )

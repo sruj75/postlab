@@ -1,8 +1,8 @@
 """Which Macs train a run, and which layers each has (SPEC-shared-batches, SPEC-split-model).
 
 One function without a network. First the model has to fit. The script's batch is never changed.
-Then it's about time: a Mac only takes part if every step gets faster with it. Several Macs with all the
-layers share the batches, Macs with some of them split the model, and overlaps do both.
+Then it's about time: a Mac only takes part if every step gets faster with it. Several Macs with all
+the layers share the batches, Macs with some of them split the model, and overlaps do both.
 """
 
 from __future__ import annotations
@@ -71,13 +71,13 @@ class Plan:
 def plan(macs: list[Mac], work: Work, has: str | None = None) -> Plan:
     """``has``: the Mac that has the run already, which stays."""
     whole = [m for m in macs if work.fits(m, work.whole)]
-    return _shared(whole, work, has) if whole else _split(macs, work)
+    return shared(whole, work, has) if whole else _split(macs, work)
 
 
 # Everybody has all layers
 
 
-def _shared(macs: list[Mac], work: Work, has: str | None) -> Plan:
+def shared(macs: list[Mac], work: Work, has: str | None) -> Plan:
     first = next((m for m in macs if m.id == has), None) or max(macs, key=lambda m: m.speed)
     alone, best = _computing_s([first], work), [first]
     seconds = alone

@@ -12,6 +12,7 @@ import pytest
 import tinker
 
 from postlab.engine.app import create_app as engine_app
+from postlab.engine.part import cut
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
 from postlab.gateway.runs import NoMacNow, Runs
@@ -92,19 +93,24 @@ class Wire:
         threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
 
 
-def tiny_copies():
+def tiny_copies(count=2):
     """The same tiny model for every Mac. Making it needs PyTorch's seed, and there's one of that
     per process, while here several Macs are in one."""
-    model, tokenizer = tiny_factory()("")
-    return lambda _: (copy.deepcopy(model), tokenizer)
+    model, tokenizer = tiny_factory(count=count)("")
+
+    def factory(_, layers=None):
+        mine = copy.deepcopy(model)
+        return mine if layers is None else cut(mine, layers), tokenizer
+
+    return factory
 
 
 class Leaves:
     """An engine whose Mac goes away at the ``nth`` call of a kind: before it, during it, or after
     it, when the answer is lost."""
 
-    def __init__(self, folder):
-        self.app = engine_app(KEY, tiny_copies(), sessions_dir=folder)
+    def __init__(self, folder, layers=2):
+        self.app = engine_app(KEY, tiny_copies(layers), sessions_dir=folder)
         self.state = self.app.state
         self.call, self.nth, self.moment, self.cut = None, 1, "before", lambda: None
         self.wrote = 0  # groups of answers

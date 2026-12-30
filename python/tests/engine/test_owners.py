@@ -95,6 +95,22 @@ def calls(sid, saved, adapter, coming):
         ("POST", "/v1/sample"): ("/v1/sample", {"json": SAMPLE | {"model_path": adapter}}),
         ("POST", "/v1/answers"): ("/v1/answers", {"json": ANSWERS | {"model_path": adapter}}),
         ("DELETE", "/v1/sessions/{session_id}/answers/{name}"): (f"{s}/answers/g1", {}),
+        ("POST", "/v1/sessions/{session_id}/stays"): (f"{s}/stays", {}),
+        ("POST", "/v1/sessions/{session_id}/part"): (
+            f"{s}/part",
+            {"json": {"group": "g", "layers": [0, 2], **FB}},
+        ),
+        ("POST", "/v1/sessions/{session_id}/settle"): (f"{s}/settle", {"json": {"groups": {}}}),
+        ("PUT", "/v1/sessions/{session_id}/mail/{name}"): (f"{s}/mail/x", {"content": b"x"}),
+        ("POST", "/v1/sessions/{session_id}/start_over"): (f"{s}/start_over", {}),
+        ("POST", "/v1/sessions/{session_id}/add_up"): (
+            f"{s}/add_up",
+            {"json": {"name": "s", "rings": []}},
+        ),
+        ("POST", "/v1/sessions/{session_id}/copy"): (
+            f"{s}/copy",
+            {"json": {"name": "c", "layers": [0, 2]}},
+        ),
         ("DELETE", "/v1/sessions/{session_id}"): (s, {}),
     }
 
@@ -105,6 +121,7 @@ ABOUT_NO_SESSION = {
     ("PUT", "/v1/people"),
     ("POST", "/v1/sessions"),
     ("POST", "/v1/states"),
+    ("POST", "/v1/measure"),
 }
 
 

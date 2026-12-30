@@ -186,6 +186,15 @@ def wanted(names: list[str], held: Held) -> dict[str, str]:
     return found
 
 
+def bytes_of(base_model: str, layers: Layers) -> int:
+    """How big the small model's weights will be."""
+    folder, config = load_config(base_model)
+    held = Held(layers, config["num_hidden_layers"], config.get("tie_word_embeddings", False), 0)
+    table = {n: about for f in _files(base_model, folder) for n, about in f.table.items()}
+    spans = [table[n]["data_offsets"] for n in wanted(list(table), held)]
+    return sum(end - start for start, end in spans)
+
+
 def write(base_model: str, layers: Layers, to: Path) -> Held:
     """The small model into the folder ``to``: its config, its weights and the tokenizer."""
     folder, config = load_config(base_model)

@@ -32,8 +32,10 @@ async def on_the_engine(url):
         ask = types.ForwardBackwardRequest(
             data=[datum(*row) for row in ROWS], loss_fn="cross_entropy"
         )
-        out = await place.forward_backward(sid, ask, forward_only=False)
-        await place.optim_step(sid, types.AdamParams(learning_rate=1e-2))
+        path, step = f"/v1/sessions/{sid}/forward_backward", types.OptimStepRequest()
+        out = await place._send("POST", path, types.ForwardBackwardOutput, ask)
+        step.adam_params.learning_rate = 1e-2
+        await place.optim(sid, step)
         losses.append(out.metrics["loss:sum"])
     await place.close()
     return losses

@@ -16,6 +16,7 @@ ALL_EVENTS = {
     "step",
     "held_out",
     "numbers",
+    "wrote",
     "checkpoint",
     "waiting",
     "resumed",

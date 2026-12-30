@@ -27,6 +27,7 @@ impl Desk for FakeDesk {
                 why: "No Mac could take this job. Studio: busy with a job.".into(),
                 room_gb: 6.0,
                 wait: true,
+                together: Vec::new(),
             });
         }
         let host = HostConnection { endpoint_id: "a".repeat(64), port: 45_001, key: "the-macs-key".into() };

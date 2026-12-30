@@ -80,6 +80,15 @@ impl Cant {
 impl Candidate {
     /// None if it can take the job, as far as we know.
     pub fn cant(&self, need: &Need) -> Option<Cant> {
+        self.cant_take(need, true)
+    }
+
+    /// The same for some layers of the model, however big all of it is.
+    pub fn cant_take_part(&self, need: &Need) -> Option<Cant> {
+        self.cant_take(need, false)
+    }
+
+    fn cant_take(&self, need: &Need, whole: bool) -> Option<Cant> {
         if need.own_endpoint.is_some() && Some(self.host.endpoint_id.as_str()) == need.own_endpoint {
             return Some(Cant::ThisMac);
         }
@@ -88,7 +97,7 @@ impl Candidate {
         let model = MODELS.iter().find(|model| model.id == need.base_model);
         if among(need.not_on) {
             Some(Cant::SaidNo)
-        } else if model.is_some_and(|model| !model.fits(info)) {
+        } else if whole && model.is_some_and(|model| !model.fits(info)) {
             Some(Cant::TooSmall) // first: it never will, however long a run waits
         } else if among(need.taken) {
             Some(Cant::HasYourRun)

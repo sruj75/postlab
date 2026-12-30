@@ -66,6 +66,16 @@ pub struct NotFound {
     pub room_gb: f64,
     /// One may get free: the run asks again in a moment.
     pub wait: bool,
+    /// The model is too big for each of them, but they could share its layers out.
+    pub together: Vec<CouldShare>,
+}
+
+/// A Mac that could hold some layers of a model.
+pub struct CouldShare {
+    pub mac: Found,
+    pub room_gb: f64,
+    /// Not busy with something else.
+    pub free: bool,
 }
 
 /// What the gateway needs of the rest of PostLab.
@@ -234,7 +244,12 @@ impl Gateway {
                     thread::spawn(move || gateway.send(&answer(need.ask, desk.find_mac(&need))));
                 }
                 Ok(Line::NeedHelper(need)) => {
-                    let none = || NotFound { why: "No other Mac is idle.".into(), room_gb: 0.0, wait: false };
+                    let none = || NotFound {
+                        why: "No other Mac is idle.".into(),
+                        room_gb: 0.0,
+                        wait: false,
+                        together: Vec::new(),
+                    };
                     self.send(&answer(need.ask, desk.find_helper(&need).ok_or_else(none)));
                 }
                 Ok(Line::Room { ask }) => {
@@ -262,12 +277,23 @@ pub fn url() -> String {
 }
 
 fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
-    match found {
-        Ok(Found { host, name }) => json!({
-            "cmd": "use", "ask": ask, "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
-        }),
-        Err(NotFound { why, room_gb, wait }) => {
-            json!({"cmd": "none", "ask": ask, "why": why, "room_gb": room_gb, "wait": wait})
+    let way = |Found { host, name }: Found| json!({"url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name});
+    let mut answer = match found {
+        Ok(found) => {
+            let mut answer = way(found);
+            answer["cmd"] = "use".into();
+            answer
         }
-    }
+        Err(NotFound { why, room_gb, wait, together }) => {
+            let part = |CouldShare { mac, room_gb, free }: CouldShare| {
+                let mut part = way(mac);
+                (part["room_gb"], part["free"]) = (room_gb.into(), free.into());
+                part
+            };
+            let together: Vec<Value> = together.into_iter().map(part).collect();
+            json!({"cmd": "none", "why": why, "room_gb": room_gb, "wait": wait, "together": together})
+        }
+    };
+    answer["ask"] = ask.into();
+    answer
 }

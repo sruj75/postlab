@@ -203,7 +203,8 @@ async def test_asked_twice_it_is_done_once(macs, batch4):
     await a.begin("a")
     ask = types.PartRequest(group="1", layers=(0, 6), data=batch4)
     one, two = await asyncio.gather(a("part", ask, key="k"), a("part", ask, key="k"))
-    assert one == two and len(a.state.together.relay.waiting) == 1
+    assert one == two
+    assert a.state.session.tokens_seen == sum(d.model_input.length for d in batch4)
 
 
 @in_a_loop

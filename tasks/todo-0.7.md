@@ -18,9 +18,9 @@
 - [ ] B6 GSM8K on the real 0.6B; three cloud Macs
 
 ## C: a team of Macs
-- [ ] C1 A session for some of the layers: the same gradients as the whole
-- [ ] C2 Several Macs with one model: groups handed out, gradients added in a ring, one step for all
-- [ ] C3 Parts and copies at once, with a limit on unfinished groups; clipping and overflow decided for all
+- [x] C1 A session for some of the layers: the same gradients as the whole
+- [x] C2 Several Macs with one model: groups handed out, gradients added in a ring, one step for all
+- [x] C3 Parts and copies at once, with a limit on unfinished groups; clipping and overflow decided for all
 - [ ] C4 The planner: fits, keeps the batch, then the fastest; times a few groups first; says when more Macs would not help
 - [ ] C5 Passes, and Macs that talk directly
 - [ ] C6 Leaving, joining, being slow

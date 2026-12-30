@@ -10,11 +10,13 @@ import torch
 
 from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
+from postlab.engine.part import Relay
+from postlab.gateway.batches import groups
 from postlab.gateway.journal import Journal, Numbers
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Script, groups
-from postlab.gateway.wire import Refused
+from postlab.gateway.runs import Run, Script
+from postlab.gateway.team import Hand, Team
 
 from ..conftest import KEY, EngineServer
 from ..engine.conftest import datum
@@ -65,8 +67,8 @@ class Mac:
         self.run.calls = Keep(folder / "moving")
 
     async def start(self, at_once):
-        await self.run.begin(self.place)
-        self.run.tokens_at_once = at_once
+        await self.run.begin(Team([Hand(self.place)]))
+        self.run.team.hands[0].room = at_once
         return self.run
 
     @property
@@ -113,7 +115,7 @@ class Cut(httpx.AsyncHTTPTransport):
 
     async def handle_async_request(self, request):
         response = await super().handle_async_request(request)
-        if request.url.path.endswith("forward_backward"):
+        if request.url.path.endswith("/part"):
             self.calls += 1
             if self.calls % 3 == 0:
                 self.lost += 1
@@ -138,17 +140,15 @@ def test_a_cut_connection_counts_no_group_twice(mac, monkeypatch):
 
 
 def test_a_full_gpu_gets_smaller_groups(mac, monkeypatch):
-    from postlab.engine.session import Session
+    real, sizes = Relay.forward, []
 
-    real, sizes = Session.forward_backward, []
-
-    def small_gpu(self, data, *how):
+    def small_gpu(self, group, layers, data, *how):
         sizes.append(len(data))
         if len(data) > 5:
             raise EngineError(500, "gpu_failed", "The host's GPU gave up.")
-        return real(self, data, *how)
+        return real(self, group, layers, data, *how)
 
-    monkeypatch.setattr(Session, "forward_backward", small_gpu)
+    monkeypatch.setattr(Relay, "forward", small_gpu)
     m = mac("m")
 
     async def go():
@@ -165,29 +165,31 @@ def test_a_full_gpu_gets_smaller_groups(mac, monkeypatch):
 
 
 def test_half_a_batch_is_never_trained_on(mac, monkeypatch):
-    from postlab.engine.session import Session
+    real, calls = Relay.forward, []
 
-    real, calls = Session.forward_backward, []
-
-    def fails_on_the_third(self, data, *how):
+    def fails_on_the_third(self, *how):
         calls.append(1)
-        if len(calls) == 3:
-            raise EngineError(422, "not_finite", "The numbers got too large.")
-        return real(self, data, *how)
+        if len(calls) == 5:
+            raise EngineError(422, "invalid_request", "No.")
+        return real(self, *how)
 
-    monkeypatch.setattr(Session, "forward_backward", fails_on_the_third)
-    m = mac("m")
+    whole, m = mac("whole"), mac("m")
 
     async def go():
+        other = await whole.start(60)
+        for batch in (many(8), many(9, seed=2)):
+            await other.forward_backward(asked(batch), False)
         run = await m.start(60)
-        with pytest.raises(Exception, match="too large"):
+        monkeypatch.setattr(Relay, "forward", fails_on_the_third)
+        await run.forward_backward(asked(many(8)), False)
+        assert len(calls) < 5
+        with pytest.raises(Exception, match="No"):
             await run.forward_backward(asked(many(20)), False)
-        with pytest.raises(Refused, match="last saved state"):
-            await run.optim_step(types.AdamParams())
-        with pytest.raises(Refused, match="last saved state"):
-            await run.forward_backward(asked(many(2)), False)
+        # What came before that batch counts, and nothing of the batch itself.
+        await run.forward_backward(asked(many(9, seed=2)), False)
 
     asyncio.run(go())
+    assert difference(whole.grads, m.grads) < 1e-5
 
 
 def test_a_custom_loss_gives_the_gradients_of_plain_autograd(gateway):

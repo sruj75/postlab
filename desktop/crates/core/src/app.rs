@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use crate::applog;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
-use crate::gateway::{self, Desk, Found, Gateway, NeedHelper, NeedMac, NotFound};
+use crate::gateway::{self, CouldShare, Desk, Found, Gateway, NeedHelper, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
@@ -962,6 +962,25 @@ impl App {
         })
     }
 
+    /// Macs that could hold some layers of a model that fits none of them. A model that would fit one,
+    /// be it a busy one, is never shared out.
+    fn together(&self, run: &NeedMac) -> Vec<CouldShare> {
+        self.with_need(&run.base_model, |need| {
+            let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
+            let candidates = self.candidates();
+            if candidates.iter().any(|c| c.cant(&need).is_none_or(Cant::passes)) {
+                return Vec::new();
+            }
+            let part = |c: &Candidate| {
+                let cant = c.cant_take_part(&need);
+                let mac = Found { host: self.0.hosts.connection(&c.host.id)?, name: c.host.display_name() };
+                let room_gb = c.status.info()?.max_model_gb;
+                cant.is_none_or(Cant::passes).then_some(CouldShare { mac, room_gb, free: cant.is_none() })
+            };
+            candidates.iter().filter_map(part).collect()
+        })
+    }
+
     fn is_online(&self, host: &SavedHost) -> bool {
         matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)))
     }
@@ -1800,7 +1819,13 @@ impl Desk for ForScripts {
         self.find(need).map_err(|why| {
             let app = self.app();
             let wait = need.only.is_none() && app.as_ref().is_some_and(|app| app.may_get_free(need));
-            NotFound { why, room_gb: app.map_or(0.0, |app| app.room_gb()), wait }
+            let together = app.as_ref().filter(|_| need.only.is_none()).map(|app| app.together(need));
+            NotFound {
+                why,
+                room_gb: app.map_or(0.0, |app| app.room_gb()),
+                wait,
+                together: together.unwrap_or_default(),
+            }
         })
     }
 

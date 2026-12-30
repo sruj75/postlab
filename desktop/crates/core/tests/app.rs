@@ -1003,6 +1003,37 @@ fn a_script_with_several_runs_waits_for_a_mac() {
     assert_eq!((&never["cmd"], &never["wait"]), (&"none".into(), &false.into()));
 }
 
+/// None of them has room for a 32B, so the run hears of all that could hold some of it.
+#[test]
+fn a_model_too_big_for_every_mac_is_offered_all_of_them() {
+    let page = Window::with_friends(&[], &['a', 'b', 'c']);
+    page.says('b', |mac| mac.busy = true);
+    let training = || shown!(page, Hosts).iter().any(|host| host.status == "Training");
+    wait_until("it's busy", training);
+    let ask = |ask: u32, base_model: &str, not_on: &[String]| {
+        page.gateway_says(
+            &serde_json::json!({
+                "event": "need_mac", "ask": ask, "id": "j_3", "name": null, "base_model": base_model,
+                "only": null, "refused": null, "taken": [], "not_on": not_on,
+            })
+            .to_string(),
+        );
+        let answer = || page.gateway_heard().into_iter().find(|line| line["ask"] == ask);
+        wait_until("it's answered", || answer().is_some());
+        answer().unwrap()
+    };
+    let big = "unsloth/Qwen3-32B-bnb-4bit";
+    let answer = ask(1, big, &[]);
+    assert_eq!((&answer["cmd"], &answer["wait"]), (&"none".into(), &false.into()));
+    let macs = answer["together"].as_array().unwrap();
+    assert_eq!(macs.iter().filter(|mac| mac["free"] == true).count(), 2);
+    assert!(macs.len() == 3 && macs.iter().all(|mac| mac["room_gb"] == 6.0 && mac["key"].is_string()));
+    assert_eq!(ask(2, big, &[page.mac('a')])["together"].as_array().unwrap().len(), 2);
+    // Its Mac is only busy, so it isn't shared out.
+    let fits = ask(3, MODELS[1].id, &[page.mac('a'), page.mac('c')]);
+    assert_eq!((&fits["wait"], fits["together"].as_array().unwrap().len()), (&true.into(), 0));
+}
+
 #[test]
 fn a_run_from_code_opens_itself_and_can_be_stopped() {
     let page = Window::with_friends(&[], &['a']);

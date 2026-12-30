@@ -79,7 +79,7 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
     with monkeypatch.context() as m:
         m.setattr(
-            "postlab.engine.session.Session._loss",
+            "postlab.engine.session.Session.loss",
             lambda *_: (torch.tensor(math.nan), torch.zeros(1, 1), {}),
         )
         seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))

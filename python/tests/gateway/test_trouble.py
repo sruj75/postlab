@@ -110,7 +110,7 @@ def test_the_host_stops_the_run_and_isnt_asked_again(macs):
     url = f"{both.engines[0].url}/v1/sessions/{session}?reason=stopped_by_host"
     httpx.delete(url, headers=headers).raise_for_status()
     train(tc, 1)
-    assert both.runs.active.mac == "mac-1" and both.busy() == [1]
+    assert both.runs.active.macs == ["mac-1"] and both.busy() == [1]
     both.leave(1)
     late = tc.forward_backward(BATCH, "cross_entropy")
     until(lambda: both.runs.active.waits_for)
@@ -147,7 +147,7 @@ def test_a_state_the_mac_no_longer_has(gateway):
     run.states[0].here = None  # deleted by hand, and there too
     moved = run.states[0].on["mac-1"].split("/")[2]
     on_the_mac(gateway, "DELETE", f"/v1/sessions/{moved}")
-    with pytest.raises(tinker.RequestFailedError, match="no longer has tinker://.*24 hours"):
+    with pytest.raises(tinker.RequestFailedError, match="No Mac has tinker://.*24 hours"):
         gateway.client().create_training_client_from_state(path).result()
 
 

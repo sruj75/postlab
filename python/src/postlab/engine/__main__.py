@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> None:
         only_on_power=args.only_on_power,
         battery_percent=guards.battery_percent,
         model_bytes=guards.hf_model_bytes,
+        part_bytes=guards.part_bytes,
     )
     people = People() if args.connections else None
     root = default_root()

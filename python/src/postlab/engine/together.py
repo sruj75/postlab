@@ -6,9 +6,10 @@ group goes where, and what happens if one leaves is up to the gateway of the run
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,21 @@ class Together:
     def __init__(self, session: Session, on_worker: OnWorker, post: Post):
         self.session, self.on_worker, self.post = session, on_worker, post
         self.relay, self.mailbox = Relay(session), Mailbox()
+        self._doing: set[asyncio.Task] = set()
+
+    def start(self, work: Coroutine[Any, Any, Any]) -> asyncio.Task:
+        """Until it's done or called off, whether or not anybody waits for it."""
+        task = asyncio.create_task(work)
+        self._doing.add(task)
+        task.add_done_callback(self._doing.discard)
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        return task
+
+    def call_off(self) -> None:
+        """All that's under way, and mail that nobody will need."""
+        for task in self._doing:
+            task.cancel()
+        self.mailbox.forget()
 
     async def part(self, ask: types.PartRequest) -> types.PartResponse:
         """This Mac's layers for one group: forward, and back."""
@@ -57,6 +73,8 @@ class Together:
         back, good = await self.on_worker(self.relay.backward, ask.group, grad)
         if ask.before is not None:
             await self._send(ask.before, f"{ask.group}-back", back)
+        if ask.before is None and ask.after is None:  # nobody else has a say
+            await self.on_worker(self.relay.settle, ask.group, good)
         return types.PartResponse(good=good, output=output)
 
     async def _send(self, to: types.Member, name: str, tensor: Tensor) -> None:
@@ -67,6 +85,7 @@ class Together:
             self.relay.settle(group, counts)
 
     def start_over(self) -> None:
+        """Every group since the last step is done again. After ``call_off``."""
         self.relay.forget()
 
     # The step
@@ -74,8 +93,9 @@ class Together:
     async def add_up(self, ask: types.AddUpRequest) -> types.AddUpResponse:
         """Every Mac ends with the gradients of the whole batch, for the layers it has. A ring is
         the Macs that have the same ones. Gives the sum of their squares, for each ring."""
+        self.post.sent.clear()
         squares = await together(*(self._ring(ask.name, ring) for ring in ask.rings))
-        return types.AddUpResponse(squares=squares)
+        return types.AddUpResponse(squares=squares, bytes_per_s=self.post.rate())
 
     async def _ring(self, name: str, ring: types.Ring) -> float:
         places, name = self.session.places_of(ring.layers), f"{name}-{ring.layers[0]}"

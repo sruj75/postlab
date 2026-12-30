@@ -32,7 +32,7 @@ from postlab.engine import guards as host
 from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
-from postlab.engine.mail import Post, Way
+from postlab.engine.mail import CalledOff, Post, Way
 from postlab.engine.session import ModelFactory, Session, load_model
 from postlab.engine.together import Together
 from postlab.engine.turns import Turns
@@ -233,7 +233,7 @@ class EngineState:
         self._session = session
         if (team := self.together) is not None and team.session is not session:
             self.together = None
-            self.on_loop(team.mailbox.forget)  # nobody waits for mail that won't be used
+            self.on_loop(team.call_off)
         if session is None:
             self.turns.ended()
         elif not session.request.helping:  # that keeps nobody from using this Mac
@@ -285,14 +285,12 @@ class EngineState:
         self.session.last_used = time.monotonic()
         return self.session
 
-    def training(self, session_id: str) -> Session:
-        session = self.get(session_id)
-        if session.request.helping:
-            raise APIError(409, "only_helping", "This session only writes answers.")
-        return session
+    def stays(self, session_id: str) -> None:
+        self.get(session_id).request.helping = False
+        self.turns.began(self.store.owner(session_id) or HERE)
 
     def optim_step(self, session_id: str, req: types.OptimStepRequest) -> types.OptimStepResponse:
-        session = self.training(session_id)
+        session = self.get(session_id)
         out = session.optim_step(req.adam_params, req.grad_norm)
         if req.fingerprints_of:
             out.fingerprints = [self.together.fingerprint(layers) for layers in req.fingerprints_of]
@@ -312,7 +310,7 @@ class EngineState:
         self._check_free(req.helping)
         self.guards.check_power()
         host.check_model(req.base_model)
-        self.guards.check_memory(req.base_model)
+        self.guards.check_memory(req.base_model, req.layers)
         self._give_way()
         self.cleanup()
         session_id = "s_" + secrets.token_hex(6)
@@ -358,7 +356,7 @@ class EngineState:
         self._check_free(helping=True)
         self.guards.check_power()
         host.check_model(req.base_model)
-        self.guards.check_memory(req.base_model)
+        self.guards.check_memory(req.base_model, req.layers)
 
     def create(
         self, req: types.CreateSessionRequest, who: str = HERE
@@ -398,7 +396,7 @@ class EngineState:
         return self._started(session)
 
     def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
-        path = self.store.save(self.training(session_id), kind, name)
+        path = self.store.save(self.get(session_id), kind, name)
         log(event="checkpoint_saved", session=session_id, kind=kind)
         if kind != "weights":  # it's trained, and may now wait for Finish: training held 2 GB more
             device.free_unused()
@@ -713,6 +711,13 @@ def create_app(
         task.add_done_callback(forgetting.discard)
         return {"ok": True}
 
+    @api.post("/measure")
+    async def measure() -> types.MeasureResponse:
+        """How fast this Mac is now, before a model is shared out."""
+        if state.session is not None and not state.session.request.helping:
+            raise APIError(409, "busy", "This host is already running a session.")
+        return types.MeasureResponse(speed=await run(device.speed))
+
     @api.post("/sessions")
     async def create_session(
         request: Request, req: types.CreateSessionRequest
@@ -863,7 +868,7 @@ def create_app(
     ) -> types.ForwardBackwardOutput:
         owner_only(request, session_id)
         return await run(
-            lambda: state.training(session_id).forward(req.data, req.loss_fn, req.loss_fn_config)
+            lambda: state.get(session_id).forward(req.data, req.loss_fn, req.loss_fn_config)
         )
 
     @api.post("/sessions/{session_id}/forward_backward")
@@ -874,7 +879,7 @@ def create_app(
         return await once(
             request,
             session_id,
-            lambda: state.training(session_id).forward_backward(
+            lambda: state.get(session_id).forward_backward(
                 req.data, req.loss_fn, req.loss_fn_config
             ),
         )
@@ -886,12 +891,19 @@ def create_app(
         owner_only(request, session_id)
         return await once(request, session_id, state.optim_step, session_id, req)
 
+    @api.post("/sessions/{session_id}/stays")
+    async def stays(request: Request, session_id: str) -> types.Ok:
+        """It helped a run whose own Mac is gone. Now it's that Mac, and gives way no more."""
+        owner_only(request, session_id)
+        await run(state.stays, session_id)
+        return types.Ok(ok=True)
+
     # With other Macs. What waits for them waits here, and not on the worker, which goes on with
     # another group meanwhile.
 
     def together(request: Request, session_id: str) -> Together:
         owner_only(request, session_id)
-        session = state.training(session_id)
+        session = state.get(session_id)
         if state.together is None or state.together.session is not session:
             state.together = Together(session, on_worker_for(session_id), post)
         return state.together
@@ -899,28 +911,34 @@ def create_app(
     def on_worker_for(session_id: str):
         async def on_worker(fn, *args):
             def work():
-                state.training(session_id)  # it may have been stopped while this waited
+                state.get(session_id)  # it may have been stopped while this waited
                 return fn(*args)
 
             return await run(work)
 
         return on_worker
 
-    async def once_only(request: Request, scope: str, work: Coroutine[Any, Any, Any]) -> Any:
+    async def once_only(request: Request, team: Together, work: Coroutine[Any, Any, Any]) -> Any:
         """Like ``once``, for work that isn't all on the worker: asked again, it's the same."""
-        key = f"{who(request)}/{scope}/{request.headers.get('idempotency-key')}"
+        scope = f"{who(request)}/{team.session.session_id}"
+        key = f"{scope}/{request.headers.get('idempotency-key') or secrets.token_hex(8)}"
         if key in doing:
             work.close()
         else:
-            doing[key] = asyncio.create_task(work)
-            doing[key].add_done_callback(lambda t: t.cancelled() or t.exception())
+            doing[key] = team.start(work)
             while len(doing) > KEPT_WORK and next(iter(doing.values())).done():
                 doing.popitem(last=False)
-        return await asyncio.shield(doing[key])
+        try:
+            return await asyncio.shield(doing[key])
+        except asyncio.CancelledError:
+            if doing[key].cancelled():
+                raise CalledOff from None
+            raise
 
     @api.post("/sessions/{session_id}/part")
     async def part(request: Request, session_id: str, req: types.PartRequest) -> types.PartResponse:
-        return await once_only(request, session_id, together(request, session_id).part(req))
+        team = together(request, session_id)
+        return await once_only(request, team, team.part(req))
 
     @api.post("/sessions/{session_id}/settle")
     async def settle(request: Request, session_id: str, req: types.SettleRequest) -> types.Ok:
@@ -930,9 +948,8 @@ def create_app(
 
     @api.post("/sessions/{session_id}/start_over")
     async def start_over(request: Request, session_id: str) -> types.Ok:
-        """Every group since the last step is done again."""
         team = together(request, session_id)
-        team.mailbox.forget()
+        team.call_off()
         await run(team.start_over)
         return types.Ok(ok=True)
 
@@ -940,11 +957,13 @@ def create_app(
     async def add_up(
         request: Request, session_id: str, req: types.AddUpRequest
     ) -> types.AddUpResponse:
-        return await once_only(request, session_id, together(request, session_id).add_up(req))
+        team = together(request, session_id)
+        return await once_only(request, team, team.add_up(req))
 
     @api.post("/sessions/{session_id}/copy")
     async def copy(request: Request, session_id: str, req: types.CopyRequest) -> types.Ok:
-        return await once_only(request, session_id, together(request, session_id).copy(req))
+        team = together(request, session_id)
+        return await once_only(request, team, team.copy(req))
 
     @api.put("/sessions/{session_id}/mail/{name}")
     async def mail(request: Request, session_id: str, name: str) -> types.Ok:

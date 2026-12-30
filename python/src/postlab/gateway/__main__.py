@@ -41,6 +41,8 @@ from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
 from postlab.gateway.runs import NoMacNow, Run, Runs
+from postlab.gateway.sharing import Candidate, could_hold, split
+from postlab.gateway.team import Hand
 from postlab.gateway.wire import Refused
 
 
@@ -62,12 +64,24 @@ class Use(_Command):
     name: str
 
 
+class Part(BaseModel):
+    """A Mac that could hold some layers of a model."""
+
+    url: str
+    key: str
+    id: str
+    name: str
+    room_gb: float
+    free: bool
+
+
 class NoMac(_Command):
     cmd: Literal["none"]
     ask: int
     why: str
     room_gb: float
     wait: bool = False
+    together: list[Part] = []
 
 
 class Room(_Command):
@@ -92,13 +106,16 @@ def say(**event: Any) -> None:
 class Helper:
     def __init__(self, jobs: Path):
         self.runs = Runs(self.find_place, jobs, say, self.find_helper)
+        self.runs.together = False  # until Macs have a way to each other (C5)
         self.key = ""
         self.has_key = asyncio.Event()
         self.quitting = asyncio.Event()
         self._asks: dict[int, asyncio.Future[Use | NoMac | Room]] = {}
         self._numbers = itertools.count(1)
 
-    async def find_place(self, run: Run, only: str | None, refused: str | None) -> Place:
+    async def find_place(
+        self, run: Run, only: str | None, refused: str | None
+    ) -> Place | list[Hand]:
         """The app knows the Macs, so it picks."""
         answer = await self._ask(
             "need_mac",
@@ -114,7 +131,29 @@ class Helper:
             return Place(answer.url, answer.key, answer.name, answer.id)
         if answer.wait:
             raise NoMacNow(answer.why)
+        if answer.together and self.runs.together:
+            return await self._together(run, answer)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
+
+    async def _together(self, run: Run, answer: NoMac) -> list[Hand]:
+        """The model fits none of them, but maybe all together."""
+        free = [
+            Candidate(Place(m.url, m.key, m.name, m.id), m.room_gb)
+            for m in answer.together
+            if m.free
+        ]
+        rank = run.lora.get("rank", 32)
+        whole = could_hold(run.base_model, rank, [m.room_gb for m in answer.together])
+        if whole.holds and not could_hold(run.base_model, rank, [m.room_gb for m in free]).holds:
+            for mac in free:
+                await mac.place.close()
+            raise NoMacNow(f"{answer.why} It takes several Macs together, and some are busy.")
+        hands = await split(run.base_model, rank, free) if whole.holds else []
+        if not hands:
+            raise Refused(
+                f"{answer.why} {whole.why}" + models.instead_of(run.base_model, answer.room_gb)
+            )
+        return hands
 
     async def find_helper(self, run: Run, not_on: list[str]) -> Place | None:
         """Another idle Mac, to write answers for the run. The app says at once if there's none."""

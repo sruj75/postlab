@@ -48,14 +48,14 @@ def undisturbed(tmp_path_factory):
 
 CALLS = [
     ("sessions", 1),
-    ("forward_backward", 3),
-    ("forward_backward", 4),
+    ("part", 3),
+    ("part", 4),
     ("optim_step", 3),
     ("save_state", 1),
     ("save_weights_for_sampler", 1),
     ("answers", 1),
     ("answers", 2),
-    ("forward", 1),
+    ("part", 6),  # held out
 ]
 
 
@@ -95,10 +95,10 @@ def test_a_copy_makes_the_way_short(macs, undisturbed, monkeypatch):
 def test_the_next_mac_leaves_too_while_the_run_gets_there(macs, undisturbed, copies, monkeypatch):
     monkeypatch.setattr(module, "COPY_EVERY_S", copies)
     three = macs(3)
-    three.leaves_at(0, "forward_backward", 4, "during")
+    three.leaves_at(0, "part", 4, "during")
     three.leaves_at(1, "optim_step" if copies else "from_state", 1, "after")
     assert everything(three) == pytest.approx(undisturbed, abs=1e-5)
-    assert three.runs.active.mac == "mac-2"
+    assert three.runs.active.macs == ["mac-2"]
 
 
 def test_a_copy_that_doesnt_arrive_whole_changes_nothing(macs, undisturbed, monkeypatch):
@@ -114,7 +114,7 @@ def test_a_copy_that_doesnt_arrive_whole_changes_nothing(macs, undisturbed, monk
 
     monkeypatch.setattr(Place, "fetch_state", fetch)
     both = macs(2)
-    both.leaves_at(0, "forward_backward", 6, "before")
+    both.leaves_at(0, "part", 6, "before")
     assert everything(both) == pytest.approx(undisturbed, abs=1e-5)
     assert len(broken) > 2
 
@@ -155,7 +155,7 @@ def test_a_saved_state_goes_on_at_another_mac_after_a_restart(macs):
     both.runs.__dict__.update(later.__dict__)
     again = both.client().create_training_client_from_state_with_optimizer(path).result()
     assert train(again, 2) == pytest.approx(expected, abs=1e-5)
-    assert both.runs.active.mac == "mac-1"
+    assert both.runs.active.macs == ["mac-1"]
 
 
 def test_stopped_while_there_is_no_mac(macs):

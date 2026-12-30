@@ -41,6 +41,19 @@ JUDGED_AFTER_S = 10.0
 LORA_ALPHA = 32  # Tinker's, at every rank
 
 
+# After any of these the run can't go on there.
+LOST = {
+    "gave_way",
+    "stopped_by_host",
+    "not_connected",
+    "on_battery",
+    "low_battery",
+    "session_not_found",
+    "unavailable",
+    "unauthorized",
+}
+
+
 class TooSlow(Exception):
     """The connection is too slow for a copy of the run."""
 
@@ -91,25 +104,38 @@ class Place:
     async def create(self, req: types.CreateSessionRequest) -> types.CreateSessionResponse:
         return await self._send("POST", "/v1/sessions", types.CreateSessionResponse, req)
 
-    async def from_state(self, path: str, with_optimizer: bool) -> types.CreateSessionResponse:
-        body = types.FromStateRequest(path=path, with_optimizer=with_optimizer)
+    async def from_state(
+        self, path: str, with_optimizer: bool, layers: types.Layers | None = None
+    ) -> types.CreateSessionResponse:
+        body = types.FromStateRequest(path=path, with_optimizer=with_optimizer, layers=layers)
         return await self._send(
             "POST", "/v1/sessions/from_state", types.CreateSessionResponse, body
         )
 
-    async def forward_backward(
-        self, session_id: str, ask: types.ForwardBackwardRequest, forward_only: bool
-    ) -> types.ForwardBackwardOutput:
-        op = "forward" if forward_only else "forward_backward"
-        path = f"/v1/sessions/{session_id}/{op}"
-        return await self._send("POST", path, types.ForwardBackwardOutput, ask)
-
-    async def optim_step(
-        self, session_id: str, params: types.AdamParams
-    ) -> types.OptimStepResponse:
-        body = types.OptimStepRequest(adam_params=params)
+    async def optim(self, session_id: str, req: types.OptimStepRequest) -> types.OptimStepResponse:
         path = f"/v1/sessions/{session_id}/optim_step"
-        return await self._send("POST", path, types.OptimStepResponse, body)
+        return await self._send("POST", path, types.OptimStepResponse, req)
+
+    def member(self, session_id: str) -> types.Member:
+        """How another Mac reaches it."""
+        return types.Member(name=self.name, session_id=session_id, url=self.url, key=self.key)
+
+    async def part(self, session_id: str, ask: types.PartRequest) -> types.PartResponse:
+        return await self._send("POST", f"/v1/sessions/{session_id}/part", types.PartResponse, ask)
+
+    async def settle(self, session_id: str, counts: dict[str, bool]) -> None:
+        ask = types.SettleRequest(groups=counts)
+        await self._send("POST", f"/v1/sessions/{session_id}/settle", types.Ok, ask)
+
+    async def start_over(self, session_id: str) -> None:
+        await self._send("POST", f"/v1/sessions/{session_id}/start_over", types.Ok, None)
+
+    async def add_up(self, session_id: str, ask: types.AddUpRequest) -> types.AddUpResponse:
+        path = f"/v1/sessions/{session_id}/add_up"
+        return await self._send("POST", path, types.AddUpResponse, ask)
+
+    async def copy(self, session_id: str, ask: types.CopyRequest) -> None:
+        await self._send("POST", f"/v1/sessions/{session_id}/copy", types.Ok, ask)
 
     async def save(self, session_id: str, kind: str, name: str) -> str:
         op = "save_state" if kind == "weights" else "save_weights_for_sampler"
@@ -125,6 +151,14 @@ class Place:
         second."""
         path = f"/v1/sessions/{session_id}/answers/{name}"
         return (await self._send("DELETE", path, types.NotNeededResponse, None)).tokens_per_s
+
+    async def stays(self, session_id: str) -> None:
+        """This session only helped. From now on it's a run of its own."""
+        await self._send("POST", f"/v1/sessions/{session_id}/stays", types.Ok, None)
+
+    async def measure(self) -> float:
+        """How fast it is right now, compared to other Macs."""
+        return (await self._send("POST", "/v1/measure", types.MeasureResponse, None)).speed
 
     async def info(self) -> types.InfoResponse:
         return await self._send("GET", "/v1/info", types.InfoResponse, None)

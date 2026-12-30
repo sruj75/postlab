@@ -63,16 +63,21 @@ def test_it_writes_the_same_as_a_run_would(mac):
     assert ask(mac.rahul, run, 5).json() == there
 
 
-def test_it_never_trains(mac):
-    sid = start(mac.rahul)
-    s = f"/v1/sessions/{sid}"
-    adam = {"adam_params": {}}
-    for path, body in (
-        ("forward_backward", FB),
-        ("optim_step", adam),
-        ("save_state", {"name": "a"}),
-    ):
-        assert code(mac.rahul.post(f"{s}/{path}", json=body)) == (409, "only_helping")
+def test_it_trains_too_until_somebody_needs_the_mac(mac):
+    s = f"/v1/sessions/{start(mac.rahul)}"
+    assert mac.rahul.post(f"{s}/forward_backward", json=FB).status_code == 200
+    assert info(mac.priya) == (False, True, False)
+    start(mac.priya, CREATE)
+    assert code(mac.rahul.post(f"{s}/optim_step", json={"adam_params": {}})) == (409, "gave_way")
+
+
+def test_it_can_become_the_runs_own_mac(mac):
+    s = f"/v1/sessions/{start(mac.rahul)}"
+    assert code(mac.priya.post(f"{s}/stays")) == (404, "session_not_found")
+    assert mac.rahul.post(f"{s}/stays").status_code == 200
+    assert info(mac.rahul) == (True, False, True)
+    assert code(mac.priya.post("/v1/sessions", json=HELP)) == (409, "busy")
+    assert mac.rahul.post(f"{s}/forward_backward", json=FB).status_code == 200
 
 
 def test_anybodys_run_has_its_place_at_once(mac, monkeypatch):

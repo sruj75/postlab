@@ -1,5 +1,6 @@
-"""Another Mac that writes answers for a run (SPEC-rl): it gets the weights the answers are to be
-written with, through this Mac, and gives way as soon as anybody's run wants it."""
+"""Another Mac that works for a run, and gives way as soon as anybody's run wants it. It writes
+answers (SPEC-rl), for which it gets the weights through this Mac. And it trains with the run's own
+Mac, if that makes the steps faster (SPEC-shared-batches)."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from postlab import models
 from postlab._client import APIError
 from postlab.gateway.answers import Gone, NotNow, Writer
 from postlab.gateway.place import LORA_ALPHA, Place
+from postlab.gateway.team import Hand
 from postlab.gateway.wire import Refused
 
 if TYPE_CHECKING:
@@ -31,6 +33,7 @@ class Helper:
     def __init__(self, run: Run, place: Place):
         self.run, self.place = run, place
         self.session_id = ""
+        self.hand: Hand | None = None  # once it has the model
         self.why_gone = ""
         self.writer = Writer(self.write, self.drop, self.bring_s, helps=True)
         self._weights: OrderedDict[Any, asyncio.Task[str]] = OrderedDict()  # by sampler
@@ -50,6 +53,13 @@ class Helper:
             )
         )
         self.session_id = made.session_id
+        self.hand = Hand(self.place)
+        self.hand.began(made)
+
+    async def stays(self) -> None:
+        """The run's own Mac is gone, so this one is it now."""
+        with contextlib.suppress(APIError):
+            await self.place.stays(self.session_id)
 
     async def end(self) -> None:
         for task in self._weights.values():
@@ -86,6 +96,8 @@ class Helper:
         return self._weights[sampler]
 
     async def _bring(self, sampler: Any) -> str:
+        if (path := sampler.saved.on.get(self.place.id)) is not None:
+            return path  # it trained them too
         began = time.monotonic()
         folder: Path = await self.run.weights_here(sampler)
         path = await self.place.send_state(folder)
@@ -95,8 +107,10 @@ class Helper:
     async def _forget(self, sampler: Any) -> None:
         task = self._weights.pop(sampler, None)
         self._since.pop(sampler, None)
-        if task is not None and task.done() and not task.cancelled() and task.exception() is None:
-            await self.place.forget(task.result())
+        if task is None or not task.done() or task.cancelled() or task.exception() is not None:
+            return
+        if (path := task.result()) != sampler.saved.on.get(self.place.id):
+            await self.place.forget(path)
 
     # Writing
 

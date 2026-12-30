@@ -29,16 +29,13 @@ from postlab.gateway.answers import Answers, NotNow, Writer
 from postlab.gateway.helping import Helper
 from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
-from postlab.gateway.place import LORA_ALPHA, Place
+from postlab.gateway.place import LORA_ALPHA, LOST, Place
 from postlab.gateway.recordings import Recordings
+from postlab.gateway.sharing import Sharing
 from postlab.gateway.shown import Shown
+from postlab.gateway.team import CANT_WRITE, Hand, Team
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
-TOKENS_AT_ONCE = 512  # for a Mac whose PostLab is too old to say
-HALF_A_BATCH = (
-    "Only part of a batch was counted before a call failed, so the next step would train on the "
-    "wrong thing. Start again from the last saved state."
-)
 RESTARTED = "PostLab was restarted, which ended this run."
 CARRIED_ON = "This run was carried on from a saved state by a newer one."
 NAME = re.compile(r"[\w.-]{1,64}")
@@ -81,16 +78,6 @@ SAID_NO = {
     "unavailable",
     "unauthorized",
 }
-# After any of these the run can't go on there.
-LOST = {
-    "stopped_by_host",
-    "not_connected",
-    "on_battery",
-    "low_battery",
-    "session_not_found",
-    "unavailable",
-    "unauthorized",
-}
 NO_LONGER_THERE = (
     "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
     "or when PostLab is restarted there."
@@ -103,28 +90,15 @@ TOO_SMALL = {"insufficient_memory", "gpu_failed"}
 
 SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler"}
 
-# (run, the only Mac that will do or None, the last one's refusal or None) → a Mac, ``NoMacNow`` if
-# one may get free, or ``Refused``
-FindPlace = Callable[["Run", str | None, str | None], Awaitable[Place]]
+# (run, the only Mac that will do or None, the last one's refusal or None) → a Mac, or several with
+# some layers each, ``NoMacNow`` if one may get free, or ``Refused``
+FindPlace = Callable[["Run", str | None, str | None], Awaitable[Place | list[Hand]]]
 # Not the Macs with these IDs. None: there's no other that's idle and fits.
 FindHelper = Callable[["Run", list[str]], Awaitable[Place | None]]
 
 
 class NoMacNow(Refused):
     """None that can take the run, but one may later."""
-
-
-def groups(lengths: list[int], tokens_at_once: int) -> list[list[int]]:
-    """Which examples go together. A group takes the room of its longest one times its size."""
-    if len(lengths) * max(lengths) <= tokens_at_once:
-        return [list(range(len(lengths)))]
-    found: list[list[int]] = []
-    for i in sorted(range(len(lengths)), key=lengths.__getitem__):
-        if found and (len(found[-1]) + 1) * lengths[i] <= tokens_at_once:
-            found[-1].append(i)
-        else:
-            found.append([i])
-    return found
 
 
 @dataclass
@@ -224,9 +198,9 @@ class Run:
         self.id = f"{script.id}:train:{number}"  # the SDK works this out by itself too
         self.script, self.base_model, self.lora = script, base_model, lora
         self.metadata = metadata
-        self.place: Place | None = None
-        self.mac = ""  # the ID of the Mac that has it
-        self.session_id = ""
+        self.team: Team | None = None
+        self.macs: list[str] = []  # the IDs of those that it can't do without
+        self.session_id = ""  # on the first of them
         self.journal: Journal | None = None
         self.numbers: Numbers | None = None
         self.states: list[Saved] = []
@@ -239,8 +213,6 @@ class Run:
         self.line = self.id  # shared by all runs that go on from one another's states
         self.ended: str | None = None
         self.ending = asyncio.Event()  # the same, to wait for
-        self.tokens_at_once = TOKENS_AT_ONCE
-        self.broken: str | None = None  # why no more training
         self.live: deque[Sampler] = deque()
         self.newest: Sampler | None = None  # to sample from while the training goes on
         # Moving
@@ -252,13 +224,15 @@ class Run:
         self.not_there: dict[str, str] = {}  # Macs that won't do for it, and what they said
         self.calls: Keep | None = None
         self.copied_at = time.monotonic()
-        self.copy: tuple[int, str, Place] | None = None  # made there, and not here yet
+        self.copy: tuple[int, dict[str, str], Team] | None = None  # made there, and not here yet
         self.slow_until = 0.0
         self.bringing: asyncio.Task | None = None
         # Writing
         self.answers: Answers | None = None  # once some are asked for
         self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
         self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
+        self.sharing = Sharing()
+        self.together = True
         self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
         # For its page
         self.loss = ""  # the one it learns with
@@ -267,31 +241,33 @@ class Run:
 
     # On a Mac
 
-    async def begin(self, place: Place) -> None:
+    async def begin(self, team: Team) -> None:
         """A session there, with what the run had at its last copy, or began with."""
-        brought = None
         if self.calls.copy is not None:
-            brought = await place.send_state(self.calls.copy)
-            made = await place.from_state(brought, True)
+            await self._from_here(team, self.calls.copy, True)
         elif self.origin is not None:
-            made = await self._from_saved(place, *self.origin)
+            await self._from_saved(team, *self.origin)
         else:
             req = types.CreateSessionRequest(
                 base_model=models.file_for(self.base_model), lora_alpha=LORA_ALPHA, **self.lora
             )
-            made = await place.create(req)
-        self.place, self.session_id = place, made.session_id
-        self.tokens_at_once = made.model_info.get("tokens_at_once", TOKENS_AT_ONCE)
-        if brought is not None:
-            await place.forget(brought)
+            await team.create(req)
+        self.team, self.session_id = team, team.hands[0].session_id
 
-    async def _from_saved(
-        self, place: Place, saved: Saved, with_optimizer: bool
-    ) -> types.CreateSessionResponse:
+    async def _from_here(self, team: Team, state: Path, with_optimizer: bool) -> None:
+        brought = await team.send_state(state)
+        await team.from_state(brought, with_optimizer)
+        await team.forget(brought)
+
+    async def _from_saved(self, team: Team, saved: Saved, with_optimizer: bool) -> None:
+        if team.hands[0].layers is not None:
+            await self._from_here(team, await self.state_here(saved), with_optimizer)
+            return
+        place = team.hands[0].place
         while True:
             path = await self.path_of(saved, place)
             try:
-                return await place.from_state(path, with_optimizer)
+                return await team.from_state({place.id: path}, with_optimizer)
             except APIError as e:
                 if e.code not in ("checkpoint_not_found", "session_not_found"):
                     raise
@@ -299,23 +275,23 @@ class Run:
 
     async def do_again(self) -> int:
         """Every call since that moment. Returns how many steps were among them."""
-        steps, place = 0, self.place
+        steps, team = 0, self.team
         for kind, body in self.calls.since():
             if self.ended:
                 raise Refused(self.ended)
             if kind == "train":
                 ask = types.ForwardBackwardRequest.model_validate_json(body)
-                await self._in_groups(place, ask, forward_only=False)
+                await team.batch(ask, forward_only=False)
             elif kind == "step":
-                await place.optim_step(self.session_id, types.AdamParams.model_validate_json(body))
+                await team.optim_step(types.AdamParams.model_validate_json(body))
                 steps += 1
             else:
                 b = json.loads(body)
-                path = await place.save(self.session_id, b["kind"], b["name"])
+                on = await team.save(b["kind"], b["name"])
                 for one in (*self.states, *(s.saved for s in self.live)):
                     if (one.kind, one.name) == (b["kind"], b["name"]):
-                        one.on[place.id] = path
-        lost = [s for s in self.live if place.id not in s.saved.on and s.saved.here is None]
+                        one.on |= on
+        lost = [s for s in self.live if not team.has(s.saved.on) and s.saved.here is None]
         for sampler in lost:
             sampler.gone = GONE_WITH_ITS_MAC
             self.live.remove(sampler)
@@ -325,18 +301,26 @@ class Run:
         """The engine's path there. A state it doesn't have is brought."""
         async with place.bringing:
             if place.id not in saved.on:
-                if saved.here is None:
-                    raise Refused(f"{place.name} no longer has {saved.path}. {KEPT}")
-                saved.on[place.id] = await place.send_state(saved.here)
+                saved.on[place.id] = await place.send_state(await self.state_here(saved))
             return saved.on[place.id]
 
-    async def _there(self, work: Callable[[Place], Awaitable[Any]]) -> Any:
-        """Does it on the run's Mac, or on the next one if that's gone. The caller has ``order``."""
+    async def state_here(self, saved: Saved) -> Path:
+        """On this Mac, if need be once it has come."""
+        coming = saved.run.bringing
+        if saved.here is None and coming is not None:
+            await asyncio.wait([coming])
+        if saved.here is None:
+            raise Refused(f"No Mac has {saved.path} any more. {KEPT}")
+        return saved.here
+
+    async def _there(self, work: Callable[[Team], Awaitable[Any]]) -> Any:
+        """Does it on the run's Macs, or on the next one if they're gone. The caller has
+        ``order``."""
         while True:
             await self._awake()
-            place = self._place()
+            team = self._team()
             try:
-                return await work(place)
+                return await work(team)
             except APIError as e:
                 if e.code not in LOST or self.ended:
                     raise
@@ -363,7 +347,7 @@ class Run:
                         "kind": s.kind,
                         "name": s.name,
                         "metadata": s.metadata,
-                        "on": s.on,
+                        "on": {mac: path for mac, path in s.on.items() if not is_team(mac)},
                         "here": s.here is not None,
                         "time": s.time.isoformat(),
                     }
@@ -399,8 +383,7 @@ class Run:
         self, ask: types.ForwardBackwardRequest, forward_only: bool
     ) -> types.ForwardBackwardOutput:
         async with self.order:
-            self._check_whole()
-            out = await self._there(lambda place: self._in_groups(place, ask, forward_only))
+            out = await self._there(lambda team: team.batch(ask, forward_only))
             if not forward_only:
                 self.calls.add("train", ask.model_dump_json().encode())
                 self.unstepped = True
@@ -426,60 +409,33 @@ class Run:
 
             self._showing = asyncio.create_task(work())  # the script doesn't wait for it
 
-    async def _in_groups(
-        self, place: Place, ask: types.ForwardBackwardRequest, forward_only: bool
-    ) -> types.ForwardBackwardOutput:
-        """As many at once as the Mac has room for. Their gradients add up to those of the whole
-        batch."""
-        data = ask.data
-        outputs: list[dict[str, types.TensorData]] = [{}] * len(data)
-        metrics: dict[str, float] = {}
-        lengths = [d.model_input.length for d in data]
-        todo = groups(lengths, self.tokens_at_once)
-        counted = False
-        while todo:
-            group = todo.pop(0)
-            try:
-                part = ask.model_copy(update={"data": [data[i] for i in group]})
-                out = await place.forward_backward(self.session_id, part, forward_only)
-            except APIError as e:
-                if e.code == "gpu_failed" and len(group) > 1:  # nothing of it was counted
-                    self.tokens_at_once = len(group) * max(lengths[i] for i in group) // 2
-                    half = len(group) // 2
-                    todo[:0] = [group[:half], group[half:]]
-                    continue
-                if counted and not forward_only and e.code not in LOST:
-                    self.broken = HALF_A_BATCH
-                raise
-            counted = True
-            for i, one in zip(group, out.loss_fn_outputs, strict=True):
-                outputs[i] = one
-            for name, value in out.metrics.items():
-                # Sums, or means over the examples: the ending says which.
-                share = len(group) / len(data) if name.endswith(":mean") else 1
-                metrics[name] = metrics.get(name, 0.0) + value * share
-        return types.ForwardBackwardOutput(
-            loss_fn_output_type="ArrayRecord", loss_fn_outputs=outputs, metrics=metrics
-        )
-
     async def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
         async with self.order:
-            self._check_whole()
-            out = await self._there(lambda place: place.optim_step(self.session_id, params))
+            out = await self._there(lambda team: team.optim_step(params))
             self.calls.add("step", params.model_dump_json().encode())
             self.unstepped = False
-            self.numbers.stepped(params.learning_rate, self.place.worked)
+            self.numbers.stepped(params.learning_rate, self.team.worked)
+            await self._share()
             if time.monotonic() - self.copied_at >= COPY_EVERY_S:
                 await self.copy_now()
             return out
 
-    def _check_whole(self) -> None:
-        if self.broken:  # the weights themselves are fine: they can still be saved and sampled
-            raise Refused(self.broken)
+    async def _share(self) -> None:
+        """Between two steps, the Macs that take part may change."""
+        if not self.together:
+            return
+        team = self.team
+        there = [h.hand for h in self.helpers.values() if h.hand is not None and not h.why_gone]
+        try:
+            await self.sharing.between_steps(team, [h for h in there if h not in team.hands])
+        except APIError as e:
+            if e.code not in LOST:
+                raise
+            await self.move(self, e)
 
     async def _save_there(self, saved: Saved) -> None:
-        async def work(place: Place) -> None:
-            saved.on = {place.id: await place.save(self.session_id, saved.kind, saved.name)}
+        async def work(team: Team) -> None:
+            saved.on = await team.save(saved.kind, saved.name)
 
         await self._there(work)
         self.calls.add("save", json.dumps({"kind": saved.kind, "name": saved.name}).encode())
@@ -513,7 +469,7 @@ class Run:
             self.live.append(sampler)
             if sampler.newest:
                 self.newest = sampler
-        for helper in self.helpers.values():
+        for helper in self.helpers.values() if self.answers is not None else ():
             if helper.writer in self.answers.writers and helper.is_of_use:
                 helper.bring(sampler)
 
@@ -538,12 +494,12 @@ class Run:
         return await asyncio.shield(task)
 
     async def _to_here(self, saved: Saved) -> Path:
-        place = self._place()
-        if (path := saved.on.get(place.id)) is None:
-            raise Refused(f"{place.name} doesn't have these weights.")
+        team = self._team()
+        if not team.has(saved.on):
+            raise Refused(f"{team.name} doesn't have these weights.")
         folder = self.calls.folder / f"{saved.name}-{len(self._coming)}"
         try:
-            await place.fetch_state(path, folder)
+            await team.fetch_state(saved.on, folder)
         except (APIError, places.TooSlow) as e:
             raise Refused(f"The weights couldn't be brought here: {e}") from e
         if any(s.saved is saved for s in self.live):  # a named one comes here by itself
@@ -554,6 +510,9 @@ class Run:
         if self.answers is None:
             self.answers = Answers(lambda sampler: sampler.now, self._wrote)
             self.answers.join(Writer(self._write, self._drop))
+            for helper in self.helpers.values():  # they train already
+                if helper.hand is not None:
+                    self.answers.join(helper.writer)
         self.asking += 1
         try:
             return await self.answers.ask(sampler, ask)
@@ -565,24 +524,33 @@ class Run:
         self, writer: Writer, used: list[types.SampledSequence], tokens: int, seconds: float
     ) -> None:
         helper = next((h for h in self.helpers.values() if h.writer is writer), None)
-        mac = helper.place.name if helper else self.place.name if self.place else ""
+        mac = helper.place.name if helper else self.team.name if self.team else ""
         one = self.numbers.wrote(mac, used, tokens, seconds)
         if helper is not None and helper.took_s:
             one.weights_s = round(helper.took_s, 1)
         self.numbers.show_written()
 
     async def _drop(self, name: str) -> float | None:
-        return await self._place().not_needed(self.session_id, name)
+        hand = self._writes(self._team())
+        return await hand.place.not_needed(hand.session_id, name)
+
+    @staticmethod
+    def _writes(team: Team) -> Hand:
+        if not team.whole:
+            raise Refused(CANT_WRITE)
+        return team.whole[0]
 
     async def _write(
         self, sampler: Sampler, asks: list[types.Ask], name: str
     ) -> types.AnswersResponse:
-        """On the Mac that trains the run."""
+        """On the first Mac that trains the run."""
         while True:
-            if self.place is None and not self.ended:
+            if self.team is None and not self.ended:
                 async with self.order:  # it's moving
                     await self._awake()
-            place = self._place()
+            team = self._team()
+            hand = self._writes(team)
+            place = hand.place
             # Checked each time: new weights may have taken this one's file meanwhile.
             if sampler.gone:
                 if sampler.newest and sampler.now is not sampler:
@@ -592,7 +560,7 @@ class Run:
                 which = {"base_model": models.file_for(self.base_model)}
                 if sampler.saved is not None:
                     which = {"model_path": await self.path_of(sampler.saved, place)}
-                which |= {"session_id": self.session_id, "id": name}
+                which |= {"session_id": hand.session_id, "id": name}
                 before = place.worked
                 out = await place.answer(types.AnswersRequest(asks=asks, **which))
                 if place.worked is not None:
@@ -601,7 +569,7 @@ class Run:
             except (APIError, RuntimeError) as e:  # the second: that way was closed meanwhile
                 if self.ended:
                     raise
-                if self.place is not place:
+                if self.team is not team:
                     continue
                 code = getattr(e, "code", None)
                 if code == "checkpoint_not_found" and sampler.saved and sampler.saved.here:
@@ -609,8 +577,11 @@ class Run:
                     continue
                 if code not in LOST:
                     raise
+                hand.lost = e
+                if team.whole:  # the others go on with the training too
+                    continue
                 async with self.order:  # the run's own calls notice by themselves
-                    if self.place is place and not self.ended:
+                    if self.team is team and not self.ended:
                         await self.move(self, e)
 
     # Copies, while the training goes on
@@ -622,10 +593,10 @@ class Run:
             return
         if shutil.disk_usage(self.journal.folder).free < KEEP_FREE:
             return
-        self.copied_at, place = now, self.place
+        self.copied_at, team = now, self.team
         with contextlib.suppress(APIError):  # the next call says why
-            path = await place.save(self.session_id, "weights", "postlab-copy")
-            self.copy = self.calls.mark(), path, place
+            on = await team.save("weights", "postlab-copy")
+            self.copy = self.calls.mark(), on, team
             self.bring_soon()
 
     def bring_soon(self) -> None:
@@ -635,11 +606,11 @@ class Run:
     async def _bring_all(self) -> None:
         """Saved states first: once a copy is here, no call from before it is done again, so what
         that saved must be here too."""
-        while (place := self.place) is not None:
-            saved = next((s for s in self.states if not s.here and place.id in s.on), None)
+        while (team := self.team) is not None:
+            saved = next((s for s in self.states if not s.here and team.has(s.on)), None)
             if self.ended and (saved is None or saved.kind != "weights"):
                 break  # the newest to sample from came as the result
-            if self.copy is not None and self.copy[2] is not place:
+            if self.copy is not None and self.copy[2] is not team:
                 self.copy = None  # it moved since
             if saved is None and self.copy is None:
                 break
@@ -648,7 +619,7 @@ class Run:
                     self.copy = None
                     break
                 if saved is not None:
-                    await self._bring_saved(saved, place)
+                    await self._bring_saved(saved, team)
                 else:
                     await self._bring_copy()
             except places.TooSlow:
@@ -657,7 +628,7 @@ class Run:
                     self.journal.add(progress.CantMove(step=self.numbers.step))
             except APIError as e:
                 if saved is not None and e.code == "checkpoint_not_found":
-                    saved.on.pop(place.id, None)
+                    team.drop(saved.on)
                     continue
                 self._not_brought(e)
                 break
@@ -670,19 +641,21 @@ class Run:
         self.copy = None
         print(f"not brought: {in_short(e)}", file=sys.stderr, flush=True)
 
-    async def _bring_saved(self, saved: Saved, place: Place) -> None:
+    async def _bring_saved(self, saved: Saved, team: Team) -> None:
         folder = self.folder_of(self.journal.folder, saved.kind, saved.name)
-        await place.fetch_state(saved.on[place.id], folder)
+        await team.fetch_state(saved.on, folder)
         if any(s is saved for s in self.states):  # else a newer one has its name, and comes next
             saved.here = folder
             self.keep()
 
     async def _bring_copy(self) -> None:
-        mark, path, place = self.copy
+        mark, on, team = self.copy
         folder = self.calls.folder / f"copy-{mark}"
         try:
-            await place.fetch_state(path, folder)
-            if place is self.place and not self.ended:  # else it's of no use any more
+            if not team.has(on):
+                return
+            await team.fetch_state(on, folder)
+            if team is self.team and not self.ended:  # else it's of no use any more
                 self.calls.copied(mark, folder)
         finally:
             self.copy = None
@@ -698,12 +671,12 @@ class Run:
     def is_quiet_now(self, _: Any = None) -> None:
         self.quiet_since = time.monotonic()
 
-    def _place(self) -> Place:
+    def _team(self) -> Team:
         if self.ended:
             raise Refused(self.ended)
-        if self.place is None:
+        if self.team is None:
             raise Refused("This run never started. See the error of the call that made it.")
-        return self.place
+        return self.team
 
 
 class Runs:
@@ -716,6 +689,7 @@ class Runs:
     ):
         self.find_place, self.jobs, self.say = find_place, jobs, say
         self.find_helper, self._helping = find_helper, False
+        self.together = True  # Macs can reach each other, so several may train one run
         self.recordings = Recordings(jobs.with_name("recordings"))
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
@@ -783,7 +757,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move = self.move
+        run.move, run.together = self.move, self.together
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -847,6 +821,9 @@ class Runs:
         if run.script.metadata.get("attempt") in self.stopped:
             raise Refused(STOPPED)
         self.going[run.id] = run
+        if self.find_helper is not None and not self._helping:
+            self._helping = True
+            self._soon(self._help_out())
         async with run.order:
             await self._whole(run, self._start(run))
 
@@ -894,7 +871,7 @@ class Runs:
         if e is not None:
             why = NO_LONGER_THERE if e.code == "session_not_found" else e.message
             if e.code in NOT_THERE_AGAIN:
-                run.not_there[run.mac] = why
+                run.not_there |= dict.fromkeys(run.team.to_blame, why)
             run.journal.add(progress.Waiting(reason="moving", why=why))
             self._leave(run)
         host, again = await self._or_finish(run, self._settle(run, moves=True))
@@ -921,7 +898,7 @@ class Runs:
         began, refused, tried = time.monotonic(), None, {}
         while run.ended is None:
             try:
-                place = await self._pick(run, refused, tried)
+                team = await self._pick(run, refused, tried)
             except Refused as e:
                 waits = moves or isinstance(e, NoMacNow)
                 if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
@@ -929,59 +906,85 @@ class Runs:
                 refused, tried = None, {}
                 await self._wait(run, str(e))
                 continue
-            run.journal.about(host_name=place.name, host_id=place.id)
+            first = team.hands[0].place
+            run.journal.about(host_name=first.name, host_id=first.id)
             try:
-                info = await place.info()
-                await run.begin(place)
-                place.patience_s = SAME_MAC_S
+                info = await first.info()
+                await run.begin(team)
+                team.be_patient(SAME_MAC_S)
                 again = await run.do_again()
             except (APIError, Refused) as e:
-                self._leave(run, place)
+                self._leave(run, team)
                 code = getattr(e, "code", None)
                 if code not in SAID_NO | LOST and not (moves and code == "gpu_failed"):
                     raise
-                refused, tried[place.id] = code, e.message
+                who = team.to_blame or [first.id]
+                refused = code
+                tried |= dict.fromkeys(who, e.message)
                 if code in NOT_THERE_AGAIN | TOO_SMALL:
-                    run.not_there[place.id] = e.message
+                    run.not_there |= dict.fromkeys(who, e.message)
                 continue
             if run.ended is None:
                 run.waits_for = None
-                run.numbers.clock.start(place.worked)
+                run.numbers.clock.start(team.worked)
                 return progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb), again
         raise Refused(run.ended)
 
-    async def _pick(self, run: Run, refused: str | None, tried: dict[str, str]) -> Place:
+    async def _pick(self, run: Run, refused: str | None, tried: dict[str, str]) -> Team:
         only = None
         if run.origin is not None and run.calls.copy is None and run.origin[0].here is None:
-            only = next(reversed(run.origin[0].on), None)
+            only = next((mac for mac in reversed(run.origin[0].on) if not is_team(mac)), None)
         async with self._picking:
-            place = await self.find_place(run, only, refused)
-            if run.ended or place.id in run.not_there or place.id in tried:
-                await place.close()
-                if run.ended or place.id in run.not_there:
-                    raise Refused(run.ended or run.not_there[place.id])
-                raise NoMacNow(tried[place.id])
-            run.mac = place.id
-            return place
+            found = await self.find_place(run, only, refused)
+            hands = found if isinstance(found, list) else [Hand(found)]
+            team = Team(hands, lambda hand: self._gone(run, hand))
+            macs = [hand.id for hand in team.hands]
+            never = next((run.not_there[mac] for mac in macs if mac in run.not_there), run.ended)
+            if never or any(mac in tried for mac in macs):
+                await team.close()
+                if never:
+                    raise Refused(never)
+                raise NoMacNow(next(tried[mac] for mac in macs if mac in tried))
+            run.macs = macs
+            return team
 
     def taken(self, run: Run) -> list[str]:
         """Macs that other runs of this user have."""
-        return [r.mac for r in self.going.values() if r is not run and r.mac]
+        return [mac for r in self.going.values() if r is not run for mac in r.macs]
 
-    def _leave(self, run: Run, place: Place | None = None) -> None:
-        """Whenever that Mac can be reached again, it's told that it's free."""
-        place, session_id = place or run.place, run.session_id
-        run.place, run.mac, run.session_id = None, "", ""
+    def _leave(self, run: Run, team: Team | None = None) -> None:
+        """Whenever those Macs can be reached again, they're told that they're free."""
+        team = team or run.team
+        run.team, run.macs, run.session_id = None, [], ""
+        for hand in team.hands if team is not None else []:
+            if helper := run.helpers.get(hand.id):
+                helper.hand = None if helper.why_gone else Hand(hand.place, None, hand.session_id)
+            else:
+                self._free(hand)
 
-        async def free() -> None:
-            place.patience_s = LEFT_FOR_S
-            if session_id:
+    def _gone(self, run: Run, hand: Hand) -> None:
+        """The others train the run without it."""
+        if helper := run.helpers.get(hand.id):
+            helper.why_gone = helper.why_gone or hand.lost.code
+            return
+        self._free(hand)
+        first = run.team.hands[0]
+        if helper := run.helpers.pop(first.id, None):
+            # From now on the run is there, and nobody else's takes its place.
+            run.answers and run.answers.leave(helper.writer)
+            self._soon(helper.stays())
+        run.macs, run.session_id = [first.id], first.session_id
+        run.journal.about(host_name=first.place.name, host_id=first.id)
+
+    def _free(self, hand: Hand) -> None:
+        async def tell() -> None:
+            hand.place.patience_s = LEFT_FOR_S
+            if hand.session_id:
                 with contextlib.suppress(APIError):
-                    await place.end(session_id)
-            await place.close()
+                    await hand.place.end(hand.session_id)
+            await hand.place.close()
 
-        if place is not None:
-            self._soon(free())
+        self._soon(tell())
 
     async def _wait(self, run: Run, why: str) -> None:
         """For a Mac: until it's worth asking again."""
@@ -1016,14 +1019,14 @@ class Runs:
         return False
 
     async def _lend(self, run: Run) -> bool:
-        if not run.is_quiet or run.place is None or run.order.locked():
+        if not run.is_quiet or run.team is None or run.order.locked():
             return False
         async with run.order:
             if any(run.calls.since()):
                 await run.copy_now()
                 if run.bringing is not None:
                     await asyncio.wait([run.bringing])
-            if run.place is None or run.ended:
+            if run.team is None or run.ended:
                 return False
             run.lent = True
             self._leave(run)
@@ -1054,10 +1057,9 @@ class Runs:
         if run.starting is not None and run.starting is not me:
             await asyncio.gather(run.starting, return_exceptions=True)
         try:
-            if run.place is not None:
-                run.place.patience_s = RETRY_BUDGET_S
-                with contextlib.suppress(APIError):  # it's gone already, or frees itself soon
-                    await run.place.end(run.session_id)
+            if run.team is not None:
+                run.team.be_patient(RETRY_BUDGET_S)
+                await run.team.end()  # one that's gone already frees itself soon
         finally:
             self.going.pop(run.id, None)
             run.over.set()
@@ -1088,20 +1090,20 @@ class Runs:
             await run.bringing
         finally:
             run.bringing.cancel()
-            if run.place is not None:
-                await run.place.close()
+            if run.team is not None:
+                await run.team.close()
 
     async def _bring(self, run: Run, how: Any) -> Any:
         """The newest named weights to sample from, onto this Mac."""
         newest = next((s for s in reversed(run.states) if s.kind == "sampler_weights"), None)
         if newest is None:
             return how
-        folder, on_mac = run.journal.folder, newest.on.get(run.mac)
+        folder, team = run.journal.folder, run.team
         try:
             if newest.here is not None:
                 event = await asyncio.to_thread(places.adapter_of, newest.here, folder)
-            elif on_mac is not None:
-                event = await run.place.bring(on_mac, folder, run.journal.add)
+            elif team is not None and team.has(newest.on):
+                event = await team.bring(newest.on, folder, run.journal.add)
             else:
                 raise OSError("The Mac that had it is gone.")
         except (APIError, OSError, ValueError) as e:
@@ -1111,7 +1113,7 @@ class Runs:
             return progress.Error(code="not_copied", message=why)
         run.journal.add(event)
         if isinstance(how, progress.Done):
-            how.sampler_path = on_mac
+            how.sampler_path = newest.on.get(team.hands[0].id) if team is not None else None
         return how
 
     def _soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
@@ -1174,9 +1176,12 @@ class Runs:
                         ever = helper.why_gone in NOT_THERE_AGAIN | TOO_SMALL
                         after = float("inf") if ever else time.monotonic() + NO_HELP_FOR_S
                         run.no_help[mac] = after
-                    if helper.why_gone or not helper.is_of_use:
+                    trains = run.team is not None and helper.hand in run.team.hands
+                    if helper.why_gone or not (trains or helper.is_of_use):
                         self._let_go(run, helper)
             while (run := self._most_to_write()) is not None and await self._get_help(run):
+                pass
+            while (run := self._most_to_train()) is not None and await self._get_help(run):
                 pass
 
     def _most_to_write(self) -> Run | None:
@@ -1190,11 +1195,22 @@ class Runs:
         most = max(runs, key=for_each, default=None)
         return most if most is not None and for_each(most) >= HELP_FROM_S else None
 
+    def _most_to_train(self) -> Run | None:
+        """The one with the longest steps, if another Mac would make them faster."""
+        if not self.together or any(r.waits_for for r in self.going.values()):
+            return None
+        runs = [r for r in self.going.values() if r.team is not None and r.ended is None]
+        for run in sorted(runs, key=lambda r: -r.team.last.computing):
+            coming = sum(h.hand not in run.team.hands for h in run.helpers.values())
+            if run.sharing.wants_another(run.team, coming):
+                return run
+        return None
+
     async def _get_help(self, run: Run) -> bool:
         now = time.monotonic()
-        no = {mac for mac, until in run.no_help.items() if until > now}
+        no = {mac for mac, until in run.no_help.items() if until > now} | run.sharing.no_use()
         for other in self.going.values():
-            no |= {other.mac, *other.helpers} - {""}
+            no |= {*other.macs, *other.helpers}
         place = await self.find_helper(run, sorted(no))
         if place is None:
             return False
@@ -1215,11 +1231,13 @@ class Runs:
             await helper.end()
             return
         helper.writer.wrote_at = time.monotonic()
-        run.answers.join(helper.writer)
+        if run.answers is not None:
+            run.answers.join(helper.writer)
 
     def _let_go(self, run: Run, helper: Helper) -> None:
         run.helpers.pop(helper.place.id, None)
-        run.answers.leave(helper.writer)
+        if run.answers is not None:
+            run.answers.leave(helper.writer)
         self._soon(helper.end()).set_name("finish")
 
     def _with(self, sampler: Sampler) -> Run | None:
@@ -1229,12 +1247,12 @@ class Runs:
             r
             for r in self.going.values()
             if r.base_model == sampler.base_model
-            and (saved is None or saved.here or r is saved.run or r.mac in saved.on)
+            and (saved is None or saved.here or r is saved.run or saved.on.keys() & {*r.macs})
         ]
         # Best one that has a Mac, then the run it's from, then one of the same script.
         found.sort(
             key=lambda r: (
-                r.place is not None,
+                r.team is not None,
                 saved is not None and r is saved.run,
                 r.script is sampler.script,
             )
@@ -1247,9 +1265,6 @@ class Runs:
             raise Refused(
                 f"{sampler.base_model} can only be asked while a run with it is going, for now."
             )
-        if self.find_helper is not None and not self._helping:
-            self._helping = True
-            self._soon(self._help_out())
         return await sampler.at.sample(sampler, ask)
 
     def asked(self, of: Run | Sampler, number: int | str) -> bool:
@@ -1301,6 +1316,11 @@ class Runs:
         of, _ = self._answers[request_id]
         run = of if isinstance(of, Run) else of.at
         return (run.ended if run is not None else None) or "The run it sampled from has ended."
+
+
+def is_team(mac: str) -> bool:
+    """Where a saved state is: in parts, which only that team can put together."""
+    return mac.startswith("team-")
 
 
 def whole(number: str | None) -> int | None:

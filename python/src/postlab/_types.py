@@ -262,11 +262,15 @@ class CreateSessionRequest(_Wire):
     train_mlp: bool = True
     train_attn: bool = True
     train_unembed: bool = True
-    # Only writes answers, for a run on another Mac. Any run may take its place.
+    # For a run on another Mac, which goes on without it too. Any run may take its place.
     helping: bool = _if_so()
     # Only these of the model's layers: from the first, up to but not with the second. Other Macs
     # have the rest.
     layers: tuple[int, int] | None = _if_any()
+
+
+class MeasureResponse(_Wire):
+    speed: float  # only to compare Macs
 
 
 class CreateSessionResponse(_Wire):
@@ -367,6 +371,7 @@ class AddUpRequest(_Wire):
 
 class AddUpResponse(_Wire):
     squares: list[float]  # of all gradients of each ring's layers, added up
+    bytes_per_s: float | None = None  # on the way to the next Mac, if it was enough to tell
 
 
 class CopyRequest(_Wire):
@@ -465,7 +470,7 @@ class InfoResponse(_Wire):
     max_model_gb: float
     version: str = ""  # PostLab's, there
     yours: bool = False  # it's busy with a run of whoever asks
-    helping: bool = False  # it writes answers for a run on another Mac, but it's free for any run
+    helping: bool = False  # it works for a run on another Mac, but it's free for any run
 
 
 class ErrorDetail(_Wire):

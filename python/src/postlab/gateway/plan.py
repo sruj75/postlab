@@ -65,6 +65,9 @@ class Work:
     steps: int = 1000  # that are left
     state_bytes: float = 0.0  # of all layers: what a Mac gets that takes them over
     writes: bool = False  # answers too, for which one Mac needs all layers
+    # What the steps so far said about these estimates (``sharing.Trust``).
+    slower: float = 1.0  # times as long as estimated, if several Macs work together
+    sooner: float | None = None  # what a further Mac has to bring. None: ``SOONER``
 
     def gb(self, layers: Layers) -> float:
         first, last = layers[0] == 0, layers[1] == self.layers
@@ -128,7 +131,7 @@ def plan(macs: list[Mac], work: Work, first: str | None = None) -> Plan:
         why = _why_alone(macs, base[0][0], work, alone)
         return Plan({base[0][0].id: work.whole}, alone, alone, why)
     left = [m for m in macs if m not in [h for h, _ in best]]
-    why = f"Another Mac wouldn't make it end {1 - SOONER:.0%} sooner." if left else ""
+    why = f"Another Mac wouldn't make it end {1 - _bar(work):.0%} sooner." if left else ""
     held = sorted(best, key=lambda h: (h[1], h[0].id != must))
     return Plan({m.id: layers for m, layers in held}, step_s(best, work), alone, why)
 
@@ -146,7 +149,7 @@ def step_s(held: Held, work: Work) -> float:
     macs = [(Tried(m.speed * work.layers, m.link), layers) for m, layers in held]
     groups = min(work.groups, MOST_GROUPS)
     computing = step_takes(macs, work.layers, work.tokens, groups, work.across_bytes, LATENCY_S)
-    return computing + _rings_s(held, work)
+    return (computing + _rings_s(held, work)) * (work.slower if len(held) > 1 else 1.0)
 
 
 def _at_best_s(held: Held, work: Work) -> float:
@@ -154,7 +157,8 @@ def _at_best_s(held: Held, work: Work) -> float:
     each, way = work.tokens / work.groups, _once(held, work)
     once = sum((b - a) / work.layers / m.speed for m, (a, b) in way)
     rest = (work.tokens - each) / _pace(held, work)
-    return rest + each * once + _rings_s(held, work)
+    slower = work.slower if len(held) > 1 else 1.0
+    return (rest + each * once + _rings_s(held, work)) * slower
 
 
 def _until_over(held: Held, work: Work, step_s: Callable[[Held, Work], float]) -> float:
@@ -260,10 +264,14 @@ def _change_s(mac: Mac, layers: Layers, work: Work) -> float:
 # Who takes part
 
 
+def _bar(work: Work) -> float:
+    return SOONER if work.sooner is None else work.sooner
+
+
 def _score(held: Held, work: Work, step_s: Callable[[Held, Work], float] = step_s) -> float:
     """Less is better: when it's over, and each further Mac has to be worth it. One that's there
     already has it easier, so that it doesn't come and go."""
-    bar = math.prod(SOONER if m.has is None else STAYS for m, _ in held)
+    bar = math.prod(_bar(work) if m.has is None else STAYS for m, _ in held)
     return _until_over(held, work, step_s) / bar
 
 

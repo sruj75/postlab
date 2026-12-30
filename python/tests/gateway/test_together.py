@@ -194,6 +194,48 @@ def test_more_macs_join_a_split_model(tmp_path, quickly, slow, gateway, monkeypa
         macs.close()
 
 
+def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
+    tmp_path, quickly, slow, gateway, monkeypatch
+):
+    """The first Mac is fast, so a helper takes the last layers too. Then the first gets slow."""
+    forward, macs, more_s = Relay.forward, Small(tmp_path, 3), [0.0, 0.015, 0.015]
+
+    def slower(self, group, layers, data, *how):
+        for engine, more in zip(macs.engines, more_s, strict=True):
+            if self.session is engine.engine.session:
+                time.sleep(more * len(data))
+        return forward(self, group, layers, data, *how)
+
+    monkeypatch.setattr(Relay, "forward", slower)
+    monkeypatch.setattr(sharing, "MOVE_EVERY_S", 0.0)
+    monkeypatch.setattr(
+        models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
+    )
+    find = macs.find_helper
+
+    async def one_layer(*about):
+        place = await find(*about)
+        if place is not None:
+            place.facts.room_gb = 2.5
+        return place
+
+    macs.runs.find_helper = one_layer
+
+    def helps_with(layers):
+        return {h.id: h.layers for h in macs.runs.active.team.hands}.get("mac-2") == layers
+
+    try:
+        client = trainer(macs)
+        losses = train_until(client, lambda: helps_with((1, 2)))
+        more_s[0] = 0.06
+        losses += train_until(client, lambda: helps_with((0, 1)))
+        assert not macs.progress("moved")  # the run went on meanwhile
+        losses += train(client, 2)
+        assert losses == pytest.approx(train(trainer(gateway), len(losses)), abs=1e-4)
+    finally:
+        macs.close()
+
+
 def test_a_split_model_trains_saves_moves_and_goes_on(tmp_path, quickly, slow, gateway):
     macs, alone = Small(tmp_path, 4), trainer(gateway)
     macs.may_help = set()

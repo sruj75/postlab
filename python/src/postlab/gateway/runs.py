@@ -31,7 +31,7 @@ from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, LOST, Place
 from postlab.gateway.recordings import Recordings
-from postlab.gateway.sharing import Sharing
+from postlab.gateway.sharing import MOVES, Sharing
 from postlab.gateway.shelf import Kind, Shelf, check_name, now, size_of, until
 from postlab.gateway.shown import Shown
 from postlab.gateway.team import CANT_WRITE, Hand, Team
@@ -1321,7 +1321,7 @@ class Runs:
             await asyncio.sleep(HELP_EVERY_S)
             for run in self.going.values():
                 for mac, helper in list(run.helpers.items()):
-                    if helper.why_gone:
+                    if helper.why_gone and helper.why_gone != MOVES:
                         ever = helper.why_gone in NOT_THERE_AGAIN | TOO_SMALL
                         after = float("inf") if ever else time.monotonic() + NO_HELP_FOR_S
                         run.no_help[mac] = after

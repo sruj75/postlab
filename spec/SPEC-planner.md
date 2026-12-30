@@ -170,6 +170,14 @@ A run that needs four laptops must not hold two and wait forever, while another 
 After each step it compares its estimate with what happened, and corrects speeds and links by it. If it's off by over 25% three steps in a row, it plans again, and trusts itself less: it
 then wants 20% instead of 10% before adding a further laptop.
 
+**As built (0.7):**
+- It plans after every step, which takes up to 0.1 s with 20 laptops. A laptop only goes, or gets fewer layers, if another plan was better three steps in a row.
+- The correction: how many times longer the last steps took than estimated, for plans with several laptops. Three good steps in a row bring the 10% back.
+- **Moving one laptop:** once a minute, and whenever one would be let go, it looks whether that laptop would make the run end at least 10% sooner with layers it hasn't loaded, counting the
+  time to get them twice. If so, it leaves between two steps, while the others go on, and is asked again like any idle one. Only a laptop that the others can do without moves. If one leaves
+  that they can't do without, the run goes on from its last copy with whoever is there, as before.
+- A new laptop whose speed isn't known yet never replaces one that's measured.
+
 ## Who's in charge
 
 Modal has a control plane of its own that's always on. We have three small ones, so that nothing central can fail or see anything:

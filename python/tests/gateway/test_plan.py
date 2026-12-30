@@ -10,6 +10,7 @@ import pytest
 
 from postlab import models
 from postlab.gateway.plan import Mac, Work, _at_best_s, _covers, _ring_s, plan, step_s
+from postlab.gateway.sharing import Trust
 
 MB = 1e6
 
@@ -211,3 +212,35 @@ def test_the_rule_for_memory_is_the_engines():
     """14B: 14.4 GB, as models.py and the engine say."""
     need = big().gb((0, 40)) * 1.5 + 0.5
     assert need == pytest.approx(models.need_gb("Qwen/Qwen3-14B"), abs=0.3)
+
+
+def test_estimates_learn_from_what_happened():
+    trust = Trust()
+    assert not trust.saw(3.0, 100)  # nothing was expected
+    trust.expects(2.0, 100)
+    assert trust.for_tokens(150) == 3.0  # answers aren't always as long
+    for _ in range(12):  # always the same mistake: corrected, as `plan` counts it in
+        trust.expects(2.0 * trust.slower, 100)
+        trust.saw(2.4, 100)
+    assert trust.slower == pytest.approx(1.2, rel=0.02) and not trust.careful
+
+
+def test_after_three_bad_estimates_in_a_row_a_further_mac_has_to_bring_more():
+    trust = Trust()
+
+    def saw(seconds):
+        trust.expects(2.0, 100)
+        return trust.saw(seconds, 100)
+
+    assert [saw(3.0), saw(3.0), saw(2.1), saw(3.0), saw(1.0)] == [False] * 5
+    assert saw(3.0) and trust.careful  # and now all is planned again
+    assert [saw(2.0), saw(2.0), saw(2.0)] == [False] * 3 and not trust.careful
+
+
+def test_what_the_steps_said_counts_in_the_next_plan():
+    macs = [mac(str(i)) for i in range(8)]
+
+    def used(**about):
+        return len(plan(macs, replace(work(), **about)).holds)
+
+    assert used(slower=3.0) < used() and 1 < used(sooner=0.8) < used()

@@ -98,6 +98,7 @@ class Trained(_Event):
     tokens: int | None = None  # in this step
     of_layers: int | None = None  # the model is split: no Mac has all of them
     seconds: float | None = None  # how long they took together
+    expected_s: float | None = None  # and what the plan had said
     alone_s: float | None = None  # and the first one by itself, at the speed it had
     why: str | None = None  # no other Mac would help
 

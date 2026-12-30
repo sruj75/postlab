@@ -15,16 +15,54 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway.place import Place
-from postlab.gateway.plan import Mac, Plan, Work, plan
+from postlab.gateway.plan import SOONER, Mac, Plan, Work, plan, step_s, until_over
 from postlab.gateway.team import GROUPS_EACH, Hand, Team
 
 LINK = 10e6  # bytes a second, until it's measured
 STRIKES = 3  # steps in a row for which another plan was better: then it's changed
 NOT_AGAIN_S = 10 * 60.0
+MOVE_EVERY_S = 60.0  # between two looks whether one of the Macs is of more use with other layers
+LOOKS_AT = 3  # of them, at most
+MOVES = "moves"  # why such a Mac leaves
 
 
 TIMED_WIDTH = 2048  # of the layer that the engine times: so many numbers in, and out
 A_STEP = 4096, 8  # tokens and groups, before anything is known about the script
+
+
+class Trust:
+    """How good the estimates of a run's steps are (SPEC-planner: When things change)."""
+
+    OFF, IN_A_ROW, CAREFUL = 0.25, 3, 0.8
+    NEWEST = 0.3  # how much the last step counts
+
+    def __init__(self) -> None:
+        self.slower = 1.0  # times as long as estimated
+        self.careful = False
+        self._expected: tuple[float, int] | None = None  # seconds, for so many tokens
+        self._row = 0  # steps on end that were off, or if it's careful, that weren't
+
+    def expects(self, seconds: float | None, tokens: int = 0) -> None:
+        self._expected = (seconds, tokens) if seconds else None
+
+    def for_tokens(self, tokens: int) -> float | None:
+        if self._expected is None or not self._expected[1]:
+            return None
+        return self._expected[0] * tokens / self._expected[1]
+
+    def saw(self, seconds: float, tokens: int) -> bool:
+        """Whether it was wrong so often now that everything is planned again."""
+        expected = self.for_tokens(tokens)
+        if expected is None or not seconds:
+            return False
+        off = seconds / expected
+        self.slower = min(max(self.slower * off**self.NEWEST, 0.5), 4.0)
+        wrong = abs(off - 1) > self.OFF
+        self._row = self._row + 1 if wrong != self.careful else 0
+        if self._row < self.IN_A_ROW:
+            return False
+        self.careful, self._row = not self.careful, 0
+        return self.careful
 
 
 def known(place: Place, room_gb: float, speed: float) -> Mac:
@@ -49,6 +87,8 @@ class Sharing:
         self.plan: Plan | None = None  # the newest, of Macs that are there
         self.no_more = ""  # why, if another one wouldn't help
         self.writes = False  # the run asks for answers too
+        self.trust = Trust()
+        self._looked = time.monotonic()  # for a Mac that could move
         self._strikes = 0  # steps in a row for which another plan was better
         self._not_until: dict[str, float] = {}  # by ID: Macs that made it slower
         self._said: str | None = ""  # why it's only one. None: it was several
@@ -101,6 +141,8 @@ class Sharing:
                 steps=steps,
                 state_bytes=team.adapter_bytes * (3 if team.stepped else 1),  # Adam's memory of it
                 writes=self.writes and bool(team.writers),
+                slower=self.trust.slower,
+                sooner=Trust.CAREFUL if self.trust.careful else None,
             ),
         )
         return plan(macs, self.work, first.id if first in team.writers else None)
@@ -122,6 +164,53 @@ class Sharing:
 
     async def between_steps(self, team: Team, ready: list[Hand], steps: int) -> None:
         """``ready``: Macs that have their layers and a measured way to the others."""
+        took = team.last.computing + team.last.adding_up
+        if len(team.last.macs) > 1 and self.trust.saw(took, team.last.tokens):
+            self._strikes = STRIKES
+        await self._arrange(team, ready, steps)
+        if self.plan is None or len(team.hands) < 2:
+            return self.trust.expects(None)
+        if (hand := self._of_more_use(team, steps)) is not None:
+            await team.let_go(hand, MOVES)  # it's asked again, and gets the other layers
+        holds = {h.id: h.layers or (0, team.count) for h in team.hands}
+        held = tuple((m, holds[m.id]) for m in self.macs if m.id in holds)
+        self.trust.expects(step_s(held, self.work), self.work.tokens)
+
+    def _of_more_use(self, team: Team, steps: int) -> Hand | None:
+        """A Mac that would make the run end sooner with layers that it hasn't loaded."""
+        if time.monotonic() - self._looked < MOVE_EVERY_S:
+            return None
+        holds = {h.id: h.layers or (0, team.count) for h in team.hands}
+        if any(m.has != holds.get(m.id) for m in self.macs):
+            return None  # it has only just changed
+        self._looked = time.monotonic()
+
+        def others(hand: Hand) -> int:
+            a, b = holds[hand.id]
+            return min(sum(x <= at < y for x, y in holds.values()) for at in range(a, b))
+
+        # Those that are the easiest to do without: each takes a plan of its own.
+        spare = sorted(team.hands[1:], key=others, reverse=True)[:LOOKS_AT]
+        ends = {h: self._elsewhere(team, h, holds) for h in spare}
+        return min((h for h in ends if ends[h] < math.inf), key=ends.get, default=None)
+
+    def _elsewhere(self, team: Team, hand: Hand, holds: dict[str, types.Layers]) -> float:
+        """When the run is over if this Mac gets other layers, also counting how long that takes.
+        Infinite: that's not clearly sooner, or the others can't do without it until then."""
+        if hand.loaded is None or not team.cover([h for h in team.hands if h is not hand]):
+            return math.inf
+        facts, first = hand.place.facts, team.hands[0]
+        room = math.inf if facts.room_gb is None else facts.room_gb
+        anew = {"room_gb": room, "join_s": facts.join_s or 0.0, "loaded": None, "has": None}
+        macs = [replace(m, **anew) if m.id == hand.id else m for m in self.macs]
+        found = plan(macs, self.work, first.id if first in team.writers else None).holds
+        a, b = found.get(hand.id, hand.loaded)
+        if hand.loaded[0] <= a and b <= hand.loaded[1]:
+            return math.inf  # it has those
+        over = until_over(macs, found, self.work)
+        return over if over < until_over(self.macs, holds, self.work) * SOONER else math.inf
+
+    async def _arrange(self, team: Team, ready: list[Hand], steps: int) -> None:
         ready = [hand for hand in ready if hand.id not in self.no_use()]
         self.plan = best = self.with_these(team, ready, steps)
         if best is None:
@@ -135,13 +224,22 @@ class Sharing:
         if not joining and self._strikes < STRIKES:  # one slow step isn't a reason to change
             return
         self._strikes = 0
-        for hand in [h for h in team.hands if h.id not in best.holds]:
-            self.not_soon(hand.id)
+        if not all(hand.speed or hand.place.facts.speed for hand in joining):
+            # How fast it is, is only guessed. Nobody has to go because of that.
+            best = replace(best, holds={**now, **best.holds})
+        moves = {
+            hand
+            for hand in team.hands
+            if hand.id not in best.holds and self._elsewhere(team, hand, best.holds) < math.inf
+        }
+        for hand in team.hands:
+            if hand.id not in best.holds and hand not in moves:
+                self.not_soon(hand.id)
         await team.arrange(joining, best.holds)
         if any(hand not in team.hands for hand in joining):
             return  # it was made for one that has left
         for hand in [h for h in team.hands if h.id not in best.holds]:
-            await team.let_go(hand)
+            await team.let_go(hand, *([MOVES] if hand in moves else []))
 
     def of_step(self, team: Team, step: int, base_model: str) -> progress.Trained | None:
         """For the run's page: what the last step was, right after it. None: nothing new."""
@@ -152,6 +250,7 @@ class Sharing:
             return None if said == self._said else progress.Trained(step=step, why=why or None)
         self._said = None
         whole = sum(did.work for did in last.macs) or 1.0
+        expected = self.trust.for_tokens(last.tokens)
         speed, shape = first.hand.speed, models.shape_of(base_model) if team.parted else None
 
         def about(layers: tuple[int, int]) -> float:
@@ -175,6 +274,7 @@ class Sharing:
             tokens=last.tokens,
             of_layers=team.count if team.parted else None,
             seconds=round(last.computing + last.adding_up, 3),
+            expected_s=expected and round(expected, 3),
             alone_s=round(whole / speed, 3) if speed and team.writers else None,
             why=why or None,
         )

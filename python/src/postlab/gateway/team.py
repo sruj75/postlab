@@ -635,11 +635,11 @@ class Team:
             self.be_patient(self._patience_s)
         self.gone(hand)
 
-    async def let_go(self, hand: Hand) -> None:
+    async def let_go(self, hand: Hand, why: str = "let_go") -> None:
         """Between two steps."""
         if not self._since and self._owed is None:
             with contextlib.suppress(HandLost):
-                self._lose(HandLost(hand, APIError(409, "let_go", "It isn't needed any more.")))
+                self._lose(HandLost(hand, APIError(409, why, "It isn't needed here any more.")))
 
     async def admit(self, hands: list[Hand]) -> None:
         """Between two steps, Macs that have loaded their layers. They get the weights as they are

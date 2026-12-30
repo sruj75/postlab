@@ -29,7 +29,10 @@ async def on_the_engine(url):
     sid = (await place.create(req)).session_id
     losses = []
     for _ in range(20):
-        out = await place.forward_backward(sid, [datum(*row) for row in ROWS], forward_only=False)
+        ask = types.ForwardBackwardRequest(
+            data=[datum(*row) for row in ROWS], loss_fn="cross_entropy"
+        )
+        out = await place.forward_backward(sid, ask, forward_only=False)
         await place.optim_step(sid, types.AdamParams(learning_rate=1e-2))
         losses.append(out.metrics["loss:sum"])
     await place.close()
@@ -111,8 +114,11 @@ def test_a_call_that_arrives_twice_counts_once(gateway):
 def test_a_refused_call_says_why_and_the_run_goes_on(gateway):
     tc = gateway.client().create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
     batch = [theirs(*row) for row in ROWS]
-    with pytest.raises(tinker.BadRequestError, match="PostLab doesn't support the loss 'ppo' yet"):
-        tc.forward_backward(batch, "ppo").result()
+    with pytest.raises(tinker.BadRequestError, match="PostLab doesn't support images or sound yet"):
+        picture = tinker.types.ImageChunk(data=b"", format="png")
+        inputs = {**batch[0].loss_fn_inputs}
+        seen = tinker.Datum(model_input=tinker.ModelInput(chunks=[picture]), loss_fn_inputs=inputs)
+        tc.forward_backward([seen], "cross_entropy").result()
     long = [theirs(list(range(60)) * 40, 1)]
     with pytest.raises(tinker.BadRequestError, match="example 1 is 2,399 tokens long"):
         tc.forward_backward(long, "cross_entropy").result()

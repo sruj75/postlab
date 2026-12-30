@@ -12,18 +12,23 @@ import os
 import secrets
 import sys
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from peft import LoraConfig, PeftModel, get_peft_model
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
+from postlab import _losses
 from postlab import _types as types
-from postlab.engine import device
+from postlab._losses import Settings
+from postlab._types import LossFnType
+from postlab.engine import device, losses
 from postlab.engine.errors import APIError
 
 # For the app's own jobs, whose learning rate was chosen with it. PEFT's lora_alpha = scale × rank.
@@ -78,11 +83,18 @@ PLAIN_SCORES = {"llama", "qwen2", "qwen3"}
 MIN_TOKENS_AT_ONCE, MAX_TOKENS_AT_ONCE = 256, 2048  # more at once isn't faster
 
 
-def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple[Tensor, Tensor]:
-    """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
-    nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
-    nll = nll.view_as(targets)
-    return (nll * weights).sum(), -nll.detach()
+def likelihoods(logits: Tensor, tokens: Tensor) -> Tensor:
+    """The log-probability of each of these tokens. ``tokens``: (positions, how many at each)."""
+    if tokens.shape[1] == 1:
+        return -F.cross_entropy(logits.float(), tokens[:, 0], reduction="none")[:, None]
+    return logits.float().log_softmax(-1).gather(1, tokens)
+
+
+def _settings(loss: str, config: Settings | None) -> Settings:
+    try:
+        return _losses.settings_of(loss, config)
+    except _losses.BadLoss as e:
+        raise _invalid(str(e)) from None
 
 
 def _not_finite() -> APIError:
@@ -126,46 +138,91 @@ def _set_starting_weights(params: dict[str, nn.Parameter], seed: int | None) -> 
 @dataclass
 class Batch:
     inputs: Tensor
-    targets: Tensor
-    weights: Tensor
+    targets: Tensor  # one per token; with cross_entropy there may be several, with a weight each
+    weights: Tensor  # of the targets. With the other losses: 1 where there's an advantage
     lengths: list[int]
+    real: Tensor  # 1, and 0 for what only fills up a shorter example
+    more: dict[str, Tensor] = field(default_factory=dict)  # what the other losses need
+    top_tokens: Tensor | None = None  # the likely ones at each token, recorded while writing
+
+
+def _invalid(message: str) -> APIError:
+    return APIError(422, "invalid_request", message)
 
 
 def make_batch(
     data: list[types.Datum],
     max_seq_len: int = MAX_SEQ_LEN,
     where: torch.device | str = "cpu",
+    loss: LossFnType = "cross_entropy",
 ) -> Batch:
-    rows = []
+    rows: list[dict[str, np.ndarray]] = []
+    lengths = []
     for i, d in enumerate(data):
-        tokens = d.model_input.to_ints()
-        if "target_tokens" not in d.loss_fn_inputs:
-            raise APIError(422, "invalid_request", f"data[{i}] has no target_tokens")
-        targets = d.loss_fn_inputs["target_tokens"].data
-        weights = (
-            d.loss_fn_inputs["weights"].data
-            if "weights" in d.loss_fn_inputs
-            else [1.0] * len(targets)
-        )
-        if not (len(tokens) == len(targets) == len(weights)):
-            raise APIError(
-                422,
-                "invalid_request",
-                f"data[{i}]: model_input, target_tokens and weights must have equal length "
-                f"({len(tokens)}, {len(targets)}, {len(weights)})",
-            )
+        try:
+            _losses.check_inputs(loss, d.loss_fn_inputs, f"data[{i}]")
+        except _losses.BadLoss as e:
+            raise _invalid(str(e)) from None
+        tokens = np.asarray(d.model_input.to_ints())
+        row = {name: t.to_numpy() for name, t in d.loss_fn_inputs.items()}
+        shape = row["target_tokens"].shape
+        if loss == "cross_entropy":
+            row.setdefault("weights", np.ones(shape, np.float32))
+        else:
+            row["weights"] = (row["advantages"] != 0).astype(np.float32)
+        several = loss == "cross_entropy" and len(shape) == 2
+        for name, values in row.items():
+            if values.shape != (shape if several else (len(tokens),)) or len(values) != len(tokens):
+                raise _invalid(
+                    f"data[{i}] has {len(tokens)} tokens, but its {name} have the shape "
+                    f"{list(values.shape)}"
+                )
         if not 0 < len(tokens) <= max_seq_len:
             raise APIError(413, "too_large", f"data[{i}] length {len(tokens)} > {max_seq_len}")
-        rows.append((tokens, targets, weights))
-    n = max(len(r[0]) for r in rows)
-    # Padding goes on the right: with a causal model, real tokens never see it.
-    pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]  # noqa: E731
-    return Batch(
-        inputs=torch.tensor(pad([r[0] for r in rows], 0), device=where),
-        targets=torch.tensor(pad([r[1] for r in rows], 0), device=where),
-        weights=torch.tensor(pad([r[2] for r in rows], 0.0), dtype=torch.float32, device=where),
-        lengths=[len(r[0]) for r in rows],
-    )
+        if loss == "stable_reinforce":
+            row |= _recording(i, d, len(tokens))
+        if loss == "gspo" and not row["sequence_ratio_mask"].any():
+            raise _invalid(f"data[{i}]: sequence_ratio_mask marks no token")
+        lengths.append(len(tokens))
+        rows.append({"tokens": tokens, "real": np.ones(len(tokens), np.float32), **row})
+    n = max(lengths)
+
+    def fill(name: str, value: float = 0) -> Tensor:
+        # On the right: with a causal model, real tokens never see it.
+        shapes = {row[name].shape[1:] for row in rows}
+        if len(shapes) > 1:
+            raise _invalid(f"the examples have different numbers of {name} at each token")
+        whole = np.full((len(rows), n, *shapes.pop()), value, rows[0][name].dtype)
+        for to, row in zip(whole, rows, strict=True):
+            to[: len(row[name])] = row[name]
+        return torch.from_numpy(whole).to(where)
+
+    batch = Batch(fill("tokens"), fill("target_tokens"), fill("weights"), lengths, fill("real"))
+    if loss != "cross_entropy":
+        batch.more = {name: fill(name) for name in _losses.KINDS[loss].needs[1:]}
+    if loss == "stable_reinforce":
+        batch.top_tokens = fill("top_tokens")
+        batch.more["top_logprobs"] = fill("top_logprobs", -math.inf)
+        batch.more["sampled"] = fill("sampled")
+    return batch
+
+
+def _recording(i: int, d: types.Datum, n: int) -> dict[str, np.ndarray]:
+    """The recorded tokens at the places of the text where they belong."""
+    if d.recorded is None:
+        raise _invalid(f"data[{i}] has no recording, which stable_reinforce needs")
+    try:
+        tokens, logprobs = d.recorded.unpack()
+    except (ValueError, zlib.error):
+        raise _invalid(f"data[{i}]: its recording can't be read") from None
+    places = np.asarray(d.recorded.places, np.int64)
+    if len(places) and not (places.min() >= 0 and places.max() < n):
+        raise _invalid(f"data[{i}]: its recording doesn't fit its text")
+    top_tokens = np.zeros((n, tokens.shape[1]), np.int64)
+    top_logprobs = np.full((n, tokens.shape[1]), -np.inf, np.float32)
+    sampled = np.zeros(n, np.float32)
+    top_tokens[places], top_logprobs[places], sampled[places] = tokens, logprobs, 1
+    return {"top_tokens": top_tokens, "top_logprobs": top_logprobs, "sampled": sampled}
 
 
 @dataclass
@@ -298,34 +355,50 @@ class Session:
         fit = self._room() / self._bytes_per_token()[1]
         return int(min(max(fit, MIN_TOKENS_AT_ONCE), MAX_TOKENS_AT_ONCE))
 
-    def _loss(self, batch: Batch) -> tuple[Tensor, Tensor]:
+    def _logprobs(self, batch: Batch, tokens: Tensor) -> Tensor:
+        """``tokens``: (examples, positions, how many at each)."""
+        shape, tokens = tokens.shape, tokens.flatten(0, 1)
         if self.model.config.model_type not in PLAIN_SCORES:
             logits = self.model(input_ids=batch.inputs, use_cache=False).logits
-            return cross_entropy_sum(logits, batch.targets, batch.weights)
+            return likelihoods(logits.flatten(0, 1), tokens).view(shape)
         hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
         head = self.model.get_output_embeddings()
 
-        def score(hidden: Tensor, targets: Tensor) -> Tensor:
-            return F.cross_entropy(head(hidden).float(), targets, reduction="none")
+        def score(hidden: Tensor, tokens: Tensor) -> Tensor:
+            return likelihoods(head(hidden), tokens)
 
         # Whole pieces only: PyTorch 2.16 gives NaN gradients on Metal for some of 10 to 15 tokens
         # (2026-12-29). What's added counts for nothing.
-        count = batch.targets.numel()
+        count = len(tokens)
         more = -count % SCORED_AT_ONCE
         pieces = zip(
             F.pad(hidden.flatten(0, 1), (0, 0, 0, more)).split(SCORED_AT_ONCE),
-            F.pad(batch.targets.flatten(), (0, more)).split(SCORED_AT_ONCE),
+            F.pad(tokens, (0, 0, 0, more)).split(SCORED_AT_ONCE),
             strict=True,
         )
-        nll = torch.cat([checkpoint(score, h, t, use_reentrant=False) for h, t in pieces])
-        nll = nll[:count].view_as(batch.targets)
-        return (nll * batch.weights).sum(), -nll.detach()
+        found = [checkpoint(score, h, t, use_reentrant=False) for h, t in pieces]
+        return torch.cat(found)[:count].view(shape)
 
-    def _batch(self, data: list[types.Datum]) -> Batch:
+    def _loss(
+        self, batch: Batch, loss: LossFnType = "cross_entropy", settings: Settings | None = None
+    ) -> tuple[Tensor, Tensor, dict[str, float]]:
+        """The loss, the targets' log-probabilities, and what else to report."""
+        targets = batch.targets if batch.targets.dim() == 3 else batch.targets[..., None]
+        many = targets.shape[-1]
+        if batch.top_tokens is not None:
+            targets = torch.cat([targets, batch.top_tokens], -1)
+        found = self._logprobs(batch, targets)
+        logprobs, top = found[..., :many].view_as(batch.targets), found[..., many:]
+        value, metrics = losses.compute(loss, logprobs, top, batch, settings or {})
+        return value, logprobs.detach(), metrics
+
+    def _batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
         self.last_used = time.monotonic()
-        return make_batch(data, where=self.model.device)
+        return make_batch(data, where=self.model.device, loss=loss)
 
-    def _output(self, loss: float, logprobs: Tensor, batch: Batch) -> types.ForwardBackwardOutput:
+    def _output(
+        self, loss: float, logprobs: Tensor, metrics: dict[str, float], batch: Batch
+    ) -> types.ForwardBackwardOutput:
         rows = logprobs.cpu().numpy()
         outputs = [
             {"logprobs": types.TensorData.from_numpy(rows[i, :n], dtype="float32")}
@@ -334,38 +407,51 @@ class Session:
         return types.ForwardBackwardOutput(
             loss_fn_output_type="ArrayRecord",
             loss_fn_outputs=outputs,
-            metrics={"loss:sum": loss},
+            metrics={"loss:sum": loss, **metrics},
         )
 
-    def _loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
+    def _loss_and_grads(self, batch: Batch, *loss) -> tuple[float, Tensor, dict, list[Tensor]]:
         # When it would fill half the memory, a layer's work is done again on the way back instead
         # of kept: a third more work, but a Mac that has to swap is several times slower.
         self.model.train(batch.inputs.numel() * self._bytes_per_token()[0] > self._room() / 2)
         try:
-            return self._try_loss_and_grads(batch)
+            return self._try_loss_and_grads(batch, *loss)
         finally:
             self.model.eval()
 
-    def _try_loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
+    def _try_loss_and_grads(self, batch: Batch, *how) -> tuple[float, Tensor, dict, list[Tensor]]:
         for scale in GRAD_SCALES:
-            loss, logprobs = self._loss(batch)
+            loss, logprobs, metrics = self._loss(batch, *how)
             value = _finite(loss.item())
             # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
             grads = torch.autograd.grad(loss * scale, list(self.params.values()))
             if math.isfinite(nn.utils.get_total_norm(grads).item()):
-                return value, logprobs, [g / scale for g in grads] if scale != 1 else list(grads)
+                grads = [g / scale for g in grads] if scale != 1 else list(grads)
+                return value, logprobs, metrics, grads
         raise _not_finite()
 
-    def forward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
+    def forward(
+        self,
+        data: list[types.Datum],
+        loss_fn: LossFnType = "cross_entropy",
+        config: Settings | None = None,
+    ) -> types.ForwardBackwardOutput:
         """Loss and logprobs only: no gradients, nothing in the session changes."""
-        batch = self._batch(data)
+        settings = _settings(loss_fn, config)
+        batch = self._batch(data, loss_fn)
         with torch.no_grad():
-            loss, logprobs = self._loss(batch)
-        return self._output(_finite(loss.item()), logprobs, batch)
+            loss, logprobs, metrics = self._loss(batch, loss_fn, settings)
+        return self._output(_finite(loss.item()), logprobs, metrics, batch)
 
-    def forward_backward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
-        batch = self._batch(data)
-        value, logprobs, grads = self._loss_and_grads(batch)
+    def forward_backward(
+        self,
+        data: list[types.Datum],
+        loss_fn: LossFnType = "cross_entropy",
+        config: Settings | None = None,
+    ) -> types.ForwardBackwardOutput:
+        settings = _settings(loss_fn, config)
+        batch = self._batch(data, loss_fn)
+        value, logprobs, metrics, grads = self._loss_and_grads(batch, loss_fn, settings)
         if self.grads is None:
             self.grads = grads
         else:
@@ -373,7 +459,7 @@ class Session:
         self.tokens_seen += sum(batch.lengths)
         self._loss_sum += value
         self._weight_sum += batch.weights.sum().item()
-        return self._output(value, logprobs, batch)
+        return self._output(value, logprobs, metrics, batch)
 
     def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
         self.last_used = time.monotonic()

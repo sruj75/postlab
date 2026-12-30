@@ -100,12 +100,11 @@ class Place:
         )
 
     async def forward_backward(
-        self, session_id: str, data: list[types.Datum], forward_only: bool
+        self, session_id: str, ask: types.ForwardBackwardRequest, forward_only: bool
     ) -> types.ForwardBackwardOutput:
         op = "forward" if forward_only else "forward_backward"
-        body = types.ForwardBackwardRequest(data=data, loss_fn="cross_entropy")
         path = f"/v1/sessions/{session_id}/{op}"
-        return await self._send("POST", path, types.ForwardBackwardOutput, body)
+        return await self._send("POST", path, types.ForwardBackwardOutput, ask)
 
     async def optim_step(
         self, session_id: str, params: types.AdamParams

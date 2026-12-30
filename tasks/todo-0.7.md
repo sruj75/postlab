@@ -10,7 +10,7 @@
 - [ ] A7 20 runs on 8 engines that come and go; three cloud Macs, one of which leaves for good
 
 ## B: rl
-- [ ] B1 The losses, against their published formulas
+- [x] B1 The losses, against their published formulas
 - [ ] B2 Many answers at once, and the probabilities Tinker offers
 - [ ] B3 A session that only writes, and answers spread over every idle Mac
 - [ ] B4 What a script can do: the calls, `postlab.log`

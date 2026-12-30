@@ -9,7 +9,7 @@ from peft.utils import get_peft_model_state_dict
 from postlab import _types as types
 from postlab.engine import session
 from postlab.engine.errors import APIError
-from postlab.engine.session import Session, cross_entropy_sum, make_batch
+from postlab.engine.session import Session, likelihoods, make_batch
 
 from .conftest import datum, tiny_factory
 
@@ -26,13 +26,12 @@ def nudge(s: Session) -> None:
     s.load_adapter_weights({k: v + 0.05 for k, v in s.adapter_weights().items()})
 
 
-def test_cross_entropy_sum_hand_computed():
-    logits = torch.tensor([[[0.0, 0.0], [math.log(3.0), 0.0]]])  # p = [.5,.5], [.75,.25]
-    targets = torch.tensor([[0, 1]])
-    weights = torch.tensor([[1.0, 2.0]])
-    loss, lp = cross_entropy_sum(logits, targets, weights)
-    assert loss.item() == pytest.approx(-math.log(0.5) - 2 * math.log(0.25), rel=1e-6)
-    assert lp[0].tolist() == pytest.approx([math.log(0.5), math.log(0.25)], rel=1e-6)
+def test_likelihoods_hand_computed():
+    logits = torch.tensor([[0.0, 0.0], [math.log(3.0), 0.0]])  # p = [.5,.5], [.75,.25]
+    of_one = likelihoods(logits, torch.tensor([[0], [1]]))
+    assert of_one[:, 0].tolist() == pytest.approx([math.log(0.5), math.log(0.25)], rel=1e-6)
+    of_two = likelihoods(logits, torch.tensor([[0, 1], [1, 0]]))
+    assert of_two[1].tolist() == pytest.approx([math.log(0.25), math.log(0.75)], rel=1e-6)
 
 
 def test_lora_layers_and_model_info():

@@ -27,6 +27,10 @@ def many(n, seed=0):
     return [datum([rng.randrange(1, 60) for _ in range(rng.randrange(4, 24))], 2) for _ in range(n)]
 
 
+def asked(data):
+    return types.ForwardBackwardRequest(data=data, loss_fn="cross_entropy")
+
+
 def difference(a, b):
     """Of all gradients together, compared to their size."""
     a, b = (torch.cat([t.flatten().double().cpu() for t in x]) for x in (a, b))
@@ -91,8 +95,8 @@ def test_128_examples_give_the_gradients_of_one_batch(mac):
     whole, cut = mac("whole"), mac("cut")
 
     async def go():
-        a = await (await whole.start(10**6)).forward_backward(batch, False)
-        b = await (await cut.start(100)).forward_backward(batch, False)
+        a = await (await whole.start(10**6)).forward_backward(asked(batch), False)
+        b = await (await cut.start(100)).forward_backward(asked(batch), False)
         return a, b
 
     a, b = asyncio.run(go())
@@ -125,8 +129,8 @@ def test_a_cut_connection_counts_no_group_twice(mac, monkeypatch):
     whole, cut = mac("whole"), mac("cut", transport)
 
     async def go():
-        await (await whole.start(10**6)).forward_backward(batch, False)
-        await (await cut.start(100)).forward_backward(batch, False)
+        await (await whole.start(10**6)).forward_backward(asked(batch), False)
+        await (await cut.start(100)).forward_backward(asked(batch), False)
 
     asyncio.run(go())
     assert transport.lost > 1
@@ -138,20 +142,20 @@ def test_a_full_gpu_gets_smaller_groups(mac, monkeypatch):
 
     real, sizes = Session.forward_backward, []
 
-    def small_gpu(self, data):
+    def small_gpu(self, data, *how):
         sizes.append(len(data))
         if len(data) > 5:
             raise EngineError(500, "gpu_failed", "The host's GPU gave up.")
-        return real(self, data)
+        return real(self, data, *how)
 
     monkeypatch.setattr(Session, "forward_backward", small_gpu)
     m = mac("m")
 
     async def go():
         run = await m.start(10**6)
-        out = await run.forward_backward(many(32), False)
+        out = await run.forward_backward(asked(many(32)), False)
         first = len(sizes)
-        await run.forward_backward(many(32), False)
+        await run.forward_backward(asked(many(32)), False)
         return out, first
 
     out, first = asyncio.run(go())
@@ -165,11 +169,11 @@ def test_half_a_batch_is_never_trained_on(mac, monkeypatch):
 
     real, calls = Session.forward_backward, []
 
-    def fails_on_the_third(self, data):
+    def fails_on_the_third(self, data, *how):
         calls.append(1)
         if len(calls) == 3:
             raise EngineError(422, "not_finite", "The numbers got too large.")
-        return real(self, data)
+        return real(self, data, *how)
 
     monkeypatch.setattr(Session, "forward_backward", fails_on_the_third)
     m = mac("m")
@@ -177,11 +181,11 @@ def test_half_a_batch_is_never_trained_on(mac, monkeypatch):
     async def go():
         run = await m.start(60)
         with pytest.raises(Exception, match="too large"):
-            await run.forward_backward(many(20), False)
+            await run.forward_backward(asked(many(20)), False)
         with pytest.raises(Refused, match="last saved state"):
             await run.optim_step(types.AdamParams())
         with pytest.raises(Refused, match="last saved state"):
-            await run.forward_backward(many(2), False)
+            await run.forward_backward(asked(many(2)), False)
 
     asyncio.run(go())
 

@@ -203,8 +203,12 @@ class _Sum:
     def add(self, data: list[types.Datum], metrics: dict[str, float]) -> None:
         self.loss = metrics["loss:sum"]
         for d in data:
-            given = d.loss_fn_inputs.get("weights")
-            self.weight += d.model_input.length if given is None else sum(given.data)
+            if (advantages := d.loss_fn_inputs.get("advantages")) is not None:
+                self.weight += sum(a != 0 for a in advantages.data)
+            elif (weights := d.loss_fn_inputs.get("weights")) is not None:
+                self.weight += sum(weights.data)
+            else:
+                self.weight += d.model_input.length
             self.tokens += d.model_input.length
         self.examples += len(data)
 

@@ -376,7 +376,7 @@ def create_app(
         run = runs.run(r.model_id)
 
         async def work():
-            out = await run.forward_backward(r.data, r.forward_only)
+            out = await run.forward_backward(r.ask, r.forward_only)
             return wire.write_forward_backward(out)
 
         return {"request_id": runs.later(run, r.seq_id, work)}

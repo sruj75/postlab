@@ -283,8 +283,8 @@ class Run:
             if self.ended:
                 raise Refused(self.ended)
             if kind == "train":
-                data = types.ForwardBackwardRequest.model_validate_json(body).data
-                await self._in_groups(place, data, forward_only=False)
+                ask = types.ForwardBackwardRequest.model_validate_json(body)
+                await self._in_groups(place, ask, forward_only=False)
             elif kind == "step":
                 await place.optim_step(self.session_id, types.AdamParams.model_validate_json(body))
                 steps += 1
@@ -374,23 +374,23 @@ class Run:
     # What the script asks
 
     async def forward_backward(
-        self, data: list[types.Datum], forward_only: bool
+        self, ask: types.ForwardBackwardRequest, forward_only: bool
     ) -> types.ForwardBackwardOutput:
         async with self.order:
             self._check_whole()
-            out = await self._there(lambda place: self._in_groups(place, data, forward_only))
+            out = await self._there(lambda place: self._in_groups(place, ask, forward_only))
             if not forward_only:
-                body = types.ForwardBackwardRequest(data=data, loss_fn="cross_entropy")
-                self.calls.add("train", body.model_dump_json().encode())
+                self.calls.add("train", ask.model_dump_json().encode())
                 self.unstepped = True
-            self.numbers.saw(data, out.metrics, forward_only)
+            self.numbers.saw(ask.data, out.metrics, forward_only)
             return out
 
     async def _in_groups(
-        self, place: Place, data: list[types.Datum], forward_only: bool
+        self, place: Place, ask: types.ForwardBackwardRequest, forward_only: bool
     ) -> types.ForwardBackwardOutput:
         """As many at once as the Mac has room for. Their gradients add up to those of the whole
         batch."""
+        data = ask.data
         outputs: list[dict[str, types.TensorData]] = [{}] * len(data)
         metrics: dict[str, float] = {}
         lengths = [d.model_input.length for d in data]
@@ -399,9 +399,8 @@ class Run:
         while todo:
             group = todo.pop(0)
             try:
-                out = await place.forward_backward(
-                    self.session_id, [data[i] for i in group], forward_only
-                )
+                part = ask.model_copy(update={"data": [data[i] for i in group]})
+                out = await place.forward_backward(self.session_id, part, forward_only)
             except APIError as e:
                 if e.code == "gpu_failed" and len(group) > 1:  # nothing of it was counted
                     self.tokens_at_once = len(group) * max(lengths[i] for i in group) // 2
@@ -414,8 +413,10 @@ class Run:
             counted = True
             for i, one in zip(group, out.loss_fn_outputs, strict=True):
                 outputs[i] = one
-            for name, value in out.metrics.items():  # all are sums
-                metrics[name] = metrics.get(name, 0.0) + value
+            for name, value in out.metrics.items():
+                # Sums, or means over the examples: the ending says which.
+                share = len(group) / len(data) if name.endswith(":mean") else 1
+                metrics[name] = metrics.get(name, 0.0) + value * share
         return types.ForwardBackwardOutput(
             loss_fn_output_type="ArrayRecord", loss_fn_outputs=outputs, metrics=metrics
         )

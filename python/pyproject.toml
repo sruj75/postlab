@@ -8,7 +8,7 @@ dependencies = [
     "iroh==2.0.0",  # only postlab.net may import it (SPEC-network)
     "numpy>=1.26",
     "protobuf>=4.25,<8",  # Tinker's big messages (SPEC-gateway)
-    "pydantic>=2.7,<3",
+    "pydantic>=2.12,<3",
     "transformers>=4.45",
 ]
 

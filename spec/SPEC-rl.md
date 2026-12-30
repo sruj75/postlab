@@ -71,8 +71,13 @@ Not tried yet: a whole RL run, several real Macs, passing the adapter along.
 | `save_weights_and_get_sampling_client(kind="inflight")` | New answers use the newest weights. One already being written is finished with its own |
 | `compute_logprobs`, `topk_sample_logprobs`, `topk_prompt_logprobs` | Needed for DPO and distillation as well |
 
-**`stable_reinforce`:** Tinker describes it, but hasn't published the whole formula. Google's OpenRL has an open version (Apache 2.0), which
-also uses the most likely tokens recorded while sampling. We use that one, and the run's page says "PostLab's version of StableReinforce".
+**`stable_reinforce`:** Tinker publishes its KL part (`kl_coeff` 0.01, `kl_estimator` "k1" or "k3"), and we use exactly that. It hasn't published the
+rest. For that we use score centering ([Marek and Ryabinin, 2026](https://arxiv.org/abs/2609.20807)) in its plain form: REINFORCE, minus what any token
+would have done on average, from the 32 most likely tokens recorded while the answer was written. Google's OpenRL (Apache 2.0) has it too, and ours
+gives its numbers. OpenRL also weights by p/q as soon as a script sends the original probabilities, which the cookbook always does. Then the center
+cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). The run's page says "PostLab's version of StableReinforce".
+
+**`dro`** needs its `beta` in `loss_fn_config`, because Tinker's page names no default. `ppo` clips at 0.8 and 1.2, the "0.2" of that page.
 **If you'd rather have only published formulas,** a script can choose any of the five others with one setting.
 
 ## Spreading the answers

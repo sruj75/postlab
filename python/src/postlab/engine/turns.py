@@ -20,11 +20,15 @@ WEEK_S = 7 * 24 * 3600
 
 
 class Turns:
-    def __init__(self, file: Path, clock: Callable[[], float] = time.time):
+    """``file`` keeps who used it over a restart."""
+
+    def __init__(self, file: Path | None = None, clock: Callable[[], float] = time.time):
         self._file, self._clock = file, clock
         self._uses: list[tuple[str, float, float]] = []  # whose, from, until
-        with contextlib.suppress(OSError, ValueError, TypeError):
-            self._uses = [(str(w), float(a), float(b)) for w, a, b in json.loads(file.read_text())]
+        if file is not None:
+            with contextlib.suppress(OSError, ValueError, TypeError):
+                uses = json.loads(file.read_text())
+                self._uses = [(str(who), float(a), float(b)) for who, a, b in uses]
         self._now: tuple[str, float] | None = None
         self._free_since = -LISTENS_S
         self._asked: list[str] = []
@@ -39,6 +43,8 @@ class Turns:
         now = self._clock()
         self._uses = [u for u in self._uses if u[2] > now - WEEK_S] + [(person, began, now)]
         self._free_since, self._asked = time.monotonic(), []
+        if self._file is None:
+            return
         with contextlib.suppress(OSError):  # a full disk: it's fair again after the next run
             new = self._file.with_suffix(".new")
             new.write_text(json.dumps(self._uses))

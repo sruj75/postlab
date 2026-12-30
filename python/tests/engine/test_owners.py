@@ -203,7 +203,7 @@ def test_disconnecting_stops_their_run_and_deletes_only_their_data(tmp_path):
     start(mac.rahul)
     mac.connect("priya")
     mac.priya.post(f"/v1/sessions/{kept}/optim_step", json={})  # waits behind the deleting
-    assert {d.name for d in tmp_path.glob("s_*")} == {kept, own}
+    assert {d.name for d in tmp_path.iterdir()} == {kept, own}
     assert not mac.here.get("/v1/info").json()["busy"]
 
 
@@ -227,7 +227,7 @@ def test_someone_removed_while_their_model_loads_gets_no_run(tmp_path):
         thread.join(20)
         mac.here.delete("/v1/sessions/s_000000000000")  # waits behind it all
         assert not mac.here.get("/v1/info").json()["busy"]
-        assert list(tmp_path.glob("s_*")) == []
+        assert list(tmp_path.iterdir()) == []
 
 
 def test_runs_belong_to_the_same_person_after_a_restart(tmp_path):

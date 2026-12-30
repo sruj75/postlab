@@ -164,13 +164,18 @@ class EngineState:
     ``stopping`` is set from the event loop, and ``info`` reads from another thread."""
 
     def __init__(
-        self, factory: ModelFactory, store: Store, guards: Guards, people: People | None = None
+        self,
+        factory: ModelFactory,
+        store: Store,
+        guards: Guards,
+        people: People | None,
+        turns: Turns,
     ):
         self.people = people
         self.factory = factory
         self.store = store
         self.guards = guards
-        self.turns = Turns(store.root / "used.json")
+        self.turns = turns
         self._session: Session | None = None
         # A session being made: its model may have to download first, which takes minutes.
         self.loading = False
@@ -465,13 +470,14 @@ def create_app(
     sessions_dir: Path,
     guards: Guards | None = None,
     people: People | None = None,
+    turns: Turns | None = None,
 ) -> FastAPI:
     """The engine's app. ``people``: who may use this Mac over the network, until then nobody;
     without it, whoever has the key. ``guards`` defaults to no memory estimate and no battery rule;
     ``python -m postlab.engine`` passes the real ones."""
     if not api_key:
         raise ValueError("api_key must not be empty")
-    state = EngineState(factory, Store(sessions_dir), guards or Guards(), people)
+    state = EngineState(factory, Store(sessions_dir), guards or Guards(), people, turns or Turns())
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="postlab-worker")
 
     async def run(fn, *args):
@@ -729,7 +735,9 @@ def create_app(
         request: Request, session_id: str, req: types.ForwardBackwardRequest
     ) -> types.ForwardBackwardOutput:
         owner_only(request, session_id)
-        return await run(lambda: state.get(session_id).forward(req.data))
+        return await run(
+            lambda: state.get(session_id).forward(req.data, req.loss_fn, req.loss_fn_config)
+        )
 
     @api.post("/sessions/{session_id}/forward_backward")
     async def forward_backward(
@@ -737,7 +745,11 @@ def create_app(
     ) -> types.ForwardBackwardOutput:
         owner_only(request, session_id)
         return await once(
-            request, session_id, lambda: state.get(session_id).forward_backward(req.data)
+            request,
+            session_id,
+            lambda: state.get(session_id).forward_backward(
+                req.data, req.loss_fn, req.loss_fn_config
+            ),
         )
 
     @api.post("/sessions/{session_id}/optim_step")

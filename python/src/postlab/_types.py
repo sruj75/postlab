@@ -1,13 +1,14 @@
 """Wire types shared by the engine and the SDK.
 
 Field names, defaults and helpers mirror Tinker SDK v0.43.0 (Apache-2.0) so training loops
-written for Tinker read the same. V1 scope: supervised fine-tuning with ``cross_entropy``
-only, so ``Datum.loss_fn_inputs`` accepts just ``target_tokens`` and ``weights``.
+written for Tinker read the same. ``_losses.py`` says what each loss needs.
 """
 
 from __future__ import annotations
 
+import base64
 import math
+import zlib
 from typing import Any, Literal
 
 import numpy as np
@@ -20,11 +21,20 @@ from pydantic import (
 )
 
 TensorDtype = Literal["int64", "float32"]
-LossFnType = Literal["cross_entropy"]
+LossFnType = Literal[
+    "cross_entropy", "importance_sampling", "ppo", "cispo", "dro", "gspo", "stable_reinforce"
+]
 StopReason = Literal["length", "stop"]
 
-# Tinker's per-key dtypes, limited to the keys cross_entropy uses.
-_KEY_TO_TYPE: dict[str, TensorDtype] = {"target_tokens": "int64", "weights": "float32"}
+# Tinker's per-key dtypes.
+KEY_TO_TYPE: dict[str, TensorDtype] = {
+    "target_tokens": "int64",
+    "weights": "float32",
+    "logprobs": "float32",
+    "advantages": "float32",
+    "sequence_ratio_mask": "float32",
+}
+MOST_TOP = 128
 _NP_DTYPE = {"int64": np.int64, "float32": np.float32}
 
 
@@ -101,9 +111,37 @@ class ModelInput(_Wire):
         return self.append(EncodedTextChunk(tokens=[token]))
 
 
+class Recorded(_Wire):
+    """What was recorded while a text was written: at each of its places, the most likely tokens
+    and how likely they were. Packed, because there are 32 for every token."""
+
+    places: list[int]  # which targets these are, in this order
+    packed: bytes
+
+    @classmethod
+    def pack(cls, places: list[int], tokens: np.ndarray, logprobs: np.ndarray) -> Recorded:
+        rows = tokens.astype("<i4").tobytes() + logprobs.astype("<f2").tobytes()
+        return cls(places=places, packed=base64.b64encode(zlib.compress(rows, 1)))
+
+    def unpack(self) -> tuple[np.ndarray, np.ndarray]:
+        """(places, likely tokens), and as many log-probabilities: -inf where there's no token."""
+        n = len(self.places)
+        rows = zlib.decompressobj().decompress(base64.b64decode(self.packed), n * MOST_TOP * 6 + 1)
+        k, rest = divmod(len(rows), n * 6) if n else (0, 0)
+        if n and (rest or not 0 < k <= MOST_TOP):
+            raise ValueError("a recording doesn't fit its text")
+        split = n * k * 4
+        return (
+            np.frombuffer(rows[:split], "<i4").reshape(n, k),
+            np.frombuffer(rows[split:], "<f2").reshape(n, k),
+        )
+
+
 class Datum(_Wire):
     model_input: ModelInput
     loss_fn_inputs: dict[str, TensorData] = Field(default_factory=dict)
+    # PostLab's own, for stable_reinforce. Left out where there is none, as before 0.7.
+    recorded: Recorded | None = Field(default=None, exclude_if=lambda r: r is None)
 
     @field_validator("loss_fn_inputs", mode="before")
     @classmethod
@@ -112,11 +150,11 @@ class Datum(_Wire):
             return value
         out = {}
         for key, v in value.items():
-            if key not in _KEY_TO_TYPE:
-                allowed = sorted(_KEY_TO_TYPE)
-                raise ValueError(f"unsupported loss_fn_inputs key {key!r} (V1 allows {allowed})")
+            if key not in KEY_TO_TYPE:
+                allowed = sorted(KEY_TO_TYPE)
+                raise ValueError(f"unsupported loss_fn_inputs key {key!r} (allowed: {allowed})")
             if isinstance(v, (list, np.ndarray)):
-                v = TensorData.from_numpy(np.asarray(v), dtype=_KEY_TO_TYPE[key])
+                v = TensorData.from_numpy(np.asarray(v), dtype=KEY_TO_TYPE[key])
             out[key] = v
         return out
 

@@ -147,6 +147,9 @@ class Store:
         shutil.rmtree(d)
         return True
 
+    def delete_state(self, path: str) -> None:
+        shutil.rmtree(self.existing(path).dir)
+
     def cleanup(self, keep: set[str], now: float | None = None) -> list[str]:
         """Delete session folders unused for 24 hours, except those in ``keep``."""
         now = time.time() if now is None else now

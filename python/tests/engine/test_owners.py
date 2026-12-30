@@ -87,6 +87,7 @@ def calls(sid, saved, adapter, coming):
             "/v1/states/file",
             {"params": {"path": saved, "name": "adapter_model.safetensors"}},
         ),
+        ("DELETE", "/v1/states"): ("/v1/states", {"params": {"path": saved}}),
         ("PUT", "/v1/states/piece"): (
             "/v1/states/piece",
             {"params": {"path": coming, "name": "adapter_config.json", "offset": 0}},

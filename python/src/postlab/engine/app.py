@@ -864,6 +864,12 @@ def create_app(
         done = await asyncio.to_thread(states.arrived, state.store, path)
         return types.SaveWeightsResponse(path=done)
 
+    @api.delete("/states")
+    async def state_delete(path: str, request: Request) -> types.Ok:
+        owner_only(request, state.store.resolve(path).session_id)
+        await asyncio.to_thread(state.store.delete_state, path)
+        return types.Ok(ok=True)
+
     @api.post("/sample")
     async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:
         return await once(request, _GLOBAL, state.sample, req, who(request))

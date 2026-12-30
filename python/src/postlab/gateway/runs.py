@@ -7,7 +7,6 @@ import asyncio
 import contextlib
 import json
 import os
-import re
 import secrets
 import shutil
 import signal
@@ -16,7 +15,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,13 +31,13 @@ from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, LOST, Place
 from postlab.gateway.recordings import Recordings
 from postlab.gateway.sharing import Sharing
+from postlab.gateway.shelf import Kind, Shelf, check_name, now, size_of, until
 from postlab.gateway.shown import Shown
 from postlab.gateway.team import CANT_WRITE, Hand, Team
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
 RESTARTED = "PostLab was restarted, which ended this run."
 CARRIED_ON = "This run was carried on from a saved state by a newer one."
-NAME = re.compile(r"[\w.-]{1,64}")
 KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 LIVE_SAMPLERS = 8  # sampling clients made without a name: each is a file on the Mac
 # The SDK says every 10 s that the script is there. In time.monotonic(), which stops while this
@@ -118,7 +117,24 @@ class Script:
     name: str | None
     metadata: dict[str, str]
     pid: int | None = None
+    project: str | None = None
+    created: datetime = field(default_factory=now)
+    said: str | None = None  # how it ended, in its own word
+    before: bool = False  # it's from before PostLab was restarted
     seen: float = field(default_factory=time.monotonic)
+
+    def to_keep(self) -> dict[str, Any]:
+        kept = {"name": self.name, "metadata": self.metadata, "project": self.project}
+        return {**kept, "created": self.created.isoformat(), "said": self.said}
+
+    @classmethod
+    def kept(cls, id: str, about: dict[str, Any]) -> Script:
+        about["created"] = datetime.fromisoformat(about["created"])
+        return cls(id, before=True, **about)
+
+    @property
+    def goes_on(self) -> bool:
+        return not self.before and self.said is None and self.why_over() is None
 
     def is_there(self) -> None:
         self.seen = time.monotonic()
@@ -157,12 +173,14 @@ class Saved:
     """A saved state. ``kind`` is Tinker's word in the path."""
 
     run: Run
-    kind: Literal["weights", "sampler_weights"]
+    kind: Kind
     name: str
     metadata: dict[str, str] | None
     on: dict[str, str] = field(default_factory=dict)  # Macs that have it: the engine's own path
     here: Path | None = None  # on this Mac, whole
-    time: datetime = field(default_factory=lambda: datetime.now(UTC))
+    time: datetime = field(default_factory=now)
+    expires: datetime | None = None
+    size: int | None = None  # in bytes, once it's here
 
     @property
     def path(self) -> str:
@@ -171,6 +189,9 @@ class Saved:
     @property
     def there(self) -> bool:
         return bool(self.on or self.here)
+
+    def copy_for(self, run: Run, expires: datetime | None) -> Saved:
+        return Saved(run, self.kind, self.name, self.metadata, expires=expires)
 
 
 @dataclass(eq=False)
@@ -207,6 +228,10 @@ class Run:
         self.id = f"{script.id}:train:{number}"  # the SDK works this out by itself too
         self.script, self.base_model, self.lora = script, base_model, lora
         self.metadata = metadata
+        self.home: Path | None = None  # its saved states are in this folder
+        self.made_only_for_states = False
+        self.keep_it: Callable[[Run], None] = lambda _: None
+        self.asked = now()
         self.team: Team | None = None
         self.macs: list[str] = []  # the IDs of those that it can't do without
         self.session_id = ""  # on the first of them
@@ -341,49 +366,59 @@ class Run:
 
     def keep(self) -> None:
         """What a later PostLab needs to go on from this run's states: where they are."""
-        self.journal.write(
-            f"states-{self.id.replace(':', '-')}.json",
-            {
-                "run_id": self.id,
-                "line": self.line,
-                "base_model": self.base_model,
-                "lora": self.lora,
-                "name": self.script.name,
-                "metadata": self.metadata,
-                "states": [
-                    {
-                        "kind": s.kind,
-                        "name": s.name,
-                        "metadata": s.metadata,
-                        "on": {mac: path for mac, path in s.on.items() if not is_team(mac)},
-                        "here": s.here is not None,
-                        "time": s.time.isoformat(),
-                    }
-                    for s in self.states
-                ],
-            },
-        )
+        if self.home is not None:
+            self.keep_it(self)
+
+    def to_keep(self) -> dict[str, Any]:
+        return {
+            "home": str(self.home),
+            "only_states": self.made_only_for_states,
+            "line": self.line,
+            "base_model": self.base_model,
+            "lora": self.lora,
+            "metadata": self.metadata,
+            "asked": self.asked.isoformat(),
+            "states": [
+                {
+                    "kind": s.kind,
+                    "name": s.name,
+                    "metadata": s.metadata,
+                    "on": {mac: path for mac, path in s.on.items() if not is_team(mac)},
+                    "here": s.here is not None,
+                    "time": s.time.isoformat(),
+                    "expires": s.expires and s.expires.isoformat(),
+                    "size": s.size,
+                }
+                for s in self.states
+            ],
+        }
 
     @classmethod
-    def kept(cls, file: Path) -> Run:
-        d = json.loads(file.read_text())
-        script_id, _, number = d["run_id"].rsplit(":", 2)
-        script = Script(script_id, d["name"], {})
-        run = cls(script, int(number), d["base_model"], d["lora"], d["metadata"])
+    def kept(cls, id: str, script: Script, d: dict[str, Any]) -> Run:
+        run = cls(script, int(id.rpartition(":")[2]), d["base_model"], d["lora"], d["metadata"])
+        run.home, run.made_only_for_states = Path(d["home"]), d["only_states"]
         run.line, run.ended = d["line"], RESTARTED
+        run.asked = datetime.fromisoformat(d["asked"])
         run.over.set()
         for s in d["states"]:
-            here = run.folder_of(file.parent, s["kind"], s["name"])
+            here = run.folder_of(s["kind"], s["name"])
             s["here"] = here if s["here"] and here.is_dir() else None
             s["time"] = datetime.fromisoformat(s["time"])
-            if (datetime.now(UTC) - s["time"]).total_seconds() > KEPT_FOR_S:
+            s["expires"] = s["expires"] and datetime.fromisoformat(s["expires"])
+            if (now() - s["time"]).total_seconds() > KEPT_FOR_S:
                 s["on"] = {}
             if s["on"] or s["here"]:
                 run.states.append(Saved(run, **s))
         return run
 
-    def folder_of(self, job: Path, kind: str, name: str) -> Path:
-        return job / "states" / f"{self.id.replace(':', '-')}-{kind}-{name}"
+    def folder_of(self, kind: str, name: str) -> Path:
+        return self.home / "states" / f"{self.id.replace(':', '-')}-{kind}-{name}"
+
+    def only_for_states(self, home: Path, why: str) -> None:
+        """Nothing is ever trained in it."""
+        self.home, self.made_only_for_states, self.ended = home, True, why
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.over.set()
 
     # What the script asks
 
@@ -464,6 +499,21 @@ class Run:
                 )
             )
             self.bring_soon()
+
+    async def adapter_here(self) -> Path:
+        """The weights as they are now, on this Mac. The caller deletes the folder."""
+        folder = self.calls.folder / "external"
+
+        async def work(team: Team) -> None:
+            on = await team.save("sampler_weights", "postlab-external")
+            await team.fetch_state(on, folder)
+
+        async with self.order:
+            try:
+                await self._there(work)
+            except places.TooSlow:
+                raise Refused("That Mac is too slow to bring the weights here.") from None
+        return folder
 
     async def save_live(self, sampler: Sampler) -> None:
         """Unnamed weights to sample from. Only the newest few stay on the Mac."""
@@ -651,11 +701,13 @@ class Run:
         print(f"not brought: {in_short(e)}", file=sys.stderr, flush=True)
 
     async def _bring_saved(self, saved: Saved, team: Team) -> None:
-        folder = self.folder_of(self.journal.folder, saved.kind, saved.name)
+        folder = self.folder_of(saved.kind, saved.name)
         await team.fetch_state(saved.on, folder)
         if any(s is saved for s in self.states):  # else a newer one has its name, and comes next
-            saved.here = folder
+            saved.here, saved.size = folder, size_of(folder)
             self.keep()
+        elif not any(s.path == saved.path for s in self.states):  # it was deleted meanwhile
+            shutil.rmtree(folder, ignore_errors=True)
 
     async def _bring_copy(self) -> None:
         mark, on, team = self.copy
@@ -711,12 +763,16 @@ class Runs:
         self.coming: dict[str, tuple[Journal, int | None]] = {}  # by ``training_run_id``
         for folder in jobs.glob("*/moving-*"):  # PostLab ended without a word
             shutil.rmtree(folder, ignore_errors=True)
-        for file in jobs.glob("*/states-*.json"):
-            with contextlib.suppress(ValueError, KeyError, TypeError):  # cut short: a full disk
-                run = Run.kept(file)
-                if run.states:
-                    self.runs[run.id] = run
-                    self.saved |= {s.path: s for s in run.states}
+        self.shelf = Shelf(jobs.parent, self)
+        for script_id, about in self.shelf.read("scripts"):
+            self.shelf.scripts[script_id] = Script.kept(script_id, about)
+        for run_id, about in self.shelf.read("runs"):
+            script_id = run_id.rsplit(":", 2)[0]
+            script = self.shelf.scripts.get(script_id) or Script(script_id, None, {}, before=True)
+            run = self.runs[run_id] = Run.kept(run_id, script, about)
+            run.keep_it = self.shelf.keep_run
+            self.saved |= {s.path: s for s in run.states}
+        self.shelf.tidy()
 
     @property
     def active(self) -> Run | None:
@@ -724,10 +780,15 @@ class Runs:
         return next(reversed(self.going.values()), None)
 
     def script(
-        self, name: str | None, metadata: dict[str, str] | None, pid: int | None = None
+        self,
+        name: str | None,
+        metadata: dict[str, str] | None,
+        pid: int | None = None,
+        project: str | None = None,
     ) -> Script:
-        script = Script("postlab-" + secrets.token_hex(6), name, metadata or {}, pid)
+        script = Script("postlab-" + secrets.token_hex(6), name, metadata or {}, pid, project)
         self.scripts[script.id] = script
+        self.shelf.keep_script(script)
         return script
 
     def run(self, run_id: str) -> Run:
@@ -765,7 +826,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move = self.move
+        run.move, run.keep_it = self.move, self.shelf.keep_run
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -782,10 +843,10 @@ class Runs:
         name: str,
         overwrite: bool,
         metadata: dict[str, str] | None,
+        ttl_s: int | None = None,
     ) -> str:
-        if not NAME.fullmatch(name) or set(name) == {"."}:
-            raise Refused("A name can have letters, digits, dots, - and _, and up to 64 of them.")
-        saved = Saved(run, kind, name, metadata)
+        check_name(name)
+        saved = Saved(run, kind, name, metadata, expires=until(ttl_s))
         if saved.path in self.saved and not overwrite and not self.asked(run, number):
             raise Refused(
                 f"This run already has a saved state {name!r}. overwrite=True replaces it."
@@ -856,6 +917,7 @@ class Runs:
             from_state=run.origin[0].path if run.origin else None,
         )
         about = {k: whole(run.script.metadata.get(k)) for k in ("step", "steps", "examples")}
+        run.home = run.journal.folder
         run.numbers = Numbers(run.journal, about["step"] or 0)
         run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
         run.copied_at = time.monotonic()
@@ -1085,6 +1147,7 @@ class Runs:
             run.journal.add(how)
         run.journal.close()
         run.calls.close()
+        run.keep()
         if not any(r.script is run.script for r in self.going.values()):
             self.recordings.forget(run.script.id)
         self._soon(self._last_states(run))
@@ -1124,6 +1187,9 @@ class Runs:
             how.sampler_path = newest.on.get(team.hands[0].id) if team is not None else None
         return how
 
+    def soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
+        return self._soon(work)
+
     def _soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
         task = asyncio.create_task(work)
         self._tasks.add(task)
@@ -1149,9 +1215,10 @@ class Runs:
                         os.kill(pid, signal.SIGTERM)
 
     async def watch(self) -> None:
-        """Ends runs whose script is no longer there."""
+        """Ends runs whose script is no longer there, and deletes states whose time is over."""
         while True:
             await asyncio.sleep(1)
+            self.shelf.tidy()
             for run in list(self.going.values()):
                 if run.ended is None and (why := run.script.why_over()):
                     self.finish_soon(run, run.script.end(why))
@@ -1299,7 +1366,7 @@ class Runs:
                 clock.asked(for_answers)
                 task.add_done_callback(lambda _: clock.answered(for_answers))
             if isinstance(of, Run):
-                of.last = task
+                of.asked, of.last = now(), task
                 task.add_done_callback(of.is_quiet_now)
             while (
                 len(self._answers) > KEEP_ANSWERS and next(iter(self._answers.values()))[1].done()

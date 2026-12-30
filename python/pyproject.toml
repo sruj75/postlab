@@ -19,6 +19,7 @@ engine = [
     "fastapi>=0.115",
     "kernels==0.19.3",  # the Metal 4-bit kernels bitsandbytes uses on macOS 26
     "peft==0.22.0",
+    "pyrage>=1.4,<2",  # an adapter that only the holder of a key can read (SPEC-parity)
     "safetensors>=0.8",
     "torch==2.16.0",
     "transformers>=5.27,<6",

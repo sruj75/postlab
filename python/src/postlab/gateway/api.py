@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import secrets
 import sys
 import traceback
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from math import isfinite
 from typing import Any, Literal
 
@@ -24,7 +24,9 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway import wire
-from postlab.gateway.runs import Runs, Saved, in_short
+from postlab.gateway.runs import Runs, in_short
+from postlab.gateway.shelf import ONLY_KEPT
+from postlab.gateway.shelf_api import FILES, Links, is_download, routes
 from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, STOPPED, Refused, not_yet
 
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
@@ -48,6 +50,8 @@ class OnlyThisMac:
         here = {f"127.0.0.1:{port}".encode(), f"localhost:{port}".encode()}
         if headers.get(b"host") not in here or b"origin" in headers or b"sec-fetch-site" in headers:
             return _refusal("Only programs on this Mac may call PostLab.", 403)
+        if scope["path"].startswith(FILES):
+            return None  # each address of a file has its own signature
         if not hmac.compare_digest(headers.get(b"x-api-key", b""), self.key().encode()):
             return _refusal("Wrong key. Start the script with: postlab start", 401)
         return None
@@ -81,19 +85,6 @@ async def _pid(port: int) -> int | None:
         elif line[0] == "n" and f":{port}->" in line:  # the script's end, not ours
             return pid
     return None
-
-
-def checkpoint(saved: Saved | None) -> dict[str, Any] | None:
-    if saved is None:
-        return None
-    return {
-        "checkpoint_id": f"{saved.kind}/{saved.name}",
-        "checkpoint_type": "training" if saved.kind == "weights" else "sampler",
-        "time": saved.time,
-        "tinker_path": saved.path,
-        "user_metadata": saved.metadata,
-        "base_model": saved.run.base_model,
-    }
 
 
 def create_app(
@@ -161,7 +152,8 @@ def create_app(
     async def create_session(request: Request):
         b = await request.json()
         pid = await _pid(request.client.port)
-        script = runs.script(b.get("display_name"), b.get("user_metadata"), pid)
+        about = (b.get("display_name"), b.get("user_metadata"), pid, b.get("project_id"))
+        script = runs.script(*about)
         return {"type": "create_session", "session_id": script.id}
 
     @api.post("/session_heartbeat")
@@ -180,6 +172,8 @@ def create_app(
         if b.get("detail") == AGAIN:
             return {"status": "ok"}  # nothing is over: ``Runs.start`` puts the next in its place
         said = (b.get("reason") or {}).get("type"), b.get("detail")
+        script.said = said[0]
+        runs.shelf.keep_script(script)
         for run in list(runs.going.values()):
             if run.script is script or run.script.is_same_run(script):
                 if run.last is not None:
@@ -212,8 +206,8 @@ def create_app(
         if (b.get("optimizer_config") or {}).get("type", "adamw") != "adamw":
             raise not_yet("the Dimuon optimizer")
         saved = runs.state(b["path"])
-        if saved.kind != "weights":
-            raise Refused(f"{saved.path} is only for sampling. Training needs a save_state.")
+        if saved.kind != "weights" and b.get("optimizer"):
+            raise Refused(f"{saved.path} has no optimizer state. Only a save_state has.")
         old = saved.run
         if (b.get("base_model") or old.base_model) != old.base_model:
             raise Refused(f"{saved.path} is a state of {old.base_model}, and no other model.")
@@ -221,8 +215,13 @@ def create_app(
             b["session_id"], b["model_seq_id"], old.base_model, old.lora, b.get("user_metadata")
         )
 
+        if download := is_download(b, saved):
+            run.origin = saved, False
+            run.only_for_states(runs.shelf.home_of(run), ONLY_KEPT)
+
         async def work():
-            await runs.start(run, saved, bool(b.get("optimizer")))
+            if not download:
+                await runs.start(run, saved, bool(b.get("optimizer")))
             return {"type": "load_weights", "path": saved.path, "model_id": run.id}
 
         return {"request_id": runs.later(run, "create", work)}
@@ -258,7 +257,7 @@ def create_app(
         run, number = runs.run(b["model_id"]), b["seq_id"]
         name = b.get("path") or f"state-{number}"
         overwrite = bool(b.get("overwrite", kind == "sampler_weights"))
-        args = (kind, name, overwrite, b.get("user_metadata"))
+        args = (kind, name, overwrite, b.get("user_metadata"), b.get("ttl_seconds"))
         return {"request_id": runs.save(run, number, *args)}
 
     @api.post("/create_sampling_session")
@@ -305,50 +304,6 @@ def create_app(
         runs.later(sampler, b["seq_id"], work)
         ids = [f"{request_id}:{i}" for i in range(ask.num_samples)]
         return {"request_id": request_id, "sample_sequence_ids": ids}
-
-    @api.get("/training_runs/{run_id}")
-    async def training_run(run_id: str):
-        run = runs.run(run_id)
-        states = {s.kind: s for s in runs.saved.values() if s.run is run and s.there}
-        return {
-            "training_run_id": run.id,
-            "base_model": run.base_model,
-            "model_owner": "you",
-            "is_lora": True,
-            "lora_rank": run.lora.get("rank"),
-            "last_request_time": datetime.now(UTC),
-            "last_checkpoint": checkpoint(states.get("weights")),
-            "last_sampler_checkpoint": checkpoint(states.get("sampler_weights")),
-            "user_metadata": run.metadata,
-        }
-
-    @api.get("/training_runs/{run_id}/checkpoints")
-    async def checkpoints(run_id: str):
-        run = runs.run(run_id)
-        return {
-            "checkpoints": [checkpoint(s) for s in runs.saved.values() if s.run is run and s.there]
-        }
-
-    @api.post("/weights_info")
-    async def weights_info(request: Request):
-        run = runs.state((await request.json())["tinker_path"]).run
-        lora = {f"train_{k}": run.lora.get(f"train_{k}", True) for k in ("unembed", "mlp", "attn")}
-        return {
-            "base_model": run.base_model,
-            "is_lora": True,
-            "lora_rank": run.lora.get("rank"),
-            **lora,
-        }
-
-    @api.get("/sessions/{script_id}")
-    async def session(script_id: str):
-        script = runs.script_of(script_id)
-        return {
-            "training_run_ids": [r.id for r in runs.runs.values() if r.script is script],
-            "sampler_ids": [s.id for s in runs.samplers.values() if s.script is script],
-            "user_metadata": script.metadata,
-            "display_name": script.name,
-        }
 
     @api.post("/get_info")
     async def get_info(request: Request):
@@ -439,7 +394,8 @@ def create_app(
             return Response(result, media_type="application/x-protobuf")
         return result
 
-    app.include_router(api)
+    for router in (api, *routes(runs, Links(secrets.token_bytes(32)))):
+        app.include_router(router)
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def anything_else(path: str):

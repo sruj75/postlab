@@ -259,6 +259,11 @@ class Place:
         await self._send("POST", "/v1/states/done", types.SaveWeightsResponse, None, params=done)
         return made.path
 
+    async def forget_state(self, path: str) -> None:
+        """Deletes one saved state of a session that goes on."""
+        with contextlib.suppress(APIError):
+            await self._send("DELETE", "/v1/states", types.Ok, None, params={"path": path})
+
     async def forget(self, path: str) -> None:
         """Deletes a state that only came here to go on from, with its folder."""
         session_id = path.removeprefix("postlab://").partition("/")[0]

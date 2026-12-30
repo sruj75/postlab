@@ -690,6 +690,14 @@ class Team:
         for one in (self.id, *(h.id for h in self.hands)):
             on.pop(one, None)
 
+    async def forget_state(self, on: dict[str, str]) -> None:
+        """It was deleted. A Mac that can't be reached deletes it after a day."""
+        if self.id in on:
+            on = json.loads(on[self.id])
+        for hand in self.hands:
+            if hand.id in on:
+                await hand.place.forget_state(on[hand.id])
+
     async def fetch_state(self, on: dict[str, str], folder: Path) -> None:
         for hand in self.whole:
             if hand.id in on:

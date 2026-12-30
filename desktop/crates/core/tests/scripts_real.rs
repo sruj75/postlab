@@ -85,7 +85,12 @@ fn disturb(renter: &PostLab, host: &PostLab, id: &str, say: &dyn Fn(&str)) {
 }
 
 /// A recipe's losses by step, once its adapter is here.
-fn recipe(renter: &PostLab, folder: &Path, meanwhile: impl FnOnce(&str, &dyn Fn(&str))) -> (Losses, Losses) {
+fn recipe(
+    renter: &PostLab,
+    folder: &Path,
+    steps: u32,
+    meanwhile: impl FnOnce(&str, &dyn Fn(&str)),
+) -> (Losses, Losses) {
     let start = Instant::now();
     let say = |what: &str| println!("{:6.1} s  {what}", start.elapsed().as_secs_f64());
     let before = open_job(renter).map(|job| job.id);
@@ -100,7 +105,7 @@ fn recipe(renter: &PostLab, folder: &Path, meanwhile: impl FnOnce(&str, &dyn Fn(
     say("it's in the app");
     let name = renter.job().id;
     meanwhile(&id, &say);
-    within(400, "it's over", || !renter.job().running);
+    within(400.max(u64::from(steps) * 40), "it's over", || !renter.job().running);
     let job = renter.job();
     if !job.done {
         let paths = AppPaths::new(&renter.dir.0);
@@ -115,7 +120,7 @@ fn recipe(renter: &PostLab, folder: &Path, meanwhile: impl FnOnce(&str, &dyn Fn(
         }
     }
     assert!(job.done, "{} {:?} {:?}", job.status, job.failure, job.notes);
-    assert_eq!((job.step, job.total_steps, job.recipe_run.as_deref()), (STEPS, Some(STEPS), Some(id.as_str())));
+    assert_eq!((job.step, job.total_steps, job.recipe_run.as_deref()), (steps, Some(steps), Some(id.as_str())));
     say(&format!("done: loss {:?} -> {:?}, held out {:?}", job.first_loss, job.loss, job.held_out));
     adapter_is_here(renter, &name);
     (job.points, job.held_out)
@@ -151,13 +156,13 @@ fn script(renter: &PostLab, folder: &Path) {
 }
 
 /// A folder with chats and a short recipe.
-fn mine(renter: &PostLab) -> PathBuf {
+fn mine(renter: &PostLab, steps: u32) -> PathBuf {
     let folder = renter.dir.join("mine");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("my-chats.jsonl"), chats().join("\n")).unwrap();
-    let short = "recipes.Chat(num_rollout=12, global_batch_size=4, save_interval=4, eval_interval=6)";
-    let code = from_the_docs(1).replace("recipes.Chat()", short) + "print(run.training_run_id)\n";
-    assert!(code.contains(short));
+    let short = format!("recipes.Chat(num_rollout={steps}, global_batch_size=4, save_interval=4, eval_interval=6)");
+    let code = from_the_docs(1).replace("recipes.Chat()", &short) + "print(run.training_run_id)\n";
+    assert!(code.contains(&short));
     std::fs::write(folder.join("recipe.py"), code).unwrap();
     folder
 }
@@ -167,7 +172,7 @@ fn assert_same(calm: &(Losses, Losses), disturbed: &(Losses, Losses)) {
     let same = |a: &[(u32, f64)], b: &[(u32, f64)]| {
         a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() <= 1e-6 * a.1)
     };
-    assert_eq!(calm.0.len(), STEPS as usize);
+    assert!(calm.0.len() >= STEPS as usize);
     assert!(same(&calm.0, &disturbed.0) && same(&calm.1, &disturbed.1));
 }
 
@@ -176,15 +181,15 @@ fn assert_same(calm: &(Losses, Losses), disturbed: &(Losses, Losses)) {
 fn a_recipe_and_a_script_train_on_a_friends_mac() {
     let (host, renter) = two();
     within(60, "scripts can connect", || shown!(renter, App).is_some_and(|app| app.scripts.ready));
-    let folder = mine(&renter);
+    let folder = mine(&renter, STEPS);
     let code = from_the_docs(2).replace("from postlab import", "from tinker import");
     std::fs::write(folder.join("script.py"), code).unwrap();
 
-    let calm = recipe(&renter, &folder, |_, _| ());
+    let calm = recipe(&renter, &folder, STEPS, |_, _| ());
     let data = std::fs::read(folder.join("my-chats.jsonl")).unwrap();
     script(&renter, &folder);
     std::fs::write(folder.join("my-chats.jsonl"), data).unwrap();
-    let disturbed = recipe(&renter, &folder, |id, say| disturb(&renter, &host, id, say));
+    let disturbed = recipe(&renter, &folder, STEPS, |id, say| disturb(&renter, &host, id, say));
     host.app.shut_down();
     renter.app.shut_down();
     assert_same(&calm, &disturbed);
@@ -202,9 +207,9 @@ fn a_recipe_goes_on_at_another_friends_mac() {
     connect(ben.app.connections(), renter.app.connections());
     let macs = || shown!(renter, Hosts).unwrap_or_default().iter().filter(|host| host.can_take_jobs).count();
     within(60, "both are there", || macs() == 2);
-    let folder = mine(&renter);
-    let calm = recipe(&renter, &folder, |_, _| ());
-    let moved = recipe(&renter, &folder, |_, say| {
+    let folder = mine(&renter, STEPS);
+    let calm = recipe(&renter, &folder, STEPS, |_, _| ());
+    let moved = recipe(&renter, &folder, STEPS, |_, say| {
         within(300, "step 6", || renter.job().step >= 6);
         let first = renter.job().host_name;
         say(&format!("{first} quits at step {}", renter.job().step));
@@ -220,4 +225,105 @@ fn a_recipe_goes_on_at_another_friends_mac() {
         postlab.app.shut_down();
     }
     assert_same(&calm, &moved);
+}
+
+#[test]
+#[ignore = "runs the real engine, and needs the internet and port 8791"]
+fn a_recipe_learns_from_its_answers() {
+    let (host, renter) = two();
+    let folder = mine(&renter, STEPS);
+    learns_from_answers(&renter, &folder, 1);
+    host.app.shut_down();
+    renter.app.shut_down();
+}
+
+/// (docs/cloud-macs.md) Your Mac asks, and two of GitHub's lend. `POSTLAB_LINKS` is a folder with an invite link of
+/// each. The Mac a long run starts on crashes after step 16, comes back 45 seconds later, and leaves for good after
+/// step 28 (scripts/cloud/people.sh).
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it, with two of GitHub's Macs"]
+fn with_two_cloud_macs() {
+    const LONG: u32 = 40;
+    let start = Instant::now();
+    let say = |what: &str| println!("{:6.1} s  {what}", start.elapsed().as_secs_f64());
+    let you = open(true);
+    you.app.set_name("Asker").unwrap();
+    you.app.show_page(Page::Network);
+    you.app.set_sharing(false, true);
+    let macs = || shown!(you, Hosts).unwrap_or_default().into_iter().filter(|host| host.can_take_jobs);
+    for (known, who) in ["First", "Second"].iter().enumerate() {
+        let link = std::fs::read_to_string(Path::new(&std::env::var("POSTLAB_LINKS").unwrap()).join(who)).unwrap();
+        let pressed = Instant::now();
+        you.app.connections().connect(link.trim()).unwrap();
+        within(90, "you're connected", || macs().count() == known + 1);
+        println!("  {:5.1} s  from Connect to a Mac of {who} that you can use", pressed.elapsed().as_secs_f64());
+    }
+    for mac in macs() {
+        say(&format!("{}: {:?}", mac.name, mac.path));
+    }
+
+    let folder = mine(&you, STEPS);
+    recipe(&you, &folder, STEPS, |_, _| ());
+    say("a short run is over");
+    learns_from_answers(&you, &folder, 2);
+    say("a run that learns from its answers is over, and both Macs wrote");
+
+    let folder = mine(&you, LONG);
+    let moved = recipe(&you, &folder, LONG, |_, say| {
+        let mut before = (String::new(), Vec::new(), 0);
+        within(2400, "it goes on at the other one", || {
+            let job = you.job();
+            if (job.status, &job.notes, job.moves.len()) != (&before.0, &before.1, before.2) {
+                say(&format!("step {} on {}: {}, {:?}", job.step, job.host_name, job.status, job.notes));
+                before = (job.status.to_owned(), job.notes, job.moves.len());
+            }
+            !job.running || (job.step > 28 && before.2 > 0)
+        });
+    });
+    say(&format!("moved: {:?}", you.job().moves));
+    within(120, "one Mac is left", || macs().count() == 1);
+    let calm = recipe(&you, &folder, LONG, |_, _| ());
+    you.app.shut_down();
+    assert_same(&calm, &moved);
+}
+
+/// Sums, with every idle Mac writing.
+fn learns_from_answers(you: &PostLab, folder: &Path, macs: usize) {
+    let sums = (11..75).map(|i| {
+        serde_json::json!({"question": format!("What is {i} + {}?", i * 2 + 7), "answer": (i * 3 + 7).to_string()})
+            .to_string()
+    });
+    std::fs::write(folder.join("sums.jsonl"), sums.collect::<Vec<_>>().join("\n")).unwrap();
+    let code = r#"
+from postlab import TrainConfig, recipes
+
+run = TrainConfig(
+    model="Qwen/Qwen3-0.6B",
+    dataset="sums.jsonl",
+    recipe=recipes.RightAnswers(
+        num_rollout=4, rollout_batch_size=8, n_samples_per_prompt=8, rollout_max_response_len=200, hold_back=8
+    ),
+).launch()
+print(run.training_run_id)
+"#;
+    std::fs::write(folder.join("sums.py"), code).unwrap();
+    let before = open_job(you).map(|job| job.id);
+    let launched = terminal(you, folder, &["sums.py"]).output().unwrap();
+    assert!(launched.status.success(), "{}", said(&launched));
+    within(60, "it's in the app", || open_job(you).is_some_and(|job| Some(&job.id) != before.as_ref()));
+    let (mut step, mut most) = (0, 0);
+    within(1200, "it's over", || {
+        let job = you.job();
+        if let Some(writing) = job.writing.filter(|writing| job.step == writing.step && step < job.step) {
+            step = job.step;
+            most = most.max(writing.macs.len());
+            println!("  step {step}: {writing:?}, {:?}", job.time.and_then(|time| time.steps.last().cloned()));
+        }
+        !job.running
+    });
+    let job = you.job();
+    assert!(job.done, "{} {:?} {:?}", job.status, job.failure, job.notes);
+    println!("  rewards: {:?}", job.rewards);
+    assert_eq!((job.step, most), (4, macs), "steps, and Macs that wrote");
+    assert_eq!(job.rewards.unwrap().points.len(), 4);
 }

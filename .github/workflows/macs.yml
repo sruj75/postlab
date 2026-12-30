@@ -1,7 +1,7 @@
-# Three people with a Mac each: what one Mac can't test (docs/cloud-macs.md).
+# Two people who lend you their Macs: what one Mac can't test (docs/cloud-macs.md). Yours asks, with ask.sh.
 # Everything else runs on your own Mac. Only for pushes by people who can write here, never for a stranger's
 # pull request.
-name: Three Macs
+name: Macs
 
 on:
   push:
@@ -14,22 +14,18 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read # the Macs of one run hand each other links
 
 jobs:
   mac:
     name: ${{ matrix.who }}
-    runs-on: macos-15 # GitHub has far fewer with macOS 26, and all three are needed at once
-    timeout-minutes: 100
+    runs-on: macos-15 # GitHub has far fewer with macOS 26, and both are needed at once
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # Asker trains. The other two lend.
-        who: [Asker, First, Second]
+        who: [First, Second]
     env:
-      GH_TOKEN: ${{ github.token }}
       WHO: ${{ matrix.who }}
-      TRY: ${{ github.run_attempt }} # links of an earlier try are for Macs that are gone
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -39,38 +35,12 @@ jobs:
       - run: POSTLAB_BUNDLE_ID=com.srujan.postlab.check POSTLAB_SIGN_IDENTITY=- scripts/build-app.sh
       - run: scripts/cloud/people.sh open "$PWD/build/PostLab.app"
 
-      # A link works once, and only for a PostLab that's gone when this is over.
-      - if: matrix.who == 'Asker'
-        run: scripts/cloud/people.sh invite First Second
-      - if: matrix.who == 'Asker'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "links-${{ github.run_attempt }}", path: "${{ runner.temp }}/links", retention-days: 1 }
-      - if: matrix.who != 'Asker'
-        run: scripts/cloud/people.sh get links 2400
-      - if: matrix.who == 'First'
-        run: scripts/cloud/people.sh connect First
-
-      # Second first presses the link that First has used, and then their own.
-      - if: matrix.who == 'First'
-        run: mkdir -p "$RUNNER_TEMP/used" && date >"$RUNNER_TEMP/used/when"
-      - if: matrix.who == 'First'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "used-${{ github.run_attempt }}", path: "${{ runner.temp }}/used", retention-days: 1 }
-      - if: matrix.who == 'Second'
-        run: scripts/cloud/people.sh get used 2400 && scripts/cloud/people.sh refused First && scripts/cloud/people.sh connect Second
-
-      # Three runs: a short one, one whose Mac crashes, comes back and then leaves for good in the middle, and the
-      # same one again on the Mac that's left, undisturbed.
-      - if: matrix.who != 'Asker'
-        run: scripts/cloud/people.sh lend
-      - if: matrix.who == 'Asker'
-        run: |
-          scripts/cloud/people.sh idle 2 2400
-          scripts/cloud/people.sh train short-run 6
-          scripts/cloud/people.sh train long-run 40
-          scripts/cloud/people.sh left 600
-          scripts/cloud/people.sh train calm-run 40
-          scripts/cloud/people.sh same long-run calm-run
+      # Anyone can download this. It works once, and only for a PostLab that's gone when this is over. Your Mac presses
+      # it, so nothing about yours is ever here.
+      - run: scripts/cloud/people.sh invite "$RUNNER_TEMP/link/$WHO"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "link-${{ matrix.who }}-${{ github.run_attempt }}", path: "${{ runner.temp }}/link", retention-days: 1 }
+      - run: scripts/cloud/people.sh lend # until ask.sh cancels it
 
       - if: always()
         run: scripts/cloud/people.sh show

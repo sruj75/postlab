@@ -10,7 +10,8 @@ use postlab_core::helpers::{Changed, Helpers};
 use postlab_core::hosts::HostInfo;
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 use postlab_core::process::{Command, ProcessRunner};
-use postlab_core::sharing::{EngineClient, People, StopReason};
+use postlab_core::sharing::{EngineClient, Offer, People, StopReason};
+use postlab_core::spare::Spare;
 
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -196,6 +197,41 @@ impl PowerSource for FakePower {
     }
 }
 
+/// Whether somebody is at the Mac, and what's free there.
+pub struct FakeSpare {
+    now: Mutex<(Duration, bool, f64)>,
+}
+
+impl Default for FakeSpare {
+    fn default() -> Self {
+        Self { now: Mutex::new((Duration::from_secs(3600), false, 1000.0)) }
+    }
+}
+
+impl FakeSpare {
+    pub fn quiet_for(&self, time: Duration) {
+        self.now.lock().unwrap().0 = time;
+    }
+    pub fn watched(&self, watched: bool) {
+        self.now.lock().unwrap().1 = watched;
+    }
+    pub fn free(&self, gb: f64) {
+        self.now.lock().unwrap().2 = gb;
+    }
+}
+
+impl Spare for FakeSpare {
+    fn quiet_for(&self) -> Duration {
+        self.now.lock().unwrap().0
+    }
+    fn is_watched(&self) -> bool {
+        self.now.lock().unwrap().1
+    }
+    fn free_gb(&self) -> f64 {
+        self.now.lock().unwrap().2
+    }
+}
+
 /// (held now, times it was taken)
 #[derive(Default)]
 pub struct FakeSleep(pub Mutex<(bool, u32)>);
@@ -222,6 +258,7 @@ impl SleepBlocker for FakeSleep {
 pub struct FakeEngine {
     pub deleted: Mutex<Vec<(String, String, u16, StopReason)>>,
     pub failure: Mutex<Option<String>>,
+    pub offers: Mutex<Vec<Offer>>,
     /// Who it was told may use this Mac, each time.
     pub people: Mutex<Vec<People>>,
 }
@@ -235,6 +272,11 @@ impl FakeEngine {
 impl EngineClient for FakeEngine {
     fn delete_session(&self, session: &str, key: &str, port: u16, reason: StopReason) -> Result<(), String> {
         self.deleted.lock().unwrap().push((session.into(), key.into(), port, reason));
+        self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn set_offer(&self, offer: Offer, _key: &str, _port: u16) -> Result<(), String> {
+        self.offers.lock().unwrap().push(offer);
         self.failure.lock().unwrap().clone().map_or(Ok(()), Err)
     }
 

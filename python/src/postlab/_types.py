@@ -490,6 +490,14 @@ class InfoResponse(_Wire):
     version: str = ""  # PostLab's, there
     yours: bool = False  # it's busy with a run of whoever asks
     helping: bool = False  # it works for a run on another Mac, but it's free for any run
+    available: bool = True  # for others
+
+
+class OfferRequest(_Wire):
+    """What a Mac's owner lets others have right now, as their app sees it."""
+
+    available: bool
+    room_gb: float = Field(ge=0)
 
 
 class ErrorDetail(_Wire):

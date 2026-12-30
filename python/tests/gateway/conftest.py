@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 
+import httpx
 import pytest
 import tinker
 
@@ -176,6 +177,18 @@ class Macs(Gateway):
     def back(self, i):
         self.wires[i].mend()
         self.online.add(i)
+
+    def owner_is_back(self, i):
+        """Its app tells its engine."""
+        self.online.discard(i)
+        server = self.engines[i]
+        server.engine.store.owner = lambda _: "a friend"
+        r = httpx.put(
+            f"http://127.0.0.1:{server.port}/v1/offer",
+            json={"available": False, "room_gb": 1.0},
+            headers={"Authorization": f"Bearer {KEY}"},
+        )
+        assert r.status_code == 200, r.text
 
     def leaves_at(self, i, call, nth, moment):
         app = self.apps[i]

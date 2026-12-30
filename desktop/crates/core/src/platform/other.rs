@@ -4,9 +4,11 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
+use std::time::Duration;
 
 use super::Dirs;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
+use crate::spare::Spare;
 
 pub const VENV_PYTHON: &str = if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" };
 
@@ -73,6 +75,20 @@ pub fn crash_reports(home: &Path) -> PathBuf {
 
 pub fn memory_gb() -> f64 {
     0.0
+}
+
+pub struct SystemSpare;
+
+impl Spare for SystemSpare {
+    fn quiet_for(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn is_watched(&self) -> bool {
+        true
+    }
+    fn free_gb(&self) -> f64 {
+        0.0
+    }
 }
 
 pub struct SystemPower;

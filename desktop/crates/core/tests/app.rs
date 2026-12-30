@@ -106,6 +106,7 @@ impl Window {
             engine: client.clone(),
             power: power.clone(),
             sleep: Arc::<FakeSleep>::default(),
+            spare: Arc::<FakeSpare>::default(),
             chip: "Apple M2".into(),
             macos: "26.5.2".into(),
             memory_gb: 8.0,

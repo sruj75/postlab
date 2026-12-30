@@ -154,7 +154,16 @@ class Waiting(_Event):
     event: Literal["waiting"] = "waiting"
     # The others are from code: there's no Mac for the run, or only with the user's own, which they
     # have to allow, it's on its way to another one, or its script uses its Mac for another run.
-    reason: Literal["on_battery", "low_battery", "disk_full", "no_mac", "own_mac", "moving", "lent"]
+    reason: Literal[
+        "on_battery",
+        "low_battery",
+        "not_available",
+        "disk_full",
+        "no_mac",
+        "own_mac",
+        "moving",
+        "lent",
+    ]
     why: str | None = None
 
 

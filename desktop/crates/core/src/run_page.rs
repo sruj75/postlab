@@ -336,7 +336,9 @@ pub fn status(job: &Job, asks: bool) -> (&'static str, Tone) {
         Phase::Stopped => ("Cut off", Tone::Warn),
         Phase::Failed { code, .. } => match code.as_str() {
             "stopped_by_host" => ("Stopped by the host", Tone::Warn),
-            "on_battery" | "low_battery" | "unavailable" | "session_not_found" | "cut_off" => ("Cut off", Tone::Warn),
+            "on_battery" | "low_battery" | "not_available" | "unavailable" | "session_not_found" | "cut_off" => {
+                ("Cut off", Tone::Warn)
+            }
             _ => ("Failed", Tone::Bad),
         },
     }

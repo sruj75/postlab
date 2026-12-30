@@ -50,6 +50,7 @@ detail.
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
 | `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapter_model.safetensors` and `adapter_config.json` |
+| `PUT /offer` | — | `{available, room_gb}` → `{ok}`. Only this Mac's app: what others can have of it now ([SPEC-app-host](SPEC-app-host.md)) |
 | `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` (Host mode's Stop job), `?reason=on_battery` (unplugged mid-job) or `?reason=low_battery` (the battery reached 30% mid-job): afterwards every call for that session gets `410 stopped_by_host`, `503 on_battery` or `503 low_battery` instead of a 404, so the renter is told. The battery ones only pause it (0.4.1): its files stay, `from_state` of its checkpoints works again once the host takes jobs, and the renter's own `DELETE` removes them. After `stopped_by_host` nothing is left to resume. The engine remembers the last 64 such sessions, in memory only |
 
 **Wire types**, same field names as Tinker:
@@ -63,7 +64,7 @@ detail.
 
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
 `404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `422 not_finite`, `500 gpu_failed`, `507 insufficient_memory`,
-`503 on_battery` and `503 low_battery`.
+`503 on_battery`, `503 low_battery` and `503 not_available` (0.7: its owner is back, or too little memory is free; it doesn't say which).
 
 ## Behavior
 

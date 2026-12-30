@@ -34,7 +34,7 @@
 
 ## E: planner
 - [x] E1 Small Macs hold a part of a model that would fit one bigger Mac, when that ends the run sooner
-- [ ] E2 What a Mac offers: memory that's free now, owner away or here; it stops within 10 seconds when the owner is back
+- [x] E2 What a Mac offers: memory that's free now, owner away or here; it stops within 10 seconds when the owner is back
 - [ ] E3 Several Macs taken at once: each holds itself for 20 seconds, and nobody waits forever
 - [ ] E4 Choosing by the earliest finish: measured speeds and links, what's on disk, the chance to stay, fair among lenders
 - [ ] E5 During a run: one Mac moves to other layers; the estimate is corrected by what happened

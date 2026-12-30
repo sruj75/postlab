@@ -8,7 +8,9 @@ mod macos;
 #[cfg(target_os = "macos")]
 mod macos_power;
 #[cfg(target_os = "macos")]
-pub use {macos::*, macos_power::*};
+mod macos_spare;
+#[cfg(target_os = "macos")]
+pub use {macos::*, macos_power::*, macos_spare::*};
 #[cfg(not(target_os = "macos"))]
 mod other;
 #[cfg(not(target_os = "macos"))]

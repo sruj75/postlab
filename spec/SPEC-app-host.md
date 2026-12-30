@@ -72,6 +72,12 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   unplug or low battery; plugging in resets that. Plugging in lifts both at once.
   Plugging back in goes back to Available. A Mac that's unplugged while a job's model is still loading has no
   session to pause yet: that happens as soon as the session starts (0.5).
+- **Its owner** (0.7, [SPEC-planner](SPEC-planner.md)): the app looks every 2 seconds. Away means 5 minutes without a touch of the keyboard, trackpad or mouse, no
+  program that uses the microphone, and no window that fills the screen (unless the screen is off). Back means two touches within 8 seconds, so a bumped desk isn't
+  somebody. None of it needs a permission. The app tells the engine what others can have: `PUT /v1/offer {available, room_gb}`, `room_gb` being the memory that no app
+  uses, in steps of 0.5 GB and never more than the cap. Once it isn't available, somebody's run ends after the group of examples it's in, with
+  `503 not_available`; an engine that still has it after 7 seconds is ended and started again. The owner's own runs stay, whatever they do. The page says "Ready once
+  you're away".
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
   external display." It shows on the page, not as an alert, until dismissed. Only on Macs with an internal battery; remembered in

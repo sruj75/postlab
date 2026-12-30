@@ -114,7 +114,7 @@ fn what_a_mac_says_of_itself_counts_until_its_gone() {
         "state",
         json!({"state": {"chip": format!("Big\nMac\u{202e}{}", "x".repeat(900)), "memory_gb": -5.0,
         "macos": "26", "busy": true, "on_battery": false, "only_on_power": true, "battery_low": false,
-        "max_model_gb": 1e300, "version": "0.7.0", "yours": false, "new": "in 0.7"}}),
+        "max_model_gb": 1e300, "room_gb": -1.0, "available": true, "version": "0.7.0", "yours": false, "new": "in 0.7"}}),
     );
     wait_until("it's busy", || links.state(&real_id('a')).is_some_and(|mac| mac.busy));
     info = links.state(&real_id('a')).unwrap();

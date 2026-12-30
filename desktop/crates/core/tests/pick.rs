@@ -130,3 +130,13 @@ fn a_mac_with_little_room_can_help_with_a_part() {
     assert!(to_help(&macs, &NEED, &unmeasured(), false).is_none());
     assert_eq!(to_help(&macs, &NEED, &unmeasured(), true).map(|c| c.host.id.clone()).as_deref(), Some("a"));
 }
+
+#[test]
+fn a_mac_in_use_or_full_may_be_free_later() {
+    let macs = [online('a', |i| i.available = false), online('b', |i| i.room_gb = 1.0), online('c', |_| {})];
+    let cant = macs.each_ref().map(|mac| mac.cant(&NEED));
+    assert_eq!(cant, [Some(Cant::NotNow), Some(Cant::TooFull), None]);
+    assert!(cant.iter().flatten().all(|cant| cant.passes()));
+    assert!(macs[1].cant_take_part(&NEED).is_none()); // what's free is enough for some layers
+    assert_eq!(macs[0].status.label(), "Not available");
+}

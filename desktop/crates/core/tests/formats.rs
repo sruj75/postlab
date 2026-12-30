@@ -76,7 +76,7 @@ fn engine_lines() {
         ),
         (
             r#"{"event":"session_loading","base_model":"m","helping":true}"#,
-            EngineEvent::SessionLoading { helping: true },
+            EngineEvent::SessionLoading { helping: true, owner: None },
         ),
         (
             r#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#,

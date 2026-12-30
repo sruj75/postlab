@@ -202,6 +202,8 @@ pub enum EngineEvent {
     SessionLoading {
         #[serde(default)]
         helping: bool,
+        /// None: this Mac's own.
+        owner: Option<String>,
     },
     SessionLoadFailed {},
     SessionStarted {

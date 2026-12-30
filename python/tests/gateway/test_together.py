@@ -332,3 +332,25 @@ def test_layers_change_hands_and_one_gets_them_all_to_write(many, gateway, monke
     assert losses == pytest.approx(before, abs=1e-4)
     again = macs.client().create_training_client_from_state_with_optimizer(path).result()
     assert train(again, 1)  # its files are on Macs that had other layers then
+
+
+def test_an_owner_who_is_back_has_their_mac_at_once(many, gateway):
+    """First that of a Mac that helps, then that of the run's own."""
+    macs = many(3)
+    macs.may_help = {1}
+    client = trainer(macs)
+    losses = train_until(client, lambda: len(hands(macs)) == 2)
+    for i, moves in ((1, 0), (0, 1)):
+        doing = client.forward_backward(BATCH, "cross_entropy")
+        time.sleep(0.05)
+        began = time.monotonic()
+        macs.owner_is_back(i)
+        until(lambda i=i: i not in macs.busy(), 3)
+        assert time.monotonic() - began < 3  # after the group that it's computing
+        client.optim_step(ADAM).result()
+        losses.append(doing.result().metrics["loss:sum"])
+        losses += train(client, 1)
+        assert len(macs.progress("moved")) == moves
+    assert macs.busy() == [2]
+    alone = trainer(gateway)
+    assert losses == pytest.approx(train(alone, len(losses)), abs=1e-4)

@@ -48,6 +48,7 @@ LOST = {
     "not_connected",
     "on_battery",
     "low_battery",
+    "not_available",
     "session_not_found",
     "unavailable",
     "unauthorized",

@@ -72,6 +72,7 @@ pub fn error_text(code: &str, detail: &str) -> String {
     let plain = match code {
         "insufficient_memory" => "The host doesn't have enough memory for this model. Try a smaller one.",
         "on_battery" => "The host Mac was unplugged.",
+        "not_available" => "That Mac isn't available right now.",
         "low_battery" => "The host Mac's battery got low.",
         "stopped_by_host" => "The host's owner stopped this job.",
         "busy" => "The host is busy with another job. Try again when it's free.",

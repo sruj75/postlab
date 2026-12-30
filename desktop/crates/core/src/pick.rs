@@ -1,6 +1,6 @@
 //! Which Mac gets the job, and why the others can't have it (SPEC-connections).
 
-use crate::hosts::{HostStatus, SavedHost};
+use crate::hosts::{HostInfo, HostStatus, SavedHost};
 use crate::speeds::Speeds;
 use crate::words::MODELS;
 
@@ -35,6 +35,8 @@ pub enum Cant {
     Busy,
     OnBattery,
     LowBattery,
+    NotNow,
+    TooFull,
     OtherVersion,
     TooSmall,
 }
@@ -52,6 +54,8 @@ impl Cant {
             Self::Busy => "busy with a job",
             Self::OnBattery => "on battery",
             Self::LowBattery => "battery low",
+            Self::NotNow => "not available right now",
+            Self::TooFull => "too little free memory right now",
             Self::OtherVersion => "has another version of PostLab",
             Self::TooSmall => "not enough memory for this model",
         }
@@ -59,7 +63,16 @@ impl Cant {
 
     /// It may be able to in a while, without anybody doing more than using their Mac.
     pub fn passes(self) -> bool {
-        matches!(self, Self::HoldsYourJob | Self::HasYourRun | Self::Busy | Self::OnBattery | Self::LowBattery)
+        matches!(
+            self,
+            Self::HoldsYourJob
+                | Self::HasYourRun
+                | Self::Busy
+                | Self::OnBattery
+                | Self::LowBattery
+                | Self::NotNow
+                | Self::TooFull
+        )
     }
 
     /// A Mac's own refusal of a job it was sent. None for any other failure: that one would happen
@@ -69,6 +82,7 @@ impl Cant {
             "busy" => Self::Busy,
             "on_battery" => Self::OnBattery,
             "low_battery" => Self::LowBattery,
+            "not_available" => Self::NotNow,
             "insufficient_memory" => Self::TooSmall,
             "unavailable" => Self::Offline,
             "unauthorized" => Self::NotLetIn,
@@ -107,6 +121,10 @@ impl Candidate {
             Some(Cant::OnBattery)
         } else if info.battery_low {
             Some(Cant::LowBattery)
+        } else if !info.available {
+            Some(Cant::NotNow)
+        } else if whole && model.is_some_and(|model| model.need_gb > info.room()) {
+            Some(Cant::TooFull)
         } else if info.version != need.version {
             Some(Cant::OtherVersion)
         } else {
@@ -119,7 +137,7 @@ impl Candidate {
     }
 
     fn room(&self) -> f64 {
-        self.status.info().map_or(0.0, |info| info.max_model_gb)
+        self.status.info().map_or(0.0, HostInfo::room)
     }
 
     pub fn why_not(&self, cant: Cant) -> String {

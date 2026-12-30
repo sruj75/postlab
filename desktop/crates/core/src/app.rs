@@ -40,6 +40,7 @@ use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
 use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
 use crate::sharing::{EngineClient, ForConnections, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
+use crate::spare::{self, Spare};
 use crate::speeds::Speeds;
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
@@ -80,6 +81,7 @@ pub struct Config {
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
+    pub spare: Arc<dyn Spare>,
     pub chip: String,
     pub macos: String,
     pub memory_gb: f64,
@@ -141,6 +143,7 @@ impl Config {
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
+            spare: Arc::new(platform::SystemSpare),
             chip: platform::chip(),
             macos: platform::os_number(),
             memory_gb: platform::memory_gb(),
@@ -329,6 +332,8 @@ impl App {
             client: config.engine,
             power: config.power,
             sleep: config.sleep,
+            spare: config.spare,
+            look_every: spare::LOOK_EVERY,
             offline_after: Duration::from_secs(15),
             changed: changed.clone(),
         });
@@ -461,6 +466,8 @@ impl App {
             only_on_power: settings.get().only_on_power,
             battery_low: shared.battery_low,
             max_model_gb: sharing.memory_cap_gb(),
+            room_gb: shared.offer.room_gb,
+            available: shared.offer.available,
             version: version.clone(),
             yours: shared.job.as_ref().is_some_and(|job| job.owner == Some(person.to_string())),
             helping: shared.job.as_ref().is_some_and(|job| job.helping),
@@ -938,7 +945,7 @@ impl App {
     fn found(&self, host: HostConnection, name: String, base_model: &str) -> Found {
         let candidates = self.candidates();
         let status = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id).map(|c| &c.status);
-        let room_gb = status.and_then(HostStatus::info).map(|info| info.max_model_gb);
+        let room_gb = status.and_then(HostStatus::info).map(HostInfo::room);
         let speed = self.0.speeds.of(&host.endpoint_id, base_model);
         Found { host, name, room_gb, speed }
     }
@@ -987,7 +994,7 @@ impl App {
                 let cant = c.cant_take_part(&need);
                 let host = self.0.hosts.connection(&c.host.id)?;
                 let mac = self.found(host, c.host.display_name(), &run.base_model);
-                let room_gb = c.status.info()?.max_model_gb;
+                let room_gb = c.status.info()?.room();
                 cant.is_none_or(Cant::passes).then_some(CouldShare { mac, room_gb, free: cant.is_none() })
             };
             candidates.iter().filter_map(part).collect()
@@ -1536,16 +1543,16 @@ impl App {
                     .into(),
             );
         } else if job.is_waiting() {
-            let why = if job.waiting.as_deref() == Some("low_battery") {
-                "The host Mac's battery got low."
-            } else {
-                "The host Mac was unplugged."
+            let (why, once) = match job.waiting.as_deref() {
+                Some("not_available") => ("That Mac isn't available right now.", "it is again"),
+                Some("low_battery") => ("The host Mac's battery got low.", "it's plugged in again"),
+                _ => ("The host Mac was unplugged.", "it's plugged in again"),
             };
             let from = match job.checkpoints.last() {
                 Some(step) => format!("carries on from step {step}"),
                 None => "starts over".into(),
             };
-            notes.push(format!("{why} Once it's plugged in again, this {from} by itself. Keep PostLab open."));
+            notes.push(format!("{why} Once {once}, this {from} by itself. Keep PostLab open."));
         }
         if job.downloaded().is_some() && through_relay {
             notes.push(
@@ -1711,7 +1718,7 @@ impl App {
                 (status, _) => status.detail().into(),
             },
             tone: match now.status {
-                Status::Off | Status::Starting => Tone::Plain,
+                Status::Off | Status::Starting | Status::WhileAway => Tone::Plain,
                 Status::Available | Status::Training | Status::Helping | Status::Trained => Tone::Good,
                 Status::Paused | Status::LowBattery | Status::NoInternet => Tone::Warn,
                 Status::Error(_) => Tone::Bad,

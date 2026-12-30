@@ -31,6 +31,7 @@ pub mod selftest;
 pub mod settings;
 pub mod setup;
 pub mod sharing;
+pub mod spare;
 pub mod speeds;
 pub mod sync;
 pub mod tryit;

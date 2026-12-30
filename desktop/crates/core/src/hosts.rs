@@ -30,7 +30,12 @@ pub struct HostInfo {
     pub only_on_power: bool,
     /// Takes jobs on battery, but it's below 40%: new jobs are refused.
     pub battery_low: bool,
+    /// What its owner lends at most.
     pub max_model_gb: f64,
+    /// What's free of that now.
+    pub room_gb: f64,
+    /// Its owner is away.
+    pub available: bool,
     /// PostLab's, there.
     pub version: String,
     /// It's busy with a run of ours.
@@ -56,8 +61,14 @@ impl HostInfo {
             version: plain(info.version),
             memory_gb: info.memory_gb.clamp(0.0, MOST_GB),
             max_model_gb: info.max_model_gb.clamp(0.0, MOST_GB),
+            room_gb: info.room_gb.clamp(0.0, MOST_GB),
             ..info
         })
+    }
+
+    /// What a job may have there now.
+    pub fn room(&self) -> f64 {
+        self.room_gb.min(self.max_model_gb)
     }
 
     pub(crate) fn paused_for_battery(&self) -> bool {
@@ -79,6 +90,7 @@ impl HostStatus {
             Self::Online(info) if info.helping => "Helping with a run",
             Self::Online(info) if info.paused_for_battery() => "On battery",
             Self::Online(info) if info.battery_low => "Battery low",
+            Self::Online(info) if !info.available => "Not available",
             Self::Online(info) if info.on_battery => "Idle (on battery)",
             Self::Online(_) => "Idle",
             Self::Offline => "Offline",
@@ -94,7 +106,7 @@ impl HostStatus {
     }
 
     pub fn can_take_jobs(&self) -> bool {
-        self.info().is_some_and(|info| !info.busy && !info.paused_for_battery() && !info.battery_low)
+        self.info().is_some_and(|info| !info.busy && info.available && !info.paused_for_battery() && !info.battery_low)
     }
 }
 

@@ -220,7 +220,7 @@ const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "w
 
 const share: ShareView = {
   title: "Ready for a job",
-  detail: "Your connections can start a job here at any time.",
+  detail: "Your connections can use it. Once you're back, it's all yours within seconds.",
   tone: "good",
   on: true,
   job: null,

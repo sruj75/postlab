@@ -75,6 +75,7 @@ SAID_NO = {
     "busy",
     "on_battery",
     "low_battery",
+    "not_available",
     "insufficient_memory",
     "unavailable",
     "unauthorized",

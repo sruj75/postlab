@@ -122,6 +122,7 @@ ABOUT_NO_SESSION = {
     ("GET", "/v1/health"),
     ("GET", "/v1/info"),
     ("PUT", "/v1/people"),
+    ("PUT", "/v1/offer"),
     ("POST", "/v1/sessions"),
     ("POST", "/v1/states"),
     ("POST", "/v1/measure"),
@@ -326,3 +327,63 @@ def test_a_mac_with_one_person_on_it_is_never_kept_waiting(mac):
     began = time.monotonic()
     start(mac.rahul)
     assert time.monotonic() - began < 1
+
+
+def until(done):
+    end = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < end, "it never happened"
+        time.sleep(0.01)
+
+
+def offer(mac, available=True, room_gb=100.0):
+    says = {"available": available, "room_gb": room_gb}
+    assert mac.here.put("/v1/offer", json=says).status_code == 200
+
+
+def test_the_owner_is_back(mac):
+    """Whoever's run is there is told so, and nobody else gets in. The owner's own runs may."""
+    sid = start(mac.rahul)
+    saved = mac.rahul.post(f"/v1/sessions/{sid}/save_state", json={"name": "x"}).json()["path"]
+    assert mac.rahul.put("/v1/offer", json={"available": True, "room_gb": 1}).status_code == 404
+    offer(mac, available=False)
+    until(lambda: mac.app.state.engine.session is None)
+    here = f"/v1/sessions/{sid}/forward_backward"
+    assert code(mac.rahul.post(here, json=FB)) == (503, "not_available")
+    for ask in (
+        lambda: mac.priya.post("/v1/sessions", json=CREATE),
+        lambda: mac.priya.post("/v1/sessions", json={**CREATE, "helping": True}),
+        lambda: mac.rahul.post("/v1/sessions/from_state", json={"path": saved}),
+        lambda: mac.priya.post("/v1/measure"),
+    ):
+        assert code(ask()) == (503, "not_available")
+    assert mac.priya.get("/v1/info").json()["available"] is False
+    assert mac.here.get("/v1/info").json()["available"] is True
+    own = start(mac.here)
+    offer(mac, available=False)  # said again and again
+    assert mac.here.post(f"/v1/sessions/{own}/forward_backward", json=FB).status_code == 200
+    mac.here.delete(f"/v1/sessions/{own}")
+    offer(mac)
+    assert mac.rahul.post("/v1/sessions/from_state", json={"path": saved}).status_code == 200
+
+
+def test_the_owner_is_back_while_a_model_loads(tmp_path):
+    inner, back = tiny_factory(), []
+
+    def factory(base_model):
+        back and offer(mac, available=False)
+        return inner(base_model)
+
+    mac = Mac(tmp_path, factory)
+    mac.connect("rahul")
+    back.append(True)
+    assert code(mac.rahul.post("/v1/sessions", json=CREATE)) == (503, "not_available")
+    assert mac.app.state.engine.session is None and not mac.app.state.engine.loading
+
+
+def test_others_get_what_is_free_and_the_owner_what_they_allow(mac):
+    mac.app.state.engine.guards.model_bytes = lambda _: 2 * 2**30  # 3.5 GB with all it needs
+    offer(mac, room_gb=3.0)
+    status, why = code(mac.rahul.post("/v1/sessions", json=CREATE))
+    assert (status, why) == (503, "not_available")
+    start(mac.here)

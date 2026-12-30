@@ -148,8 +148,10 @@ case "wait" where args.count == 3:
   repeat {
     let all = lines()
     if let line = all.first(where: { $0.contains(args[1]) }) { print("\(stamp()) \(line)"); exit(0) }
-    // A sentence with a number in it can come in pieces: "1", " ", "connection".
-    if all.joined().contains(args[1]) { print("\(stamp()) \(args[1])"); exit(0) }
+    // A sentence with a number in it can come in pieces: "1", "connection". macOS 15 leaves out the
+    // space between them (seen 2026-12-30).
+    let solid = { (text: String) in text.filter { !$0.isWhitespace } }
+    if solid(all.joined()).contains(solid(args[1])) { print("\(stamp()) \(args[1])"); exit(0) }
     Thread.sleep(forTimeInterval: 1)
   } while Date() < end
   fail("“\(args[1])” didn't show up in \(args[2]) s")

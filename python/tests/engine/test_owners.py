@@ -126,6 +126,8 @@ ABOUT_NO_SESSION = {
     ("POST", "/v1/sessions"),
     ("POST", "/v1/states"),
     ("POST", "/v1/measure"),
+    ("PUT", "/v1/hold"),
+    ("DELETE", "/v1/hold"),
 }
 
 

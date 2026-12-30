@@ -173,7 +173,11 @@ class Small(Many):
 
 
 def test_more_macs_join_a_split_model(tmp_path, quickly, slow, gateway, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.plan.SOONER", 0.98)  # so small a model is a close call
+    # Whether it's worth it is for test_plan: with two layers it's a close call.
+    parts = {"mac-0": (0, 1), "mac-1": (1, 2)}
+    monkeypatch.setattr(
+        sharing, "plan", lambda macs, *_: Plan({m.id: parts.get(m.id, (0, 2)) for m in macs})
+    )
     macs = Small(tmp_path, 3)
     try:
         client = trainer(macs)
@@ -244,6 +248,9 @@ def test_a_faster_mac_gets_more_layers():
 
         async def measure(self):
             return self.speed
+
+        async def hold(self, _ticket):
+            pass
 
     async def go():
         macs = [Candidate(Timed("slow", 2e4), 12.0), Candidate(Timed("fast", 6e4), 12.0)]

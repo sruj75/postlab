@@ -125,6 +125,7 @@ def test_after_a_long_sleep_the_mac_has_let_go(gateway, quickly):
     back."""
     tc = trainer(gateway)
     first = train(tc, 1)
+    until(lambda: gateway.engine.engine.session.steps_done == 1)
     gateway.engine.engine.unload_idle(now=math.inf)
     assert train(tc, 1)[0] < first[0]
     assert "after 30 minutes" in gateway.progress("waiting")[0]["why"]

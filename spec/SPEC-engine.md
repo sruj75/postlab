@@ -66,6 +66,10 @@ detail.
 `404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `422 not_finite`, `500 gpu_failed`, `507 insufficient_memory`,
 `503 on_battery`, `503 low_battery` and `503 not_available` (0.7: its owner is back, or too little memory is free; it doesn't say which).
 
+**Kept for a run that needs several Macs** (0.7, SPEC-planner section 5): `PUT /v1/hold` with a `PostLab-Ticket` header keeps this Mac for 20 seconds. Until then
+anybody else, and any other ticket, gets `409 busy` for a hold, a measurement and a new session, and `/v1/info` says `busy`. The same ticket again starts the 20 seconds
+anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, or by itself.
+
 ## Behavior
 
 - **Loading:** `base_model` must match `^unsloth/[\w.-]+-bnb-4bit$`: models already stored in 4 bits,

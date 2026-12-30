@@ -70,15 +70,48 @@ class Place:
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
         self.bringing = asyncio.Lock()  # one state at a time goes there
+        self._ticket = ""  # while it's kept for us
+        self._keeping: asyncio.Task | None = None
         self._http = httpx.AsyncClient(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=_TIMEOUT
         )
 
     async def close(self) -> None:
+        await self.let_go()
         await self._http.aclose()
+
+    async def hold(self, ticket: str) -> None:
+        """Nobody else gets this Mac until the run has begun there, or this is closed."""
+        self._ticket = ticket
+        async with asyncio.timeout(types.HOLD_S / 2):
+            await self._send("PUT", "/v1/hold", types.Ok, None)
+        self._keeping = asyncio.create_task(self._keep())
+
+    async def _keep(self) -> None:
+        """What the run has so far may take longer to get there than one yes is good for."""
+        while True:
+            await asyncio.sleep(types.HOLD_S / 3)
+            with contextlib.suppress(APIError):
+                await self._send("PUT", "/v1/hold", types.Ok, None)
+
+    def _kept(self) -> None:
+        """From here on the engine knows by itself."""
+        if self._keeping is not None:
+            self._keeping.cancel()
+        self._ticket, self._keeping = "", None
+
+    async def let_go(self) -> None:
+        if not self._ticket:
+            return
+        headers = {types.TICKET: self._ticket}
+        self._kept()
+        with contextlib.suppress(httpx.HTTPError):  # then it runs out
+            await self._http.delete("/v1/hold", headers=headers, timeout=2.0)
 
     async def _send(self, method: str, path: str, response: type[M], body: Any, **kw: Any) -> M:
         headers = {"Idempotency-Key": str(uuid.uuid4())}
+        if self._ticket:
+            headers[types.TICKET] = self._ticket
         if isinstance(body, BaseModel):
             kw["content"] = body.model_dump_json()
             headers["Content-Type"] = "application/json"
@@ -108,15 +141,19 @@ class Place:
             await asyncio.sleep(min(next(waits), left))
 
     async def create(self, req: types.CreateSessionRequest) -> types.CreateSessionResponse:
-        return await self._send("POST", "/v1/sessions", types.CreateSessionResponse, req)
+        made = await self._send("POST", "/v1/sessions", types.CreateSessionResponse, req)
+        self._kept()
+        return made
 
     async def from_state(
         self, path: str, with_optimizer: bool, layers: types.Layers | None = None
     ) -> types.CreateSessionResponse:
         body = types.FromStateRequest(path=path, with_optimizer=with_optimizer, layers=layers)
-        return await self._send(
+        made = await self._send(
             "POST", "/v1/sessions/from_state", types.CreateSessionResponse, body
         )
+        self._kept()
+        return made
 
     async def optim(self, session_id: str, req: types.OptimStepRequest) -> types.OptimStepResponse:
         path = f"/v1/sessions/{session_id}/optim_step"

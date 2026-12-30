@@ -42,8 +42,8 @@ from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
 from postlab.gateway.plan import Plan
-from postlab.gateway.runs import NeedsOwnMac, NoMacNow, Run, Runs
-from postlab.gateway.sharing import Candidate, could_hold, split
+from postlab.gateway.runs import NeedsOwnMac, NoMacNow, Run, Runs, SomebodyWasFaster
+from postlab.gateway.sharing import Candidate, NotAll, could_hold, split
 from postlab.gateway.team import Hand
 from postlab.gateway.wire import Refused
 
@@ -165,7 +165,10 @@ class Helper:
             for mac in free:
                 await mac.place.close()
             raise NoMacNow(f"{answer.why} It takes several Macs together, and some are busy.")
-        hands = await split(run.base_model, rank, free) if whole(macs).holds else []
+        try:
+            hands = await split(run.base_model, rank, free) if whole(macs).holds else []
+        except NotAll as e:
+            raise SomebodyWasFaster(str(e)) from None
         if not hands:
             instead = models.instead_of(run.base_model, answer.room_gb)
             raise Refused(f"{answer.why} {whole(macs).why}" + instead)

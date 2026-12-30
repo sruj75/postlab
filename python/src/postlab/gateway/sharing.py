@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import secrets
 import time
 from dataclasses import dataclass, replace
 
@@ -197,8 +198,33 @@ def could_hold(base_model: str, rank: int, rooms_gb: list[float]) -> Plan:
     return plan([Mac(str(i), room, 1.0, LINK) for i, room in enumerate(rooms_gb)], work)
 
 
+class NotAll(Exception):
+    """One of several Macs said no, so none of them is taken."""
+
+
+async def take_all(places: list[Place]) -> None:
+    """All of them for one run, or none: else two runs that want the same Macs could each wait for
+    what the other one has, forever."""
+    ticket = secrets.token_hex(8)
+
+    async def take(place: Place) -> str | None:
+        try:
+            await place.hold(ticket)
+        except TimeoutError:
+            return f"{place.name} doesn't answer."
+        except APIError as e:
+            return f"{place.name}: {e.message}"
+        return None
+
+    said_no = [no for no in await asyncio.gather(*(take(p) for p in places)) if no]
+    if said_no:
+        await asyncio.gather(*(p.close() for p in places))
+        raise NotAll(f"The run needs {len(places)} Macs at once. {said_no[0]}")
+
+
 async def split(base_model: str, rank: int, macs: list[Candidate]) -> list[Hand]:
-    """None: they can't hold it. Closes the connections to those it doesn't need."""
+    """The Macs are kept for the run. None: they can't hold it. Closes the connections to those it
+    doesn't need."""
     work = _work(base_model, rank)
     numbers = work.layer_gb * 2**31 * work.layers  # 4 bits each
 
@@ -215,6 +241,7 @@ async def split(base_model: str, rank: int, macs: list[Candidate]) -> list[Hand]
     for mac in macs:
         if mac.place.id not in found.holds:
             await mac.place.close()
+    await take_all([ready[i].place for i in found.holds])
     return [
         Hand(ready[i].place, layers, speed=ready[i].speed * work.layers)
         for i, layers in found.holds.items()

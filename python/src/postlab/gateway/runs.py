@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 import os
+import random
 import secrets
 import shutil
 import signal
@@ -47,6 +48,7 @@ GONE_S = 35.0  # the same, when another run waits for a Mac
 KEPT_FOR_S = 24 * 3600  # saved states, by the engine
 SAME_MAC_S = 120.0  # a closed lid or a change of Wi-Fi is usually over by then
 WAIT_S = 2.0  # between two looks for a Mac
+AFTER_A_NO_S = 1.0, 6.0  # the same after one of several Macs said no: some moment in between
 WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 COPY_EVERY_S = 10 * 60.0
@@ -105,6 +107,16 @@ class NoMacNow(Refused):
     """None that can take the run, but one may later."""
 
     reason: Literal["no_mac", "own_mac"] = "no_mac"
+    wait_s: float | None = None  # until the next look. None: as always
+
+
+class SomebodyWasFaster(NoMacNow):
+    """Of the Macs that the run needs at once, one was taken a moment before. Whoever took it may
+    want the others too, so they don't ask again at the same time."""
+
+    @property
+    def wait_s(self) -> float:
+        return random.uniform(*AFTER_A_NO_S)
 
 
 class NeedsOwnMac(NoMacNow):
@@ -999,7 +1011,9 @@ class Runs:
                 if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
                     raise
                 refused, tried = None, {}
-                await self._wait(run, str(e), getattr(e, "reason", "no_mac"))
+                await self._wait(
+                    run, str(e), getattr(e, "reason", "no_mac"), getattr(e, "wait_s", None)
+                )
                 continue
             first = team.hands[0].place
             run.journal.about(host_name=first.name, host_id=first.id)
@@ -1100,9 +1114,9 @@ class Runs:
 
         self._soon(tell())
 
-    async def _wait(self, run: Run, why: str, reason: str) -> None:
+    async def _wait(self, run: Run, why: str, reason: str, wait_s: float | None = None) -> None:
         """For a Mac: until it's worth asking again."""
-        if await self._make_room(run):
+        if wait_s is None and await self._make_room(run):
             return
         waits = [r for r in self.going.values() if r.waits_for is not None or r is run]
         waits.sort(key=lambda r: -models.need_gb(r.base_model))
@@ -1111,7 +1125,7 @@ class Runs:
             run.journal.add(progress.Waiting(reason=reason, why=why))
         with contextlib.suppress(TimeoutError):
             # The one that needs the most memory asks first.
-            async with asyncio.timeout(WAIT_S + 0.02 * waits.index(run)):
+            async with asyncio.timeout(wait_s or WAIT_S + 0.02 * waits.index(run)):
                 await run.ending.wait()
 
     async def _make_room(self, run: Run) -> bool:

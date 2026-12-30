@@ -32,6 +32,7 @@ from postlab.engine import guards as host
 from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
+from postlab.engine.hold import Hold
 from postlab.engine.mail import REACH, CalledOff, Post, Ways
 from postlab.engine.session import ModelFactory, Session, load_model
 from postlab.engine.together import Together
@@ -190,6 +191,7 @@ class EngineState:
         self.store = store
         self.guards = guards
         self.turns = turns
+        self.hold = Hold()  # for a run that needs several Macs
         self._session: Session | None = None
         self.ways: Ways | None = None  # to other Macs
         self.together: Together | None = None  # the same session, if it trains with other Macs
@@ -562,7 +564,7 @@ class EngineState:
         return types.InfoResponse(
             **host.host_info(),
             engine=f"torch {torch.__version__}",
-            busy=not helping and (self.loading or session is not None),
+            busy=self.hold.on or (not helping and (self.loading or session is not None)),
             on_battery=self.guards.on_battery(),
             only_on_power=self.guards.only_on_power,
             battery_low=self.guards.battery_low(),
@@ -655,6 +657,9 @@ def create_app(
 
     def who(request: Request) -> str:
         return request.scope["postlab.who"]
+
+    def ticket_of(request: Request) -> str | None:
+        return request.headers.get(types.TICKET)
 
     def owner_only(request: Request, session_id: str) -> str:
         """For every call about one session."""
@@ -779,7 +784,38 @@ def create_app(
         state.guards.check_available(who(request) == HERE)
         if state.session is not None and not state.session.request.helping:
             raise APIError(409, "busy", "This host is already running a session.")
+        state.hold.check(who(request), None)
         return types.MeasureResponse(speed=await run(device.speed))
+
+    @api.put("/hold")
+    async def hold(request: Request) -> types.Ok:
+        """Nobody else gets this Mac for a moment. Asked again, the moment begins again."""
+        person, ticket = who(request), ticket_of(request)
+        if ticket is None:
+            raise APIError(422, "invalid_request", f"It needs a {types.TICKET} header.")
+        await state.wait_for_turn(person)
+        if state.loading or (state.session is not None and not state.session.request.helping):
+            raise APIError(409, "busy", "This host is already running a session.")
+        state.guards.check_power()
+        state.guards.check_available(person == HERE)
+        state.hold.take(person, ticket)
+        return types.Ok(ok=True)
+
+    @api.delete("/hold")
+    async def let_go(request: Request) -> types.Ok:
+        state.hold.let_go(who(request), ticket_of(request))
+        return types.Ok(ok=True)
+
+    @contextlib.contextmanager
+    def taking(request: Request) -> Iterator[None]:
+        """This Mac for a session: it may be kept for another run. If it's kept for this one, that's
+        over once the session is there, or isn't coming."""
+        person, ticket = who(request), ticket_of(request)
+        state.hold.check(person, ticket)
+        try:
+            yield
+        finally:
+            state.hold.let_go(person, ticket)
 
     @api.post("/sessions")
     async def create_session(
@@ -791,7 +827,7 @@ def create_app(
             await asyncio.to_thread(download, req.base_model)
         else:
             await state.wait_for_turn(who(request))
-        with state.making_way(req.helping):
+        with taking(request), state.making_way(req.helping):
             return await once(request, _GLOBAL, state.create, req, who(request))
 
     @api.post("/sessions/from_state")
@@ -799,7 +835,7 @@ def create_app(
         request: Request, req: types.FromStateRequest
     ) -> types.CreateSessionResponse:
         await state.wait_for_turn(who(request))
-        with state.making_way(helping=False):
+        with taking(request), state.making_way(helping=False):
             return await once(request, _GLOBAL, state.from_state, req, who(request))
 
     @api.delete("/sessions/{session_id}")

@@ -15,6 +15,7 @@ from postlab._client import _FINAL_5XX
 from postlab.engine import app as engine_app
 from postlab.engine import guards
 from postlab.engine.app import create_app
+from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 
 from .conftest import datum, tiny_factory
@@ -92,6 +93,10 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(battery.post("/v1/sessions", json=CREATE, headers=AUTH)))
     low, _ = client(tmp_path / "d", on_battery=lambda: True, battery_percent=lambda: 20)
     seen.add(code(low.post("/v1/sessions", json=CREATE, headers=AUTH)))
+    # Its owner is there. In test_owners it's an answer; here it's enough that it's this one.
+    with pytest.raises(APIError) as back:
+        Guards(available=False).check_available(own=False)
+    seen.add((back.value.status, back.value.code))
     c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
     seen.add(code(c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)))
     missing = spec_error_codes() - seen

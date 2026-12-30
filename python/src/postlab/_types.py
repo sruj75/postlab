@@ -39,6 +39,8 @@ MOST_TOP = 128
 _NP_DTYPE = {"int64": np.int64, "float32": np.float32}
 
 
+HOLD_S = 20.0  # for so long a Mac keeps itself for a run that needs several
+TICKET = "postlab-ticket"  # a header: which attempt to get several Macs this call belongs to
 COMPUTE_MS = "postlab-compute-ms"  # a header of the engine's answers: how long it computed
 
 

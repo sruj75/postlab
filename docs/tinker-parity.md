@@ -106,11 +106,16 @@ arguments are given. All of these work (2026-12-31, on an M2 with 8 GB):
 | Recipe | What it uses |
 |---|---|
 | `chat_sl` | Supervised training |
-| `math_rl` | Answers, rewards and `importance_sampling` or `stable_reinforce` |
+| `math_rl`, sums and GSM8K | Answers, rewards and `importance_sampling` or `stable_reinforce` |
 | `preference.dpo` | Likelihoods of a reference model, and a loss of its own. It asks about 2,048 texts before the first step and at the last, which takes this Mac 16 minutes each time |
 | `distillation.on_policy_distillation` | A teacher's likelihoods for a student's answers |
 | `prompt_distillation` | Supervised training with data that a teacher made |
 | `rubric` | A second model that grades |
+
+## The same numbers as without PostLab
+
+The same training with transformers, PEFT and torch, step by step, for three seeds: the loss per token is never more than 0.004 apart.
+How it was done, and what it doesn't show: [reference/](../reference/README.md).
 
 ## What a script can't choose, as on Tinker
 

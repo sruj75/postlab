@@ -389,10 +389,26 @@ fn three_macs_answers() {
 fn three_macs_shares() {
     let three = Three::connected("Asker");
     let size = if three.is_here() { (6, 64, 64) } else { (5, 128, 64) };
-    let team = trains_together(&three.you, &mine(&three.you, STEPS), "Qwen/Qwen3-0.6B", size);
-    let team = team.expect("both Macs trained it");
+    let folder = mine(&three.you, STEPS);
+    let team = trains_together(&three.you, &folder, "Qwen/Qwen3-0.6B", size);
+    let (team, together) = (team.expect("both Macs trained it"), losses_of(&folder));
     three.say(&format!("{} {:?}", team.text, team.macs));
     assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()));
+    if !three.is_here() {
+        // Your Mac trains the same alone. In 16 bits the order of adding up shows in the third digit.
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/one-mac.py");
+        let output = terminal(&three.you, &folder, &[script.to_str().unwrap(), "together.py"]).output().unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+        let alone = losses_of(&folder);
+        three.say(&format!("two Macs: {together:?}\none Mac:  {alone:?}"));
+        assert_eq!(alone.len(), together.len());
+        assert!(alone.iter().zip(&together).all(|(a, b)| (a - b).abs() <= 0.005 * a));
+    }
+}
+
+/// What `together.py` wrote down.
+fn losses_of(folder: &Path) -> Vec<f64> {
+    serde_json::from_str(&std::fs::read_to_string(folder.join("losses.json")).unwrap()).unwrap()
 }
 
 /// Neither has room for this one, so each holds some of its layers.
@@ -463,10 +479,11 @@ fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u
     let (steps, examples, tokens) = size;
     let code = format!(
         r#"
+import json
 import random
 import tinker
 
-client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=1).result()
+client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=1, seed=0).result()
 pick = random.Random(0)
 words = [pick.randrange(1000, 9000) for _ in range(6)]
 losses = []
@@ -480,6 +497,7 @@ for step in range({steps}):
     client.optim_step(tinker.AdamParams(learning_rate=1e-3)).result()
     losses.append(did.result().metrics["loss:sum"])
 assert losses[-1] < losses[0], losses
+json.dump(losses, open("losses.json", "w"))
 client.save_weights_for_sampler("mine").result()
 "#
     );

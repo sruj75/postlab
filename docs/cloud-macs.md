@@ -19,7 +19,7 @@ screen are left alone. (Quit the installed one first: scripts find only one Post
 | `connect` | Your Mac presses both links, and says whether each is reached directly or through a relay |
 | `short_run` | A short run trains on one of them |
 | `answers` | A run learns from its own answers, and both write them |
-| `shares` | A run with bigger steps: both train it, each a share |
+| `shares` | A run with bigger steps: both train it, each a share. Your Mac then trains the same alone, and the losses are the same |
 | `split` | Qwen 3 8B, which has room on neither: each holds some of its layers |
 | `moves` | The same run twice. In the second, the Mac it's on crashes after step 16, is opened again 45 seconds later, and leaves after step 28. The run ends at the other one, by itself, with the same losses |
 

@@ -30,7 +30,7 @@
 - [x] D1 Saved states: list, label, copy, delete, expire, download, bring in
 - [x] D2 Several target words per position; losses sent as a calculation
 - [x] D3 Talking to a saved model over the two usual interfaces; the command line
-- [ ] D4 Long examples (built 2026-12-30); the table with a test for every line. Done the way https://github.com/modal-labs/spindle does it (the user, 2026-12-30), against https://github.com/thinking-machines-lab/tinker
+- [x] D4 Long examples; the table with a test for every line. Done the way https://github.com/modal-labs/spindle does it (the user, 2026-12-30), against https://github.com/thinking-machines-lab/tinker. Six of its recipes run unchanged; three reference runs are in `reference/` (2026-12-31)
 
 ## E: planner
 - [x] E1 Small Macs hold a part of a model that would fit one bigger Mac, when that ends the run sooner

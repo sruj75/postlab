@@ -241,10 +241,10 @@ def _places(real: Tensor | None, start: int, end: int) -> dict[str, Tensor]:
 
 @torch.inference_mode()
 def write(
-    model: nn.Module, tokenizer: Any, rows: list[Row], check: Callable[[], None] = lambda: None
+    model: nn.Module, tokenizer: Any, rows: list[Row], check: Callable[[int], None] = lambda _: None
 ) -> None:
-    """Writes all of these answers at the same time. ``check`` is called before each token, and
-    raises if they're no longer wanted."""
+    """Writes all of these answers at the same time. ``check`` is called before each token
+    with how many are being written, and raises if they're no longer wanted."""
     rows = [r for r in rows if r.most > 0]
     if not rows:
         return
@@ -254,7 +254,7 @@ def write(
     top = max(max(r.ask.top, RECORDED if r.ask.record else 0) for r in rows)
     active = list(range(len(rows)))  # the row of each line of the batch, and None once it's over
     while True:
-        check()
+        check(sum(i is not None for i in active))
         logprobs = logits.float().log_softmax(-1)
         # A line that's over still uses its numbers up, which nobody sees.
         numbers = [[1 - random_numbers[i].random() if i is not None else 1.0] for i in active]
@@ -306,7 +306,7 @@ def answer(
     tokenizer: Any,
     asks: list[types.Ask],
     at_once: Callable[[int], int] = lambda tokens: MOST_AT_ONCE,
-    check: Callable[[], None] = lambda: None,
+    check: Callable[[int], None] = lambda _: None,
 ) -> list[types.SampleResponse]:
     """``at_once``: how many answers fit in memory together, if each has so many tokens with its
     prompt."""

@@ -26,10 +26,13 @@ class Mac:
 
     def __init__(self, answers, seconds=0.0):
         self.groups, self.seconds, self.wrong = [], seconds, None
-        self.writer = Writer(self.write)
+        self.writer = Writer(self.write, self.drop)
         answers.join(self.writer)
 
-    async def write(self, sampler, asks):
+    async def drop(self, name):
+        pass
+
+    async def write(self, sampler, asks, name):
         self.groups.append((sampler, asks))
         await asyncio.sleep(self.seconds)
         if self.wrong is not None and (e := self.wrong(asks)):

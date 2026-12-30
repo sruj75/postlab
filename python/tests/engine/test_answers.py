@@ -137,7 +137,8 @@ def test_room_for_answers():
 def test_a_stop_does_not_wait_for_the_last_token(model):
     left = iter([None] * 5)
 
-    def check():
+    def check(writing):
+        assert writing == 4
         if next(left, "over") == "over":
             raise APIError(410, "stopped_by_host", "The host stopped this job.")
 

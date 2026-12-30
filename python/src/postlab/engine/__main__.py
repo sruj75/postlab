@@ -29,6 +29,7 @@ from postlab._parent import watch_parent
 from postlab.engine import guards
 from postlab.engine.app import create_app, log
 from postlab.engine.checkpoints import default_root
+from postlab.engine.session import download
 from postlab.engine.turns import Turns
 from postlab.net.people import People
 
@@ -86,7 +87,14 @@ def main(argv: list[str] | None = None) -> None:
     people = People() if args.connections else None
     root = default_root()
     turns = Turns(root.with_name("used.json"))
-    app = create_app(key, sessions_dir=root, guards=engine_guards, people=people, turns=turns)
+    app = create_app(
+        key,
+        sessions_dir=root,
+        guards=engine_guards,
+        people=people,
+        turns=turns,
+        download=download,
+    )
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     host = None
     if identity is not None:

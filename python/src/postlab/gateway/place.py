@@ -38,6 +38,7 @@ PIECE = 8 * 2**20  # of a state on its way to a Mac
 ABOUT = "about.json"
 TOO_SLOW_S = 30 * 60.0  # a copy that takes longer isn't worth making
 JUDGED_AFTER_S = 10.0
+LORA_ALPHA = 32  # Tinker's, at every rank
 
 
 class TooSlow(Exception):
@@ -118,6 +119,12 @@ class Place:
 
     async def answer(self, req: types.AnswersRequest) -> types.AnswersResponse:
         return await self._send("POST", "/v1/answers", types.AnswersResponse, req)
+
+    async def not_needed(self, session_id: str, name: str) -> float | None:
+        """Another Mac has written those answers. Returns how fast this one was, in tokens per
+        second."""
+        path = f"/v1/sessions/{session_id}/answers/{name}"
+        return (await self._send("DELETE", path, types.NotNeededResponse, None)).tokens_per_s
 
     async def info(self) -> types.InfoResponse:
         return await self._send("GET", "/v1/info", types.InfoResponse, None)

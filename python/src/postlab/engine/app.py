@@ -12,8 +12,8 @@ import secrets
 import sys
 import time
 import traceback
-from collections import OrderedDict
-from collections.abc import Callable
+from collections import OrderedDict, deque
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
@@ -55,8 +55,10 @@ MAX_BODY_BYTES = 32 * 2**20
 IDEMPOTENCY_CACHE_SIZE = 64  # responses kept per session (SPEC-engine: Ordering and idempotency)
 _MAX_SCOPES = 16
 StopReason = Literal["stopped_by_host", "on_battery", "low_battery"]
+Stopped = StopReason | Literal["gave_way"]
 _PAUSES = ("on_battery", "low_battery")  # these keep the session's files, to carry on from later
 MAX_STOPPED_REMEMBERED = 64  # sessions the host stopped, so their renters get 410
+_GAVE_WAY = "It helped with a run, and made room for another one."
 _GLOBAL = "_"
 _spent: ContextVar[list[float] | None] = ContextVar("spent", default=None)  # seconds computed
 _IDEMPOTENCY_KEY = re.compile(r"[\x21-\x7e]{1,128}")
@@ -183,10 +185,14 @@ class EngineState:
         # Sessions the app stopped, and why, newest last, so the renter is told rather than
         # auto-resuming. Those stopped for the battery can be resumed once jobs are taken
         # again. Kept in memory only: a restarted engine forgets (then it's a 404).
-        self.stopped: OrderedDict[str, StopReason] = OrderedDict()
+        self.stopped: OrderedDict[str, Stopped] = OrderedDict()
         # Stops the app asked for that the worker hasn't run yet. Marked as soon as the
         # request arrives, so calls already queued behind a long step fail instead of running.
-        self.stopping: dict[str, StopReason] = {}
+        self.stopping: dict[str, Stopped] = {}
+        # Answers that somebody else has written meanwhile: (session, their name).
+        self.not_needed: deque[tuple[str, str]] = deque(maxlen=MAX_STOPPED_REMEMBERED)
+        # The answers it's writing now: the same names, since when, and how many tokens so far.
+        self.writing: tuple[tuple[str | None, str | None], float, int] | None = None
 
     def _check_not_stopped(self, session_id: str) -> None:
         reason = self.stopped.get(session_id) or self.stopping.get(session_id)
@@ -205,6 +211,9 @@ class EngineState:
                 "The host's battery is low; the job is paused until it's charged.",
             )
 
+        if reason == "gave_way":
+            raise APIError(409, "gave_way", _GAVE_WAY)
+
     def check_owner(self, who: str, session_id: str) -> None:
         """Somebody else's session doesn't exist, also with the right ID."""
         if who != HERE and self.store.owner(session_id) != who:
@@ -219,7 +228,7 @@ class EngineState:
         self._session = session
         if session is None:
             self.turns.ended()
-        else:
+        elif not session.request.helping:  # that keeps nobody from using this Mac
             self.turns.began(self.store.owner(session.session_id) or HERE)
 
     async def wait_for_turn(self, who: str) -> None:
@@ -234,6 +243,32 @@ class EngineState:
                 with contextlib.suppress(APIError):
                     self.delete(session_id, "stopped_by_host")
 
+    @contextlib.contextmanager
+    def making_way(self, helping: bool) -> Iterator[None]:
+        """While a run waits for its start, what a helper writes is stopped. Not on the worker,
+        which is busy writing."""
+        session = self.session
+        if helping or session is None or not session.request.helping:
+            yield
+            return
+        self.stopping.setdefault(session.session_id, "gave_way")
+        try:
+            yield
+        finally:
+            self.stopping.pop(session.session_id, None)
+
+    def _check_free(self, helping: bool = False) -> None:
+        if self.session is not None and (helping or not self.session.request.helping):
+            raise APIError(409, "busy", "This host is already running a session.")
+
+    def _give_way(self) -> None:
+        """Only a helper is left here by now."""
+        if self.session is not None:
+            session_id, self.session = self.session.session_id, None
+            device.free_unused()
+            self._remember_stopped(session_id, "gave_way")
+            log(event="session_unloaded", session=session_id, reason="gave_way")
+
     def get(self, session_id: str) -> Session:
         self._check_not_stopped(session_id)
         if self.session is None or self.session.session_id != session_id:
@@ -242,8 +277,14 @@ class EngineState:
         self.session.last_used = time.monotonic()
         return self.session
 
-    def optim_step(self, session_id: str, params: types.AdamParams) -> types.OptimStepResponse:
+    def training(self, session_id: str) -> Session:
         session = self.get(session_id)
+        if session.request.helping:
+            raise APIError(409, "only_helping", "This session only writes answers.")
+        return session
+
+    def optim_step(self, session_id: str, params: types.AdamParams) -> types.OptimStepResponse:
+        session = self.training(session_id)
         out = session.optim_step(params)
         log(
             event="train_step",
@@ -258,15 +299,15 @@ class EngineState:
     def _start(self, req: types.CreateSessionRequest, who: str) -> Session:
         if who != HERE and who not in self.people:  # disconnected while this waited its turn
             raise APIError(403, "not_connected", "You aren't connected with this Mac's owner.")
-        if self.session is not None:
-            raise APIError(409, "busy", "This host is already running a session.")
+        self._check_free(req.helping)
         self.guards.check_power()
         host.check_model(req.base_model)
         self.guards.check_memory(req.base_model)
+        self._give_way()
         self.cleanup()
         session_id = "s_" + secrets.token_hex(6)
         self.loading = True
-        log(event="session_loading", base_model=req.base_model)
+        log(event="session_loading", base_model=req.base_model, helping=req.helping)
         try:
             session = Session.create(session_id, req, self.factory)
         except BaseException as e:
@@ -294,10 +335,20 @@ class EngineState:
             session=session.session_id,
             base_model=session.base_model,
             owner=self.store.owner(session.session_id) or None,
+            helping=session.request.helping,
         )
         return types.CreateSessionResponse(
             session_id=session.session_id, model_info=session.model_info
         )
+
+    def may_help(self, req: types.CreateSessionRequest) -> None:
+        """Before it downloads anything."""
+        if self.loading:
+            raise APIError(409, "busy", "This host is already running a session.")
+        self._check_free(helping=True)
+        self.guards.check_power()
+        host.check_model(req.base_model)
+        self.guards.check_memory(req.base_model)
 
     def create(
         self, req: types.CreateSessionRequest, who: str = HERE
@@ -318,9 +369,9 @@ class EngineState:
             raise APIError(
                 422, "invalid_request", "with_optimizer needs a save_state path (…/weights/…)"
             )
-        if self.session is not None:
-            if self.session.session_id != ref.session_id:
-                raise APIError(409, "busy", "This host is already running a session.")
+        if self.session is None or self.session.session_id != ref.session_id:
+            self._check_free()
+        else:
             log(event="session_unloaded", session=ref.session_id, reason="from_state")
             self.session = None  # its files stay: the checkpoint is about to be read
             device.free_unused()
@@ -335,7 +386,7 @@ class EngineState:
         return self._started(session)
 
     def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
-        path = self.store.save(self.get(session_id), kind, name)
+        path = self.store.save(self.training(session_id), kind, name)
         log(event="checkpoint_saved", session=session_id, kind=kind)
         if kind != "weights":  # it's trained, and may now wait for Finish: training held 2 GB more
             device.free_unused()
@@ -379,7 +430,7 @@ class EngineState:
         self.store.touch(session_id)
         return types.DeleteSessionResponse(session_id=session_id)
 
-    def _remember_stopped(self, session_id: str, reason: StopReason) -> None:
+    def _remember_stopped(self, session_id: str, reason: Stopped) -> None:
         self.stopped[session_id] = reason
         while len(self.stopped) > MAX_STOPPED_REMEMBERED:
             self.stopped.popitem(last=False)
@@ -400,6 +451,9 @@ class EngineState:
         return self.answer(asks, who).answers[0]
 
     def answer(self, req: types.AnswersRequest, who: str = HERE) -> types.AnswersResponse:
+        if req.session_id is not None:
+            self.check_owner(who, req.session_id)
+            self.get(req.session_id)
         theirs = self.session is not None and self._is_theirs(who, self.session.session_id)
         if not theirs:
             raise APIError(
@@ -421,30 +475,54 @@ class EngineState:
                 )
             adapter = sampling.adapter_swapped(session, weights)
 
-        def still_wanted() -> None:  # a stop doesn't wait for the last answer
-            self._check_not_stopped(session.session_id)
+        which, began, tokens = (req.session_id, req.id), time.monotonic(), 0
 
-        with adapter:
-            answers = sampling.answer(
-                session.model, session.tokenizer, req.asks, session.answers_at_once, still_wanted
-            )
+        def still_wanted(writing: int) -> None:  # a stop doesn't wait for the last answer
+            nonlocal tokens
+            self._check_not_stopped(session.session_id)
+            if which in self.not_needed:
+                raise APIError(409, "not_needed", "Another Mac has written this.")
+            tokens += writing
+            self.writing = which, began, tokens
+
+        try:
+            with adapter:
+                answers = sampling.answer(
+                    session.model,
+                    session.tokenizer,
+                    req.asks,
+                    session.answers_at_once,
+                    still_wanted,
+                )
+        finally:
+            self.writing = None
         return types.AnswersResponse(answers=answers)
+
+    def drop(self, session_id: str, name: str) -> types.NotNeededResponse:
+        """Another Mac was faster. Not on the worker, which is busy writing."""
+        self.not_needed.append((session_id, name))
+        rate = None
+        if (now := self.writing) is not None and now[0] == (session_id, name):
+            rate = now[2] / max(time.monotonic() - now[1], 1e-3)
+        return types.NotNeededResponse(tokens_per_s=rate)
 
     def _is_theirs(self, who: str, session_id: str) -> bool:
         return who == HERE or self.store.owner(session_id) == who
 
     def info(self, who: str = HERE) -> types.InfoResponse:
         session = self.session
+        helping = session is not None and session.request.helping
         return types.InfoResponse(
             **host.host_info(),
             engine=f"torch {torch.__version__}",
-            busy=self.loading or self.session is not None,
+            busy=not helping and (self.loading or session is not None),
             on_battery=self.guards.on_battery(),
             only_on_power=self.guards.only_on_power,
             battery_low=self.guards.battery_low(),
             max_model_gb=self.guards.max_model_gb,
             version=__version__,
             yours=session is not None and self.store.owner(session.session_id) == who,
+            helping=helping,
         )
 
     def keep_alive(self, path: str) -> None:
@@ -486,10 +564,11 @@ def create_app(
     guards: Guards | None = None,
     people: People | None = None,
     turns: Turns | None = None,
+    download: Callable[[str], object] = lambda _: None,
 ) -> FastAPI:
     """The engine's app. ``people``: who may use this Mac over the network, until then nobody;
     without it, whoever has the key. ``guards`` defaults to no memory estimate and no battery rule;
-    ``python -m postlab.engine`` passes the real ones."""
+    ``python -m postlab.engine`` passes the real ones. ``download`` fetches a model ahead."""
     if not api_key:
         raise ValueError("api_key must not be empty")
     state = EngineState(factory, Store(sessions_dir), guards or Guards(), people, turns or Turns())
@@ -620,15 +699,22 @@ def create_app(
     async def create_session(
         request: Request, req: types.CreateSessionRequest
     ) -> types.CreateSessionResponse:
-        await state.wait_for_turn(who(request))
-        return await once(request, _GLOBAL, state.create, req, who(request))
+        if req.helping:
+            await asyncio.to_thread(state.may_help, req)
+            # Minutes, the first time. Until it's loaded, this Mac is as free as before.
+            await asyncio.to_thread(download, req.base_model)
+        else:
+            await state.wait_for_turn(who(request))
+        with state.making_way(req.helping):
+            return await once(request, _GLOBAL, state.create, req, who(request))
 
     @api.post("/sessions/from_state")
     async def from_state(
         request: Request, req: types.FromStateRequest
     ) -> types.CreateSessionResponse:
         await state.wait_for_turn(who(request))
-        return await once(request, _GLOBAL, state.from_state, req, who(request))
+        with state.making_way(helping=False):
+            return await once(request, _GLOBAL, state.from_state, req, who(request))
 
     @api.delete("/sessions/{session_id}")
     async def delete_session(
@@ -749,13 +835,17 @@ def create_app(
     async def answers(request: Request, req: types.AnswersRequest) -> types.AnswersResponse:
         return await once(request, _GLOBAL, state.answer, req, who(request))
 
+    @api.delete("/sessions/{session_id}/answers/{name}")
+    async def not_needed(request: Request, session_id: str, name: str) -> types.NotNeededResponse:
+        return state.drop(owner_only(request, session_id), name)
+
     @api.post("/sessions/{session_id}/forward")
     async def forward(
         request: Request, session_id: str, req: types.ForwardBackwardRequest
     ) -> types.ForwardBackwardOutput:
         owner_only(request, session_id)
         return await run(
-            lambda: state.get(session_id).forward(req.data, req.loss_fn, req.loss_fn_config)
+            lambda: state.training(session_id).forward(req.data, req.loss_fn, req.loss_fn_config)
         )
 
     @api.post("/sessions/{session_id}/forward_backward")
@@ -766,7 +856,7 @@ def create_app(
         return await once(
             request,
             session_id,
-            lambda: state.get(session_id).forward_backward(
+            lambda: state.training(session_id).forward_backward(
                 req.data, req.loss_fn, req.loss_fn_config
             ),
         )

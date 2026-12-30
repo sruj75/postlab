@@ -45,13 +45,19 @@ MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.jinja", "tokenizer.model"]
 ModelFactory = Callable[[str], tuple[nn.Module, Any]]  # base_model -> (model, tokenizer)
 
 
-def load_model(base_model: str) -> tuple[nn.Module, Any]:
-    """Download (Hugging Face cache) and load. Loads from the snapshot's absolute path, so a
-    folder that happens to be named like the model in the working directory is never used."""
+def download(base_model: str) -> str:
+    """Into the Hugging Face cache, unless it's there. Returns the folder's absolute path."""
     from huggingface_hub import snapshot_download
+
+    return snapshot_download(base_model, allow_patterns=MODEL_FILES)
+
+
+def load_model(base_model: str) -> tuple[nn.Module, Any]:
+    """Loads from the snapshot's absolute path, so a folder that happens to be named like the model
+    in the working directory is never used."""
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    path = snapshot_download(base_model, allow_patterns=MODEL_FILES)
+    path = download(base_model)
     # One thread reads the weights. With several, two can deadlock inside safetensors 0.8.0 the
     # first time they read, and the job hangs forever (seen once, 2026-12-24).
     os.environ["HF_DEACTIVATE_ASYNC_LOAD"] = "1"

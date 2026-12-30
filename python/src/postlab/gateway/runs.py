@@ -26,12 +26,12 @@ from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._parent import alive
 from postlab.gateway import place as places
 from postlab.gateway.answers import Answers, Writer
+from postlab.gateway.helping import Helper
 from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
-from postlab.gateway.place import Place
+from postlab.gateway.place import LORA_ALPHA, Place
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
-LORA_ALPHA = 32  # Tinker's, at every rank
 TOKENS_AT_ONCE = 512  # for a Mac whose PostLab is too old to say
 HALF_A_BATCH = (
     "Only part of a batch was counted before a call failed, so the next step would train on the "
@@ -52,6 +52,9 @@ WAIT_S = 2.0  # between two looks for a Mac
 WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 COPY_EVERY_S = 10 * 60.0
+HELP_EVERY_S = 1.0  # between two looks for a Mac that could help a run with its answers
+HELP_FROM_S = 4.0  # when each Mac, with one more, would still write for so long
+NO_HELP_FOR_S = 15.0  # one that was busy, or gave way
 SLOW_FOR_S = 30 * 60.0  # then a copy is tried again
 LEFT_FOR_S = 31 * 60.0  # by then a Mac has freed itself of a run that left it
 KEEP_FREE = 5 * 2**30  # with less on this Mac's disk, no more copies
@@ -101,6 +104,8 @@ SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler
 # (run, the only Mac that will do or None, the last one's refusal or None) → a Mac, ``NoMacNow`` if
 # one may get free, or ``Refused``
 FindPlace = Callable[["Run", str | None, str | None], Awaitable[Place]]
+# Not the Macs with these IDs. None: there's no other that's idle and fits.
+FindHelper = Callable[["Run", list[str]], Awaitable[Place | None]]
 
 
 class NoMacNow(Refused):
@@ -242,7 +247,11 @@ class Run:
         self.copy: tuple[int, str, Place] | None = None  # made there, and not here yet
         self.slow_until = 0.0
         self.bringing: asyncio.Task | None = None
+        # Writing
         self.answers: Answers | None = None  # once some are asked for
+        self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
+        self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
+        self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
 
     # On a Mac
 
@@ -294,7 +303,8 @@ class Run:
                 for one in (*self.states, *(s.saved for s in self.live)):
                     if (one.kind, one.name) == (b["kind"], b["name"]):
                         one.on[place.id] = path
-        for sampler in [s for s in self.live if place.id not in s.saved.on]:
+        lost = [s for s in self.live if place.id not in s.saved.on and s.saved.here is None]
+        for sampler in lost:
             sampler.gone = GONE_WITH_ITS_MAC
             self.live.remove(sampler)
         return steps
@@ -464,16 +474,51 @@ class Run:
         async with self.order:
             name = f"postlab-live-{self.lives % LIVE_SAMPLERS}"
             if len(self.live) == LIVE_SAMPLERS:
-                self.live.popleft().gone = TOO_OLD
+                self._drop_oldest()
             sampler.saved = Saved(self, "sampler_weights", name, None)
             await self._save_there(sampler.saved)
             self.lives += 1
             self.live.append(sampler)
+        for helper in self.helpers.values():
+            if helper.writer in self.answers.writers and helper.is_of_use:
+                helper.bring(sampler)
+
+    def _drop_oldest(self) -> None:
+        oldest = self.live.popleft()
+        oldest.gone = TOO_OLD
+        if (task := self._coming.pop(oldest, None)) is not None:
+            task.cancel()
+        if (here := oldest.saved.here) is not None:
+            oldest.saved.here = None
+            shutil.rmtree(here, ignore_errors=True)
+
+    async def weights_here(self, sampler: Sampler) -> Path:
+        """On this Mac, to hand on to others. Brought once, however many want them."""
+        if sampler.gone:
+            raise Refused(sampler.gone)
+        if sampler.saved.here is not None:
+            return sampler.saved.here
+        if (task := self._coming.get(sampler)) is None or (task.done() and task.exception()):
+            task = self._coming[sampler] = asyncio.create_task(self._to_here(sampler.saved))
+        return await asyncio.shield(task)
+
+    async def _to_here(self, saved: Saved) -> Path:
+        place = self._place()
+        if (path := saved.on.get(place.id)) is None:
+            raise Refused(f"{place.name} doesn't have these weights.")
+        folder = self.calls.folder / f"{saved.name}-{len(self._coming)}"
+        try:
+            await place.fetch_state(path, folder)
+        except (APIError, places.TooSlow) as e:
+            raise Refused(f"The weights couldn't be brought here: {e}") from e
+        if any(s.saved is saved for s in self.live):  # a named one comes here by itself
+            saved.here = folder
+        return folder
 
     async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
         if self.answers is None:
             self.answers = Answers()
-            self.answers.join(Writer(self._write))
+            self.answers.join(Writer(self._write, self._drop))
         self.asking += 1
         try:
             return await self.answers.ask(sampler, ask)
@@ -481,7 +526,12 @@ class Run:
             self.asking -= 1
             self.is_quiet_now()
 
-    async def _write(self, sampler: Sampler, asks: list[types.Ask]) -> types.AnswersResponse:
+    async def _drop(self, name: str) -> float | None:
+        return await self._place().not_needed(self.session_id, name)
+
+    async def _write(
+        self, sampler: Sampler, asks: list[types.Ask], name: str
+    ) -> types.AnswersResponse:
         """On the Mac that trains the run."""
         while True:
             if self.place is None and not self.ended:
@@ -495,6 +545,7 @@ class Run:
                 which = {"base_model": models.file_for(self.base_model)}
                 if sampler.saved is not None:
                     which = {"model_path": await self.path_of(sampler.saved, place)}
+                which |= {"session_id": self.session_id, "id": name}
                 return await place.answer(types.AnswersRequest(asks=asks, **which))
             except (APIError, RuntimeError) as e:  # the second: that way was closed meanwhile
                 if self.ended:
@@ -605,8 +656,15 @@ class Run:
 
 
 class Runs:
-    def __init__(self, find_place: FindPlace, jobs: Path, say: Say = lambda **_: None):
+    def __init__(
+        self,
+        find_place: FindPlace,
+        jobs: Path,
+        say: Say = lambda **_: None,
+        find_helper: FindHelper | None = None,
+    ):
         self.find_place, self.jobs, self.say = find_place, jobs, say
+        self.find_helper, self._helping = find_helper, False
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
         self.going: dict[str, Run] = {}  # each has a Mac, or waits for one
@@ -931,6 +989,8 @@ class Runs:
                 task.cancel()
         if run.answers is not None:
             run.answers.close()
+        for helper in list(run.helpers.values()):
+            self._let_go(run, helper)
         me = asyncio.current_task()
         if run.starting is not None and run.starting is not me:
             await asyncio.gather(run.starting, return_exceptions=True)
@@ -1041,6 +1101,66 @@ class Runs:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
+    # Other Macs that write answers for a run
+
+    async def _help_out(self) -> None:
+        """Idle Macs go to the run that has the most left to write, one after another."""
+        while True:
+            await asyncio.sleep(HELP_EVERY_S)
+            for run in self.going.values():
+                for mac, helper in list(run.helpers.items()):
+                    if helper.why_gone:
+                        ever = helper.why_gone in NOT_THERE_AGAIN | TOO_SMALL
+                        after = float("inf") if ever else time.monotonic() + NO_HELP_FOR_S
+                        run.no_help[mac] = after
+                    if helper.why_gone or not helper.is_of_use:
+                        self._let_go(run, helper)
+            while (run := self._most_to_write()) is not None and await self._get_help(run):
+                pass
+
+    def _most_to_write(self) -> Run | None:
+        def for_each(run: Run) -> float:
+            """How long all of them would write, with one more."""
+            coming = [h for h in run.helpers.values() if h.writer not in run.answers.writers]
+            there = len(run.answers.writers)
+            return run.answers.left_s() * there / (there + len(coming) + 1)
+
+        runs = [r for r in self.going.values() if r.answers is not None and r.ended is None]
+        most = max(runs, key=for_each, default=None)
+        return most if most is not None and for_each(most) >= HELP_FROM_S else None
+
+    async def _get_help(self, run: Run) -> bool:
+        now = time.monotonic()
+        no = {mac for mac, until in run.no_help.items() if until > now}
+        for other in self.going.values():
+            no |= {other.mac, *other.helpers} - {""}
+        place = await self.find_helper(run, sorted(no))
+        if place is None:
+            return False
+        if run.ended or place.id in no:
+            await place.close()
+            return False
+        run.helpers[place.id] = helper = Helper(run, place)
+        self._soon(self._join(run, helper))
+        return True
+
+    async def _join(self, run: Run, helper: Helper) -> None:
+        try:
+            await helper.begin()
+        except (APIError, RuntimeError) as e:  # the second: it was let go meanwhile
+            helper.why_gone = getattr(e, "code", "closed")
+            return
+        if run.ended or run.helpers.get(helper.place.id) is not helper:
+            await helper.end()
+            return
+        helper.writer.wrote_at = time.monotonic()
+        run.answers.join(helper.writer)
+
+    def _let_go(self, run: Run, helper: Helper) -> None:
+        run.helpers.pop(helper.place.id, None)
+        run.answers.leave(helper.writer)
+        self._soon(helper.end()).set_name("finish")
+
     def _with(self, sampler: Sampler) -> Run | None:
         """A run whose Mac can answer: it has the same model."""
         saved = sampler.saved
@@ -1066,6 +1186,9 @@ class Runs:
             raise Refused(
                 f"{sampler.base_model} can only be asked while a run with it is going, for now."
             )
+        if self.find_helper is not None and not self._helping:
+            self._helping = True
+            self._soon(self._help_out())
         return await sampler.at.sample(sampler, ask)
 
     def asked(self, of: Run | Sampler, number: int | str) -> bool:

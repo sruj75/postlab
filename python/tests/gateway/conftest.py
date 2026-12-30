@@ -107,8 +107,11 @@ class Leaves:
         self.app = engine_app(KEY, tiny_copies(), sessions_dir=folder)
         self.state = self.app.state
         self.call, self.nth, self.moment, self.cut = None, 1, "before", lambda: None
+        self.wrote = 0  # groups of answers
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/v1/answers":
+            self.wrote += 1
         if scope["type"] != "http" or not self.call or not scope["path"].endswith(self.call):
             return await self.app(scope, receive, send)
         self.nth -= 1
@@ -142,12 +145,21 @@ class Macs(Gateway):
         self.loop = asyncio.get_running_loop()
         self.asked.append((run.name, only, refused))
         no = {*self.runs.taken(run), *run.not_there}
+        helping = []
         for i in sorted(self.online):
             mac, engine = f"mac-{i}", self.engines[i].engine
-            busy = engine.loading or engine.session is not None
-            if only in (None, mac) and mac not in no and not busy:
-                return Place(f"http://127.0.0.1:{self.wires[i].port}", KEY, f"Mac {i}", mac)
+            if only not in (None, mac) or mac in no or engine.loading:
+                continue
+            if engine.session is None:
+                return self.place(i)
+            if engine.session.request.helping:
+                helping.append(i)  # it gives way, but an idle one is better
+        if helping:
+            return self.place(helping[0])
         raise NoMacNow("Every Mac is busy or gone.")
+
+    def place(self, i):
+        return Place(f"http://127.0.0.1:{self.wires[i].port}", KEY, f"Mac {i}", f"mac-{i}")
 
     def leave(self, i):
         """For good, or until it's back. Its engine doesn't know."""

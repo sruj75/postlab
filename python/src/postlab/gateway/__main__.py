@@ -91,7 +91,7 @@ def say(**event: Any) -> None:
 
 class Helper:
     def __init__(self, jobs: Path):
-        self.runs = Runs(self.find_place, jobs, say)
+        self.runs = Runs(self.find_place, jobs, say, self.find_helper)
         self.key = ""
         self.has_key = asyncio.Event()
         self.quitting = asyncio.Event()
@@ -115,6 +115,18 @@ class Helper:
         if answer.wait:
             raise NoMacNow(answer.why)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
+
+    async def find_helper(self, run: Run, not_on: list[str]) -> Place | None:
+        """Another idle Mac, to write answers for the run. The app says at once if there's none."""
+        answer = await self._ask(
+            "need_helper",
+            id=run.journal.id,
+            base_model=models.file_for(run.base_model),
+            not_on=not_on,
+        )
+        if isinstance(answer, Use):
+            return Place(answer.url, answer.key, answer.name, answer.id)
+        return None
 
     async def room_gb(self) -> float:
         return (await self._ask("room")).room_gb

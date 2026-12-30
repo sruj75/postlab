@@ -94,6 +94,7 @@ def calls(sid, saved, adapter, coming):
         ("POST", "/v1/states/done"): ("/v1/states/done", {"params": {"path": coming}}),
         ("POST", "/v1/sample"): ("/v1/sample", {"json": SAMPLE | {"model_path": adapter}}),
         ("POST", "/v1/answers"): ("/v1/answers", {"json": ANSWERS | {"model_path": adapter}}),
+        ("DELETE", "/v1/sessions/{session_id}/answers/{name}"): (f"{s}/answers/g1", {}),
         ("DELETE", "/v1/sessions/{session_id}"): (s, {}),
     }
 

@@ -116,6 +116,11 @@ def _if_any() -> Any:
     return Field(default=None, exclude_if=lambda value: value is None)
 
 
+def _if_so() -> Any:
+    """Left out if it isn't so."""
+    return Field(default=False, exclude_if=lambda value: not value)
+
+
 class Likely(_Wire):
     """The most likely tokens at each of some places, and how likely they are. Packed, because
     there are many for every place."""
@@ -256,6 +261,8 @@ class CreateSessionRequest(_Wire):
     train_mlp: bool = True
     train_attn: bool = True
     train_unembed: bool = True
+    # Only writes answers, for a run on another Mac. Any run may take its place.
+    helping: bool = _if_so()
 
 
 class CreateSessionResponse(_Wire):
@@ -345,6 +352,10 @@ class AnswersRequest(_Wire):
     model_path: str | None = None
     base_model: str | None = None
     asks: list[Ask] = Field(min_length=1, max_length=1024)
+    session_id: str | None = None  # only with this one, not with the next one there
+    id: str | None = Field(
+        default=None, pattern=r"^[\w-]{1,64}$"
+    )  # to say it's not needed any more
 
     @model_validator(mode="after")
     def _exactly_one_model(self) -> AnswersRequest:
@@ -355,6 +366,10 @@ class AnswersRequest(_Wire):
 
 class AnswersResponse(_Wire):
     answers: list[SampleResponse]
+
+
+class NotNeededResponse(_Wire):
+    tokens_per_s: float | None  # how fast it was so far. None: it hadn't begun, or was done
 
 
 class HealthResponse(_Wire):
@@ -376,6 +391,7 @@ class InfoResponse(_Wire):
     max_model_gb: float
     version: str = ""  # PostLab's, there
     yours: bool = False  # it's busy with a run of whoever asks
+    helping: bool = False  # it writes answers for a run on another Mac, but it's free for any run
 
 
 class ErrorDetail(_Wire):

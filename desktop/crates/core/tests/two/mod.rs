@@ -1,5 +1,6 @@
 //! Whole PostLabs on this Mac, each with a home of its own, the real engine, link and iroh. The
-//! power is pretend. `POSTLAB_TEST_PYTHON` is another Python with PostLab in it.
+//! power is pretend, and in a `tiny` one also the models (tiny.py). `POSTLAB_TEST_PYTHON` is another
+//! Python with PostLab in it.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -42,6 +43,15 @@ fn engine(unplugged: &Path) -> String {
 
 /// `scripts`: whether it listens where scripts look. Only one on a Mac can.
 pub fn open(scripts: bool) -> PostLab {
+    open_as(scripts, false)
+}
+
+/// One that lends this Mac, with tiny models.
+pub fn open_tiny() -> PostLab {
+    open_as(false, true)
+}
+
+fn open_as(scripts: bool, tiny: bool) -> PostLab {
     let dir = TempDir::new();
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python").canonicalize().unwrap();
     let python = std::env::var("POSTLAB_TEST_PYTHON").map_or_else(|_| project.join(".venv/bin/python"), PathBuf::from);
@@ -54,7 +64,14 @@ pub fn open(scripts: bool) -> PostLab {
     let launcher =
         PythonLauncher { mode: Mode::Runtime { python: python.clone() }, parent_pid: std::process::id(), base_env };
     let paths = AppPaths::new(&dir.0);
-    let (logs, engine) = (dir.0.clone(), engine(&dir.join("unplugged")));
+    let unplugged = dir.join("unplugged");
+    let engine = if tiny {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/two/tiny.py");
+        [script.display().to_string(), unplugged.display().to_string()]
+    } else {
+        ["-c".into(), engine(&unplugged)]
+    };
+    let logs = dir.0.clone();
     let command = move |module: &str, args: Vec<String>| {
         let mut command = launcher.command(module, &args, Some(logs.join(format!("{module}.log"))));
         if module == "postlab.engine" || (module == "postlab.gateway" && !scripts) {
@@ -63,7 +80,7 @@ pub fn open(scripts: bool) -> PostLab {
         }
         if module == "postlab.engine" {
             let run = command.args.iter().position(|arg| arg == "-m").unwrap();
-            command.args.splice(run..run + 2, ["-c".into(), engine.clone()]);
+            command.args.splice(run..run + 2, engine.clone());
         }
         command
     };
@@ -123,6 +140,11 @@ impl PostLab {
     pub fn freeze(&self, frozen: bool) {
         let signal = if frozen { libc::SIGSTOP } else { libc::SIGCONT };
         self.runner.pids().iter().for_each(|pid| unsafe { assert_eq!(libc::kill(*pid as i32, signal), 0) });
+    }
+
+    /// Its engine is gone at once, with all that it had in memory. Then it isn't shared any more.
+    pub fn crash(&self) {
+        self.runner.pids().iter().for_each(|pid| unsafe { assert_eq!(libc::kill(*pid as i32, libc::SIGKILL), 0) });
     }
 
     pub fn unplug(&self, unplugged: bool) {

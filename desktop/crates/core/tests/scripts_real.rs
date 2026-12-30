@@ -108,22 +108,26 @@ fn recipe(
     within(900.max(u64::from(steps) * 40), "it's over", || !renter.job().running);
     let job = renter.job();
     if !job.done {
-        let paths = AppPaths::new(&renter.dir.0);
-        for log in [
-            paths.rent_jobs().join(&name).join("progress.jsonl"),
-            paths.rent_runs().join(&id).join("run.log"),
-            paths.log("postlab.gateway"),
-        ] {
-            let text = std::fs::read_to_string(&log).unwrap_or_else(|e| e.to_string());
-            let last: Vec<_> = text.lines().rev().take(25).collect();
-            println!("{}:\n{}", log.display(), last.into_iter().rev().collect::<Vec<_>>().join("\n"));
-        }
+        show_logs(renter);
     }
     assert!(job.done, "{} {:?} {:?}", job.status, job.failure, job.notes);
     assert_eq!((job.step, job.total_steps, job.recipe_run.as_deref()), (steps, Some(steps), Some(id.as_str())));
     say(&format!("done: loss {:?} -> {:?}, held out {:?}", job.first_loss, job.loss, job.held_out));
     adapter_is_here(renter, &name);
     (job.points, job.held_out)
+}
+
+/// The end of each log of the open job.
+fn show_logs(renter: &PostLab) {
+    let (paths, Some(job)) = (AppPaths::new(&renter.dir.0), open_job(renter)) else { return };
+    let mut logs = vec![paths.rent_jobs().join(&job.id).join("progress.jsonl")];
+    logs.extend(job.recipe_run.map(|run| paths.rent_runs().join(run).join("run.log")));
+    logs.extend([renter.dir.join("postlab.gateway.log"), paths.log("postlab.gateway")]);
+    for log in logs {
+        let text = std::fs::read_to_string(&log).unwrap_or_else(|e| e.to_string());
+        let last: Vec<_> = text.lines().rev().take(25).collect();
+        println!("{}:\n{}", log.display(), last.into_iter().rev().collect::<Vec<_>>().join("\n"));
+    }
 }
 
 fn adapter_is_here(renter: &PostLab, id: &str) {
@@ -261,62 +265,193 @@ fn two_friends_macs_train_one_run() {
     assert_eq!(team.unwrap().macs.len(), 2);
 }
 
-/// (docs/cloud-macs.md) Your Mac asks, and two of GitHub's lend. `POSTLAB_LINKS` is a folder with an invite link of
-/// each. The Mac a long run starts on crashes after step 16, comes back 45 seconds later, and leaves for good after
-/// step 28 (scripts/cloud/people.sh).
+// (docs/cloud-macs.md) Your Mac asks, and two others lend, First and Second. With `POSTLAB_LINKS`, a folder with invite
+// links of each, they're GitHub's. Without it, they're two more PostLabs on this Mac, with tiny models. Each part is on
+// its own: a new PostLab of yours, with new links.
+
+/// Your PostLab, and the two that lend if they're on this Mac too.
+struct Three {
+    you: PostLab,
+    lend: Vec<PostLab>,
+    start: Instant,
+}
+
+impl Three {
+    /// `name`: what the two see. For "Asker moving", people.sh crashes and leaves.
+    fn connected(name: &str) -> Self {
+        let links = std::env::var("POSTLAB_LINKS").ok().map(PathBuf::from);
+        let open_one = |name: &&str| {
+            let postlab = open_tiny();
+            postlab.app.set_name(name).unwrap();
+            postlab.app.show_page(Page::Share);
+            postlab.app.set_sharing(true, true);
+            postlab
+        };
+        const WHO: [&str; 2] = ["First", "Second"];
+        let lend: Vec<_> = if links.is_some() { Vec::new() } else { WHO.iter().map(open_one).collect() };
+        let three = Self { you: open(true), lend, start: Instant::now() };
+        let you = &three.you;
+        you.app.set_name(name).unwrap();
+        you.app.show_page(Page::Network);
+        you.app.set_sharing(false, true);
+        for (i, who) in WHO.iter().enumerate() {
+            let link = match &links {
+                Some(folder) => unused_link(&folder.join(who)),
+                None => {
+                    within(60, "it's reachable", || {
+                        let reach = shown!(three.lend[i], Share).and_then(|share| share.reach);
+                        reach.is_some_and(|reach| reach.text == "Reachable from anywhere")
+                    });
+                    three.lend[i].app.invite().unwrap()
+                }
+            };
+            let pressed = Instant::now();
+            you.app.connections().connect(&link).unwrap();
+            within(90, "you're connected", || three.macs().len() == i + 1);
+            println!("  {:5.1} s  from Connect to a Mac of {who} that you can use", pressed.elapsed().as_secs_f64());
+        }
+        for mac in three.macs() {
+            three.say(&format!("{}: {:?}", mac.name, mac.path));
+        }
+        three
+    }
+
+    /// Those that can take a job.
+    fn macs(&self) -> Vec<HostView> {
+        shown!(self.you, Hosts).unwrap_or_default().into_iter().filter(|host| host.can_take_jobs).collect()
+    }
+
+    fn say(&self, what: &str) {
+        println!("{:6.1} s  {what}", self.start.elapsed().as_secs_f64());
+    }
+
+    fn is_here(&self) -> bool {
+        !self.lend.is_empty()
+    }
+}
+
+/// Also when a part fails: the two need to be free for the next one.
+impl Drop for Three {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            show_logs(&self.you);
+            for host in &self.lend {
+                let log = std::fs::read_to_string(host.dir.join("postlab.engine.log")).unwrap_or_default();
+                println!("an engine of the two:\n{}", &log[log.len().saturating_sub(3000)..]);
+            }
+        }
+        if let Some(job) = open_job(&self.you).filter(|job| job.running) {
+            self.you.app.cancel_job(&job.id);
+            let asked = Instant::now();
+            while open_job(&self.you).is_some_and(|job| job.running) && asked.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        for postlab in self.lend.iter().chain([&self.you]) {
+            postlab.app.shut_down();
+        }
+    }
+}
+
+/// One line of the file. Each link works only once.
+fn unused_link(file: &Path) -> String {
+    let links = std::fs::read_to_string(file).unwrap();
+    let (link, others) = links.trim().split_once('\n').unwrap_or((links.trim(), ""));
+    assert!(!link.is_empty(), "{} has no link left", file.display());
+    std::fs::write(file, others).unwrap();
+    link.to_owned()
+}
+
 #[test]
-#[ignore = "scripts/cloud/ask.sh runs it, with two of GitHub's Macs"]
-fn with_two_cloud_macs() {
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_connect() {
+    let three = Three::connected("Asker");
+    assert_eq!(three.macs().len(), 2);
+}
+
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_short_run() {
+    let three = Three::connected("Asker");
+    recipe(&three.you, &mine(&three.you, STEPS), STEPS, |_, _| ());
+}
+
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_answers() {
+    let three = Three::connected("Asker");
+    learns_from_answers(&three.you, &mine(&three.you, STEPS), 2);
+}
+
+/// Bigger steps, so that both do a share of each.
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_shares() {
+    let three = Three::connected("Asker");
+    let size = if three.is_here() { (6, 64, 64) } else { (5, 128, 64) };
+    let team = trains_together(&three.you, &mine(&three.you, STEPS), "Qwen/Qwen3-0.6B", size);
+    let team = team.expect("both Macs trained it");
+    three.say(&format!("{} {:?}", team.text, team.macs));
+    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()));
+}
+
+/// Neither has room for this one, so each holds some of its layers.
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_split() {
+    let three = Three::connected("Asker");
+    let team = trains_together(&three.you, &mine(&three.you, STEPS), "Qwen/Qwen3-8B", (3, 4, 32));
+    let team = team.expect("it's split");
+    three.say(&format!("{} {:?}", team.text, team.macs));
+    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_some()));
+}
+
+/// The same run twice. In the second, the Mac it's on crashes after step 16, comes back 45 seconds later, and leaves
+/// for good after step 28. The run ends at the other one, with the same losses.
+#[test]
+#[ignore = "scripts/cloud/ask.sh runs it"]
+fn three_macs_moves() {
     const LONG: u32 = 40;
-    let start = Instant::now();
-    let say = |what: &str| println!("{:6.1} s  {what}", start.elapsed().as_secs_f64());
-    let you = open(true);
-    you.app.set_name("Asker").unwrap();
-    you.app.show_page(Page::Network);
-    you.app.set_sharing(false, true);
-    let macs = || shown!(you, Hosts).unwrap_or_default().into_iter().filter(|host| host.can_take_jobs);
-    for (known, who) in ["First", "Second"].iter().enumerate() {
-        let link = std::fs::read_to_string(Path::new(&std::env::var("POSTLAB_LINKS").unwrap()).join(who)).unwrap();
-        let pressed = Instant::now();
-        you.app.connections().connect(link.trim()).unwrap();
-        within(90, "you're connected", || macs().count() == known + 1);
-        println!("  {:5.1} s  from Connect to a Mac of {who} that you can use", pressed.elapsed().as_secs_f64());
-    }
-    for mac in macs() {
-        say(&format!("{}: {:?}", mac.name, mac.path));
-    }
-
-    let folder = mine(&you, STEPS);
-    recipe(&you, &folder, STEPS, |_, _| ());
-    say("a short run is over");
-    learns_from_answers(&you, &folder, 2);
-    say("a run that learns from its answers is over, and both Macs wrote");
-
-    // A run of its own lets both Macs do a share of each step.
-    let team = trains_together(&you, &folder, "Qwen/Qwen3-0.6B", (5, 128, 64)).expect("both Macs trained it");
-    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()), "{team:?}");
-    say(&format!("both trained one run: {} {:?}", team.text, team.macs));
-    // Neither has room for this one.
-    let team = trains_together(&you, &folder, "Qwen/Qwen3-8B", (3, 4, 32)).expect("it's split");
-    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_some()), "{team:?}");
-    say(&format!("a model too big for either: {} {:?}", team.text, team.macs));
-
-    let folder = mine(&you, LONG);
-    let moved = recipe(&you, &folder, LONG, |_, say| {
-        let mut before = (String::new(), Vec::new(), 0);
+    let three = Three::connected("Asker");
+    let you = &three.you;
+    let folder = mine(you, LONG);
+    let calm = recipe(you, &folder, LONG, |_, _| ());
+    you.app.set_name("Asker moving").unwrap();
+    let mut first = String::new();
+    let moved = recipe(you, &folder, LONG, |_, say| {
+        let (mut before, mut crashed) = ((String::new(), Vec::new(), 0), None);
         within(2400, "it goes on at the other one", || {
             let job = you.job();
+            if first.is_empty() {
+                first.clone_from(&job.host_name);
+            }
             if (job.status, &job.notes, job.moves.len()) != (&before.0, &before.1, before.2) {
                 say(&format!("step {} on {}: {}, {:?}", job.step, job.host_name, job.status, job.notes));
                 before = (job.status.to_owned(), job.notes, job.moves.len());
             }
+            let its_mac = three.lend.iter().find(|mac| mac.share_title() == "In use");
+            match (its_mac, &mut crashed) {
+                (Some(mac), None) if job.step >= 16 => {
+                    mac.crash();
+                    say(&format!("crashed after step {}", job.step));
+                    crashed = Some((mac, Some(Instant::now())));
+                }
+                // As when PostLab is opened again.
+                (_, Some((mac, at @ Some(_)))) if at.unwrap().elapsed() > Duration::from_secs(45) => {
+                    mac.app.set_sharing(true, true);
+                    say("it's back");
+                    *at = None;
+                }
+                (_, Some((mac, None))) if job.step >= 28 => mac.app.shut_down(),
+                _ => (),
+            }
             !job.running || (job.step > 28 && before.2 > 0)
         });
     });
-    say(&format!("moved: {:?}", you.job().moves));
-    within(120, "one Mac is left", || macs().count() == 1);
-    let calm = recipe(&you, &folder, LONG, |_, _| ());
-    you.app.shut_down();
+    let moves = you.job().moves;
+    three.say(&format!("moved: {moves:?}"));
+    assert!(!moves.is_empty() && you.job().host_name != first, "it's where it began: {first}");
+    within(120, "one Mac is left", || three.macs().len() == 1);
     assert_same(&calm, &moved);
 }
 
@@ -342,6 +477,7 @@ for step in range({steps}):
     client.optim_step(tinker.AdamParams(learning_rate=1e-3)).result()
     losses.append(did.result().metrics["loss:sum"])
 assert losses[-1] < losses[0], losses
+client.save_weights_for_sampler("mine").result()
 "#
     );
     std::fs::write(folder.join("together.py"), code).unwrap();

@@ -3,9 +3,9 @@
 # the window, press its buttons, and pull the plug. Whoever asks is on your own Mac (ask.sh).
 #
 #   people.sh open APP     install PostLab, open it, wait until it's set up, and call yourself $WHO
-#   people.sh invite FILE  copy an invite link into a file
-#   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a long run starts on crashes in the
-#                          middle, comes back, and later leaves for good
+#   people.sh invite FILE  copy invite links into a file, one per line: each part of the test uses one
+#   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a run of $MOVES starts on crashes in
+#                          the middle, comes back, and later leaves
 #   people.sh show         a picture, the window's words, and the logs
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,7 +14,8 @@ TEMP="${RUNNER_TEMP:-/tmp}"
 BIN="$TEMP/postlab-cloud"
 SEEN="$TEMP/seen" # what the workflow keeps
 APP=/Applications/PostLab.app
-CRASH_AT=16 LEAVE_AT=28 # only the long run gets there
+MOVES="Asker moving" CRASH_AT=16 LEAVE_AT=28 AWAY_S=900
+LINKS=12 # all parts, and all again
 export POSTLAB_BUNDLE_ID=com.srujan.postlab.check
 mkdir -p "$BIN" "$SEEN"
 
@@ -54,27 +55,35 @@ case "${1:-}" in
     ui wait "They see you as $WHO" 10 ;;
   invite)
     page Network
-    printf '' | pbcopy
-    ui press "Copy invite link"
-    for _ in $(seq 20); do [[ "$(pbpaste)" == *"#1."* ]] && break; sleep 0.5; done
-    [[ "$(pbpaste)" == *"#1."* ]] || fail "no link was copied"
     mkdir -p "$(dirname "$2")"
-    pbpaste >"$2"
-    say "copied a link" ;;
+    for _ in $(seq $LINKS); do
+      printf '' | pbcopy
+      ui press "Copy invite link"
+      for _ in $(seq 20); do [[ "$(pbpaste)" == *"#1."* ]] && break; sleep 0.5; done
+      [[ "$(pbpaste)" == *"#1."* ]] || fail "no link was copied"
+      printf '%s\n' "$(pbpaste)" >>"$2"
+    done
+    [[ "$(sort -u "$2" | wc -l)" -eq $LINKS ]] || fail "the links aren't all different"
+    say "copied $LINKS links" ;;
   lend)
     page Share
-    did=nothing mine=no
+    did=nothing mine=no left_at=0
     while true; do
-      if [[ $did == left ]]; then sleep 10; continue; fi
+      sleep 1
+      if [[ $did == left ]]; then
+        ((SECONDS - left_at > AWAY_S)) || continue
+        launch # in case that part is tried again
+        ui wait "Share" 60
+        page Share
+        say "back again"
+        did=nothing mine=no
+      fi
       step="$(ui value "Steps done" 2>/dev/null || echo none)"
-      if ! [[ "$step" =~ ^[0-9]+$ ]]; then
-        [[ $did == nothing ]] && mine=no
+      if ! [[ "$step" =~ ^[0-9]+$ && "$(ui value Whose 2>/dev/null)" == "$MOVES" ]]; then
+        [[ $did == crashed ]] || mine=no
       elif ((step > 0 && step < CRASH_AT)); then
         mine=yes
-      elif [[ $did == nothing && $mine == no ]] && ((step >= CRASH_AT)); then
-        say "the long run came here at step $step"
-        did=stays
-      elif [[ $did == nothing ]] && ((step >= CRASH_AT)); then
+      elif [[ $did == nothing && $mine == yes ]] && ((step >= CRASH_AT)); then
         pkill -9 -x PostLab
         say "crashed after step $step"
         did=crashed
@@ -85,10 +94,9 @@ case "${1:-}" in
         say "PostLab is open again"
       elif [[ $did == crashed ]] && ((step >= LEAVE_AT)); then
         pkill -9 -x PostLab
-        say "left for good after step $step"
-        did=left
+        say "left after step $step"
+        did=left left_at=$SECONDS
       fi
-      sleep 1
     done ;;
   show)
     screencapture -x "$SEEN/screen.png" || true

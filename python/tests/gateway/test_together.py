@@ -108,7 +108,10 @@ def test_the_runs_own_mac_leaves_and_another_one_is_it_now(many, gateway):
     whole = ask(sampler, 2, 2)
     macs.leave(0)
     losses += train(client, 2)
-    assert hands(macs) == ["mac-1", "mac-2"] and not macs.progress("moved")
+    assert hands(macs) == ["mac-1", "mac-2"]
+    until(lambda: macs.progress("moved"))
+    (moved,) = macs.progress("moved")
+    assert moved["again"] == 0 and moved["step"] in (len(losses) - 2, len(losses) - 1)
     assert macs.runs.active.macs == ["mac-1"] and macs.helping() == [2]
     assert ask(sampler, 2, 2) == whole
     alone = trainer(gateway)

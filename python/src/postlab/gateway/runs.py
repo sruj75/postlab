@@ -1050,8 +1050,20 @@ class Runs:
             # From now on the run is there, and nobody else's takes its place.
             run.answers and run.answers.leave(helper.writer)
             self._soon(helper.stays())
+        if run.macs != [first.id]:
+            self._soon(self._said(run, first, hand.lost.message))
         run.macs, run.session_id = [first.id], first.session_id
         run.journal.about(host_name=first.place.name, host_id=first.id)
+
+    async def _said(self, run: Run, first: Hand, why: str) -> None:
+        """The run never stopped, but its page tells where it is now."""
+        step = run.numbers.step
+        with contextlib.suppress(APIError):
+            info = await first.place.info()
+            if run.ended is None and run.macs == [first.id]:
+                run.journal.add(progress.Waiting(reason="moving", why=why))
+                host = progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb)
+                run.journal.add(progress.Moved(step=step, again=0, host=host))
 
     def _free(self, hand: Hand) -> None:
         async def tell() -> None:
@@ -1156,7 +1168,8 @@ class Runs:
             how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
         if not goes_on:
             run.numbers.checked()
-            run.numbers.written()
+            if run.script.only_asks:
+                run.numbers.written()
             run.journal.add(how)
         run.journal.close()
         run.calls.close()

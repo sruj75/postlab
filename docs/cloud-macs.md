@@ -4,22 +4,37 @@ What takes more than one Mac is tested with two clean ones of GitHub's, instead 
 runs on your own**: the tests, the real engine, the recipes and the models.
 
 ```sh
-git push origin HEAD:sruj75/cloud-macs    # two Macs, from scratch
+scripts/cloud/ask.sh here                 # first all of it on your Mac, with tiny models: about 7 minutes
+git push origin HEAD:sruj75/cloud-macs    # then two Macs, from scratch
 scripts/cloud/ask.sh                      # yours asks, once they're there
 ```
 
-**First** and **Second** lend. Each builds the app, installs it, and copies an invite link. **Your Mac asks,** with a PostLab without a window and with a name and key of its own, so the installed one and your
-screen are left alone. (Quit the installed one first: scripts find only one PostLab on a Mac.) It's built from the commit that was pushed, so all three are the same version. Then:
+**First** and **Second** lend. Each builds the app, installs it, and copies invite links. **Your Mac asks,** with a PostLab without a window and with a name and key of its own, so the installed one and your
+screen are left alone. (Quit the installed one first: scripts find only one PostLab on a Mac.) It's built from the commit that was pushed, so all three are the same version.
 
-1. Your Mac presses both links, and says whether each is reached directly or through a relay.
-2. A short run trains on one of them.
-3. A run learns from its own answers, and both write them.
-4. A run with bigger steps: both train it, each a share.
-5. Qwen 3 8B, which has room on neither: each holds some of its layers.
-6. A longer run. The Mac it's on crashes after step 16, is opened again 45 seconds later, and leaves for good after step 28. The run goes on at the other one, by itself.
-7. The same run again, undisturbed: both have the same losses.
+**Six parts, each on its own.** Every part opens a new PostLab of yours and presses a new link of each of the two. One that fails says why, and the next one still runs. At the end you see which passed.
 
-The two are played by [people.sh](../scripts/cloud/people.sh), which does only what a person can: read the window, press its buttons, pull the plug. What each Mac saw is kept for a week, and `ask.sh` fetches it:
+| Part | What happens |
+|---|---|
+| `connect` | Your Mac presses both links, and says whether each is reached directly or through a relay |
+| `short_run` | A short run trains on one of them |
+| `answers` | A run learns from its own answers, and both write them |
+| `shares` | A run with bigger steps: both train it, each a share |
+| `split` | Qwen 3 8B, which has room on neither: each holds some of its layers |
+| `moves` | The same run twice. In the second, the Mac it's on crashes after step 16, is opened again 45 seconds later, and leaves after step 28. The run ends at the other one, by itself, with the same losses |
+
+```sh
+scripts/cloud/ask.sh here shares          # only that part, on your Mac
+scripts/cloud/ask.sh RUN shares split     # only those, on the two that are still there
+```
+
+If a part fails, the two Macs stay, 2½ hours at most, so that it can be tried again. With `MINE=1` your side is what's in your folder now, and not what was pushed.
+
+**On your Mac** the two are more PostLabs, with everything real but the model: [tiny.py](../desktop/crates/core/tests/two/tiny.py) puts a tiny one in place of each, with the real one's name, tokenizer and number of
+layers, and lets it take its time as if each engine had a Mac of its own. PostLab still plans with the real one's size, so the 8B is split. This finds mistakes in how Macs work together, and in the test itself.
+**It can't show** that the real 8B fits, trains and learns in parts, how fast real Macs are, or how a slow or indirect connection behaves.
+
+The two are played by [people.sh](../scripts/cloud/people.sh), which does only what a person can: read the window, press its buttons, pull the plug. What each Mac saw is kept for a week, and `ask.sh` fetches it once all parts have passed:
 `story.txt` (what happened when), `window-story.txt` (every change in the window), a picture and the logs. Your Mac's name and addresses are never there.
 
 **Macs can be scarce.** GitHub cancels a job that got no Mac within 15 minutes ("not acquired by Runner"). `ask.sh` then asks for both again, up to 8 times.

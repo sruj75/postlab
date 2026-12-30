@@ -19,7 +19,7 @@ jobs:
   mac:
     name: ${{ matrix.who }}
     runs-on: macos-15 # GitHub has far fewer with macOS 26, and both are needed at once
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -35,8 +35,8 @@ jobs:
       - run: POSTLAB_BUNDLE_ID=com.srujan.postlab.check POSTLAB_SIGN_IDENTITY=- scripts/build-app.sh
       - run: scripts/cloud/people.sh open "$PWD/build/PostLab.app"
 
-      # Anyone can download this. It works once, and only for a PostLab that's gone when this is over. Your Mac presses
-      # it, so nothing about yours is ever here.
+      # Anyone can download these. Each works once, and only for a PostLab that's gone when this is over. Your Mac
+      # presses them, so nothing about yours is ever here.
       - run: scripts/cloud/people.sh invite "$RUNNER_TEMP/link/$WHO"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "link-${{ matrix.who }}-${{ github.run_attempt }}", path: "${{ runner.temp }}/link", retention-days: 1 }

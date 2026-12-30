@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import re
 import secrets
 import sys
 import traceback
@@ -29,6 +30,7 @@ from postlab.gateway.shelf import ONLY_KEPT
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
 from postlab.gateway.wire import AGAIN, STOPPED, Refused, not_yet
 
+OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
@@ -56,6 +58,12 @@ class OnlyThisMac:
         if not hmac.compare_digest(headers.get(b"x-api-key", bearer), self.key().encode()):
             return _refusal("Wrong key. Start the script with: postlab start", 401)
         return None
+
+
+def _older(version: str, than: str) -> bool:
+    """False if it's nothing we can read."""
+    one, two = (re.match(r"(\d+)\.(\d+)", v) for v in (version, than))
+    return one is not None and tuple(map(int, one.groups())) < tuple(map(int, two.groups()))
 
 
 def _refusal(message: str, status: int = 400) -> JSONResponse:
@@ -160,6 +168,11 @@ def create_app(
     @api.post("/create_session")
     async def create_session(request: Request):
         b = await request.json()
+        if _older(version := str(b.get("sdk_version", "")), OLDEST):
+            raise Refused(
+                f"PostLab needs tinker {OLDEST} or later, and this script has {version}. "
+                "Update it with: pip install -U tinker"
+            )
         pid = await _pid(request.client.port)
         about = (b.get("display_name"), b.get("user_metadata"), pid, b.get("project_id"))
         script = runs.script(*about)

@@ -1,6 +1,7 @@
 # What of Tinker works on PostLab
 
 For `tinker` 0.43.0. A script written for Tinker runs as it is: only `TINKER_BASE_URL` and `TINKER_API_KEY` change, and `postlab start` sets both.
+Any `tinker` from 0.38 works (`gateway/test_versions.py`); an older one is told to update.
 PostLab is the server that gets the script's calls. It runs on your own Mac, and your connections' Macs do the training.
 
 Each line names a test that uses the real `tinker` library (in `python/tests`). `gateway/test_parity.py` reads this page: it fails if the

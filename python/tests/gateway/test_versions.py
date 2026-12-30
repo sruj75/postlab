@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 from .conftest import BASE, TOKEN
@@ -28,6 +29,20 @@ def run(gateway, folder: Path | None) -> tuple[str, dict]:
     return version, json.loads(said)
 
 
+@pytest.mark.parametrize("version", ["0.37.0", "0.9.3", "0.38.0", "0.44.1", "1.0", "main", ""])
+def test_one_that_is_too_old_is_told_at_once(gateway, version):
+    r = httpx.post(
+        f"{gateway.url}/api/v1/create_session",
+        headers={"X-API-Key": TOKEN},
+        json={"sdk_version": version, "tags": []},
+    )
+    if version in ("0.37.0", "0.9.3"):
+        assert r.status_code == 400
+        assert f"0.38 or later, and this script has {version}." in r.json()["error"]
+    else:
+        assert r.status_code == 200
+
+
 @pytest.mark.parametrize("folder", [None, *OTHERS], ids=lambda f: f.name if f else "ours")
 def test_a_script_gives_the_same_with_each_version(gateway, folder):
     version, said = run(gateway, folder)
@@ -38,7 +53,7 @@ def test_a_script_gives_the_same_with_each_version(gateway, folder):
     assert said["after"][0] == pytest.approx(said["after"][1], abs=1e-4)
     one, two = said["answers"]
     assert one == two and len(one) == 8 and len(said["scores"]) == 2
-    assert {"weights/four", "sampler_weights/now"} <= set(said["saved"])
+    assert "weights/four" in said["saved"]
     if folder is not None:
         _, ours = run(gateway, None)
         for what in ("losses", "scores", "after"):

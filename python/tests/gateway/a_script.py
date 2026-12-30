@@ -27,7 +27,7 @@ def doubled(data, logprobs):
 
 
 def sampler_of(client):
-    made = client.save_weights_and_get_sampling_client("now")
+    made = client.save_weights_and_get_sampling_client()
     return made.result() if hasattr(made, "result") else made
 
 

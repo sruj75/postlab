@@ -35,6 +35,9 @@ pub struct HostInfo {
     pub version: String,
     /// It's busy with a run of ours.
     pub yours: bool,
+    /// It writes answers for a run on another Mac. Any job takes its place at once, so it isn't busy.
+    #[serde(default)]
+    pub helping: bool,
 }
 
 /// More than any Mac has.
@@ -73,6 +76,7 @@ impl HostStatus {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Online(info) if info.busy => "Training",
+            Self::Online(info) if info.helping => "Helping with a run",
             Self::Online(info) if info.paused_for_battery() => "On battery",
             Self::Online(info) if info.battery_low => "Battery low",
             Self::Online(info) if info.on_battery => "Idle (on battery)",

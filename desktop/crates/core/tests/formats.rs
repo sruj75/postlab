@@ -48,6 +48,12 @@ fn engine_lines() {
         relay: relay.map(str::to_string),
     };
     let step = |loss, memory_gb| EngineEvent::TrainStep { session: "s_1".into(), step: 3, tokens: 90, loss, memory_gb };
+    let started = |owner: Option<&str>, helping| EngineEvent::SessionStarted {
+        session: "s_1".into(),
+        base_model: "m".into(),
+        owner: owner.map(Into::into),
+        helping,
+    };
     let ended = EngineEvent::SessionEnded { session: "s_1".into() };
     for (line, event) in [
         (r#"{"event":"engine_ready","port":8790,"addresses":["127.0.0.1"]}"#, EngineEvent::Ready { port: 8790 }),
@@ -59,13 +65,18 @@ fn engine_lines() {
             r#"{"event":"network","endpoint_id":"ab12","online":false,"relay":null,"addresses":[]}"#,
             network(false, None),
         ),
-        (
-            r#"{"event":"session_started","session":"s_1","base_model":"m"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: None },
-        ),
+        (r#"{"event":"session_started","session":"s_1","base_model":"m"}"#, started(None, false)),
         (
             r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: Some("ab12".into()) },
+            started(Some("ab12"), false),
+        ),
+        (
+            r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12","helping":true}"#,
+            started(Some("ab12"), true),
+        ),
+        (
+            r#"{"event":"session_loading","base_model":"m","helping":true}"#,
+            EngineEvent::SessionLoading { helping: true },
         ),
         (
             r#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#,

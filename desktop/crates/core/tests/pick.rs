@@ -68,6 +68,19 @@ fn the_most_memory_for_jobs_wins_and_never_this_mac() {
 }
 
 #[test]
+fn a_mac_that_helps_with_a_run_is_free_for_any_other_but_an_idle_one_is_better() {
+    let helps = |i: &mut HostInfo| (i.helping, i.max_model_gb) = (true, 48.0);
+    let macs = [online('a', helps), online('b', |i| i.max_model_gb = 6.0)];
+    let of = |found: Option<&Candidate>| found.map(|c| c.host.id.clone());
+    assert_eq!(macs[0].cant(&NEED), None);
+    assert_eq!(of(best(&macs, &NEED, &unmeasured())).as_deref(), Some("b"));
+    assert_eq!(of(best(&macs[..1], &NEED, &unmeasured())).as_deref(), Some("a"));
+    // It helps one run at a time.
+    assert_eq!(of(to_help(&macs, &NEED, &unmeasured())).as_deref(), Some("b"));
+    assert!(to_help(&macs[..1], &NEED, &unmeasured()).is_none());
+}
+
+#[test]
 fn only_a_macs_own_refusal_sends_a_job_on() {
     assert_eq!(Cant::refusal("busy"), Some(Cant::Busy));
     for code in ["invalid_dataset", "invalid_request", "http_error", "crashed", "stopped_by_host"] {

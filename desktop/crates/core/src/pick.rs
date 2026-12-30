@@ -105,6 +105,10 @@ impl Candidate {
         }
     }
 
+    fn helps(&self) -> bool {
+        self.status.info().is_some_and(|info| info.helping)
+    }
+
     fn room(&self) -> f64 {
         self.status.info().map_or(0.0, |info| info.max_model_gb)
     }
@@ -116,11 +120,27 @@ impl Candidate {
 
 /// The fastest with this model, of those that can, as measured on this user's own runs. One that hasn't
 /// run it yet is judged by its memory, next to those that have. The first one listed, if it's even.
+/// One that helps with a run is taken only if no other can: it makes way, but that run gets slower.
 pub fn best<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
+    let any = || fastest(candidates, need, speeds, |_| true);
+    to_help(candidates, need, speeds).or_else(any)
+}
+
+/// The same, to write answers for a run on another Mac. It's nobody's turn to make way for that.
+pub fn to_help<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
+    fastest(candidates, need, speeds, |c| !c.helps())
+}
+
+fn fastest<'a>(
+    candidates: &'a [Candidate],
+    need: &Need,
+    speeds: &Speeds,
+    may: impl Fn(&Candidate) -> bool,
+) -> Option<&'a Candidate> {
     let measured = |c: &Candidate| speeds.of(&c.host.endpoint_id, need.base_model);
     let known: Vec<f64> = candidates.iter().filter_map(|c| Some(measured(c)? / c.room().max(1.0))).collect();
     let per_gb = if known.is_empty() { 1.0 } else { known.iter().sum::<f64>() / known.len() as f64 };
     let speed = |c: &Candidate| measured(c).unwrap_or(c.room() * per_gb);
-    let able = candidates.iter().filter(|c| c.cant(need).is_none());
+    let able = candidates.iter().filter(|c| may(c) && c.cant(need).is_none());
     able.reduce(|best, next| if speed(next) > speed(best) { next } else { best })
 }

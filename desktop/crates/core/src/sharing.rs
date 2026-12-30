@@ -108,6 +108,8 @@ pub enum Status {
     Starting,
     Available,
     Training,
+    /// It writes answers for a run on another Mac, and makes way for any job.
+    Helping,
     /// The friend's job is trained; they have yet to finish it.
     Trained,
     /// On battery with "Only when plugged in" on: the engine refuses jobs.
@@ -127,6 +129,7 @@ impl Status {
             Self::Starting => "Starting…",
             Self::Available => "Ready for a job",
             Self::Training => "In use",
+            Self::Helping => "Helping with a run",
             Self::Trained => "Done: waiting for your friend to finish",
             Self::Paused => "Paused: on battery",
             Self::LowBattery => "Paused: battery low",
@@ -141,6 +144,9 @@ impl Status {
             Self::Starting => "This takes a few seconds.",
             Self::Available => "Your connections can use it at any time.",
             Self::Training => "A connection's run is on this Mac, which stays awake until it ends.",
+            Self::Helping => {
+                "It writes answers for a connection's run on another Mac. Any job can still have this Mac at once."
+            }
             Self::Trained => {
                 "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use."
             }
@@ -157,6 +163,7 @@ impl Status {
             Self::Off => None,
             Self::Starting | Self::Available | Self::NoInternet => Some("On"),
             Self::Training => Some("Training"),
+            Self::Helping => Some("Helping"),
             Self::Trained => Some("Done"),
             Self::Paused | Self::LowBattery => Some("Paused"),
             Self::Error(_) => Some("Error"),
@@ -193,6 +200,8 @@ pub struct FriendsJob {
     pub trained: bool,
     /// Whose it is, by their ID.
     pub owner: Option<String>,
+    /// It only writes answers, for a run on another Mac. Nothing is lost when it ends.
+    pub helping: bool,
 }
 
 impl FriendsJob {
@@ -208,6 +217,7 @@ impl FriendsJob {
             last_activity: now(),
             trained: false,
             owner: None,
+            helping: false,
         }
     }
 }
@@ -308,7 +318,24 @@ struct State {
     notice: Option<String>,
 }
 
+impl Snapshot {
+    /// Somebody's run that's here. Helping with one isn't that.
+    pub fn run(&self) -> Option<&FriendsJob> {
+        self.job.as_ref().filter(|job| !job.helping)
+    }
+
+    /// Or about to be here.
+    pub fn has_run(&self) -> bool {
+        self.loading || self.run().is_some()
+    }
+}
+
 impl State {
+    /// Ending the engine now would lose something.
+    fn has_run(&self) -> bool {
+        self.loading || self.job.as_ref().is_some_and(|job| !job.helping)
+    }
+
     fn is_working(&self) -> bool {
         self.job.is_some() || self.loading
     }
@@ -402,6 +429,7 @@ impl Sharing {
                 Engine::Starting => Status::Starting,
                 Engine::Error(message) => Status::Error(message.clone()),
                 Engine::Running if state.job.as_ref().is_some_and(|job| job.trained) => Status::Trained,
+                Engine::Running if state.job.as_ref().is_some_and(|job| job.helping) => Status::Helping,
                 Engine::Running if state.job.is_some() => Status::Training,
                 Engine::Running if self.paused_for_battery(&state) => Status::Paused,
                 Engine::Running if self.charge(&state) < START_FROM_PERCENT => Status::LowBattery,
@@ -453,8 +481,8 @@ impl Sharing {
         let restart = self.change(|s| {
             // Off (the next start reads them), or nothing changed.
             let changed = s.launched_with.as_ref().is_some_and(|args| *args != wanted);
-            s.settings_pending = changed && s.is_working();
-            changed && !s.is_working()
+            s.settings_pending = changed && s.has_run();
+            changed && !s.has_run()
         });
         if restart {
             self.enqueue(Transition::Restart);
@@ -508,7 +536,7 @@ impl Sharing {
             Transition::Launch => self.launch(),
             Transition::Shutdown => self.shutdown(),
             Transition::ShutdownIfIdle(done) => {
-                let idle = !self.state().is_working();
+                let idle = !self.state().has_run();
                 if idle {
                     self.shutdown();
                 }
@@ -698,14 +726,14 @@ impl Sharing {
                     s.relay = relay;
                     self.set_online(s, online);
                 }
-                EngineEvent::SessionLoading {} => s.loading = true,
+                EngineEvent::SessionLoading { helping } => s.loading = !helping,
                 EngineEvent::SessionLoadFailed {} => {
                     s.loading = false;
                     return std::mem::take(&mut s.settings_pending);
                 }
-                EngineEvent::SessionStarted { session, base_model, owner } => {
+                EngineEvent::SessionStarted { session, base_model, owner, helping } => {
                     s.loading = false;
-                    s.job = Some(FriendsJob { owner, ..FriendsJob::new(&session, &base_model) });
+                    s.job = Some(FriendsJob { owner, helping, ..FriendsJob::new(&session, &base_model) });
                     s.notice = None;
                 }
                 EngineEvent::TrainStep { session, step, tokens, loss, memory_gb } => {

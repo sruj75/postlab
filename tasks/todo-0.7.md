@@ -12,7 +12,7 @@
 ## B: rl
 - [x] B1 The losses, against their published formulas
 - [x] B2 Many answers at once, and the probabilities Tinker offers
-- [ ] B3 A session that only writes, and answers spread over every idle Mac
+- [x] B3 A session that only writes, and answers spread over every idle Mac
 - [ ] B4 What a script can do: the calls, `postlab.log`
 - [ ] B5 An RL recipe, and the pages
 - [ ] B6 GSM8K on the real 0.6B; three cloud Macs

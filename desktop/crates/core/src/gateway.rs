@@ -44,6 +44,17 @@ pub struct NeedMac {
     pub not_on: Vec<String>,
 }
 
+/// A run has many answers to write, and other Macs could write some of them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct NeedHelper {
+    ask: u32,
+    /// The run's.
+    pub id: String,
+    pub base_model: String,
+    /// The Macs that this user's runs have, and those that couldn't help lately.
+    pub not_on: Vec<String>,
+}
+
 pub struct Found {
     pub host: HostConnection,
     pub name: String,
@@ -61,6 +72,8 @@ pub struct NotFound {
 pub trait Desk: Send + Sync {
     /// Takes as long as it takes.
     fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound>;
+    /// At once. None: no other Mac is idle.
+    fn find_helper(&self, need: &NeedHelper) -> Option<Found>;
     /// The biggest model that a Mac online now takes. 0 if there's none.
     fn room_gb(&self) -> f64;
     /// A run started, or has a Mac now: its `job.json` changed.
@@ -96,6 +109,7 @@ struct State {
 enum Line {
     Ready {},
     NeedMac(NeedMac),
+    NeedHelper(NeedHelper),
     Room { ask: u32 },
     Run { id: String },
     Progress { id: String, progress: Value },
@@ -217,7 +231,11 @@ impl Gateway {
                 Ok(Line::NeedMac(need)) => {
                     // On its own thread: asking the Macs takes a while, and Stop must get through.
                     let (gateway, desk) = (self.clone(), desk.clone());
-                    thread::spawn(move || gateway.send(&answer(&need, desk.find_mac(&need))));
+                    thread::spawn(move || gateway.send(&answer(need.ask, desk.find_mac(&need))));
+                }
+                Ok(Line::NeedHelper(need)) => {
+                    let none = || NotFound { why: "No other Mac is idle.".into(), room_gb: 0.0, wait: false };
+                    self.send(&answer(need.ask, desk.find_helper(&need).ok_or_else(none)));
                 }
                 Ok(Line::Room { ask }) => {
                     let (gateway, desk) = (self.clone(), desk.clone());
@@ -243,13 +261,13 @@ pub fn url() -> String {
     format!("http://127.0.0.1:{PORT}")
 }
 
-fn answer(need: &NeedMac, found: Result<Found, NotFound>) -> Value {
+fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
     match found {
         Ok(Found { host, name }) => json!({
-            "cmd": "use", "ask": need.ask, "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
+            "cmd": "use", "ask": ask, "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
         }),
         Err(NotFound { why, room_gb, wait }) => {
-            json!({"cmd": "none", "ask": need.ask, "why": why, "room_gb": room_gb, "wait": wait})
+            json!({"cmd": "none", "ask": ask, "why": why, "room_gb": room_gb, "wait": wait})
         }
     }
 }

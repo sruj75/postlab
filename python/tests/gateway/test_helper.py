@@ -1,14 +1,18 @@
 """``python -m postlab.gateway``: the app's helper process, driven the way the app drives it."""
 
+import asyncio
 import json
 import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import tinker
+
+from postlab.gateway import __main__ as gateway
 
 from ..conftest import KEY, serve_engine
 from .conftest import BASE, TOKEN
@@ -211,3 +215,30 @@ def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):
         assert ask["refused"] == "busy"
         helper.use(ask, other, "Ravi's iMac", "mac-2")
         train(making.result(), 1)
+
+
+def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
+    """In the words that the app knows (desktop/crates/core/tests/gateway.rs)."""
+    run = SimpleNamespace(base_model=BASE, journal=SimpleNamespace(id="j_1"))
+
+    async def go():
+        helper = gateway.Helper(tmp_path)
+        found = []
+        for reply in (
+            {"cmd": "none", "why": "No other Mac is idle.", "room_gb": 0.0, "wait": False},
+            {"cmd": "use", "url": "http://127.0.0.1:1", "key": KEY, "id": "b", "name": "Mini"},
+        ):
+            asking = asyncio.create_task(helper.find_helper(run, ["a"]))
+            await asyncio.sleep(0)
+            asked = json.loads(capsys.readouterr().out)
+            helper.handle(json.dumps({"ask": asked.pop("ask"), **reply}))
+            assert asked == {
+                "event": "need_helper",
+                "id": "j_1",
+                "base_model": BASE,
+                "not_on": ["a"],
+            }
+            found.append(await asking)
+        assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
+
+    asyncio.run(go())

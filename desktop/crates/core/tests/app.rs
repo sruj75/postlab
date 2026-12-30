@@ -658,6 +658,21 @@ fn opening_at_login_is_turned_on_once() {
     assert!(LoginItem::new(&page.dir.0, "x", "/Volumes/PostLab/PostLab.app/Contents/MacOS/PostLab".as_ref()).is_none());
 }
 
+/// It writes answers for a run on another Mac: nothing is lost when that ends.
+#[test]
+fn a_mac_that_helps_is_in_nobodys_way() {
+    let page = Window::with_friend(&[("FAKE_ENGINE_HELPS", "1")]);
+    page.app.set_sharing(true, false);
+    wait_until("it helps", || shown!(page, Share).title == "Helping with a run");
+    assert!(shown!(page, Share).job.is_none() && !shown!(page, Menu).friends_job);
+    assert_eq!(shown!(page, Menu).state, "Helping with a run");
+    wait_until("they hear that it's free", || page.told('a').is_some_and(|mac| mac.helping && !mac.busy));
+    assert!(page.app.quit_warning().is_none() && page.app.in_the_way() != Some(InTheWay::FriendsJob));
+    std::fs::write(page.dir.join("args.gave-way"), "").unwrap();
+    wait_until("a job has it", || page.told('a').is_some_and(|mac| mac.busy && !mac.helping));
+    assert!(!page.app.set_sharing(false, false), "it asks first");
+}
+
 #[test]
 fn stopping_during_a_friends_job_asks_first() {
     let page = Window::new(&[("FAKE_ENGINE_JOB", "1")]);

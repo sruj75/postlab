@@ -42,6 +42,13 @@ if [ "$FAKE_ENGINE_JOB_AFTER_UNPLUG" = "1" ]; then
   while [ ! -e "$FAKE_ARGS_FILE.loaded" ]; do sleep 0.05; done
   echo '{"event":"session_started","session":"s_abc123","base_model":"m"}'
 fi
+if [ "$FAKE_ENGINE_HELPS" = "1" ]; then
+  echo '{"event":"session_loading","base_model":"m","helping":true}'
+  echo '{"event":"session_started","session":"s_help","base_model":"m","owner":null,"helping":true}'
+  while [ ! -e "$FAKE_ARGS_FILE.gave-way" ]; do sleep 0.05; done
+  echo '{"event":"session_unloaded","session":"s_help","reason":"gave_way"}'
+  echo '{"event":"session_started","session":"s_abc123","base_model":"m","owner":null,"helping":false}'
+fi
 if [ "$FAKE_ENGINE_LOADING" = "1" ]; then echo '{"event":"session_loading","base_model":"m"}'; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1

@@ -147,7 +147,10 @@ pub enum EngineEvent {
         relay: Option<String>,
     },
     /// A friend's job has come in, and its model is being downloaded or loaded.
-    SessionLoading {},
+    SessionLoading {
+        #[serde(default)]
+        helping: bool,
+    },
     SessionLoadFailed {},
     SessionStarted {
         session: String,
@@ -155,6 +158,9 @@ pub enum EngineEvent {
         base_model: String,
         /// The person, by their ID. None: a program on this Mac.
         owner: Option<String>,
+        /// It only writes answers, for a run on another Mac.
+        #[serde(default)]
+        helping: bool,
     },
     TrainStep {
         session: String,

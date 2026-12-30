@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use crate::applog;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
-use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
+use crate::gateway::{self, Desk, Found, Gateway, NeedHelper, NeedMac, NotFound};
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
@@ -453,13 +453,14 @@ impl App {
             chip: chip.clone(),
             memory_gb: *memory_gb,
             macos: macos.clone(),
-            busy: shared.job.is_some() || shared.loading,
+            busy: shared.has_run(),
             on_battery: shared.power == PowerState::Battery,
             only_on_power: settings.get().only_on_power,
             battery_low: shared.battery_low,
             max_model_gb: sharing.memory_cap_gb(),
             version: version.clone(),
             yours: shared.job.as_ref().is_some_and(|job| job.owner == Some(person.to_string())),
+            helping: shared.job.as_ref().is_some_and(|job| job.helping),
         };
         let people = connections.people().into_iter();
         links.know(people.map(|(mac, person)| (mac, shared.lending.then(|| about(person)))).collect());
@@ -490,7 +491,7 @@ impl App {
     pub fn quit_warning(&self) -> Option<&'static str> {
         let sharing = self.0.sharing.snapshot();
         let own = self.0.jobs.current().is_some();
-        quit_warning(sharing.job.is_some() || sharing.loading, own, !self.0.jobs.form_is_running())
+        quit_warning(sharing.has_run(), own, !self.0.jobs.form_is_running())
     }
 
     // The window
@@ -545,7 +546,7 @@ impl App {
     pub fn in_the_way(&self) -> Option<InTheWay> {
         let sharing = self.0.sharing.snapshot();
         Now {
-            friends_job: sharing.job.is_some() || sharing.loading,
+            friends_job: sharing.has_run(),
             own_job: self.0.jobs.current().is_some(),
             self_test: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().is_some_and(|s| matches!(s.phase(), setup::Phase::Running { .. })),
@@ -925,6 +926,21 @@ impl App {
         }
     }
 
+    /// An idle Mac that can write answers for that run, the fastest first.
+    fn helper(&self, need: &NeedHelper) -> Option<Found> {
+        let mut left = self.candidates();
+        loop {
+            let best = self.with_need(&need.base_model, |all| {
+                let idle = Need { not_on: &need.not_on, ..*all };
+                pick::to_help(&left, &idle, &self.0.speeds).map(|c| c.host.clone())
+            })?;
+            if let Some(host) = self.0.hosts.connection(&best.id) {
+                return Some(Found { host, name: best.display_name() });
+            }
+            left.retain(|c| c.host.id != best.id); // its link has just gone
+        }
+    }
+
     /// The biggest model that a Mac online now takes, even if it's busy.
     fn room_gb(&self) -> f64 {
         self.with_need("", |need| {
@@ -1091,7 +1107,7 @@ impl App {
         if on && !self.is_ready() {
             return true;
         }
-        if !on && !sure && self.0.sharing.snapshot().job.is_some() {
+        if !on && !sure && self.0.sharing.snapshot().run().is_some() {
             self.ask(Ask::StopSharing);
             return false;
         }
@@ -1159,7 +1175,7 @@ impl App {
         MenuView {
             state: match &sharing.job {
                 _ if !ready => "Finish setup in PostLab".into(),
-                Some(job) if !job.trained => format!("{title}: step {}", job.step),
+                Some(job) if !job.trained && !job.helping => format!("{title}: step {}", job.step),
                 _ => title.into(),
             },
             own_job: self.0.jobs.current().map(|job| match self.0.jobs.running_count() {
@@ -1168,7 +1184,7 @@ impl App {
             }),
             can_share: ready,
             sharing: sharing.on,
-            friends_job: sharing.job.is_some(),
+            friends_job: sharing.run().is_some(),
             network: self.network_news(),
             beside_icon: sharing.status.menu_bar_text(),
         }
@@ -1623,6 +1639,11 @@ impl App {
         ShareView {
             title: now.status.title(),
             detail: match (&now.status, &owner) {
+                (Status::Helping, Some(name)) => {
+                    format!(
+                        "It writes answers for {name}'s run on another Mac. Any job can still have this Mac at once."
+                    )
+                }
                 (Status::Training, Some(name)) => {
                     format!("{name}'s run is on this Mac, which stays awake until it ends.")
                 }
@@ -1630,12 +1651,12 @@ impl App {
             },
             tone: match now.status {
                 Status::Off | Status::Starting => Tone::Plain,
-                Status::Available | Status::Training | Status::Trained => Tone::Good,
+                Status::Available | Status::Training | Status::Helping | Status::Trained => Tone::Good,
                 Status::Paused | Status::LowBattery | Status::NoInternet => Tone::Warn,
                 Status::Error(_) => Tone::Bad,
             },
             on: now.on,
-            job: now.job.map(|job| FriendsJobView {
+            job: now.job.filter(|job| !job.helping).map(|job| FriendsJobView {
                 owner,
                 model: model_name(&job.base_model).into(),
                 session_id: job.session_id,
@@ -1772,6 +1793,10 @@ impl Desk for ForScripts {
             let wait = need.only.is_none() && app.as_ref().is_some_and(|app| app.may_get_free(need));
             NotFound { why, room_gb: app.map_or(0.0, |app| app.room_gb()), wait }
         })
+    }
+
+    fn find_helper(&self, need: &NeedHelper) -> Option<Found> {
+        self.app()?.helper(need)
     }
 
     fn room_gb(&self) -> f64 {

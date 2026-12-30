@@ -86,6 +86,22 @@ def test_the_same_answers_from_several_macs_as_from_one(many, gateway, count):
     assert sum(n > 0 for n in macs.wrote()) >= 3
 
 
+def test_the_page_says_who_wrote_what(many):
+    macs = many(3)
+    client = trainer(macs)
+    ask(client.save_weights_and_get_sampling_client())
+    until(lambda: len(macs.helping()) == 2)
+    train(client, 1)
+    ask(client.save_weights_and_get_sampling_client())
+    train(client, 1)
+    until(lambda: len(macs.progress("wrote")) == 2)
+    wrote = macs.progress("wrote")[-1]
+    names = {m["name"]: m for m in wrote["macs"]}
+    assert len(names) == 3 and wrote["answers"] == 64
+    assert sum(m["answers"] for m in names.values()) == 64
+    assert sum("weights_s" in m for m in names.values()) == 2  # the trainer has them already
+
+
 def test_a_run_gets_the_mac_that_helps(many):
     macs = many(2)
     sampler = trainer(macs).save_weights_and_get_sampling_client()

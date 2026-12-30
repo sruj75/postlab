@@ -50,10 +50,32 @@ class Step(_Event):
     examples: int | None = None
     lr: float
     elapsed_s: float
-    # A run from code: where the time since the last step went. The three add up to it.
+    # A run from code: where the time since the last step went. They add up to it.
+    writing_s: float | None = None  # answers were being written, and nothing else was going on
     mac_s: float | None = None  # computing on the Mac
     sending_s: float | None = None  # on the way there and back
     script_s: float | None = None  # no call was open: PostLab waited for the script
+
+
+class MacWrote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    answers: int = 0  # that were used: the last ones are sometimes written twice
+    tokens: int = 0  # all that it wrote, and in how long
+    seconds: float = 0.0
+    weights_s: float | None = None  # how long the last new weights took to get there
+
+
+class Wrote(_Event):
+    """The answers that were written for this step, by all Macs. It comes again and again meanwhile,
+    but only the last one is in the file."""
+
+    event: Literal["wrote"] = "wrote"
+    step: int
+    answers: int
+    tokens: int
+    ended: int  # by themselves, not because they got too long
+    macs: list[MacWrote]
 
 
 class HeldOut(_Event):
@@ -164,6 +186,7 @@ AnyEvent = Annotated[
     | Started
     | Session
     | Step
+    | Wrote
     | HeldOut
     | Numbers
     | Checkpoint

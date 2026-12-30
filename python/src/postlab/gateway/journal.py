@@ -1,5 +1,6 @@
 """A run's folder, the same as a job's: ``job.json``, ``progress.jsonl`` and later ``adapter/``
-(SPEC-gateway: How it's built). No examples and no keys go in it.
+(SPEC-gateway: How it's built). No keys go in it, and no examples but the few answers that the run's
+page shows (``shown.py``).
 
 A recipe names its run (``training_run_id``). When it's carried on it's the same run, so it goes on
 in the same folder.
@@ -22,6 +23,7 @@ from postlab import progress
 from postlab.recipes.sl_basic import LogFile, full_disk_is_fine
 
 Say = Callable[..., None]  # one event to the app
+SAY_EVERY_S = 0.5  # how the writing goes
 
 
 class Journal:
@@ -69,6 +71,10 @@ class Journal:
         self._log.add(line)
         self._say(event="progress", id=self.id, progress=json.loads(line))
 
+    def show(self, event: progress.AnyEvent) -> None:
+        """Only while the app is open: it isn't kept."""
+        self._say(event="progress", id=self.id, progress=json.loads(event.to_line()))
+
     def write(self, name: str, content: Any) -> None:
         path = self.folder / name
         with full_disk_is_fine():
@@ -96,35 +102,46 @@ class Clock:
     """Where a step's time goes. A call is open from when the script asks until it's answered."""
 
     def __init__(self) -> None:
-        self._open = 0
-        self._busy, self._worked = 0.0, 0.0
-        self._from = self._busy_from = time.monotonic()  # stands still while this Mac sleeps
+        self._calls = self._answers = 0  # open ones: of the run itself, and for answers
+        self.start(None)
 
     def start(self, worked: float | None) -> None:
         """The Mac is ready. ``worked``: the seconds it computed until now."""
-        self._from = self._busy_from = time.monotonic()
-        self._busy, self._worked = 0.0, worked or 0.0
+        self._since = time.monotonic()  # stands still while this Mac sleeps
+        self._spent = {"busy": 0.0, "writing": 0.0, "script": 0.0}
+        self._worked, self._wrote = worked or 0.0, 0.0
 
-    def asked(self) -> None:
-        if not self._open:
-            self._busy_from = time.monotonic()
-        self._open += 1
+    def _until_now(self) -> None:
+        now = time.monotonic()
+        what = "busy" if self._calls else "writing" if self._answers else "script"
+        self._spent[what] += now - self._since
+        self._since = now
 
-    def answered(self, *_: Any) -> None:
-        self._open -= 1
-        if not self._open:
-            self._busy += time.monotonic() - self._busy_from
+    def asked(self, for_answers: bool = False) -> None:
+        self._until_now()
+        self._calls += not for_answers
+        self._answers += for_answers
+
+    def answered(self, for_answers: bool = False) -> None:
+        self._until_now()
+        self._calls -= not for_answers
+        self._answers -= for_answers
+
+    def wrote(self, worked: float) -> None:
+        """So long the run's own Mac computed for answers: that isn't training."""
+        self._wrote += worked
 
     def step(self, worked: float | None) -> dict[str, float]:
         """The parts of the step that ends now. None if the Mac doesn't say how long it worked."""
-        now = time.monotonic()
-        busy = self._busy + (now - self._busy_from if self._open else 0.0)
-        whole, before = now - self._from, self._worked
+        self._until_now()
+        spent, trained = self._spent, (worked or 0.0) - self._worked - self._wrote
         self.start(worked)
         if worked is None:
             return {}
-        mac = min(worked - before, busy)
-        parts = {"mac_s": mac, "sending_s": busy - mac, "script_s": max(whole - busy, 0.0)}
+        mac = min(max(trained, 0.0), spent["busy"])
+        parts = {"mac_s": mac, "sending_s": spent["busy"] - mac, "script_s": spent["script"]}
+        if spent["writing"]:
+            parts = {"writing_s": spent["writing"], **parts}
         return {name: round(seconds, 3) for name, seconds in parts.items()}
 
 
@@ -143,6 +160,38 @@ class Numbers:
         # was the first half of a custom loss, not a check.
         self._checks: dict[int, _Sum] = {}
         self._told: float | None = None
+        self._wrote: progress.Wrote | None = None
+        self._said = 0.0
+
+    def wrote(
+        self, mac: str, used: list[types.SampledSequence], tokens: int, seconds: float
+    ) -> progress.MacWrote:
+        """A Mac wrote some answers, for the step that comes next."""
+        if self._wrote is None:
+            self._wrote = progress.Wrote(step=self.step + 1, answers=0, tokens=0, ended=0, macs=[])
+        all_, one = self._wrote, next((m for m in self._wrote.macs if m.name == mac), None)
+        if one is None:
+            all_.macs.append(one := progress.MacWrote(name=mac))
+        all_.answers += len(used)
+        all_.tokens += sum(len(s.tokens) for s in used)
+        all_.ended += sum(s.stop_reason == "stop" for s in used)
+        one.answers += len(used)
+        one.tokens += tokens
+        one.seconds = round(one.seconds + seconds, 3)
+        return one
+
+    def show_written(self) -> None:
+        """At once in the app. The file gets it with the step."""
+        if (now := time.monotonic()) - self._said >= SAY_EVERY_S:
+            self._said = now
+            self.journal.show(self._wrote)
+
+    def written(self) -> None:
+        """All answers for this step are there."""
+        wrote, self._wrote = self._wrote, None
+        self._said = 0.0
+        if wrote is not None:
+            self.journal.add(wrote)
 
     def told(self, loss: float | None, held_out: float | None) -> None:
         """The script worked these out from the checks so far, so they mean nothing else."""
@@ -168,6 +217,7 @@ class Numbers:
 
     def stepped(self, lr: float, worked: float | None = None) -> None:
         self.checked()
+        self.written()
         self.step += 1
         t, self._trained = self._trained, _Sum()
         loss, self._told = t.mean() if self._told is None else self._told, None

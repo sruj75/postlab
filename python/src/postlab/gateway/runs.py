@@ -31,6 +31,7 @@ from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, Place
 from postlab.gateway.recordings import Recordings
+from postlab.gateway.shown import Shown
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
 TOKENS_AT_ONCE = 512  # for a Mac whose PostLab is too old to say
@@ -259,6 +260,10 @@ class Run:
         self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
         self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
         self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
+        # For its page
+        self.loss = ""  # the one it learns with
+        self.shown: Shown | None = None
+        self._showing: asyncio.Task | None = None
 
     # On a Mac
 
@@ -400,7 +405,26 @@ class Run:
                 self.calls.add("train", ask.model_dump_json().encode())
                 self.unstepped = True
             self.numbers.saw(ask.data, out.metrics, forward_only)
+            if not forward_only:
+                await self._show(ask)
             return out
+
+    async def _show(self, ask: types.ForwardBackwardRequest) -> None:
+        """On the run's page: how it learns, and from which answers."""
+        if ask.loss_fn != self.loss:
+            self.loss = ask.loss_fn
+            self.journal.about(loss=ask.loss_fn)
+        if "advantages" in ask.data[0].loss_fn_inputs:
+            if self.shown is None:
+                self.shown = Shown(self.journal.folder, self.base_model)
+            before, step = self._showing, self.numbers.step + 1
+
+            async def work() -> None:
+                if before is not None:
+                    await asyncio.wait([before])
+                await asyncio.to_thread(self.shown.add, step, ask.data)
+
+            self._showing = asyncio.create_task(work())  # the script doesn't wait for it
 
     async def _in_groups(
         self, place: Place, ask: types.ForwardBackwardRequest, forward_only: bool
@@ -528,7 +552,7 @@ class Run:
 
     async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
         if self.answers is None:
-            self.answers = Answers(lambda sampler: sampler.now)
+            self.answers = Answers(lambda sampler: sampler.now, self._wrote)
             self.answers.join(Writer(self._write, self._drop))
         self.asking += 1
         try:
@@ -536,6 +560,16 @@ class Run:
         finally:
             self.asking -= 1
             self.is_quiet_now()
+
+    def _wrote(
+        self, writer: Writer, used: list[types.SampledSequence], tokens: int, seconds: float
+    ) -> None:
+        helper = next((h for h in self.helpers.values() if h.writer is writer), None)
+        mac = helper.place.name if helper else self.place.name if self.place else ""
+        one = self.numbers.wrote(mac, used, tokens, seconds)
+        if helper is not None and helper.took_s:
+            one.weights_s = round(helper.took_s, 1)
+        self.numbers.show_written()
 
     async def _drop(self, name: str) -> float | None:
         return await self._place().not_needed(self.session_id, name)
@@ -559,7 +593,11 @@ class Run:
                 if sampler.saved is not None:
                     which = {"model_path": await self.path_of(sampler.saved, place)}
                 which |= {"session_id": self.session_id, "id": name}
-                return await place.answer(types.AnswersRequest(asks=asks, **which))
+                before = place.worked
+                out = await place.answer(types.AnswersRequest(asks=asks, **which))
+                if place.worked is not None:
+                    self.numbers.clock.wrote(place.worked - (before or 0.0))
+                return out
             except (APIError, RuntimeError) as e:  # the second: that way was closed meanwhile
                 if self.ended:
                     raise
@@ -1032,6 +1070,7 @@ class Runs:
             how.step = run.numbers.step
         if goes_on and run.script.metadata["attempt"] in self.stopped:  # just now
             how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
+        run.numbers.written()
         if not goes_on:
             run.numbers.checked()
             run.journal.add(how)
@@ -1234,8 +1273,9 @@ class Runs:
             self._answers[request_id] = (of, task)
             run = of if isinstance(of, Run) else self._with(of)
             if run is not None and run.numbers is not None:
-                run.numbers.clock.asked()
-                task.add_done_callback(run.numbers.clock.answered)
+                for_answers, clock = run is not of, run.numbers.clock
+                clock.asked(for_answers)
+                task.add_done_callback(lambda _: clock.answered(for_answers))
             if isinstance(of, Run):
                 of.last = task
                 task.add_done_callback(of.is_quiet_now)

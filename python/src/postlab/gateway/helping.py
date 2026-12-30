@@ -35,7 +35,7 @@ class Helper:
         self.writer = Writer(self.write, self.drop, self.bring_s, helps=True)
         self._weights: OrderedDict[Any, asyncio.Task[str]] = OrderedDict()  # by sampler
         self._since: dict[Any, float] = {}
-        self._took = 0.0  # seconds to bring weights there, the last time
+        self.took_s = 0.0  # seconds to bring weights there, the last time
 
     async def begin(self) -> None:
         """Its first download of the model can take minutes. The run doesn't wait for it."""
@@ -69,10 +69,10 @@ class Helper:
             return 0.0
         task = self._weights.get(sampler)
         if task is None:
-            return self._took
+            return self.took_s
         if task.done():
             return 0.0
-        return max(self._took - (time.monotonic() - self._since[sampler]), 0.05)
+        return max(self.took_s - (time.monotonic() - self._since[sampler]), 0.05)
 
     def bring(self, sampler: Any) -> asyncio.Task[str]:
         """Starts right after they're saved, if it wrote the last time too."""
@@ -89,7 +89,7 @@ class Helper:
         began = time.monotonic()
         folder: Path = await self.run.weights_here(sampler)
         path = await self.place.send_state(folder)
-        self._took = time.monotonic() - began
+        self.took_s = time.monotonic() - began
         return path
 
     async def _forget(self, sampler: Any) -> None:

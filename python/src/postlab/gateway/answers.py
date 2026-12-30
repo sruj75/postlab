@@ -65,14 +65,16 @@ class Asked:
             part = part.model_copy(update=nothing)
         return part
 
-    def got(self, first: int, response: types.SampleResponse) -> None:
+    def got(self, first: int, response: types.SampleResponse) -> list[types.SampledSequence]:
+        """Returns the ones that weren't there yet."""
         if first == 0:
             self.about = response
-        for i, answer in enumerate(response.sequences, first):
-            self.found.setdefault(i, answer)
+        new = {i: s for i, s in enumerate(response.sequences, first) if i not in self.found}
+        self.found |= new
         if len(self.found) == self.ask.num_samples and not self.done.done():
             whole = [self.found[i] for i in range(self.ask.num_samples)]
             self.done.set_result(self.about.model_copy(update={"sequences": whole}))
+        return list(new.values())
 
     def failed(self, e: BaseException) -> None:
         if not self.done.done():
@@ -137,12 +139,18 @@ class Writer:
         return left if left > 0 else -left
 
 
+# By whom, the answers that nobody else had written yet, all tokens, and in how many seconds
+Wrote = Callable[[Writer, list[types.SampledSequence], int, float], None]
+
+
 class Answers:
     """The questions of one run, and the Macs that answer them."""
 
-    def __init__(self, weights: Callable[[Any], Any] = lambda sampler: sampler) -> None:
+    def __init__(
+        self, weights: Callable[[Any], Any] = lambda sampler: sampler, wrote: Wrote | None = None
+    ) -> None:
         """``weights``: what a sampler means now. One may always mean the newest weights."""
-        self._weights = weights
+        self._weights, self._wrote = weights, wrote or (lambda *_: None)
         self.waiting: list[Asked] = []
         self.writers: dict[Writer, asyncio.Task] = {}
         self.usual = 1.0  # how much of what they may, answers have lately written
@@ -250,12 +258,15 @@ class Answers:
 
     def _got(self, writer: Writer, group: Group, out: types.AnswersResponse) -> None:
         tokens = sum(len(s.tokens) for r in out.answers for s in r.sequences)
-        writer.saw(tokens, now() - writer.began - writer.brings)
+        took = now() - writer.began - writer.brings
+        writer.saw(tokens, took)
         writer.wrote_at = now()
         most = sum(asked.most * count for asked, _, count in group)
         self.usual = 0.5 * self.usual + 0.5 * tokens / max(most, 1)
+        new = []
         for (asked, first, _), response in zip(group, out.answers, strict=True):
-            asked.got(first, response)
+            new += asked.got(first, response)
+        self._wrote(writer, new, tokens, max(took, 0.0))
         for other in self.writers:
             if other.writing is not None and not _owed(other.group):
                 other.dropped = True

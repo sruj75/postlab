@@ -139,7 +139,7 @@ def test_many_questions_at_once_and_training_between_them(gateway):
 @pytest.mark.parametrize(
     "asked, why",
     [
-        ({"topk_prompt_logprobs": 5}, "topk_prompt_logprobs"),
+        ({"topk_prompt_logprobs": 500}, "up to 128 for topk_prompt_logprobs"),
         ({"sampling_params": tinker.SamplingParams(max_tokens=2000)}, "1,024 tokens per answer"),
     ],
 )

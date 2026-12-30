@@ -25,6 +25,7 @@ from postlab import models, progress
 from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._parent import alive
 from postlab.gateway import place as places
+from postlab.gateway.answers import Answers, Writer
 from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
@@ -38,8 +39,6 @@ HALF_A_BATCH = (
 )
 RESTARTED = "PostLab was restarted, which ended this run."
 CARRIED_ON = "This run was carried on from a saved state by a newer one."
-MAX_NEW_TOKENS = 1024  # the engine's MAX_TOKENS
-SAMPLED_AT_ONCE = 2048  # tokens written in one call, so none takes many minutes
 NAME = re.compile(r"[\w.-]{1,64}")
 KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 LIVE_SAMPLERS = 8  # sampling clients made without a name: each is a file on the Mac
@@ -243,6 +242,7 @@ class Run:
         self.copy: tuple[int, str, Place] | None = None  # made there, and not here yet
         self.slow_until = 0.0
         self.bringing: asyncio.Task | None = None
+        self.answers: Answers | None = None  # once some are asked for
 
     # On a Mac
 
@@ -470,36 +470,19 @@ class Run:
             self.lives += 1
             self.live.append(sampler)
 
-    async def sample(
-        self,
-        sampler: Sampler,
-        prompt: list[int],
-        num_samples: int,
-        params: types.SamplingParams,
-        prompt_logprobs: bool,
-    ) -> types.SampleResponse:
-        most = params.max_tokens or MAX_NEW_TOKENS
-        at_once = max(1, min(8, SAMPLED_AT_ONCE // most))
-        found = types.SampleResponse(sequences=[])
+    async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
+        if self.answers is None:
+            self.answers = Answers()
+            self.answers.join(Writer(self._write))
         self.asking += 1
         try:
-            for start in range(0, num_samples, at_once):
-                seed = None if params.seed is None else params.seed + start
-                out = await self._ask(
-                    sampler,
-                    prompt=types.ModelInput.from_ints(prompt),
-                    num_samples=min(at_once, num_samples - start),
-                    sampling_params=params.model_copy(update={"seed": seed}),
-                    prompt_logprobs=prompt_logprobs and start == 0,
-                )
-                found.sequences += out.sequences
-                found.prompt_logprobs = found.prompt_logprobs or out.prompt_logprobs
+            return await self.answers.ask(sampler, ask)
         finally:
             self.asking -= 1
             self.is_quiet_now()
-        return found
 
-    async def _ask(self, sampler: Sampler, **asked: Any) -> types.SampleResponse:
+    async def _write(self, sampler: Sampler, asks: list[types.Ask]) -> types.AnswersResponse:
+        """On the Mac that trains the run."""
         while True:
             if self.place is None and not self.ended:
                 async with self.order:  # it's moving
@@ -509,11 +492,10 @@ class Run:
             if sampler.gone:
                 raise Refused(sampler.gone)
             try:
-                if sampler.saved is None:
-                    asked["base_model"] = models.file_for(self.base_model)
-                else:
-                    asked["model_path"] = await self.path_of(sampler.saved, place)
-                return await place.sample(types.SampleRequest(**asked))
+                which = {"base_model": models.file_for(self.base_model)}
+                if sampler.saved is not None:
+                    which = {"model_path": await self.path_of(sampler.saved, place)}
+                return await place.answer(types.AnswersRequest(asks=asks, **which))
             except (APIError, RuntimeError) as e:  # the second: that way was closed meanwhile
                 if self.ended:
                     raise
@@ -947,6 +929,8 @@ class Runs:
         for of, task in self._answers.values():
             if of is run or (isinstance(of, Sampler) and of.at is run and why != CARRIED_ON):
                 task.cancel()
+        if run.answers is not None:
+            run.answers.close()
         me = asyncio.current_task()
         if run.starting is not None and run.starting is not me:
             await asyncio.gather(run.starting, return_exceptions=True)
@@ -1076,13 +1060,13 @@ class Runs:
         )
         return found[-1] if found else None
 
-    async def sample(self, sampler: Sampler, *asked: Any) -> types.SampleResponse:
+    async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
         sampler.at = self._with(sampler)
         if sampler.at is None:
             raise Refused(
                 f"{sampler.base_model} can only be asked while a run with it is going, for now."
             )
-        return await sampler.at.sample(sampler, *asked)
+        return await sampler.at.sample(sampler, ask)
 
     def asked(self, of: Run | Sampler, number: int | str) -> bool:
         return f"{of.id}:{number}" in self._answers

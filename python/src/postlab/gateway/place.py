@@ -49,9 +49,6 @@ class Place:
         self.url, self.key, self.name, self.id = url, key, name, id
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
-        # The Mac does one thing at a time. A script may ask 2,000 questions at once: these few
-        # wait there, the rest here, so a training step gets its turn between them.
-        self._samples = asyncio.Semaphore(4)
         self.bringing = asyncio.Lock()  # one state at a time goes there
         self._http = httpx.AsyncClient(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=_TIMEOUT
@@ -119,9 +116,8 @@ class Place:
         body = types.SaveRequest(name=name)
         return (await self._send("POST", path, types.SaveWeightsResponse, body)).path
 
-    async def sample(self, req: types.SampleRequest) -> types.SampleResponse:
-        async with self._samples:
-            return await self._send("POST", "/v1/sample", types.SampleResponse, req)
+    async def answer(self, req: types.AnswersRequest) -> types.AnswersResponse:
+        return await self._send("POST", "/v1/answers", types.AnswersResponse, req)
 
     async def info(self) -> types.InfoResponse:
         return await self._send("GET", "/v1/info", types.InfoResponse, None)

@@ -212,7 +212,8 @@ def example(tokens, n_prompt, loss, seed=0):
         places = np.flatnonzero(answer).tolist()
         likely = np.log(rng.dirichlet(np.ones(VOCAB), len(places)))
         top = np.argsort(-likely, 1)[:, :8]
-        packed = types.Recorded.pack(places, top, np.take_along_axis(likely, top, 1))
+        chance = np.take_along_axis(likely, top, 1)
+        packed = types.Recorded.pack(top, chance, False, places=places)
         d = d.model_copy(update={"recorded": packed})
     return d
 
@@ -350,15 +351,16 @@ def test_inputs_are_checked():
 
 def test_a_recording_that_does_not_fit_is_refused():
     tokens, likely = np.array([[1, 2]]), np.array([[-0.1, -3.0]])
-    whole = types.Recorded.pack([1], tokens, likely)
+    whole = types.Recorded.pack(tokens, likely, False, places=[1])
     assert [x.tolist() for x in whole.unpack()] == [[[1, 2]], [[pytest.approx(-0.1, 1e-3), -3.0]]]
     d = example([1, 2, 3], 1, "ppo")
     for bad in (
-        types.Recorded.pack([2], tokens, likely),
-        types.Recorded.pack([-1], tokens, likely),
-        types.Recorded(places=[0, 1], packed=whole.packed[:-8]),
-        types.Recorded(places=[0], packed=b"AAAA"),
-        types.Recorded.pack([0], np.ones((1, 500)), np.ones((1, 500))),
+        types.Recorded.pack(tokens, likely, False, places=[2]),
+        types.Recorded.pack(tokens, likely, False, places=[-1]),
+        types.Recorded.pack(tokens, likely, False, places=[0, 1]),
+        types.Recorded(rows=1, places=[0], packed=whole.packed[:-8]),
+        types.Recorded(rows=1, places=[0], packed=b"AAAA"),
+        types.Recorded.pack(np.ones((1, 500)), np.ones((1, 500)), False, places=[0]),
     ):
         with pytest.raises(APIError) as e:
             make_batch([d.model_copy(update={"recorded": bad})], loss="stable_reinforce")

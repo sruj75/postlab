@@ -14,6 +14,8 @@ from postlab import _losses
 from postlab import _types as types
 from postlab.gateway.proto import tinker_public_pb2 as pb
 
+MAX_NEW_TOKENS = 1024  # the engine's MAX_TOKENS
+NO_TOKEN = -99999.0  # the SDK's sign for an empty place
 MAX_TOKENS_PER_EXAMPLE = 2048  # the engine's MAX_SEQ_LEN, which can't be imported without PyTorch
 # A failed call only has a message, and our own recipes have to tell these two from the others.
 STOPPED = "You stopped this run in PostLab."
@@ -144,17 +146,91 @@ def read_prompt(prompt: Mapping[str, Any]) -> list[int]:
     return tokens
 
 
-def write_sample(out: types.SampleResponse, prompt_last_n: int | None = None) -> bytes:
+def read_sample(b: Mapping[str, Any]) -> types.Ask:
+    prompt = read_prompt(b["prompt"])
+    params = types.SamplingParams.model_validate(b["sampling_params"])
+    if (params.max_tokens or 0) > MAX_NEW_TOKENS:
+        raise Refused(f"PostLab writes up to {MAX_NEW_TOKENS:,} tokens per answer for now.")
+    last_n, before = b.get("prompt_logprobs_last_n"), len(prompt) - 1
+    if last_n is not None and not (b.get("prompt_logprobs") and 1 <= last_n <= before):
+        raise Refused(
+            f"prompt_logprobs_last_n needs include_prompt_logprobs, and is 1 to {before} here."
+        )
+    for name in ("topk_sample_logprobs", "topk_prompt_logprobs", "prompt_alt_tokens_k"):
+        if not 0 <= (b.get(name) or 0) <= types.MOST_TOP:
+            raise Refused(f"PostLab gives up to {types.MOST_TOP} for {name}.")
+    targets = None
+    if (t := b.get("target_prompt_logprobs")) is not None:
+        targets = _targets(t, before)
+    return types.Ask(
+        prompt=prompt,
+        num_samples=b.get("num_samples", 1),
+        sampling_params=params,
+        top=b.get("topk_sample_logprobs") or 0,
+        prompt_logprobs=bool(b.get("prompt_logprobs")),
+        prompt_last_n=last_n,
+        prompt_top=b.get("topk_prompt_logprobs") or 0,
+        prompt_targets=targets,
+        prompt_others=b.get("prompt_alt_tokens_k") or 0,
+    )
+
+
+def _targets(t: Mapping[str, Any], before: int) -> types.TensorData:
+    """As a whole table, with -1 where nothing is asked."""
+    try:
+        rows, columns = t["shape"]
+        if rows != before or not 0 < columns <= types.MOST_TOP:
+            raise ValueError
+        if (ends := t.get("sparse_crow_indices")) is None:
+            table = np.asarray(t["data"], np.int64).reshape(rows, columns)
+        else:
+            table = np.full((rows, columns), -1, np.int64)
+            table[np.repeat(np.arange(rows), np.diff(ends)), t["sparse_col_indices"]] = t["data"]
+    except (ValueError, IndexError, TypeError, KeyError):
+        raise Refused(
+            f"target_prompt_logprobs needs {before} rows here, one for each token after the "
+            f"first, with up to {types.MOST_TOP} token ids in each."
+        ) from None
+    return types.TensorData.from_numpy(table, "int64")
+
+
+def write_sample(out: types.SampleResponse, targets: types.TensorData | None = None) -> bytes:
     msg = pb.SampleResponse()
     for s in out.sequences:
-        msg.sequences.add(
+        one = msg.sequences.add(
             stop_reason=pb.STOP_REASON_STOP if s.stop_reason == "stop" else pb.STOP_REASON_LENGTH,
             tokens=np.asarray(s.tokens, "<i4").tobytes(),
             logprobs=np.asarray(s.logprobs or [], "<f4").tobytes(),
         )
+        if s.top is not None:
+            _write_top(one.topk_sampled_logprobs, *s.top.unpack())
     if out.prompt_logprobs is not None:
         found = np.asarray([math.nan if x is None else x for x in out.prompt_logprobs], "<f4")
-        if prompt_last_n is not None:
-            found[: len(found) - prompt_last_n] = math.nan
         msg.prompt_logprobs = found.tobytes()
+    if out.prompt_top is not None:
+        # The prompt's first token has a row too, an empty one.
+        tokens, logprobs = (np.pad(x, ((1, 0), (0, 0))) for x in out.prompt_top.unpack())
+        logprobs[0] = -math.inf
+        _write_top(msg.topk_prompt_logprobs, tokens, logprobs)
+    if out.prompt_targets is not None:
+        found, asked = out.prompt_targets.to_numpy(), targets.to_numpy() >= 0
+        t = msg.target_prompt_logprobs
+        t.dtype = pb.DTYPE_FLOAT32
+        t.shape.extend(found.shape)
+        t.dense = np.where(asked, found, math.nan).astype("<f4").tobytes()
+    if out.prompt_others is not None:
+        tokens, logprobs = out.prompt_others.unpack()
+        for t, values, kind in (
+            (msg.prompt_alt_tokens.tokens, tokens.astype("<i8"), pb.DTYPE_INT64),
+            (msg.prompt_alt_tokens.logprobs, logprobs, pb.DTYPE_FLOAT32),
+        ):
+            t.dtype, t.dense = kind, values.tobytes()
+            t.shape.extend(values.shape)
     return msg.SerializeToString()
+
+
+def _write_top(msg: pb.TopkLogprobs, tokens: np.ndarray, logprobs: np.ndarray) -> None:
+    known = np.isfinite(logprobs)
+    msg.length, msg.k = tokens.shape
+    msg.token_ids = np.where(known, tokens, 0).astype("<i4").tobytes()
+    msg.logprobs = np.where(known, logprobs, NO_TOKEN).astype("<f4").tobytes()

@@ -84,7 +84,7 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
         )
         seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))
     with monkeypatch.context() as m:
-        m.setattr("postlab.engine.sampling.generate", gpu_hangs)
+        m.setattr("postlab.engine.sampling.answer", gpu_hangs)
         seen.add(code(c.post("/v1/sample", json=sample_body(), headers=AUTH)))
     big, _ = client(tmp_path / "b", max_model_gb=1.0, model_bytes=lambda m: 2**30)
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
@@ -104,7 +104,7 @@ def test_a_gpu_that_gives_up_says_so_once(tmp_path, monkeypatch, capsys):
     "Internal Server Error"."""
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
-    monkeypatch.setattr("postlab.engine.sampling.generate", gpu_hangs)
+    monkeypatch.setattr("postlab.engine.sampling.answer", gpu_hangs)
     r = c.post("/v1/sample", json=sample_body(), headers=AUTH)
     assert code(r) == (500, "gpu_failed") and "memory" in r.json()["error"]["message"]
     assert "Caused GPU Hang" in capsys.readouterr().err  # the log keeps the real reason

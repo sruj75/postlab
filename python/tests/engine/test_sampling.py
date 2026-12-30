@@ -7,7 +7,7 @@ from peft import PeftModel
 
 from postlab import _types as types
 from postlab.engine.app import create_app
-from postlab.engine.sampling import _pick
+from postlab.engine.sampling import Choice
 
 from .conftest import datum, tiny_factory
 
@@ -210,9 +210,9 @@ def test_top_k_and_top_p_limit_the_choice():
     logprobs = torch.tensor([0.1, 0.5, 0.3, 0.1]).log()
 
     def picks(**kw):
-        rng = torch.Generator().manual_seed(0)
-        params = types.SamplingParams(**kw)
-        return {_pick(logprobs, params, rng) for _ in range(200)}
+        choice = Choice([types.SamplingParams(**kw)] * 201, "cpu")
+        numbers = torch.linspace(1e-6, 1, 201)[:, None]
+        return set(choice.pick(logprobs.expand(201, 4), numbers)[:, 0].tolist())
 
     assert picks() == {0, 1, 2, 3}
     assert picks(top_k=2) == {1, 2}

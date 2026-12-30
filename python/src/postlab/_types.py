@@ -111,37 +111,53 @@ class ModelInput(_Wire):
         return self.append(EncodedTextChunk(tokens=[token]))
 
 
-class Recorded(_Wire):
-    """What was recorded while a text was written: at each of its places, the most likely tokens
-    and how likely they were. Packed, because there are 32 for every token."""
+def _if_any() -> Any:
+    """Left out where there is none."""
+    return Field(default=None, exclude_if=lambda value: value is None)
 
-    places: list[int]  # which targets these are, in this order
+
+class Likely(_Wire):
+    """The most likely tokens at each of some places, and how likely they are. Packed, because
+    there are many for every place."""
+
+    rows: int
     packed: bytes
+    exact: bool = True  # 32 bits for each log-probability, and otherwise 16
 
     @classmethod
-    def pack(cls, places: list[int], tokens: np.ndarray, logprobs: np.ndarray) -> Recorded:
-        rows = tokens.astype("<i4").tobytes() + logprobs.astype("<f2").tobytes()
-        return cls(places=places, packed=base64.b64encode(zlib.compress(rows, 1)))
+    def pack(cls, tokens: np.ndarray, logprobs: np.ndarray, exact: bool = True, **more: Any):
+        kind = "<f4" if exact else "<f2"
+        rows = tokens.astype("<i4").tobytes() + logprobs.astype(kind).tobytes()
+        packed = base64.b64encode(zlib.compress(rows, 1))
+        return cls(rows=len(tokens), packed=packed, exact=exact, **more)
 
     def unpack(self) -> tuple[np.ndarray, np.ndarray]:
-        """(places, likely tokens), and as many log-probabilities: -inf where there's no token."""
-        n = len(self.places)
-        rows = zlib.decompressobj().decompress(base64.b64decode(self.packed), n * MOST_TOP * 6 + 1)
-        k, rest = divmod(len(rows), n * 6) if n else (0, 0)
-        if n and (rest or not 0 < k <= MOST_TOP):
-            raise ValueError("a recording doesn't fit its text")
+        """Tokens and log-probabilities, (places, how many at each). -inf where there's no token."""
+        n, size = self.rows, 8 if self.exact else 6
+        most = n * MOST_TOP * size + 1
+        raw = zlib.decompressobj().decompress(base64.b64decode(self.packed), most)
+        k, rest = divmod(len(raw), n * size) if n > 0 else (0, len(raw))
+        if rest or not (0 < k <= MOST_TOP or n == 0):
+            raise ValueError("the packed tokens don't have the size they say")
         split = n * k * 4
         return (
-            np.frombuffer(rows[:split], "<i4").reshape(n, k),
-            np.frombuffer(rows[split:], "<f2").reshape(n, k),
+            np.frombuffer(raw[:split], "<i4").reshape(n, k),
+            np.frombuffer(raw[split:], "<f4" if self.exact else "<f2").reshape(n, k),
         )
+
+
+class Recorded(Likely):
+    """What was recorded while a text was written, for each of its written tokens."""
+
+    exact: bool = False
+    places: list[int]  # which targets of the example these are, in this order
 
 
 class Datum(_Wire):
     model_input: ModelInput
     loss_fn_inputs: dict[str, TensorData] = Field(default_factory=dict)
     # PostLab's own, for stable_reinforce. Left out where there is none, as before 0.7.
-    recorded: Recorded | None = Field(default=None, exclude_if=lambda r: r is None)
+    recorded: Recorded | None = _if_any()
 
     @field_validator("loss_fn_inputs", mode="before")
     @classmethod
@@ -197,11 +213,17 @@ class SampledSequence(_Wire):
     sequence_id: str
     tokens: list[int]
     logprobs: list[float] | None = None
+    top: Likely | None = _if_any()
+    recorded: Likely | None = _if_any()  # for stable_reinforce
 
 
 class SampleResponse(_Wire):
     sequences: list[SampledSequence]
     prompt_logprobs: list[float | None] | None = None  # the first token has none
+    # For the prompt from its second token on:
+    prompt_top: Likely | None = _if_any()
+    prompt_targets: TensorData | None = _if_any()
+    prompt_others: Likely | None = _if_any()
 
 
 class ModelData(_Wire):
@@ -299,6 +321,39 @@ class SampleRequest(_Wire):
         if (self.model_path is None) == (self.base_model is None):
             raise ValueError("set exactly one of model_path or base_model")
         return self
+
+
+class Ask(_Wire):
+    """Answers to one prompt. Each depends on the seed and its number only, so any Mac can write
+    any of them."""
+
+    prompt: list[int] = Field(min_length=1)
+    num_samples: int = Field(default=1, ge=1, le=1024)
+    first: int = 0  # the number of the first of these answers
+    sampling_params: SamplingParams = Field(default_factory=SamplingParams)
+    top: int = Field(default=0, ge=0, le=MOST_TOP)  # the likeliest tokens at each written one
+    record: bool = False  # what stable_reinforce needs
+    prompt_logprobs: bool = False
+    prompt_last_n: int | None = Field(default=None, ge=1)  # only for so many tokens at the end
+    prompt_top: int = Field(default=0, ge=0, le=MOST_TOP)
+    prompt_targets: TensorData | None = None  # (tokens after the first, how many): -1 for none
+    prompt_others: int = Field(default=0, ge=0, le=MOST_TOP)  # drawn at each place
+
+
+class AnswersRequest(_Wire):
+    model_path: str | None = None
+    base_model: str | None = None
+    asks: list[Ask] = Field(min_length=1, max_length=1024)
+
+    @model_validator(mode="after")
+    def _exactly_one_model(self) -> AnswersRequest:
+        if (self.model_path is None) == (self.base_model is None):
+            raise ValueError("set exactly one of model_path or base_model")
+        return self
+
+
+class AnswersResponse(_Wire):
+    answers: list[SampleResponse]
 
 
 class HealthResponse(_Wire):

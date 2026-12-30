@@ -53,8 +53,8 @@ CALLS = [
     ("optim_step", 3),
     ("save_state", 1),
     ("save_weights_for_sampler", 1),
-    ("sample", 1),
-    ("sample", 2),
+    ("answers", 1),
+    ("answers", 2),
     ("forward", 1),
 ]
 

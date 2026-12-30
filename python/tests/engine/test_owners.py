@@ -28,6 +28,7 @@ SAMPLE = {
     "prompt": {"chunks": [{"type": "encoded_text", "tokens": [1, 2]}]},
     "sampling_params": {"max_tokens": 2},
 }
+ANSWERS = {"asks": [{"prompt": [1, 2], "sampling_params": {"max_tokens": 2}}]}
 
 
 class Mac:
@@ -92,6 +93,7 @@ def calls(sid, saved, adapter, coming):
         ),
         ("POST", "/v1/states/done"): ("/v1/states/done", {"params": {"path": coming}}),
         ("POST", "/v1/sample"): ("/v1/sample", {"json": SAMPLE | {"model_path": adapter}}),
+        ("POST", "/v1/answers"): ("/v1/answers", {"json": ANSWERS | {"model_path": adapter}}),
         ("DELETE", "/v1/sessions/{session_id}"): (s, {}),
     }
 
@@ -123,6 +125,8 @@ def test_for_another_person_nothing_of_it_exists(mac):
     assert code(ended) == (404, "session_not_found")
     base = SAMPLE | {"base_model": CREATE["base_model"]}
     assert code(mac.priya.post("/v1/sample", json=base)) == (404, "session_not_found")
+    base = ANSWERS | {"base_model": CREATE["base_model"]}
+    assert code(mac.priya.post("/v1/answers", json=base)) == (404, "session_not_found")
     del all_calls["POST", "/v1/sessions/from_state"]  # it would start another session
     del all_calls["POST", "/v1/states/done"]  # nothing of it came
     for (method, _), (url, how) in all_calls.items():

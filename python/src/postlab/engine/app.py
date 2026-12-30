@@ -385,6 +385,21 @@ class EngineState:
             self.stopped.popitem(last=False)
 
     def sample(self, req: types.SampleRequest, who: str = HERE) -> types.SampleResponse:
+        """One prompt at a time, as programs from before 0.7 ask."""
+        if not (prompt := req.prompt.to_ints()):
+            raise APIError(422, "invalid_request", "prompt is empty")
+        ask = types.Ask(
+            prompt=prompt,
+            num_samples=req.num_samples,
+            sampling_params=req.sampling_params,
+            prompt_logprobs=req.prompt_logprobs,
+        )
+        asks = types.AnswersRequest(
+            model_path=req.model_path, base_model=req.base_model, asks=[ask]
+        )
+        return self.answer(asks, who).answers[0]
+
+    def answer(self, req: types.AnswersRequest, who: str = HERE) -> types.AnswersResponse:
         theirs = self.session is not None and self._is_theirs(who, self.session.session_id)
         if not theirs:
             raise APIError(
@@ -405,15 +420,15 @@ class EngineState:
                     422, "invalid_request", "checkpoint does not match the loaded base model"
                 )
             adapter = sampling.adapter_swapped(session, weights)
+
+        def still_wanted() -> None:  # a stop doesn't wait for the last answer
+            self._check_not_stopped(session.session_id)
+
         with adapter:
-            return sampling.generate(
-                session.model,
-                session.tokenizer,
-                req.prompt.to_ints(),
-                req.num_samples,
-                req.sampling_params,
-                req.prompt_logprobs,
+            answers = sampling.answer(
+                session.model, session.tokenizer, req.asks, session.answers_at_once, still_wanted
             )
+        return types.AnswersResponse(answers=answers)
 
     def _is_theirs(self, who: str, session_id: str) -> bool:
         return who == HERE or self.store.owner(session_id) == who
@@ -729,6 +744,10 @@ def create_app(
     @api.post("/sample")
     async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:
         return await once(request, _GLOBAL, state.sample, req, who(request))
+
+    @api.post("/answers")
+    async def answers(request: Request, req: types.AnswersRequest) -> types.AnswersResponse:
+        return await once(request, _GLOBAL, state.answer, req, who(request))
 
     @api.post("/sessions/{session_id}/forward")
     async def forward(

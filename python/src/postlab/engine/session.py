@@ -216,7 +216,7 @@ def _recording(i: int, d: types.Datum, n: int) -> dict[str, np.ndarray]:
     except (ValueError, zlib.error):
         raise _invalid(f"data[{i}]: its recording can't be read") from None
     places = np.asarray(d.recorded.places, np.int64)
-    if len(places) and not (places.min() >= 0 and places.max() < n):
+    if len(places) != len(tokens) or np.any((places < 0) | (places >= n)):
         raise _invalid(f"data[{i}]: its recording doesn't fit its text")
     top_tokens = np.zeros((n, tokens.shape[1]), np.int64)
     top_logprobs = np.full((n, tokens.shape[1]), -np.inf, np.float32)
@@ -354,6 +354,18 @@ class Session:
         """How many tokens to send in one call: examples times the longest one."""
         fit = self._room() / self._bytes_per_token()[1]
         return int(min(max(fit, MIN_TOKENS_AT_ONCE), MAX_TOKENS_AT_ONCE))
+
+    def answers_at_once(self, tokens: int) -> int:
+        """How many answers of so many tokens, the prompt included, fit in memory together: for
+        each token, every layer keeps what later tokens look at."""
+        if self.room is None:
+            return 2**31
+        config = self.model.config.get_text_config()
+        heads = config.num_attention_heads
+        each = getattr(config, "head_dim", None) or config.hidden_size // heads
+        kept = 2 * config.num_hidden_layers * (config.num_key_value_heads or heads) * each
+        kept *= 2 if self.model.dtype in (torch.float16, torch.bfloat16) else 4
+        return int(0.8 * self._room() / (kept * tokens))
 
     def _logprobs(self, batch: Batch, tokens: Tensor) -> Tensor:
         """``tokens``: (examples, positions, how many at each)."""

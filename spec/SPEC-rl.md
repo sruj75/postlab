@@ -32,6 +32,10 @@ In RL much of the time goes into the model writing answers, and each answer is s
 | 16 at once | 142 |
 | 32 at once | 206 |
 
+As built (2026-12-30, the same Mac, tokens of up to 64 answers to 4 questions): one at a time 39, 16 at once 234 to 244, 32 at once 340, 64 at once 477.
+What `stable_reinforce` needs recorded costs a tenth. With 16-bit numbers an answer's probabilities differ by up to 0.12 in the logarithm depending on what's written
+next to it, so a long answer with the same seed can differ too. With 32 bits it's under 0.0001.
+
 So writing in batches comes first: it's worth 9 Macs. By these numbers, the longest that writing the answers for one step can take
 on that M2 alone:
 

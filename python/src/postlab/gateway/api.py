@@ -24,16 +24,10 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab.gateway import wire
-from postlab.gateway.runs import MAX_NEW_TOKENS, Runs, Saved, in_short
+from postlab.gateway.runs import Runs, Saved, in_short
 from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, STOPPED, Refused, not_yet
 
-NOT_SAMPLED_YET = (
-    "topk_prompt_logprobs",
-    "topk_sample_logprobs",
-    "target_prompt_logprobs",
-    "prompt_alt_tokens_k",
-    "record_stability_info",
-)
+NOT_SAMPLED_YET = ("record_stability_info",)
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
@@ -301,18 +295,13 @@ def create_app(
         if not b.get("sampling_session_id"):
             raise not_yet("sampling without a sampling client")
         sampler = known_sampler(b["sampling_session_id"])
-        prompt = wire.read_prompt(b["prompt"])
-        params = types.SamplingParams.model_validate(b["sampling_params"])
-        if (params.max_tokens or 0) > MAX_NEW_TOKENS:
-            raise Refused(f"PostLab writes up to {MAX_NEW_TOKENS:,} tokens per answer for now.")
-        count, last_n = b.get("num_samples", 1), b.get("prompt_logprobs_last_n")
+        ask = wire.read_sample(b)
 
         async def work():
-            out = await runs.sample(sampler, prompt, count, params, bool(b.get("prompt_logprobs")))
-            return wire.write_sample(out, last_n)
+            return wire.write_sample(await runs.sample(sampler, ask), ask.prompt_targets)
 
         request_id = runs.later(sampler, b["seq_id"], work)
-        ids = [f"{request_id}:{i}" for i in range(count)]
+        ids = [f"{request_id}:{i}" for i in range(ask.num_samples)]
         return {"request_id": request_id, "sample_sequence_ids": ids}
 
     @api.get("/training_runs/{run_id}")

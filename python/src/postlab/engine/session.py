@@ -155,7 +155,9 @@ def make_batch(
     max_seq_len: int = MAX_SEQ_LEN,
     where: torch.device | str = "cpu",
     loss: LossFnType = "cross_entropy",
+    known: float = math.inf,
 ) -> Batch:
+    """``known``: how many tokens the model has. A Mac's GPU wouldn't say that one is unknown."""
     rows: list[dict[str, np.ndarray]] = []
     lengths = []
     for i, d in enumerate(data):
@@ -183,6 +185,9 @@ def make_batch(
             row |= _recording(i, d, len(tokens))
         if loss == "gspo" and not row["sequence_ratio_mask"].any():
             raise _invalid(f"data[{i}]: sequence_ratio_mask marks no token")
+        for ids in (tokens, row["target_tokens"], row.get("top_tokens", tokens)):
+            if ids.size and not (ids.min() >= 0 and ids.max() < known):
+                raise _invalid(f"data[{i}] has an unknown token")
         lengths.append(len(tokens))
         rows.append({"tokens": tokens, "real": np.ones(len(tokens), np.float32), **row})
     n = max(lengths)
@@ -406,7 +411,8 @@ class Session:
 
     def _batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
         self.last_used = time.monotonic()
-        return make_batch(data, where=self.model.device, loss=loss)
+        known = self.model.config.get_text_config().vocab_size
+        return make_batch(data, where=self.model.device, loss=loss, known=known)
 
     def _output(
         self, loss: float, logprobs: Tensor, metrics: dict[str, float], batch: Batch

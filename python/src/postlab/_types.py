@@ -135,9 +135,10 @@ class Likely(_Wire):
         """Tokens and log-probabilities, (places, how many at each). -inf where there's no token."""
         n, size = self.rows, 8 if self.exact else 6
         most = n * MOST_TOP * size + 1
-        raw = zlib.decompressobj().decompress(base64.b64decode(self.packed), most)
+        packed = zlib.decompressobj()
+        raw = packed.decompress(base64.b64decode(self.packed), most)
         k, rest = divmod(len(raw), n * size) if n > 0 else (0, len(raw))
-        if rest or not (0 < k <= MOST_TOP or n == 0):
+        if not packed.eof or rest or not (0 < k <= MOST_TOP or n == 0):
             raise ValueError("the packed tokens don't have the size they say")
         split = n * k * 4
         return (

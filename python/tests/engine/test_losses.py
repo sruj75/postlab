@@ -3,6 +3,7 @@
 
 import json
 import math
+from base64 import b64decode, b64encode
 from pathlib import Path
 
 import numpy as np
@@ -358,13 +359,30 @@ def test_a_recording_that_does_not_fit_is_refused():
         types.Recorded.pack(tokens, likely, False, places=[2]),
         types.Recorded.pack(tokens, likely, False, places=[-1]),
         types.Recorded.pack(tokens, likely, False, places=[0, 1]),
+        # Not rows=2: two places with one token each take as many bytes, so nobody could tell.
+        types.Recorded(rows=5, places=[0, 1, 2, 0, 1], packed=whole.packed),
         types.Recorded(rows=1, places=[0], packed=whole.packed[:-8]),
+        # Everything is there but the checksum at the end.
+        types.Recorded(rows=1, places=[0], packed=b64encode(b64decode(whole.packed)[:-4])),
+        types.Recorded.pack(np.array([[1, -2]]), likely, False, places=[1]),
+        types.Recorded.pack(np.array([[1, 10**9]]), likely, False, places=[1]),
         types.Recorded(rows=1, places=[0], packed=b"AAAA"),
         types.Recorded.pack(np.ones((1, 500)), np.ones((1, 500)), False, places=[0]),
     ):
         with pytest.raises(APIError) as e:
-            make_batch([d.model_copy(update={"recorded": bad})], loss="stable_reinforce")
+            new_session().forward([d.model_copy(update={"recorded": bad})], "stable_reinforce")
         assert e.value.status == 422
+
+
+@pytest.mark.parametrize("bad", [-1, VOCAB])
+def test_an_unknown_token_is_refused(bad):
+    unread, unmeant = example([1, 2, 3], 1, "ppo"), example([1, 2, 3], 1, "ppo")
+    unread.model_input = types.ModelInput.from_ints([1, bad])
+    unmeant.loss_fn_inputs["target_tokens"] = types.TensorData.from_numpy(np.array([2, bad]))
+    for d in (unread, unmeant):
+        with pytest.raises(APIError) as e:
+            new_session().forward([d], "ppo")
+        assert e.value.status == 422 and "unknown token" in e.value.message
 
 
 def test_saving_memory_changes_no_loss(monkeypatch):

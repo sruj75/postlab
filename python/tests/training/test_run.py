@@ -335,6 +335,7 @@ def test_no_keys_on_the_disk(process):
 
 
 def test_without_postlab_nothing_starts(here, monkeypatch):
+    monkeypatch.setenv("TINKER_BASE_URL", here.url)
     monkeypatch.setenv("TINKER_API_KEY", "tml-wrong-key-0123456789")
     with pytest.raises(PostLabError, match="Wrong key"):
         config().launch()

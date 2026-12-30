@@ -30,7 +30,7 @@ import httpx
 import tinker
 
 from postlab import _connect, models
-from postlab._own_code import ServiceClient
+from postlab._own_code import RestClient, ServiceClient
 from postlab.gateway.wire import AGAIN, KEPT, STOPPED
 from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
@@ -418,7 +418,7 @@ class Job:
 
     def longest(self) -> int:
         """Tokens in an example, on whichever Mac this comes to."""
-        listed = tinker.RestClient().get_server_capabilities().result().supported_models
+        listed = RestClient().get_server_capabilities().result().supported_models
         known = {m.model_name: m.max_context_length for m in listed}
         return known.get(self.model) or models.ANYWHERE
 

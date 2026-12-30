@@ -2,6 +2,7 @@
 {"event":"started","job_id":"j_20261220_1","steps":50,"examples":120,"host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
 {"event":"session","session_id":"s_3f9a2c"}
 {"event":"step","step":1,"loss":2.37,"tokens":912,"lr":0.0001,"elapsed_s":0.5}
+{"event":"wrote","step":1,"answers":128,"tokens":31200,"ended":117,"macs":[{"name":"Studio","answers":90,"tokens":22000,"seconds":48.2},{"name":"Air","answers":38,"tokens":9200,"seconds":47.9,"weights_s":4.1}]}
 {"event":"held_out","step":1,"loss":2.33,"tokens":604}
 {"event":"numbers","step":10,"numbers":{"eval/better":0.8}}
 {"event":"checkpoint","step":10,"path":"postlab://s_3f9a2c/weights/step-10"}

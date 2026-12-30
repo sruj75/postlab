@@ -38,7 +38,7 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
               {job.step > 0 && (
                 <span className="cap">
                   Step {job.step}
-                  {job.loss != null && `, loss ${loss(job.loss)}`}
+                  {job.reward != null ? `, reward ${loss(job.reward)}` : job.loss != null && `, loss ${loss(job.loss)}`}
                 </span>
               )}
             </div>

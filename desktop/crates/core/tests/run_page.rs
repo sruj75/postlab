@@ -6,8 +6,9 @@ use std::fs;
 
 use common::TempDir;
 use postlab_core::events::ProgressEvent;
-use postlab_core::jobs::{Job, JobMeta, Phase};
+use postlab_core::jobs::{Job, JobMeta, Phase, Trend};
 use postlab_core::run_page::{self, Recipe};
+use postlab_core::view::AnswersView;
 
 fn job(lines: &[String]) -> Job {
     let mut job = Job::new("j");
@@ -41,6 +42,122 @@ fn every_number_a_run_has() {
     let old = job(&[step(1, 9.0, None), step(2, 13.0, None)]);
     assert_eq!(number(&old, "secondsPerStep"), [(2, 4.0)]);
     assert!(run_page::time(&old).is_none());
+}
+
+/// Two Macs wrote half each.
+fn wrote(step: u32, answers: u32, ended: u32) -> String {
+    let mac = |name: &str, seconds: f64| serde_json::json!({"name": name, "answers": answers / 2, "tokens": answers * 50, "seconds": seconds});
+    let mut line = serde_json::json!({"event": "wrote", "step": step, "answers": answers, "tokens": answers * 100, "ended": ended, "macs": [mac("Studio", 2.0), mac("Air", 4.0)]});
+    line["macs"][1]["weights_s"] = 3.5.into();
+    line.to_string()
+}
+
+fn reward(step: u32, reward: f64) -> String {
+    serde_json::json!({"event": "numbers", "step": step, "numbers": {"reward": reward}}).to_string()
+}
+
+#[test]
+fn what_was_written_and_by_whom() {
+    let mut run = job(&[step(1, 9.0, None)]);
+    assert!(run_page::writing(&run).is_none());
+    // While they're written it comes again and again.
+    for line in [wrote(2, 4, 1), wrote(2, 8, 6)] {
+        run.apply(ProgressEvent::parse(&line).unwrap());
+    }
+    let now = run_page::writing(&run).unwrap();
+    assert_eq!((now.step, now.answers, now.length, now.ended), (2, 8, 100.0, 75));
+    let macs: Vec<_> = now.macs.iter().map(|m| (&*m.name, m.answers, m.tokens_per_second, m.weights_seconds)).collect();
+    assert_eq!(macs, [("Studio", 4, 200.0, None), ("Air", 4, 100.0, Some(3.5))]);
+    assert_eq!(number(&run, "answers"), [], "not before the step is done");
+    run.apply(ProgressEvent::parse(&step(2, 19.0, None)).unwrap());
+    assert_eq!(number(&run, "answers"), [(2, 8.0)]);
+    assert_eq!(number(&run, "answerLength"), [(2, 100.0)]);
+    assert_eq!(number(&run, "endedThemselves"), [(2, 0.75)]);
+    assert_eq!(number(&run, "writtenPerSecond"), [(2, 300.0)]);
+    run.apply(ProgressEvent::parse(r#"{"event":"resumed","from_step":1}"#).unwrap());
+    assert!(run_page::writing(&run).is_none());
+}
+
+#[test]
+fn a_run_that_writes_its_first_answers_is_training() {
+    let mut run = job(&[r#"{"event":"started","job_id":"j"}"#.into()]);
+    assert_eq!(run_page::status(&run).0, "Waiting for its first step");
+    run.apply(ProgressEvent::parse(&wrote(1, 4, 1)).unwrap());
+    assert_eq!(run_page::status(&run).0, "Training");
+}
+
+#[test]
+fn writing_is_a_part_of_the_time() {
+    let mut line: serde_json::Value = serde_json::from_str(&step(1, 9.0, Some([1.0, 0.5, 0.5]))).unwrap();
+    line["writing_s"] = 6.0.into();
+    let run = job(&[line.to_string()]);
+    let time = run_page::time(&run).unwrap();
+    assert!(time.text.starts_with("Most of each step is writing answers. "), "{}", time.text);
+    assert_eq!((time.writing, time.mac, time.steps[0].writing), (75, 13, 6.0));
+    assert_eq!(number(&run, "secondsPerStep"), [(1, 8.0)]);
+}
+
+#[test]
+fn with_rewards_they_are_what_counts() {
+    let run = |rewards: &[f64]| {
+        let lines = (1..).zip(rewards).flat_map(|(i, r)| [step(i, f64::from(i), None), reward(i, *r)]);
+        job(&lines.collect::<Vec<_>>())
+    };
+    let ups = [0.1, 0.2, 0.1, 0.2, 0.1, 0.2, 0.3, 0.4, 0.3, 0.5];
+    assert_eq!(run(&ups).trend(), Trend::Learning); // the loss stays the same
+    let downs: Vec<_> = ups.iter().rev().copied().collect();
+    assert_eq!(run(&downs).trend(), Trend::GoingUp);
+    assert_eq!(run(&ups.map(|r| r - 1.0)).trend(), Trend::Learning, "rewards can be under 0");
+    assert_eq!(run(&[0.5; 12]).trend(), Trend::Flat);
+    assert_eq!(run(&[0.0; 12]).trend(), Trend::Flat);
+    assert_eq!(run(&ups[..9]).trend(), Trend::TooEarly);
+    let mut ran = run(&ups);
+    ran.apply(ProgressEvent::parse(r#"{"event":"numbers","step":10,"numbers":{"eval/reward":0.6}}"#).unwrap());
+    let shown = run_page::rewards(&ran).unwrap();
+    assert_eq!((shown.points.len(), shown.points[9], shown.held_out), (10, (10, 0.5), vec![(10, 0.6)]));
+    assert!(run_page::rewards(&job(&[step(1, 1.0, None)])).is_none());
+}
+
+#[test]
+fn how_a_run_learns_is_called_by_its_name() {
+    let with = |loss: Option<&str>| {
+        let mut meta = serde_json::json!({"job_id": "j", "source": "code", "base_model": "m", "created_at": "2026-12-29T10:00:00Z"});
+        if let Some(loss) = loss {
+            meta["loss"] = loss.into();
+        }
+        serde_json::from_value::<JobMeta>(meta).unwrap().learns_with().map(String::from)
+    };
+    assert_eq!(with(None), None);
+    assert_eq!(with(Some("cross_entropy")), None);
+    assert_eq!(with(Some("stable_reinforce")).unwrap(), "PostLab's version of StableReinforce");
+    assert_eq!(with(Some("ppo")).unwrap(), "PPO");
+}
+
+#[test]
+fn some_of_the_answers_of_each_step() {
+    let dir = TempDir::new();
+    let part = |step: u32, question: &str, answers: &[(&str, f64)], left_out: u32| {
+        let answers: Vec<_> =
+            answers.iter().map(|(text, s)| serde_json::json!({"text": text, "strength": s})).collect();
+        serde_json::json!({"step": step, "questions": [{"question": question, "answers": answers}], "left_out": left_out}).to_string()
+    };
+    let none = run_page::answers(&dir.join(""), None);
+    assert_eq!((none.steps.len(), none.questions.len()), (0, 0));
+    let lines = [
+        part(1, "a", &[("no", -0.5), ("yes", 0.5)], 0),
+        part(2, "a", &[("old", 0.1)], 0),
+        part(3, "a", &[("old", 0.1)], 0),
+        part(2, "a", &[("no", -0.5)], 1), // carried on after step 1
+        part(2, "a", &[("yes", 0.5)], 2),
+        r#"{"step":3,"quest"#.into(), // cut short: a full disk
+    ];
+    fs::write(dir.join("answers.jsonl"), lines.join("\n")).unwrap();
+    let newest = run_page::answers(&dir.join(""), None);
+    assert_eq!((&*newest.steps, newest.step, newest.left_out), (&[1, 2][..], 2, 3));
+    let texts = |view: &AnswersView| view.questions[0].answers.iter().map(|a| a.text.clone()).collect::<Vec<_>>();
+    assert_eq!((newest.questions.len(), texts(&newest)), (1, vec!["yes".into(), "no".into()]));
+    assert_eq!(run_page::answers(&dir.join(""), Some(1)).step, 1);
+    assert_eq!(run_page::answers(&dir.join(""), Some(9)).step, 2);
 }
 
 #[test]

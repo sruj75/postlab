@@ -1,7 +1,7 @@
 //! What the page is sent: everything it shows, ready to draw, with no keys and no way to the
 //! files. `cargo test` writes these as TypeScript to `ui/src/core.ts`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::app::Ask;
 use crate::events::Compare;
@@ -324,6 +324,8 @@ pub struct JobRow {
     pub step: u32,
     /// The latest.
     pub loss: Option<f64>,
+    /// Of its answers, if its script says it. It's the curve then.
+    pub reward: Option<f64>,
     /// The loss so far, in at most 40 points.
     pub curve: Vec<f64>,
     /// Done, but its data is still on the host.
@@ -368,6 +370,11 @@ pub struct JobView {
     pub moves: Vec<MoveView>,
     pub numbers: Vec<NumberView>,
     pub time: Option<TimeView>,
+    pub writing: Option<WritingView>,
+    /// Its script says how good the answers are: that's the curve then, and higher is better.
+    pub rewards: Option<RewardsView>,
+    /// How it learns from its answers. None: it learns from examples.
+    pub learns_with: Option<String>,
     pub saved: Vec<SavedView>,
     pub first_loss: Option<f64>,
     pub loss: Option<f64>,
@@ -410,12 +417,76 @@ pub struct NumberView {
     pub points: Vec<(u32, f64)>,
 }
 
+/// The answers a run learns from: the newest step's, perhaps not all yet.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct WritingView {
+    pub step: u32,
+    pub answers: u32,
+    /// Tokens, on average.
+    pub length: f64,
+    /// By themselves, in percent. The others got too long.
+    pub ended: u32,
+    pub macs: Vec<WriterView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct WriterView {
+    pub name: String,
+    pub answers: u32,
+    pub tokens_per_second: f64,
+    /// Until it had the newest weights. None: it trains the run, so it has them.
+    pub weights_seconds: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct RewardsView {
+    /// Step and average.
+    pub points: Vec<(u32, f64)>,
+    /// The same, on questions that aren't trained on.
+    pub held_out: Vec<(u32, f64)>,
+}
+
+/// Some of the answers that one step learned from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct AnswersView {
+    /// The ones that can be asked for.
+    pub steps: Vec<u32>,
+    pub step: u32,
+    pub questions: Vec<QuestionView>,
+    /// How many aren't here.
+    pub left_out: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+pub struct QuestionView {
+    pub question: String,
+    pub answers: Vec<AnswerView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
+pub struct AnswerView {
+    pub text: String,
+    /// More than 0: it learns to answer like this. Less: not to.
+    pub strength: f64,
+}
+
 /// Where the time of the latest steps went, in percent, and each step in seconds.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct TimeView {
     pub text: String,
+    pub writing: u32,
     pub mac: u32,
     pub sending: u32,
     pub script: u32,
@@ -426,6 +497,7 @@ pub struct TimeView {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 pub struct TimeStep {
     pub step: u32,
+    pub writing: f64,
     pub mac: f64,
     pub sending: f64,
     pub script: f64,

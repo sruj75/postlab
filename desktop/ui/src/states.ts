@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView } from "./core";
+import type { AnswersView, DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -102,6 +102,9 @@ const running: JobView = {
   cutAt: null,
   numbers: numbers(62),
   time: null,
+  writing: null,
+  rewards: null,
+  learnsWith: null,
   saved: [],
   firstLoss: 4.52,
   loss: 1.27,
@@ -164,7 +167,7 @@ const code: JobView = {
   settings: { steps: null, batchSize: null, learningRate: null, rank: 32 },
   seed: 7281,
   numbers: [...numbers(62), { name: "examples", points: curve(62).map(([step]) => [step, 4]) }, { name: `reward ${HTML}`, points: curve(62) }],
-  time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
+  time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", writing: 0, mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, writing: 0, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
   saved: [
     { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5, here: true },
     { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: NOW + 864e5, here: false },
@@ -179,6 +182,36 @@ const recipe: JobView = {
   secondsLeft: 54,
   progress: "Step 62 of 100",
   numbers: [...numbers(62), { name: "eval/better", points: [[0, 0.4], [60, 0.75]] }],
+};
+const grows = (steps: number): [number, number][] => curve(steps).map(([step]) => [step, 0.62 - 0.5 * Math.exp(-step / 30) + (step % 7) / 90]);
+const rewards: JobView = {
+  ...recipe,
+  name: "RightAnswers",
+  heldOut: [],
+  writing: {
+    step: 63,
+    answers: 96,
+    length: 214.4,
+    ended: 91,
+    macs: [
+      { name: "Studio", answers: 58, tokensPerSecond: 612.4, weightsSeconds: 3.2 },
+      { name: "Asha's MacBook", answers: 26, tokensPerSecond: 244.1, weightsSeconds: null },
+      { name: "Farid's Air", answers: 12, tokensPerSecond: 121.7, weightsSeconds: 4.25 },
+    ],
+  },
+  rewards: { points: grows(62), heldOut: [[0, 0.18], [30, 0.41], [60, 0.57]] },
+  learnsWith: "PostLab's version of StableReinforce",
+  numbers: [...numbers(62), { name: "reward", points: grows(62) }, { name: "eval/reward", points: [[0, 0.18], [60, 0.57]] }, { name: "endedThemselves", points: grows(62) }, { name: "answers", points: curve(62).map(([step]) => [step, 128]) }],
+  time: { text: "Most of each step is writing answers. Every other Mac that's idle and has the memory helps with that.", writing: 66, mac: 25, sending: 5, script: 4, steps: curve(60).map(([step]) => ({ step: step + 2, writing: 20 + (step % 5), mac: 8, sending: 1.5, script: 1 })) },
+};
+export const learnedFrom: AnswersView = {
+  steps: [60, 61, 62],
+  step: 62,
+  leftOut: 120,
+  questions: [
+    { question: `A baker has 12 trays with 8 rolls each. How many rolls? ${HTML}`, answers: [{ text: "12 × 8 = 96, so **96**.", strength: 0.375 }, { text: `${HTML} 20`, strength: -0.625 }, { text: "", strength: 0 }] },
+    { question: "What is half of 90?", answers: [{ text: "45", strength: 0.25 }] },
+  ],
 };
 const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "warn", secondsLeft: null, cutAt: 62, failure: { code: "on_battery", text: "The host Mac was unplugged." }, carryOn: { text: "It can carry on from step 50, with everything it had learned until then.", can: true } };
 
@@ -218,7 +251,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null, running: false } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, reward: null, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null, running: false } as const;
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -261,6 +294,9 @@ export const states: Record<string, View> = {
   "several runs": on("jobs", { jobs: [{ ...row, id: "j5", name: "lr 1e-4", isCode: true, status: "Waiting for a Mac", tone: "warn", running: true, host: "", step: 0, loss: null, curve: [], unfinished: false }, { ...row, id: "j4", name: "lr 3e-4", isCode: true, status: "Running", tone: "plain", running: true, step: 31, loss: 1.4, unfinished: false }, row] }, { jobRunning: true }),
   "run from code": on("jobs", { job: code }, { jobRunning: true }),
   "run on an older Mac": on("jobs", { job: { ...code, time: null } }, { jobRunning: true }),
+  "run that learns from its answers": on("jobs", { job: rewards }, { jobRunning: true }),
+  "run that learns from its answers, done": on("jobs", { job: { ...rewards, running: false, done: true, status: "Done", hasAdapter: true, secondsLeft: null, writing: { ...rewards.writing!, step: 62 } } }),
+  "run that says no reward": on("jobs", { job: { ...rewards, rewards: null, numbers: numbers(62) } }, { jobRunning: true }),
   "run from a recipe": on("jobs", { job: { ...recipe, resumedFrom: 25 } }, { jobRunning: true }),
   "run cut off": on("jobs", { job: cutOff }),
   "run that can't carry on": on("jobs", { job: { ...cutOff, carryOn: { text: "It can't carry on: its saved state is gone. The Mac deletes it after 24 hours.", can: false } } }),

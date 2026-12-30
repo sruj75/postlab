@@ -653,6 +653,11 @@ impl App {
         lines[lines.len().saturating_sub(LINES)..].join("\n")
     }
 
+    /// Some of the answers that a run learned from at one step, or the newest.
+    pub fn answers(&self, id: &str, step: Option<u32>) -> AnswersView {
+        run_page::answers(&self.0.jobs.folder(id).unwrap_or_default(), step)
+    }
+
     fn open_run_is_code(&self) -> bool {
         let id = self.ui().open_job.clone();
         id.and_then(|id| self.0.jobs.meta(&id)).is_some_and(|meta| meta.is_code())
@@ -1422,6 +1427,7 @@ impl App {
             },
             step: job.glance.step,
             loss: job.glance.loss,
+            reward: job.glance.reward,
             curve: job.glance.curve,
             unfinished: job.data_on_host,
             is_code: job.is_code,
@@ -1537,6 +1543,9 @@ impl App {
             cut_at: job.points.last().map(|p| p.step).filter(|_| !job.phase.is_running() && job.phase != Phase::Done),
             numbers: run_page::numbers(&job),
             time: run_page::time(&job),
+            writing: run_page::writing(&job),
+            rewards: run_page::rewards(&job),
+            learns_with: meta.as_ref().and_then(|meta| meta.learns_with().map(Into::into)),
             saved: run_page::saved(&job, jobs.folder(&id).as_deref()),
             moves: run_page::moves(&job),
             first_loss: job.points.iter().find_map(|p| p.loss),

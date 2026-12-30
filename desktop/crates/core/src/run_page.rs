@@ -1,14 +1,19 @@
 //! What a job's page shows beyond the curve: every number it has, where the time went, what it
 //! saved, and whether it can carry on (SPEC-dashboard).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use time::{Duration, OffsetDateTime};
 
-use crate::jobs::{Job, JobMeta, Move, Phase, Point, Saved};
+use crate::events::{MacWrote, Wrote};
+use crate::jobs::{Job, JobMeta, Move, Phase, Point, Saved, StepTime};
 use crate::process::Command;
-use crate::view::{MoveView, NumberView, SavedView, TimeStep, TimeView, Tone};
+use crate::view::{
+    AnswersView, MoveView, NumberView, QuestionView, RewardsView, SavedView, TimeStep, TimeView, Tone, WriterView,
+    WritingView,
+};
 
 /// Each is a small chart, and a page has a dozen.
 const MOST_POINTS: usize = 240;
@@ -28,7 +33,7 @@ pub fn numbers(job: &Job) -> Vec<NumberView> {
     let before = std::iter::once(None).chain(job.points.iter().map(Some));
     // A step's length is in its parts. Without them it's the time since the last one.
     let seconds = |before: Option<&Point>, now: &Point| {
-        now.time.map(|t| t.mac + t.sending + t.script).or_else(|| Some(now.elapsed - before?.elapsed))
+        now.time.map(|t| t.writing + t.mac + t.sending + t.script).or_else(|| Some(now.elapsed - before?.elapsed))
     };
     let steps: Vec<_> = before.zip(&job.points).map(|(before, now)| (now, seconds(before, now))).collect();
     let steps = thinned(steps, MOST_POINTS); // the same ones for each, so they make one table
@@ -47,30 +52,111 @@ pub fn numbers(job: &Job) -> Vec<NumberView> {
             (took > 0.0).then(|| point.tokens as f64 / took)
         }),
     ];
+    let wrote =
+        thinned(job.wrote.iter().filter(|w| w.answers > 0 && w.step <= job.current_step()).collect(), MOST_POINTS);
+    let written = |name: &str, of: fn(&Wrote) -> f64| NumberView {
+        name: name.into(),
+        points: wrote.iter().map(|w| (w.step, of(w))).collect(),
+    };
+    let written = [
+        written("answers", |w| f64::from(w.answers)),
+        written("answerLength", |w| w.tokens as f64 / f64::from(w.answers)),
+        written("endedThemselves", |w| f64::from(w.ended) / f64::from(w.answers)),
+        written("writtenPerSecond", |w| w.macs.iter().map(per_second).sum()),
+    ];
     let own = job
         .own_numbers
         .iter()
         .map(|(name, points)| NumberView { name: name.clone(), points: thinned(points.clone(), MOST_POINTS) });
-    counted.into_iter().chain(own).filter(|number| !number.points.is_empty()).collect()
+    counted.into_iter().chain(written).chain(own).filter(|number| !number.points.is_empty()).collect()
+}
+
+fn per_second(mac: &MacWrote) -> f64 {
+    if mac.seconds > 0.0 { mac.tokens as f64 / mac.seconds } else { 0.0 }
+}
+
+/// Who writes the answers it learns from, for the newest step that has some.
+pub fn writing(job: &Job) -> Option<WritingView> {
+    let wrote = job.wrote.last().filter(|w| w.answers > 0)?;
+    let mut macs: Vec<_> = wrote.macs.iter().collect();
+    macs.sort_by_key(|mac| std::cmp::Reverse(mac.answers));
+    let macs = macs.into_iter().map(|mac| WriterView {
+        name: mac.name.clone(),
+        answers: mac.answers,
+        tokens_per_second: per_second(mac),
+        weights_seconds: mac.weights_s,
+    });
+    Some(WritingView {
+        step: wrote.step,
+        answers: wrote.answers,
+        length: wrote.tokens as f64 / f64::from(wrote.answers),
+        ended: (100.0 * f64::from(wrote.ended) / f64::from(wrote.answers)).round() as u32,
+        macs: macs.collect(),
+    })
+}
+
+/// None if its script says none.
+pub fn rewards(job: &Job) -> Option<RewardsView> {
+    let of = |name: &str| job.own_numbers.get(name).map(|points| thinned(points.clone(), MOST_POINTS));
+    Some(RewardsView { points: of("reward")?, held_out: of("eval/reward").unwrap_or_default() })
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    step: u32,
+    questions: Vec<QuestionView>,
+    left_out: u32,
+}
+
+/// Some of the answers of one step, as `gateway/shown.py` keeps them, or of the newest there are.
+pub fn answers(folder: &Path, step: Option<u32>) -> AnswersView {
+    let text = std::fs::read_to_string(folder.join("answers.jsonl")).unwrap_or_default();
+    let mut found: BTreeMap<u32, Vec<Shown>> = BTreeMap::new();
+    let mut before = 0;
+    for one in text.lines().filter_map(|line| serde_json::from_str::<Shown>(line).ok()) {
+        if one.step < before {
+            found.split_off(&one.step); // it carried on from an earlier step
+        }
+        before = one.step;
+        found.entry(one.step).or_default().push(one);
+    }
+    let steps: Vec<u32> = found.keys().copied().collect();
+    let step = step.filter(|step| found.contains_key(step)).or(steps.last().copied()).unwrap_or_default();
+    let mut view = AnswersView { steps, step, left_out: 0, questions: Vec::new() };
+    for part in found.remove(&step).unwrap_or_default() {
+        view.left_out += part.left_out;
+        for question in part.questions {
+            match view.questions.iter_mut().find(|other| other.question == question.question) {
+                Some(same) => same.answers.extend(question.answers),
+                None => view.questions.push(question),
+            }
+        }
+    }
+    for question in &mut view.questions {
+        question.answers.sort_by(|a, b| b.strength.total_cmp(&a.strength));
+    }
+    view
 }
 
 /// None if the Mac doesn't say how long it computed.
 pub fn time(job: &Job) -> Option<TimeView> {
     let known = |point: &Point| {
         let time = point.time?;
-        Some(TimeStep { step: point.step, mac: time.mac, sending: time.sending, script: time.script })
+        let StepTime { writing, mac, sending, script } = time;
+        Some(TimeStep { step: point.step, writing, mac, sending, script })
     };
     let mut steps: Vec<_> = job.points.iter().rev().map_while(known).take(BARS).collect();
     steps.reverse();
     let sum = |of: fn(&TimeStep) -> f64| steps.iter().map(of).sum::<f64>();
-    let parts = [sum(|t| t.mac), sum(|t| t.sending), sum(|t| t.script)];
+    let parts = [sum(|t| t.writing), sum(|t| t.mac), sum(|t| t.sending), sum(|t| t.script)];
     let whole: f64 = parts.iter().sum();
     if whole <= 0.0 {
         return None;
     }
-    let [mac, sending, script] = parts.map(|part| (100.0 * part / whole).round() as u32);
-    let most = mac.max(sending).max(script);
+    let [writing, mac, sending, script] = parts.map(|part| (100.0 * part / whole).round() as u32);
+    let most = writing.max(mac).max(sending).max(script);
     let (what, so) = match most {
+        _ if most == writing => ("writing answers", "Every other Mac that's idle and has the memory helps with that."),
         _ if most == mac => ("training on the Mac", "A faster Mac would help most."),
         _ if most == script => {
             ("waiting for your script", "What it does between the calls is what slows this run down.")
@@ -78,7 +164,7 @@ pub fn time(job: &Job) -> Option<TimeView> {
         _ => ("sending", "The connection is what slows this run down."),
     };
     let share = if most > 50 { "Most" } else { "The biggest part" };
-    Some(TimeView { text: format!("{share} of each step is {what}. {so}"), mac, sending, script, steps })
+    Some(TimeView { text: format!("{share} of each step is {what}. {so}"), writing, mac, sending, script, steps })
 }
 
 /// The newest first. One that was saved again under its name is there once.
@@ -161,7 +247,9 @@ pub fn status(job: &Job) -> (&'static str, Tone) {
         _ if job.cancelling && job.phase.is_running() => ("Stopping…", Tone::Plain),
         Phase::Starting | Phase::Running if job.is_waiting() => waiting(job.waiting.as_deref().unwrap_or_default()),
         Phase::Starting | Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
-        Phase::Starting | Phase::Running if job.points.is_empty() => ("Waiting for its first step", Tone::Plain),
+        Phase::Starting | Phase::Running if job.points.is_empty() && job.wrote.is_empty() => {
+            ("Waiting for its first step", Tone::Plain)
+        }
         Phase::Starting | Phase::Running => ("Training", Tone::Good),
         Phase::Done => ("Done", Tone::Good),
         Phase::Cancelled => ("Stopped by you", Tone::Plain),

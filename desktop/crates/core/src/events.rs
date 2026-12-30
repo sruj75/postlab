@@ -28,6 +28,8 @@ pub enum ProgressEvent {
         session_id: String,
     },
     Step(Step),
+    /// Answers that were written for a step. It comes again as more are written: the latest counts.
+    Wrote(Wrote),
     /// The loss on examples that aren't trained on, after this many steps.
     HeldOut {
         step: u32,
@@ -104,9 +106,31 @@ pub struct Step {
     pub elapsed_s: f64,
     /// Where the time since the last step went. Only from a run from code, and a Mac that says how
     /// long it computed.
+    /// Only where answers were written: no other part was going on.
+    pub writing_s: Option<f64>,
     pub mac_s: Option<f64>,
     pub sending_s: Option<f64>,
     pub script_s: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Wrote {
+    pub step: u32,
+    pub answers: u32,
+    pub tokens: u64,
+    /// By themselves, not because they got too long.
+    pub ended: u32,
+    pub macs: Vec<MacWrote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MacWrote {
+    pub name: String,
+    pub answers: u32,
+    pub tokens: u64,
+    pub seconds: f64,
+    /// How long the newest weights took to get there. None: it had them.
+    pub weights_s: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

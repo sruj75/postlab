@@ -6,7 +6,8 @@ import { ticks } from "./Curve";
 import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
 import { copyCommands, FIRST_MODEL, isReady, MODELS, proofOf, RECIPES, script } from "./recipes";
-import { HTML, states } from "./states";
+import { LearnedFrom } from "./pages/Written";
+import { HTML, learnedFrom, states } from "./states";
 
 const draw = (view: View, advanced = false) => renderToStaticMarkup(<App view={{ ...view, app: { ...view.app, advanced } }} />);
 /** The words on the page, as a reader sees them. */
@@ -255,6 +256,45 @@ describe("a run's page", () => {
 
 test("the list says how far each run is, and which are from your code", () => {
   expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
+});
+
+describe("a run that learns from its answers", () => {
+  const name = "run that learns from its answers";
+  test("the reward is the curve, and higher is better", () => {
+    const text = read(name);
+    expect(text).toContain("Reward now 0.");
+    expect(text).toContain("Higher means better answers, by your own scoring. Held-out questions are never trained on.");
+    expect(text).not.toMatch(/loss now|fewer mistakes/i);
+    expect(draw(states[name])).toMatch(/aria-label="Reward 0\.\d+ at step \d+, .* Held-out reward 0\.18 at step 0/);
+    expect(read(`${name}, done`)).toContain("Your model is ready: held-out reward 0.18 → 0.57");
+    expect(read(`${name}, done`)).toContain("it really learned something");
+  });
+  test("without one it says how to get it, and claims nothing", () => {
+    const text = read("run that says no reward");
+    expect(text).toContain("the loss doesn't say how good they are. With postlab.log(reward=…)");
+    expect(text).not.toContain("Learning well");
+  });
+  test("who writes the answers, and how many", () => {
+    expect(read(name)).toContain("Writing answers for step 63 96 answers so far, about 214 tokens each. 91% ended by themselves");
+    expect(read(`${name}, done`)).toContain("The answers of step 62 96 answers, about 214");
+    expect(read(name)).toContain("Studio 58");
+    expect(read(name)).not.toContain("612");
+    expect(read(name, true)).toContain("Studio 58 612 3.2 s Asha's MacBook 26 244 –");
+  });
+  test("writing has its own part of the time, and only here", () => {
+    expect(read(name, true)).toContain("Writing answers 66%");
+    expect(read("run from code", true)).not.toContain("Writing answers");
+  });
+  test("the answers, each with how strongly it was rewarded", () => {
+    const html = renderToStaticMarkup(<LearnedFrom job={states[name].job!} learnsWith="PostLab's version of StableReinforce" first={learnedFrom} />);
+    const text = words(html);
+    expect(text).toContain("Some answers of step 62");
+    expect(text).toContain("120 more aren't shown.");
+    expect(text).toMatch(/\+0\.38 rewarded .*96.* -0\.63 discouraged .* 0 neither \(nothing\)/);
+    expect(text).toContain("It learns with: PostLab's version of StableReinforce. These answers are only on this Mac.");
+    expect(html).not.toMatch(/<img|<script/i);
+    expect(html).toMatch(/disabled=""[^>]*>Step after/);
+  });
 });
 
 describe("the network", () => {

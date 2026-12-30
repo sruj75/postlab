@@ -8,6 +8,25 @@ export type AddingView = { link: string,
  */
 until: number, };
 
+export type AnswerView = { text: string, 
+/**
+ * More than 0: it learns to answer like this. Less: not to.
+ */
+strength: number, };
+
+/**
+ * Some of the answers that one step learned from.
+ */
+export type AnswersView = { 
+/**
+ * The ones that can be asked for.
+ */
+steps: Array<number>, step: number, questions: Array<QuestionView>, 
+/**
+ * How many aren't here.
+ */
+leftOut: number, };
+
 export type AppView = { screen: Screen, page: Page, advanced: boolean, version: string, 
 /**
  * The badges of the navigation.
@@ -164,6 +183,10 @@ createdAt: number, status: string, running: boolean, tone: Tone, step: number,
  */
 loss: number | null, 
 /**
+ * Of its answers, if its script says it. It's the curve then.
+ */
+reward: number | null, 
+/**
  * The loss so far, in at most 40 points.
  */
 curve: Array<number>, 
@@ -206,7 +229,15 @@ heldOut: Array<[number, number]>, checkpoints: Array<number>,
 /**
  * Where it was carried on after a break, or where it was cut off.
  */
-resumedFrom: number | null, cutAt: number | null, moves: Array<MoveView>, numbers: Array<NumberView>, time: TimeView | null, saved: Array<SavedView>, firstLoss: number | null, loss: number | null, trend: string, trendTone: Tone, tokensPerSecond: number | null, secondsLeft: number | null, 
+resumedFrom: number | null, cutAt: number | null, moves: Array<MoveView>, numbers: Array<NumberView>, time: TimeView | null, writing: WritingView | null, 
+/**
+ * Its script says how good the answers are: that's the curve then, and higher is better.
+ */
+rewards: RewardsView | null, 
+/**
+ * How it learns from its answers. None: it learns from examples.
+ */
+learnsWith: string | null, saved: Array<SavedView>, firstLoss: number | null, loss: number | null, trend: string, trendTone: Tone, tokensPerSecond: number | null, secondsLeft: number | null, 
 /**
  * How long training took so far, by the host's clock.
  */
@@ -342,7 +373,19 @@ macs: Array<string>,
  */
 yourRun: string | null, };
 
+export type QuestionView = { question: string, answers: Array<AnswerView>, };
+
 export type ReachView = { text: string, tone: Tone, };
+
+export type RewardsView = { 
+/**
+ * Step and average.
+ */
+points: Array<[number, number]>, 
+/**
+ * The same, on questions that aren't trained on.
+ */
+heldOut: Array<[number, number]>, };
 
 export type SavedView = { name: string, path: string, step: number, 
 /**
@@ -397,12 +440,12 @@ openAtLogin: boolean | null, };
 
 export type TestAnswer = { prompt: string, base: string, finetuned: string, basePirate: boolean, finetunedPirate: boolean, };
 
-export type TimeStep = { step: number, mac: number, sending: number, script: number, };
+export type TimeStep = { step: number, writing: number, mac: number, sending: number, script: number, };
 
 /**
  * Where the time of the latest steps went, in percent, and each step in seconds.
  */
-export type TimeView = { text: string, mac: number, sending: number, script: number, steps: Array<TimeStep>, };
+export type TimeView = { text: string, writing: number, mac: number, sending: number, script: number, steps: Array<TimeStep>, };
 
 /**
  * Good, worth a look, or wrong. Always next to words that say the same.
@@ -429,3 +472,22 @@ export type WaitingView = { person: string, name: string,
  * It won't come to anything, and why.
  */
 problem: string | null, };
+
+export type WriterView = { name: string, answers: number, tokensPerSecond: number, 
+/**
+ * Until it had the newest weights. None: it trains the run, so it has them.
+ */
+weightsSeconds: number | null, };
+
+/**
+ * The answers a run learns from: the newest step's, perhaps not all yet.
+ */
+export type WritingView = { step: number, answers: number, 
+/**
+ * Tokens, on average.
+ */
+length: number, 
+/**
+ * By themselves, in percent. The others got too long.
+ */
+ended: number, macs: Array<WriterView>, };

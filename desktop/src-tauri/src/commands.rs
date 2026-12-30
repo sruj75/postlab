@@ -5,7 +5,7 @@ use crate::updates::Updates;
 use postlab_core::action::Action;
 use postlab_core::app::{App, LogName};
 use postlab_core::platform;
-use postlab_core::view::Part;
+use postlab_core::view::{AnswersView, Part};
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
@@ -73,6 +73,12 @@ pub fn copy_invite_link(core: Core, app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn update_now(updates: State<Updates>) {
     updates.now();
+}
+
+/// Some of the answers a run learned from, at one step or the newest.
+#[tauri::command(async)]
+pub fn answers(core: Core, id: String, step: Option<u32>) -> AnswersView {
+    core.answers(&id, step)
 }
 
 #[tauri::command(async)]

@@ -13,6 +13,8 @@ type Props = {
   cutAt?: number | null;
   /** Where it went on at another Mac. */
   moves?: { step: number; text: string }[];
+  /** What the line is, and the one with dots. */
+  names?: [string, string];
   /** Room kept free on the left, for what lies over the curve. */
   left?: number;
   top?: number;
@@ -62,7 +64,7 @@ export function Spark({ values, className = "" }: { values: number[]; className?
 const nearest = (points: Points, step: number) => points.reduce<[number, number] | undefined>((best, p) => (!best || Math.abs(p[0] - step) < Math.abs(best[0] - step) ? p : best), undefined);
 
 /** Loss by step, as it comes in. */
-export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFrom, cutAt, moves = [], left = 52, top = 24 }: Props) {
+export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFrom, cutAt, moves = [], names = ["Loss", "Held-out loss"], left = 52, top = 24 }: Props) {
   const [ref, { width, height }] = useSize();
   const [over, setOver] = useState<number | null>(null);
   const fill = useId();
@@ -70,7 +72,7 @@ export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFr
   const losses = [...points, ...heldOut].map(([, value]) => value);
   const [low, high] = losses.length ? [Math.min(...losses), Math.max(...losses)] : [0, 1];
   const room = (high - low || high || 1) * 0.12;
-  const [from, to] = [Math.max(0, low - room), high + room];
+  const [from, to] = [low < 0 ? low - room : Math.max(0, low - room), high + room];
   // With no total the curve fills the page, and the first steps don't jump about.
   const steps = Math.max(total ?? 10, points.at(-1)?.[0] ?? 1, 1);
   const x = (step: number) => left + ((width - left - right) * step) / steps;
@@ -83,7 +85,7 @@ export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFr
   const [before, now] = [heldOut[0], heldOut.at(-1)];
   const label = !first || !last
     ? "No steps yet"
-    : `Loss ${loss(first[1])} at step ${first[0]}, ${loss(last[1])} at step ${last[0]}${total ? ` of ${steps}` : ""}${before && now ? `. Held-out loss ${loss(before[1])} at step ${before[0]}, ${loss(now[1])} at step ${now[0]}` : ""}`;
+    : `${names[0]} ${loss(first[1])} at step ${first[0]}, ${loss(last[1])} at step ${last[0]}${total ? ` of ${steps}` : ""}${before && now ? `. ${names[1]} ${loss(before[1])} at step ${before[0]}, ${loss(now[1])} at step ${now[0]}` : ""}`;
   const shown = over == null ? undefined : nearest(points, over);
   const held = shown && heldOut.find(([step]) => step === shown[0]);
 
@@ -147,8 +149,12 @@ export function Curve({ points, heldOut = [], total, checkpoints = [], resumedFr
       {shown && (
         <div className="tip" aria-hidden="true" style={{ top, ...(x(shown[0]) > width / 2 ? { right: width - x(shown[0]) + 10 } : { left: x(shown[0]) + 10 }) }}>
           <b>Step {shown[0]}</b>
-          <span>Loss {loss(shown[1])}</span>
-          {held && <span>Held-out {loss(held[1])}</span>}
+          <span>
+            {names[0]} {loss(shown[1])}
+          </span>
+          {held && <span>
+            {names[1]} {loss(held[1])}
+          </span>}
         </div>
       )}
     </div>

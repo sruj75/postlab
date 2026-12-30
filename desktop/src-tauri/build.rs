@@ -10,6 +10,7 @@ fn main() {
         "copy_text",
         "copy_invite_link",
         "log_tail",
+        "answers",
         "update_now",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);

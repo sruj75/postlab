@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use time::macros::format_description;
 
 use crate::args;
-use crate::events::{Compare, Done, JobHost, ProgressEvent};
+use crate::events::{Compare, Done, JobHost, ProgressEvent, Wrote};
 use crate::files::write_atomic;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
@@ -106,6 +106,21 @@ pub struct JobMeta {
 }
 
 impl JobMeta {
+    /// How a run learns from its answers, for people. None: it learns from examples.
+    pub fn learns_with(&self) -> Option<&str> {
+        match self.more.get("loss")?.as_str()? {
+            "cross_entropy" => None,
+            // Its maker hasn't published all of it (SPEC-rl).
+            "stable_reinforce" => Some("PostLab's version of StableReinforce"),
+            "importance_sampling" => Some("Importance sampling"),
+            "ppo" => Some("PPO"),
+            "cispo" => Some("CISPO"),
+            "dro" => Some("DRO"),
+            "gspo" => Some("GSPO"),
+            other => Some(other),
+        }
+    }
+
     pub fn is_code(&self) -> bool {
         self.source.as_deref() == Some("code")
     }
@@ -181,6 +196,7 @@ pub struct Point {
 /// Seconds, and together the whole step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepTime {
+    pub writing: f64,
     pub mac: f64,
     pub sending: f64,
     pub script: f64,
@@ -201,6 +217,7 @@ pub enum Trend {
     TooEarly,
     Learning,
     Flat,
+    /// The loss is. Or the reward goes down.
     GoingUp,
 }
 
@@ -229,6 +246,8 @@ pub struct Job {
     pub held_out: Vec<(u32, f64)>,
     /// The script's, by its own names.
     pub own_numbers: BTreeMap<String, Vec<(u32, f64)>>,
+    /// The answers written for each step, the last of them perhaps not all yet.
+    pub wrote: Vec<Wrote>,
     pub checkpoints: Vec<u32>,
     pub saved: Vec<Saved>,
     pub resumed_from: Option<u32>,
@@ -285,6 +304,7 @@ impl Job {
             points: Vec::new(),
             held_out: Vec::new(),
             own_numbers: BTreeMap::new(),
+            wrote: Vec::new(),
             checkpoints: Vec::new(),
             saved: Vec::new(),
             resumed_from: None,
@@ -319,12 +339,21 @@ impl Job {
     fn glance(&self) -> Glance {
         const MOST: usize = 40;
         let losses: Vec<f64> = self.points.iter().filter_map(|point| point.loss).collect();
-        let share = losses.len().div_ceil(MOST).max(1);
+        let rewards = self.rewards();
+        let reward = rewards.last().copied();
+        let curve = if reward.is_some() { &rewards } else { &losses };
+        let share = curve.len().div_ceil(MOST).max(1);
         Glance {
             step: self.current_step(),
             loss: losses.last().copied(),
-            curve: losses.chunks(share).map(|some| some.iter().sum::<f64>() / some.len() as f64).collect(),
+            curve: curve.chunks(share).map(|some| some.iter().sum::<f64>() / some.len() as f64).collect(),
+            reward,
         }
+    }
+
+    /// Of the answers it learns from, by the script's own scoring. Empty: it said none.
+    pub fn rewards(&self) -> Vec<f64> {
+        self.own_numbers.get("reward").into_iter().flatten().map(|(_, reward)| *reward).collect()
     }
 
     pub fn progress_text(&self) -> String {
@@ -382,8 +411,22 @@ impl Job {
     }
 
     /// The average of the first 3 losses against the last 5: 10% lower counts as learning, 5%
-    /// higher as going up. It says nothing before step 10.
+    /// higher as going up. It says nothing before step 10. With rewards it's about those: they jump
+    /// from step to step, so it takes 5 against 5, and a tenth of the larger one either way.
     pub fn trend(&self) -> Trend {
+        let rewards = self.rewards();
+        if !rewards.is_empty() {
+            let mean = |some: &[f64]| some.iter().sum::<f64>() / some.len() as f64;
+            if rewards.len() < 10 {
+                return Trend::TooEarly;
+            }
+            let (first, last) = (mean(&rewards[..5]), mean(&rewards[rewards.len() - 5..]));
+            return match (last - first) / first.abs().max(last.abs()).max(f64::MIN_POSITIVE) {
+                c if c >= 0.1 => Trend::Learning,
+                c if c <= -0.1 => Trend::GoingUp,
+                _ => Trend::Flat,
+            };
+        }
         let losses: Vec<f64> = self.points.iter().filter_map(|p| p.loss).collect();
         if losses.len() < 10 {
             return Trend::TooEarly;
@@ -420,11 +463,20 @@ impl Job {
                     elapsed: s.elapsed_s,
                     examples: s.examples,
                     lr: s.lr,
-                    time: time.map(|((mac, sending), script)| StepTime { mac, sending, script }),
+                    time: time.map(|((mac, sending), script)| StepTime {
+                        writing: s.writing_s.unwrap_or_default(),
+                        mac,
+                        sending,
+                        script,
+                    }),
                 });
                 if self.phase == Phase::Starting {
                     self.phase = Phase::Running;
                 }
+            }
+            ProgressEvent::Wrote(wrote) => {
+                self.wrote.pop_if(|last| last.step == wrote.step);
+                self.wrote.push(wrote);
             }
             ProgressEvent::HeldOut { step, loss } => self.held_out.push((step, loss)),
             ProgressEvent::Numbers { step, numbers } => {
@@ -444,6 +496,7 @@ impl Job {
                 self.points.retain(|p| p.step <= from_step);
                 self.held_out.retain(|(step, _)| *step <= from_step);
                 self.own_numbers.values_mut().for_each(|of| of.retain(|(step, _)| *step <= from_step));
+                self.wrote.retain(|wrote| wrote.step <= from_step);
                 self.resumed_from = Some(from_step);
                 self.waited = self.waiting.take().is_some();
                 self.pace_from = self.points.len();
@@ -513,8 +566,9 @@ pub struct Glance {
     pub step: u32,
     /// The latest.
     pub loss: Option<f64>,
-    /// The loss so far, in at most 40 points.
+    /// The loss so far, or the reward if there's one, in at most 40 points.
     pub curve: Vec<f64>,
+    pub reward: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

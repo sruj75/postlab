@@ -146,6 +146,12 @@ answer = client.chat.completions.create(
 - `postlab start PROGRAM` starts any program with `TINKER_BASE_URL` and `TINKER_API_KEY` set, a script or a command. So the SDK's own command works too, for looking after saved states:
   `postlab start tinker checkpoint list`, and `info`, `download`, `set-ttl`, `delete`.
 
+## Long examples
+
+Every Mac takes examples of 2,048 tokens. How much longer they can be depends on the memory of the Macs online now, since a run may go on at any of them:
+`get_server_capabilities()` says it per model, as `max_context_length`. A longer example is refused with its number and its length, and never cut short. Recipes leave it out, and the log
+says how many. On Qwen 3 0.6B an example of 4,096 tokens took 0.94 GB beside the model, and one of 2,048 took 0.47 GB (M2, 2026-12-30).
+
 ## Several runs, and Macs that leave
 
 Start as many runs as you like: each gets a Mac of its own, and the ones that find none wait until a Mac is free. When a friend closes their Mac, its run waits 2 minutes for
@@ -161,5 +167,5 @@ it and then goes on at another one, with the same numbers. Your script does noth
 These answer at once with "PostLab doesn't support … yet":
 
 - Images, and top-k logprobs
-- Examples over 2,048 tokens, or one sampled answer over 1,024 (a chat's answer can be longer)
+- One sampled answer over 4,096 tokens (a chat's answer can be longer)
 - Asking a model that has room on no single Mac. Training it works: several Macs hold a part each. [Which models we've tested](models.md)

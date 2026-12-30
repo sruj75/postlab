@@ -25,7 +25,7 @@ A Tinker user can look up any feature and see whether it works on PostLab. Whate
 | Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
 | Trying a saved model over the OpenAI and Anthropic interfaces | Yes, on localhost | here |
 | The `tinker` command line | Yes, for the calls above | here |
-| Long examples | 2,048 tokens today; here, whatever memory allows, measured per model | here |
+| Long examples | 2,048 tokens on every Mac, more where memory allows | here |
 | Publishing a checkpoint | To your connections, not to the world | later |
 | Images and sound | Not yet: our models are text only | later |
 | Dimuon | **Can't be done:** Thinking Machines hasn't published how it works | — |
@@ -50,7 +50,7 @@ rate is 10–100 times higher.
 
 ## Details that matter
 
-- **Long examples:** each Mac measures once how long an example it can train per model, and keeps to it. A script is told the limit through
+- **Long examples:** each Mac works out from its memory how long an example it can train per model (measured on Qwen 3 0.6B up to 4,096 tokens), and keeps to it. A script is told the limit through
   `get_server_capabilities`; a longer example is refused, never cut.
 - **Saved states** live on the user's Mac once `movable-runs` is there, so finding and labelling them needs no Mac to be online.
 - **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a message.

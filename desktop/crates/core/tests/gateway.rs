@@ -38,8 +38,8 @@ impl Desk for FakeDesk {
         let host = HostConnection { endpoint_id: "b".repeat(64), port: 45_002, key: "its-key".into() };
         need.not_on.is_empty().then(|| Found { host, name: "Mini".into() })
     }
-    fn room_gb(&self) -> f64 {
-        12.0
+    fn rooms_gb(&self) -> Vec<f64> {
+        vec![6.0, 12.0]
     }
     fn run(&self, id: &str) {
         self.seen.lock().unwrap().push(format!("run {id}"));
@@ -169,7 +169,7 @@ fn a_script_gets_a_mac_or_the_reasons() {
     );
     f.says("{\"event\":\"room\",\"ask\":3}\n");
     wait_until("it knows the room", || f.commands().len() == 4);
-    assert_eq!(f.commands()[3], serde_json::json!({"cmd": "room", "ask": 3, "room_gb": 12.0}));
+    assert_eq!(f.commands()[3], serde_json::json!({"cmd": "room", "ask": 3, "rooms_gb": [6.0, 12.0]}));
 }
 
 #[test]

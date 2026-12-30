@@ -29,11 +29,11 @@ from peft import LoraConfig, PeftModel, get_peft_model
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
-from postlab import _losses
+from postlab import _losses, models
 from postlab import _types as types
 from postlab._losses import Settings
 from postlab._types import LossFnType
-from postlab.engine import device, losses, part_file
+from postlab.engine import attention, device, losses, part_file
 from postlab.engine import part as parts
 from postlab.engine.errors import APIError, finite, not_finite
 
@@ -41,7 +41,6 @@ from postlab.engine.errors import APIError, finite, not_finite
 # A request can name another alpha: Tinker always uses 32.
 LORA_SCALE = 20
 LORA_DROPOUT = 0.0
-MAX_SEQ_LEN = 2048
 # 4-bit layers compute in float16 on a Mac, which ends at 65504. The gradients of a normal job stay
 # far below, but now and then one doesn't. Then they're computed again at the next of these scales.
 GRAD_SCALES = (1.0, 2.0**-6, 2.0**-12)
@@ -170,7 +169,7 @@ def _invalid(message: str) -> APIError:
 
 def make_batch(
     data: list[types.Datum],
-    max_seq_len: int = MAX_SEQ_LEN,
+    max_seq_len: int = models.ANYWHERE,
     where: torch.device | str = "cpu",
     loss: LossFnType = "cross_entropy",
     known: float = math.inf,
@@ -198,7 +197,11 @@ def make_batch(
                     f"{list(values.shape)}"
                 )
         if not 0 < len(tokens) <= max_seq_len:
-            raise APIError(413, "too_large", f"data[{i}] length {len(tokens)} > {max_seq_len}")
+            raise APIError(
+                413,
+                "too_large",
+                f"data[{i}] has {len(tokens):,} tokens. This Mac can train up to {max_seq_len:,}.",
+            )
         if loss == "stable_reinforce":
             row |= _recording(i, d, len(tokens))
         if loss == "gspo" and not row["sequence_ratio_mask"].any():
@@ -276,6 +279,7 @@ class Session:
     ) -> Session:
         model, tokenizer = factory(req.base_model, *([req.layers] if req.layers else []))
         held = parts.held_by(model)
+        attention.use(model)
         if held.layers != (req.layers or (0, held.count)):
             raise _invalid(f"{req.base_model} has {held.count} layers.")
         targets = _lora_targets(model, req.train_attn, req.train_mlp)
@@ -361,12 +365,18 @@ class Session:
             self.optimizer.state[p][key] = value if key == "step" else value.to(p.device)
 
     def _bytes_per_token(self) -> tuple[float, float]:
-        """What training keeps for each token: with all layers' work kept, and with only what goes
-        into each layer. Measured on Qwen 3 0.6B, 1.7B and 4B; see tasks/todo-0.6.md."""
         config = self.model.config.get_text_config()
-        layer = config.intermediate_size + 3 * config.hidden_size
-        layers = config.num_hidden_layers
-        return 14.0 * layers * layer, 4.0 * layers * config.hidden_size + 28.0 * layer
+        width, inner = config.hidden_size, config.intermediate_size
+        shape = models.Shape(0, 0, 0, False, width, inner, 0)
+        return shape.kept(config.num_hidden_layers)
+
+    @property
+    def longest(self) -> int:
+        """Tokens in an example, or in a prompt."""
+        if self.room is None:
+            return models.ANYWHERE
+        layers = self.held.layers[1] - self.held.layers[0]
+        return models.longest(self.base_model, self.room / 2**30, layers)
 
     def _room(self) -> float:
         """Bytes left for one batch, after the model, its adapter and the scores."""
@@ -440,7 +450,8 @@ class Session:
 
     def batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
         self.last_used = time.monotonic()
-        return make_batch(data, where=self.model.device, loss=loss, known=self.held.words)
+        most, where = self.longest, self.model.device
+        return make_batch(data, most, where, loss, known=self.held.words)
 
     def output(
         self, loss: float, logprobs: Tensor, metrics: dict[str, float], batch: Batch

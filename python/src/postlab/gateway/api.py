@@ -27,7 +27,7 @@ from postlab.gateway import chat, wire
 from postlab.gateway.runs import Runs, in_short
 from postlab.gateway.shelf import ONLY_KEPT
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
-from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, STOPPED, Refused, not_yet
+from postlab.gateway.wire import AGAIN, STOPPED, Refused, not_yet
 
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
@@ -89,10 +89,11 @@ async def _pid(port: int) -> int | None:
 
 
 def create_app(
-    key: Callable[[], str], runs: Runs, room_gb: Callable[[], Awaitable[float]]
+    key: Callable[[], str], runs: Runs, rooms_gb: Callable[[], Awaitable[list[float]]]
 ) -> FastAPI:
-    """``key`` is asked on every call: **New key…** replaces it. ``room_gb`` is the biggest model
-    that a Mac online now takes."""
+    """``key`` is asked on every call: **New key…** replaces it. ``rooms_gb``: the
+    biggest model that each Mac online now takes."""
+    runs.rooms_gb = rooms_gb
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -140,10 +141,17 @@ def create_app(
 
     @api.get("/get_server_capabilities")
     async def capabilities():
-        fits = models.that_fit(await room_gb())
+        rooms = await rooms_gb()
         about = {"trainable": True, "sampleable": True}
-        about["max_context_length"] = MAX_TOKENS_PER_EXAMPLE
-        return {"supported_models": [{"model_name": m.name, **about} for m in fits]}
+        listed = [
+            {
+                "model_name": m.name,
+                "max_context_length": models.longest_everywhere(m.name, rooms),
+                **about,
+            }
+            for m in models.that_fit(max(rooms, default=0))
+        ]
+        return {"supported_models": listed}
 
     @api.post("/telemetry")
     async def telemetry():
@@ -327,6 +335,8 @@ def create_app(
             r.ask = r.ask.model_copy(update={"data": data})
 
         async def work():
+            for n, d in enumerate(r.ask.data, 1):
+                await runs.not_too_long(run.base_model, d.model_input.length, f"Example {n}")
             out = await run.forward_backward(r.ask, r.forward_only)
             return wire.write_forward_backward(out)
 

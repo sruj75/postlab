@@ -30,15 +30,15 @@ class Gateway:
         self.engine, self.jobs = engine, jobs
         self.events = []
         self.runs = Runs(self.find_place, jobs, lambda **event: self.events.append(event))
-        self.server = EngineServer(app=create_app(lambda: TOKEN, self.runs, self.room_gb))
+        self.server = EngineServer(app=create_app(lambda: TOKEN, self.runs, self.rooms_gb))
         self.url = self.server.url
 
     async def find_place(self, _run, _only, _refused):
         self.loop = asyncio.get_running_loop()
         return Place(self.engine.url, KEY, "Asha's MacBook", "mac-1")
 
-    async def room_gb(self):
-        return 2.0
+    async def rooms_gb(self):
+        return [2.0]
 
     def stop_run(self):
         """**Stop** in the app."""

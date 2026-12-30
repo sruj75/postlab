@@ -150,7 +150,7 @@ def test_the_models_listed_are_those_that_fit_a_mac_online_now(start):
     client = helper.client()
     with ThreadPoolExecutor() as side:
         asking = side.submit(client.get_server_capabilities)
-        helper.send(cmd="room", ask=helper.next("room")["ask"], room_gb=1.5)
+        helper.send(cmd="room", ask=helper.next("room")["ask"], rooms_gb=[1.5, 1.2])
         listed = asking.result(10).supported_models
     names = [m.model_name for m in listed]
     assert names == ["Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen3-0.6B"]

@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from postlab import models, recipes
+from postlab import recipes
 from postlab.training.data import DatasetConfig, OnlineRollout, as_dataset, chats
 from postlab.training.errors import ConfigError
 from postlab.training.models import ModelConfig, by_name, known_model
@@ -56,7 +56,7 @@ class TrainConfig:
         return Framework.SLIME
 
     def context_plan_line(self) -> str | None:
-        return f"up to {models.MAX_TOKENS:,} tokens per example; PostLab splits up each batch"
+        return "examples as long as a Mac has room for; PostLab splits up each batch"
 
     def plan(self) -> tuple[Plan, list[str]]:
         """What will run, and what to say about it. Everything that can be refused now, is."""

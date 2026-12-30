@@ -430,7 +430,7 @@ def test_what_a_teacher_needs(tmp_path):
     for wrong, why in [
         ({}, "needs a teacher"),
         ({"teacher": "nobody/knows"}, "nobody/knows"),
-        ({"prompt": "x", "max_tokens": 2000}, "1,024"),
+        ({"prompt": "x", "max_tokens": 5000}, "4,096"),
     ]:
         with pytest.raises(ConfigError, match=why):
             started(DATA, recipes.Teacher(**wrong))

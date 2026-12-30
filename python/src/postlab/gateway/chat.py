@@ -27,7 +27,7 @@ from postlab import _types as types
 from postlab import models
 from postlab._client import APIError, load_tokenizer
 from postlab.gateway.runs import Runs, Sampler, Script, in_short
-from postlab.gateway.wire import MAX_NEW_TOKENS, Refused
+from postlab.gateway.wire import Refused
 from postlab.recipes.sl_basic import _render
 
 NO_MAC_S = 60.0  # then who asks is told. The Mac is still waited for, so asking again may work
@@ -207,14 +207,14 @@ class Chat:
         tokenizer = await self.tokenizer(sampler.base_model)
         prompt = await asyncio.to_thread(_prompt, tokenizer, q)
         so_far = Answer()
-        size = FIRST_PIECE if q.stream else MAX_NEW_TOKENS
+        size = FIRST_PIECE if q.stream else types.MOST_NEW_TOKENS
         for piece in itertools.count():
             how = dict(q.how)
             if how.get("seed") is not None:
                 how["seed"] += 1000 * number + piece
             left = q.most - len(so_far.tokens)
             params = types.SamplingParams(
-                max_tokens=min(size, left, MAX_NEW_TOKENS), stop=q.stops or None, **how
+                max_tokens=min(size, left, types.MOST_NEW_TOKENS), stop=q.stops or None, **how
             )
             ask = types.Ask(prompt=prompt + so_far.tokens, sampling_params=params)
             (found,) = (await self._ask(sampler, ask)).sequences

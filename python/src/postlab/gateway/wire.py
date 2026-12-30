@@ -14,9 +14,8 @@ from postlab import _losses
 from postlab import _types as types
 from postlab.gateway.proto import tinker_public_pb2 as pb
 
-MAX_NEW_TOKENS = 1024  # the engine's MAX_TOKENS
+MOST_ROWS = 2**18  # in a table: more than the longest text of any model
 NO_TOKEN = -99999.0  # the SDK's sign for an empty place
-MAX_TOKENS_PER_EXAMPLE = 2048  # the engine's MAX_SEQ_LEN, which can't be imported without PyTorch
 # A failed call only has a message, and our own recipes have to tell these two from the others.
 STOPPED = "You stopped this run in PostLab."
 KEPT = "Saved states are kept for 24 hours."
@@ -55,7 +54,7 @@ def _tensor(where: str, name: str, t: pb.Tensor) -> types.TensorData:
     try:
         if t.HasField("sparse_csr"):  # a table whose zeros were left out
             rows, columns = shape
-            if rows * columns > MAX_TOKENS_PER_EXAMPLE * types.MOST_TOP:
+            if rows > MOST_ROWS or columns > types.MOST_TOP:
                 raise ValueError
             ends = np.frombuffer(t.sparse_csr.crow_indices, "<i8")
             row = np.repeat(np.arange(rows), np.diff(ends))
@@ -88,11 +87,6 @@ def _datum(i: int, d: pb.Datum, loss: str) -> types.Datum:
             raise Refused(f"{where}: {name} has a value that isn't a number.")
     if not tokens:
         raise Refused(f"{where} is empty.")
-    if len(tokens) > MAX_TOKENS_PER_EXAMPLE:
-        raise Refused(
-            f"{where} is {len(tokens):,} tokens long. PostLab trains examples of up to "
-            f"{MAX_TOKENS_PER_EXAMPLE:,} tokens for now, and never cuts one short."
-        )
     return types.Datum(model_input=types.ModelInput.from_ints(tokens), loss_fn_inputs=inputs)
 
 
@@ -160,8 +154,9 @@ def read_prompt(prompt: Mapping[str, Any]) -> list[int]:
 def read_sample(b: Mapping[str, Any]) -> types.Ask:
     prompt = read_prompt(b["prompt"])
     params = types.SamplingParams.model_validate(b["sampling_params"])
-    if (params.max_tokens or 0) > MAX_NEW_TOKENS:
-        raise Refused(f"PostLab writes up to {MAX_NEW_TOKENS:,} tokens per answer for now.")
+    if (params.max_tokens or 0) > types.MOST_NEW_TOKENS:
+        most = f"{types.MOST_NEW_TOKENS:,}"
+        raise Refused(f"PostLab writes up to {most} tokens per answer for now.")
     last_n, before = b.get("prompt_logprobs_last_n"), len(prompt) - 1
     if last_n is not None and not (b.get("prompt_logprobs") and 1 <= last_n <= before):
         raise Refused(

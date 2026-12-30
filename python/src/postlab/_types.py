@@ -34,6 +34,7 @@ KEY_TO_TYPE: dict[str, TensorDtype] = {
     "advantages": "float32",
     "sequence_ratio_mask": "float32",
 }
+MOST_NEW_TOKENS = 4096  # in one answer
 MOST_TOP = 128
 _NP_DTYPE = {"int64": np.int64, "float32": np.float32}
 

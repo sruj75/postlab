@@ -96,7 +96,7 @@ def postlab(tmp_path, dialer, max_gb, together):
                 else:
                     helper.send(cmd="none", **ask, why="No other.", room_gb=0)
             elif event["event"] == "room":
-                helper.send(cmd="room", **ask, room_gb=max(max_gb))
+                helper.send(cmd="room", **ask, rooms_gb=list(max_gb))
 
     threading.Thread(target=app, daemon=True).start()
     try:

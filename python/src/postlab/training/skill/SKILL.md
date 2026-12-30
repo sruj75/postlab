@@ -68,7 +68,8 @@ print(run.training_run_id)
   about 200 examples is rarely enough: compare more passes by `eval/loss`.
 - `eval/loss` is measured at the start and the end. `eval_interval=10` does it every 10 steps too, and
   shows when more training stops helping.
-- Examples longer than 2,048 tokens are left out, and the log says how many.
+- Examples longer than the Macs online now can take (2,048 tokens or more: `max_context_length` above)
+  are left out, and the log says how many.
 - `launch()` returns at once and prints which settings do nothing. Tell the user about those.
 
 ## Change how it trains

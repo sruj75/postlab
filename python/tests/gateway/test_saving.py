@@ -137,7 +137,7 @@ def test_many_questions_at_once_and_training_between_them(gateway):
     "asked, why",
     [
         ({"topk_prompt_logprobs": 500}, "up to 128 for topk_prompt_logprobs"),
-        ({"sampling_params": tinker.SamplingParams(max_tokens=2000)}, "1,024 tokens per answer"),
+        ({"sampling_params": tinker.SamplingParams(max_tokens=5000)}, "4,096 tokens per answer"),
     ],
 )
 def test_sampling_that_is_not_there_yet(gateway, asked, why):

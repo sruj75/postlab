@@ -7,6 +7,7 @@ import pytest
 import tinker
 
 from postlab import _types as types
+from postlab import models
 from postlab.gateway.place import Place
 
 from ..conftest import KEY, serve_engine
@@ -121,10 +122,24 @@ def test_a_refused_call_says_why_and_the_run_goes_on(gateway):
         inputs = {**batch[0].loss_fn_inputs}
         seen = tinker.Datum(model_input=tinker.ModelInput(chunks=[picture]), loss_fn_inputs=inputs)
         tc.forward_backward([seen], "cross_entropy").result()
-    long = [theirs(list(range(60)) * 40, 1)]
-    with pytest.raises(tinker.BadRequestError, match="example 1 is 2,399 tokens long"):
+    long = [batch[0], theirs(list(range(60)) * 40, 1)]
+    with pytest.raises(tinker.RequestFailedError, match="Example 2 is 2,399 tokens long"):
         tc.forward_backward(long, "cross_entropy").result()
     assert tc.forward_backward(batch, "cross_entropy").result().metrics["loss:sum"] > 0
+
+
+def test_an_example_may_be_as_long_as_every_mac_has_room_for(gateway, monkeypatch):
+    monkeypatch.setattr(models, "longest", lambda *_: 2560)
+    monkeypatch.setattr(models, "need_gb", lambda *_: 1.0)
+    client = gateway.client()
+    listed = client.get_server_capabilities().supported_models
+    assert {m.max_context_length for m in listed} == {2560}
+    tc = client.create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
+    fits, too_long = ([theirs(list(range(60)) * n, 1)] for n in (40, 50))
+    found = tc.forward_backward(fits, "cross_entropy").result()
+    assert len(found.loss_fn_outputs[0]["logprobs"].data) == 2399
+    with pytest.raises(tinker.RequestFailedError, match="2,999 tokens long.*up to 2,560"):
+        tc.forward_backward(too_long, "cross_entropy").result()
 
 
 def test_a_failure_on_the_mac_reaches_the_script(gateway):

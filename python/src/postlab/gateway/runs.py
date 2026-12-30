@@ -761,6 +761,10 @@ class Runs:
         self.samplers: dict[str, Sampler] = {}
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # runs that end, and Macs that runs left
+        self.rooms_gb: Callable[[], Awaitable[list[float]]] = _no_macs
+        self._longest: dict[str, int] = {}  # by model
+        self.rooms_gb: Callable[[], Awaitable[list[float]]] = _no_macs
+        self._longest: dict[str, int] = {}  # by model
         self._one_asks = asyncio.Lock()
         self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
         self.stopped: set[str] = set()  # attempts of recipes: they try again by themselves
@@ -1364,7 +1368,21 @@ class Runs:
         )
         return found[-1] if found else None
 
+    async def not_too_long(self, base_model: str, tokens: int, what: str) -> None:
+        """A text is refused, and never cut short. It must have room on every Mac that could have
+        the run, now or later. They're only asked about when it's longer than any so far."""
+        if tokens <= max(self._longest.get(base_model, 0), models.ANYWHERE):
+            return
+        limit = models.longest_everywhere(base_model, await self.rooms_gb())
+        self._longest[base_model] = limit
+        if tokens > limit:
+            raise Refused(
+                f"{what} is {tokens:,} tokens long. On the Macs online now, {base_model} takes "
+                f"up to {limit:,}, and PostLab never cuts one short."
+            )
+
     async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
+        await self.not_too_long(sampler.base_model, len(ask.prompt), "This prompt")
         async with self._one_asks:  # so that questions that come together get one Mac, not each one
             sampler.at = self._with(sampler) or await self._only_to_ask(sampler)
         if sampler.at.script.only_asks:
@@ -1440,6 +1458,14 @@ class Runs:
         of, _ = self._answers[request_id]
         run = of if isinstance(of, Run) else of.at
         return (run.ended if run is not None else None) or "The run it sampled from has ended."
+
+
+async def _no_macs() -> list[float]:
+    return []
+
+
+async def _no_macs() -> list[float]:
+    return []
 
 
 def _quiet_for(run: Run) -> float:

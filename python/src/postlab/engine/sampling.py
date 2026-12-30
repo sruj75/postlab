@@ -24,12 +24,11 @@ import numpy as np
 import torch
 from torch import Tensor, nn
 
-from postlab import _losses
+from postlab import _losses, models
 from postlab import _types as types
 from postlab.engine.errors import APIError
-from postlab.engine.session import MAX_SEQ_LEN, Session
+from postlab.engine.session import Session
 
-MAX_TOKENS = 1024
 MOST_AT_ONCE = 64  # more isn't faster on an M2
 RECORDED = _losses.TOP
 RECORDED_FROM = math.log(1e-6)
@@ -132,7 +131,7 @@ class Row:
     @property
     def most(self) -> int:
         asked = self.ask.sampling_params.max_tokens
-        return MAX_TOKENS if asked is None else asked
+        return types.MOST_NEW_TOKENS if asked is None else asked
 
 
 def _likely(logprobs: Tensor, k: int) -> tuple[Tensor, Tensor]:
@@ -307,15 +306,17 @@ def answer(
     asks: list[types.Ask],
     at_once: Callable[[int], int] = lambda tokens: MOST_AT_ONCE,
     check: Callable[[int], None] = lambda _: None,
+    longest: int = models.ANYWHERE,
 ) -> list[types.SampleResponse]:
     """``at_once``: how many answers fit in memory together, if each has so many tokens with its
-    prompt."""
+    prompt. ``longest``: a prompt."""
     for i, ask in enumerate(asks):
-        if len(ask.prompt) > MAX_SEQ_LEN:
-            raise APIError(413, "too_large", f"prompt length {len(ask.prompt)} > {MAX_SEQ_LEN}")
+        if len(ask.prompt) > longest:
+            why = f"A prompt has {len(ask.prompt):,} tokens. This Mac takes up to {longest:,}."
+            raise APIError(413, "too_large", why)
         most = ask.sampling_params.max_tokens
-        if most is not None and most > MAX_TOKENS:
-            raise APIError(413, "too_large", f"max_tokens {most} > {MAX_TOKENS}")
+        if most is not None and most > types.MOST_NEW_TOKENS:
+            raise APIError(413, "too_large", f"max_tokens {most} > {types.MOST_NEW_TOKENS}")
         known = model.config.get_text_config().vocab_size
         if not (min(ask.prompt) >= 0 and max(ask.prompt) < known):
             raise APIError(422, "invalid_request", f"prompt {i} has an unknown token")

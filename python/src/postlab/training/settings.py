@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
+from postlab import _types as types
 from postlab.training import data
 from postlab.training.errors import ConfigError
 from postlab.training.metrics import DashboardMetricConfig, MetricConfig
@@ -458,7 +459,7 @@ _ONLY_SHOWN = {
     "custom_rollout_log_function",
     "custom_eval_rollout_log_function",
 }
-MOST_TOKENS = 1024  # in an answer
+MOST_TOKENS = types.MOST_NEW_TOKENS  # in an answer
 
 
 def _can_learn_from_answers(r: Recipe) -> None:

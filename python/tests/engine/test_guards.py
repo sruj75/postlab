@@ -76,7 +76,7 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(c.post("/v1/sessions", json={"base_model": "Qwen/Qwen2.5"}, headers=AUTH)))
     sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
     seen.add(code(c.post("/v1/sessions", json=CREATE, headers=AUTH)))
-    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
+    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)))
     with monkeypatch.context() as m:
         m.setattr(
             "postlab.engine.session.Session.loss",
@@ -190,7 +190,7 @@ def test_default_body_limit_is_32_mb():
 def test_sample_limits(tmp_path):
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
-    assert code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)) == (
+    assert code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)) == (
         413,
         "too_large",
     )

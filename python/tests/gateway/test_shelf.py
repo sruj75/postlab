@@ -190,7 +190,7 @@ def test_a_later_postlab_still_has_them_without_any_mac(gateway):
         raise NoMacNow("Nobody is there.")
 
     later = Runs(nobody, gateway.jobs)
-    server = EngineServer(app=create_app(lambda: TOKEN, later, gateway.room_gb))
+    server = EngineServer(app=create_app(lambda: TOKEN, later, gateway.rooms_gb))
     try:
         r = tinker.RestClient(base_url=server.url, api_key=TOKEN)
         (one,) = r.list_user_checkpoints().result().checkpoints

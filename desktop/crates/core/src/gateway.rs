@@ -87,7 +87,7 @@ pub trait Desk: Send + Sync {
     /// At once. None: no other Mac is idle.
     fn find_helper(&self, need: &NeedHelper) -> Option<Found>;
     /// The biggest model that a Mac online now takes. 0 if there's none.
-    fn room_gb(&self) -> f64;
+    fn rooms_gb(&self) -> Vec<f64>;
     /// A run started, or has a Mac now: its `job.json` changed.
     fn run(&self, id: &str);
     fn progress(&self, id: &str, event: ProgressEvent);
@@ -258,7 +258,7 @@ impl Gateway {
                 Ok(Line::Room { ask }) => {
                     let (gateway, desk) = (self.clone(), desk.clone());
                     thread::spawn(move || {
-                        gateway.send(&json!({"cmd": "room", "ask": ask, "room_gb": desk.room_gb()}));
+                        gateway.send(&json!({"cmd": "room", "ask": ask, "rooms_gb": desk.rooms_gb()}));
                     });
                 }
                 Ok(Line::Run { id }) => desk.run(&id),

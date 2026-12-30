@@ -27,8 +27,10 @@ GATHER_S = 0.03  # a script sends its questions one by one, but right after anot
 GATHER_AT_MOST_S = 0.3
 MOST_AT_ONCE = 64  # answers in one group: the engine writes no more at the same time
 FIRST_TOKENS = 8192  # in a group, before a Mac's speed is known
+PROBABLY = (
+    1024  # tokens in an answer when the script sets no limit: only to guess how long it takes
+)
 GROUP_S = 90.0  # about how long a group may take: training waits meanwhile
-MOST_TOKENS = 1024  # in one answer: the engine's MAX_TOKENS
 LOOK_AGAIN_S = 0.25  # whether somebody is late, while there's nothing else to do
 AGAIN_IF = 0.7  # written again if that takes less than this share of what the other one needs
 NOT_NOW_S = 2.0
@@ -51,7 +53,7 @@ class Asked:
     @property
     def most(self) -> int:
         asked = self.ask.sampling_params.max_tokens
-        return MOST_TOKENS if asked is None else asked
+        return PROBABLY if asked is None else asked
 
     def part(self, first: int, count: int) -> types.Ask:
         part = self.ask.model_copy(update={"first": first, "num_samples": count})

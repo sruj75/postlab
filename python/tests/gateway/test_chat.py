@@ -229,9 +229,9 @@ def test_long_answers_and_stops_across_pieces():
 
     text = "<think>\nhm\n</think>\n\n" + "ab " * 700 + "END of it"
     (whole,), asked = asyncio.run(_all(text[:900]))
-    assert whole.ended and (whole.thought, whole.text) == ("hm", text[21:900]) and asked == [1024]
+    assert whole.ended and (whole.thought, whole.text) == ("hm", text[21:900]) and asked == [4096]
     found, asked = asyncio.run(_all(text))
-    assert asked == [1024, 1024, 1024] and found[-1].text == text[21:] and found[-1].ended
+    assert asked == [4096] and found[-1].text == text[21:] and found[-1].ended
     found, asked = asyncio.run(_all(text, stream=True, stop="END"))
     assert asked[:4] == [32, 64, 128, 256]
     assert found[-1].text == "ab " * 700 and found[-1].stopped_by == "END"

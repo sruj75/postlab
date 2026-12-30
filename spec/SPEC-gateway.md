@@ -82,8 +82,8 @@ the RL losses, Dimuon, images and top-k logprobs. Most of these come later: [SPE
 - **Big batches are cut up:** the cookbook sends 128 examples at once, which won't fit on a laptop. The gateway sends
   them in small groups and adds up the results: the same gradients, apart from rounding.
 - A call that partly failed is retried without counting any group twice.
-- Examples over 2,048 tokens are refused, saying which example and how long it is. They're never cut short. Tinker's cookbook cuts them itself with `max_length=2048`.
-- `sample` writes up to 1,024 tokens per answer, as today. Longer comes with `rl`.
+- Examples longer than what the Macs online have memory for (at least 2,048 tokens) are refused, saying which example and how long it is. They're never cut short. Tinker's cookbook cuts them itself with `max_length=2048`.
+- `sample` writes up to 4,096 tokens per answer.
 - Of sampling clients made without a name, the newest 8 work. An older one says so, instead of filling the host's disk.
 
 ### Models

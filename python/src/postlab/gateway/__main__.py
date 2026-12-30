@@ -6,15 +6,16 @@ Reads one JSON command per stdin line, and listens once it has the scripts' key:
 ``{"cmd":"key","key":"tml-…"}``, also later, for a new one. ``{"cmd":"use","ask":1,"url",
 "key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb","wait"}`` answers ``need_mac``
 (``wait``: one may get free, so the run asks again in a moment), and
-``{"cmd":"room","ask":1,"room_gb"}`` answers ``room``: the biggest model that a Mac online now
-takes, 0 if there's none. ``{"cmd":"stop","id":"<job>"}`` stops a run.
+``{"cmd":"room","ask":1,"rooms_gb":[…]}`` answers ``room``: the biggest model that each Mac online
+now takes. ``{"cmd":"stop","id":"<job>"}`` stops a run.
 
 Writes ``{"event":"ready","port"}``, and ``{"event":"need_mac","ask":1,"id":"<job>","name",
 "base_model","only":"<endpoint id>"|null,"refused":"<code>"|null,"taken":[…],"not_on":[…]}``:
 ``only`` is the one Mac that has the saved state, ``refused`` what the last one said, ``taken`` the
 Macs with other runs of this user, and ``not_on`` those that this run was sent away from.
 ``{"event":"room","ask":1}`` when a
-script wants to know which models there are. ``{"event":"run","id"}`` when a run's
+script wants to know which models there are, or how long a text may be.
+``{"event":"run","id"}`` when a run's
 ``job.json`` changed, and ``{"event":"progress","id","progress":{…}}`` for each line of its
 ``progress.jsonl``. When stdin closes it ends the run, frees the Mac, and exits.
 
@@ -90,7 +91,7 @@ class NoMac(_Command):
 class Room(_Command):
     cmd: Literal["room"]
     ask: int
-    room_gb: float
+    rooms_gb: list[float]
 
 
 class Stop(_Command):
@@ -175,8 +176,8 @@ class Helper:
             return Place(answer.url, answer.key, answer.name, answer.id)
         return None
 
-    async def room_gb(self) -> float:
-        return (await self._ask("room")).room_gb
+    async def rooms_gb(self) -> list[float]:
+        return (await self._ask("room")).rooms_gb
 
     async def _ask(self, event: str, **about: Any) -> Any:
         if self.quitting.is_set():
@@ -222,7 +223,7 @@ async def serve(jobs: Path, port: int) -> None:
     await helper.has_key.wait()
     if helper.quitting.is_set():
         return
-    app = create_app(lambda: helper.key, helper.runs, helper.room_gb)
+    app = create_app(lambda: helper.key, helper.runs, helper.rooms_gb)
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve(sockets=[sock]))

@@ -129,8 +129,8 @@ have is refused by name before anything starts.
 
 - **A run needs your Mac.** The loop, the data and your functions stay there. While it sleeps the run waits, then carries on.
 - A LoRA adapter is trained, not all of the model's weights.
-- Examples longer than 2,048 tokens are left out, and the run says how many.
-- `Endpoint` answers whole, not word by word, and up to 1,024 tokens.
+- Examples longer than what the Macs online have memory for (at least 2,048 tokens) are left out, and the run says how many.
+- `Endpoint` answers whole or in pieces, of any length the model takes.
 
 ## Stopping and carrying on
 

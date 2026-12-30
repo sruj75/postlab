@@ -5,6 +5,7 @@ import os
 import time
 
 import pytest
+from tinker.lib.internal_client_holder import sessionless_holder_cache
 
 from postlab import DatasetConfig, HFModelConfiguration, TrainConfig, TrainingRun
 from postlab.training import run as run_module
@@ -57,6 +58,7 @@ def here(gateway, monkeypatch):  # noqa: F811
     monkeypatch.setenv("TINKER_BASE_URL", gateway.url)
     monkeypatch.setenv("TINKER_API_KEY", TOKEN)
     monkeypatch.setattr(run_module, "start", lambda run, _env=None: run.write())
+    monkeypatch.setattr(sessionless_holder_cache, "_holders", {})  # else the last test's gateway
     return gateway
 
 

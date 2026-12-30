@@ -966,7 +966,11 @@ fn a_saved_state_is_used_on_the_mac_that_has_it() {
     page.has_more_room('b');
     assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Asha's Apple M2, 8 GB");
     page.gateway_says(r#"{"event":"room","ask":9}"#);
-    wait_until("it knows the room", || page.gateway_heard().iter().any(|line| line["room_gb"] == 12.0));
+    wait_until("it knows the room", || {
+        page.gateway_heard()
+            .iter()
+            .any(|line| line["rooms_gb"].as_array().is_some_and(|rooms| rooms.contains(&12.0.into())))
+    });
     let gone = page.script_asks(2, Some('c'), None);
     assert_eq!(gone["why"], "The Mac that has this saved state isn't in PostLab any more.");
 }

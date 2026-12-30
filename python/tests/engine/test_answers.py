@@ -212,7 +212,7 @@ def test_what_the_model_thinks_of_a_prompt(model, monkeypatch):
     "bad",
     [
         lambda: ask([1] * 2049),
-        lambda: ask([1], max_tokens=1025),
+        lambda: ask([1], max_tokens=4097),
         lambda: ask([VOCAB]),
         lambda: ask([-1, 2]),
         lambda: ask([1, 2], prompt_targets=types.TensorData.from_numpy(np.array([[1], [2]]))),

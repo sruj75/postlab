@@ -949,11 +949,11 @@ impl App {
         }
     }
 
-    /// The biggest model that a Mac online now takes, even if it's busy.
-    fn room_gb(&self) -> f64 {
+    /// The biggest model that each Mac online now takes, even if it's busy.
+    fn rooms_gb(&self) -> Vec<f64> {
         self.with_need("", |need| {
             let others = self.candidates().into_iter().filter(|c| c.cant(need) != Some(Cant::ThisMac));
-            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).fold(0.0, f64::max)
+            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).collect()
         })
     }
 
@@ -1844,7 +1844,7 @@ impl Desk for ForScripts {
             let own = own.and_then(|app| app.own_share(&need.id));
             NotFound {
                 why,
-                room_gb: app.map_or(0.0, |app| app.room_gb()),
+                room_gb: app.map_or(0.0, |app| app.rooms_gb().into_iter().fold(0.0, f64::max)),
                 wait,
                 together: together.unwrap_or_default(),
                 own,
@@ -1856,10 +1856,9 @@ impl Desk for ForScripts {
         self.app()?.helper(need)
     }
 
-    fn room_gb(&self) -> f64 {
-        let Some(app) = self.app() else { return 0.0 };
-        let room = app.heard(|| Some(app.room_gb()).filter(|room| *room > 0.0).ok_or_else(String::new));
-        room.unwrap_or(0.0)
+    fn rooms_gb(&self) -> Vec<f64> {
+        let Some(app) = self.app() else { return Vec::new() };
+        app.heard(|| Some(app.rooms_gb()).filter(|rooms| !rooms.is_empty()).ok_or_else(String::new)).unwrap_or_default()
     }
 
     fn run(&self, id: &str) {

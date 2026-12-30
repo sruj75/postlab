@@ -516,6 +516,7 @@ class EngineState:
                     req.asks,
                     session.answers_at_once,
                     still_wanted,
+                    session.longest,
                 )
         finally:
             self.writing = None

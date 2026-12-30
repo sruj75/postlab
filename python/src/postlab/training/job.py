@@ -29,9 +29,9 @@ from typing import Any
 import httpx
 import tinker
 
-from postlab import _connect
+from postlab import _connect, models
 from postlab._own_code import ServiceClient
-from postlab.gateway.wire import AGAIN, KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
+from postlab.gateway.wire import AGAIN, KEPT, STOPPED
 from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
 from postlab.training import run as run_module
@@ -391,7 +391,7 @@ class Job:
             return []
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         found, left_out, nothing = [], 0, 0
-        most = MAX_TOKENS_PER_EXAMPLE
+        most = self.longest()
         if self.recipe.from_answers:
             most -= self.recipe.rollout_max_response_len
         for number, row in enumerate(self.recipe.rows(self, path.stem, rows), start=1):
@@ -415,6 +415,12 @@ class Job:
                 f"{most:,} tokens. They were left out."
             )
         return found
+
+    def longest(self) -> int:
+        """Tokens in an example, on whichever Mac this comes to."""
+        listed = tinker.RestClient().get_server_capabilities().result().supported_models
+        known = {m.model_name: m.max_context_length for m in listed}
+        return known.get(self.model) or models.ANYWHERE
 
     # The Mac
 

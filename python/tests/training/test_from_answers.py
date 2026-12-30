@@ -167,7 +167,7 @@ def test_learning_from_a_few_at_a_time_is_more_steps():
         ({"async_mode": True}, "doesn't have async_mode"),
         ({"advantage_estimator": "gae"}, "doesn't have advantage_estimator"),
         ({"rm_type": "math"}, "doesn't have rm_type"),
-        ({"rollout_max_response_len": 5000}, "from 1 to 1,024"),
+        ({"rollout_max_response_len": 5000}, "from 1 to 4,096"),
         ({"n_samples_per_prompt": 1}, "at least 2"),
         ({"eps_clip": 0}, "eps_clip must be more than 0"),
     ],

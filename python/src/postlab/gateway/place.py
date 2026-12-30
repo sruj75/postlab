@@ -63,6 +63,8 @@ class Place:
 
     def __init__(self, url: str, key: str, name: str = "a Mac", id: str = ""):
         self.url, self.key, self.name, self.id = url, key, name, id
+        self.room_gb: float | None = None  # for layers. None: the app didn't say
+        self.speed: float | None = None  # tokens a second with this model, in runs before
         self.addresses: list[str] = []  # as other Macs may need them
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say

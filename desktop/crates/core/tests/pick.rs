@@ -76,8 +76,8 @@ fn a_mac_that_helps_with_a_run_is_free_for_any_other_but_an_idle_one_is_better()
     assert_eq!(of(best(&macs, &NEED, &unmeasured())).as_deref(), Some("b"));
     assert_eq!(of(best(&macs[..1], &NEED, &unmeasured())).as_deref(), Some("a"));
     // It helps one run at a time.
-    assert_eq!(of(to_help(&macs, &NEED, &unmeasured())).as_deref(), Some("b"));
-    assert!(to_help(&macs[..1], &NEED, &unmeasured()).is_none());
+    assert_eq!(of(to_help(&macs, &NEED, &unmeasured(), false)).as_deref(), Some("b"));
+    assert!(to_help(&macs[..1], &NEED, &unmeasured(), false).is_none());
 }
 
 #[test]
@@ -122,4 +122,11 @@ fn macs_with_other_runs_and_macs_that_said_no_are_left_out() {
     let cant = macs.each_ref().map(|mac| mac.cant(&need).unwrap());
     assert_eq!(cant, [Cant::HasYourRun, Cant::SaidNo, Cant::TooSmall]);
     assert_eq!(cant.map(Cant::passes), [true, false, false]); // what a run waits for
+}
+
+#[test]
+fn a_mac_with_little_room_can_help_with_a_part() {
+    let macs = [online('a', |i| i.max_model_gb = 0.4), online('b', |i| (i.max_model_gb, i.busy) = (48.0, true))];
+    assert!(to_help(&macs, &NEED, &unmeasured(), false).is_none());
+    assert_eq!(to_help(&macs, &NEED, &unmeasured(), true).map(|c| c.host.id.clone()).as_deref(), Some("a"));
 }

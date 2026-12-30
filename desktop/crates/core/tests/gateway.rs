@@ -32,11 +32,11 @@ impl Desk for FakeDesk {
             });
         }
         let host = HostConnection { endpoint_id: "a".repeat(64), port: 45_001, key: "the-macs-key".into() };
-        Ok(Found { host, name: "Studio".into() })
+        Ok(Found { host, name: "Studio".into(), room_gb: Some(12.0), speed: None })
     }
     fn find_helper(&self, need: &NeedHelper) -> Option<Found> {
         let host = HostConnection { endpoint_id: "b".repeat(64), port: 45_002, key: "its-key".into() };
-        need.not_on.is_empty().then(|| Found { host, name: "Mini".into() })
+        need.not_on.is_empty().then(|| Found { host, name: "Mini".into(), room_gb: Some(5.3), speed: Some(97.0) })
     }
     fn rooms_gb(&self) -> Vec<f64> {
         vec![6.0, 12.0]
@@ -176,11 +176,12 @@ fn a_script_gets_a_mac_or_the_reasons() {
 fn it_finds_an_idle_mac_to_help_with_a_run() {
     let f = start(&[]);
     f.ready();
-    let ask = r#"{"event":"need_helper","ask":1,"id":"j_1","base_model":"m","not_on":[]}"#;
+    let ask = r#"{"event":"need_helper","ask":1,"id":"j_1","base_model":"m","not_on":[],"part":true}"#;
     f.says(&format!("{ask}\n{}\n", ask.replace("1,", "2,").replace("[]", "[\"b\"]")));
     wait_until("both are answered", || f.commands().len() == 3);
     let (found, none) = (&f.commands()[1], &f.commands()[2]);
     assert_eq!((&found["cmd"], &found["key"], &found["name"]), (&"use".into(), &"its-key".into(), &"Mini".into()));
+    assert_eq!((&found["room_gb"], &found["speed"]), (&5.3.into(), &97.0.into()));
     assert_eq!((&none["cmd"], &none["ask"]), (&"none".into(), &2.into()));
 }
 

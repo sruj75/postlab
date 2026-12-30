@@ -126,17 +126,18 @@ fn who_sees_what_of_a_split_model() {
     line["macs"][1]["seconds"] = 3.0.into();
     line["of_layers"] = 40.into();
     let team = run_page::team(&job(&[line.to_string()])).unwrap();
-    assert_eq!(
-        team.text,
-        "The model is too big for one of these Macs, so each has some of its layers. The others wait for Mini most."
-    );
+    assert_eq!(team.text, "Each of these Macs has a part of the model's layers. The others wait for Mini most.");
     assert_eq!(
         team.notes,
         [
-            "Air and Studio have the first and last layers, so they see your examples. Mini, in between, gets numbers from which a determined owner could guess at them."
+            "Your examples are seen by Air and Studio, which have the first or the last layers. Mini, in between, gets numbers from which a determined owner could guess at them."
         ]
     );
     assert_eq!(team.macs[1].layers.as_deref(), Some("10 to 20 of 40"));
+    line["macs"][0]["layers"] = serde_json::json!([0, 40]);
+    let team = run_page::team(&job(&[line.to_string()])).unwrap();
+    assert!(team.text.starts_with("1.6× as fast as Air alone"), "{}", team.text);
+    assert!(team.text.ends_with("Some have only a part of the model's layers."));
 }
 
 #[test]

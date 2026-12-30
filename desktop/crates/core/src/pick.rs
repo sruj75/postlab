@@ -131,13 +131,15 @@ impl Candidate {
 /// run it yet is judged by its memory, next to those that have. The first one listed, if it's even.
 /// One that helps with a run is taken only if no other can: it makes way, but that run gets slower.
 pub fn best<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
-    let any = || fastest(candidates, need, speeds, |_| true);
-    to_help(candidates, need, speeds).or_else(any)
+    let any = || fastest(candidates, need, speeds, |c| c.cant(need).is_none());
+    to_help(candidates, need, speeds, false).or_else(any)
 }
 
-/// The same, to help with a run on another Mac. It's nobody's turn to make way for that.
-pub fn to_help<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds) -> Option<&'a Candidate> {
-    fastest(candidates, need, speeds, |c| !c.helps())
+/// The same, to help with a run on another Mac. It's nobody's turn to make way for that. `part`: also
+/// one that has no room for all of the model, because it can train some of its layers.
+pub fn to_help<'a>(candidates: &'a [Candidate], need: &Need, speeds: &Speeds, part: bool) -> Option<&'a Candidate> {
+    let cant = |c: &Candidate| if part { c.cant_take_part(need) } else { c.cant(need) };
+    fastest(candidates, need, speeds, |c| !c.helps() && cant(c).is_none())
 }
 
 fn fastest<'a>(
@@ -150,6 +152,6 @@ fn fastest<'a>(
     let known: Vec<f64> = candidates.iter().filter_map(|c| Some(measured(c)? / c.room().max(1.0))).collect();
     let per_gb = if known.is_empty() { 1.0 } else { known.iter().sum::<f64>() / known.len() as f64 };
     let speed = |c: &Candidate| measured(c).unwrap_or(c.room() * per_gb);
-    let able = candidates.iter().filter(|c| may(c) && c.cant(need).is_none());
+    let able = candidates.iter().filter(|c| may(c));
     able.reduce(|best, next| if speed(next) > speed(best) { next } else { best })
 }

@@ -69,6 +69,16 @@ SDK sends it only if the server asks for it, and else works it out on the user's
 - `create_custom_loss`: same gradients as the same loss as a function, with one or several target words per position.
 - The cookbook is our test of compatibility, not a feature: its scripts for the methods we offer are started with a small model.
 
+## Shown the way Spindle shows it
+
+The user, 2026-12-30: parity as in https://github.com/modal-labs/spindle, against https://github.com/thinking-machines-lab/tinker. Spindle has no licence, so nothing is copied from it. What it does, and we do too:
+
+- **A Tinker script runs as it is.** Only the address and the key change. Tests use the real SDK, never our own client.
+- **Versions of the SDK:** the oldest that we support, the one we name, and the newest. The newest may fail without stopping a release, but it's seen.
+- **Reference runs:** the same script on PostLab and on a plain trainer without PostLab, with the same data and settings; and on one Mac and on several. Kept with what's needed to do it again: commit, SDK, model, Macs, numbers of each step, and what it doesn't show. One seed isn't called parity.
+- **Three numbers for each:** the loss or reward, the seconds of a step, and how far the log-probabilities of training and of writing are apart.
+- **A saved state is proven,** not only saved: load it, do the same step again, compare.
+
 ## Success criteria
 
 1. No SDK call hangs, or seems to work when it didn't.

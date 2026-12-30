@@ -673,7 +673,7 @@ fn a_run_that_waits_moves_and_lends_its_mac() {
     let mut job = Job::new("j_run");
     let mut say = |line: &str| {
         job.apply(event(line));
-        let (status, _) = run_page::status(&job);
+        let (status, _) = run_page::status(&job, false);
         (status, run_page::notes(&job, "Studio"))
     };
     let (status, notes) = say(r#"{"event":"waiting","reason":"no_mac","why":"Studio: busy with a job."}"#);

@@ -20,7 +20,7 @@ class Many(Macs):
         self.runs.find_helper = self.find_helper
         self.may_help = set(range(count))
 
-    async def find_helper(self, run, no):
+    async def find_helper(self, run, no, part):
         for i in sorted(self.online & self.may_help):
             engine = self.engines[i].engine
             if f"mac-{i}" not in no and not engine.loading and engine.session is None:

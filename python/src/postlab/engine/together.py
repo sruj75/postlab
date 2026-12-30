@@ -51,8 +51,18 @@ class Together:
         came = None
         if ask.before is not None:
             came = unpacked(await self.mailbox.get_whole(f"{ask.group}-on"))
+
+        def forward(*how: Any) -> Any:
+            # In one go: else it would only be sent after the groups that wait to be computed.
+            made = self.relay.forward(*how)
+            return made if ask.after is None else packed(made)
+
+        def backward(grad: Tensor | None) -> tuple[Any, bool]:
+            made, good = self.relay.backward(ask.group, grad)
+            return (None if ask.before is None else packed(made)), good
+
         went = await self.on_worker(
-            self.relay.forward,
+            forward,
             ask.group,
             ask.layers,
             ask.data,
@@ -64,21 +74,18 @@ class Together:
         )
         output = went if ask.after is None else None
         if ask.after is not None:
-            await self._send(ask.after, f"{ask.group}-on", went)
+            await self.post.send_whole(ask.after, f"{ask.group}-on", went)
         if ask.forward_only:
             return types.PartResponse(good=True, output=output)
         grad = None
         if ask.after is not None:
             grad = unpacked(await self.mailbox.get_whole(f"{ask.group}-back"))
-        back, good = await self.on_worker(self.relay.backward, ask.group, grad)
+        back, good = await self.on_worker(backward, grad)
         if ask.before is not None:
-            await self._send(ask.before, f"{ask.group}-back", back)
+            await self.post.send_whole(ask.before, f"{ask.group}-back", back)
         if ask.before is None and ask.after is None:  # nobody else has a say
             await self.on_worker(self.relay.settle, ask.group, good)
         return types.PartResponse(good=good, output=output)
-
-    async def _send(self, to: types.Member, name: str, tensor: Tensor) -> None:
-        await self.post.send_whole(to, name, await self.on_worker(packed, tensor))
 
     def settle(self, groups: dict[str, bool]) -> None:
         for group, counts in groups.items():

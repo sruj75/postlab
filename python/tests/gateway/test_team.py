@@ -150,7 +150,15 @@ async def test_sharing_batches_gives_the_weights_of_one_mac(macs, alone, count):
 
 @pytest.mark.parametrize("layers", SPLITS.values(), ids=SPLITS.keys())
 @in_a_loop
-async def test_a_split_model_gets_the_weights_of_one_mac(macs, alone, layers):
+async def test_a_split_model_gets_the_weights_of_one_mac(macs, alone, layers, monkeypatch):
+    forward = Relay.forward
+
+    def slowly(self, group, its, data, *how):  # so that nobody is done before all have some
+        time.sleep(0.003 * len(data) * (its[1] - its[0]))
+        return forward(self, group, its, data, *how)
+
+    monkeypatch.setattr(Relay, "forward", slowly)
+    monkeypatch.setattr("postlab.gateway.team.LATENCY_S", 0.001)
     macs = macs(len(layers))
     team = await begin(macs, layers)
     assert await train(team, range(6)) == same(macs, alone, 6)

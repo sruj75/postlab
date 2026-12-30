@@ -50,6 +50,7 @@ WAIT_S = 2.0  # between two looks for a Mac
 WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 COPY_EVERY_S = 10 * 60.0
+UNKNOWN_STEPS = 20  # that a script is taken to have left, if it doesn't say
 HELP_EVERY_S = 1.0  # between two looks for a Mac that could help a run with its answers
 HELP_FROM_S = 4.0  # when each Mac, with one more, would still write for so long
 NO_HELP_FOR_S = 15.0  # one that was busy, or gave way
@@ -96,7 +97,7 @@ SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler
 # some layers each, ``NoMacNow`` if one may get free, or ``Refused``
 FindPlace = Callable[["Run", str | None, str | None], Awaitable[Place | list[Hand]]]
 # Not the Macs with these IDs. None: there's no other that's idle and fits.
-FindHelper = Callable[["Run", list[str]], Awaitable[Place | None]]
+FindHelper = Callable[["Run", list[str], bool], Awaitable[Place | None]]
 
 
 class NoMacNow(Refused):
@@ -268,7 +269,7 @@ class Run:
         self.answers: Answers | None = None  # once some are asked for
         self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
         self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
-        self.sharing = Sharing()
+        self.sharing = Sharing(base_model)
         self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
         # For its page
         self.loss = ""  # the one it learns with
@@ -289,6 +290,8 @@ class Run:
             )
             await team.create(req)
         self.team, self.session_id = team, team.hands[0].session_id
+        if self.sharing.shape is not None:
+            team.across_bytes = 2 * self.sharing.shape.width
 
     async def _from_here(self, team: Team, state: Path, with_optimizer: bool) -> None:
         brought = await team.send_state(state)
@@ -472,13 +475,22 @@ class Run:
     async def _share(self) -> None:
         """Between two steps, the Macs that take part may change."""
         team = self.team
-        there = [h.hand for h in self.helpers.values() if h.hand is not None and not h.why_gone]
+        there = [h for h in self.helpers.values() if h.hand is not None and not h.why_gone]
+        new = [h for h in there if h.hand not in team.hands and h.may_train]
         try:
-            await self.sharing.between_steps(team, [h for h in there if h not in team.hands])
+            ready = [h.hand for h in new if h.meets(team)]
+            self.sharing.writes = self.answers is not None
+            await self.sharing.between_steps(team, ready, self.steps_left)
         except APIError as e:
             if e.code not in LOST:
                 raise
             await self.move(self, e)
+
+    @property
+    def steps_left(self) -> int:
+        """A script that doesn't say how many: as many again as it did already."""
+        done, steps = self.numbers.step, whole(self.script.metadata.get("steps"))
+        return max(steps - done, 1) if steps else max(done, UNKNOWN_STEPS)
 
     async def _save_there(self, saved: Saved) -> None:
         async def work(team: Team) -> None:
@@ -573,7 +585,7 @@ class Run:
             self.answers = Answers(lambda sampler: sampler.now, self._wrote)
             self.answers.join(Writer(self._write, self._drop))
             for helper in self.helpers.values():  # they train already
-                if helper.hand is not None:
+                if helper.hand is not None and helper.layers is None:
                     self.answers.join(helper.writer)
         self.asking += 1
         try:
@@ -598,9 +610,9 @@ class Run:
 
     @staticmethod
     def _writes(team: Team) -> Hand:
-        if not team.whole:
+        if not team.writers:
             raise Refused(CANT_WRITE)
-        return team.whole[0]
+        return (team.whole or team.writers)[0]
 
     async def _write(
         self, sampler: Sampler, asks: list[types.Ask], name: str
@@ -931,7 +943,7 @@ class Runs:
         run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
         run.copied_at = time.monotonic()
         host, _ = await self._or_finish(run, self._settle(run))
-        if run.script.only_asks and not run.team.whole:
+        if run.script.only_asks and not run.team.writers:
             await self.finish(run, progress.Error(code="cant_write", message=CANT_WRITE))
             raise Refused(CANT_WRITE)
         run.keep()
@@ -1040,7 +1052,7 @@ class Runs:
         run.team, run.macs, run.session_id = None, [], ""
         for hand in team.hands if team is not None else []:
             if helper := run.helpers.get(hand.id):
-                helper.hand = None if helper.why_gone else Hand(hand.place, None, hand.session_id)
+                helper.hand = None if helper.why_gone else _anew(hand)
             else:
                 self._free(hand)
 
@@ -1050,14 +1062,21 @@ class Runs:
             helper.why_gone = helper.why_gone or hand.lost.code
             return
         self._free(hand)
-        first = run.team.hands[0]
-        if helper := run.helpers.pop(first.id, None):
+        own = [h for h in run.team.hands if h.id not in run.helpers]
+        for other in run.team.hands:
+            if run.team.cover(own):
+                break
+            if other in own or run.team.cover_more(own, other) == 0:
+                continue
             # From now on the run is there, and nobody else's takes its place.
+            helper = run.helpers.pop(other.id)
             run.answers and run.answers.leave(helper.writer)
             self._soon(helper.stays())
-        if run.macs != [first.id]:
-            self._soon(self._said(run, first, hand.lost.message))
-        run.macs, run.session_id = [first.id], first.session_id
+            own.append(other)
+        first, macs = run.team.hands[0], [h.id for h in own]
+        if set(macs) - {*run.macs}:
+            self._soon(self._said(run, own[-1], hand.lost.message))
+        run.macs, run.session_id = macs, first.session_id
         run.journal.about(host_name=first.place.name, host_id=first.id)
 
     async def _said(self, run: Run, first: Hand, why: str) -> None:
@@ -1065,7 +1084,7 @@ class Runs:
         step = run.numbers.step
         with contextlib.suppress(APIError):
             info = await first.place.info()
-            if run.ended is None and run.macs == [first.id]:
+            if run.ended is None and first.id in run.macs:
                 run.journal.add(progress.Waiting(reason="moving", why=why))
                 host = progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb)
                 run.journal.add(progress.Moved(step=step, again=0, host=host))
@@ -1285,17 +1304,21 @@ class Runs:
                         after = float("inf") if ever else time.monotonic() + NO_HELP_FOR_S
                         run.no_help[mac] = after
                     trains = run.team is not None and helper.hand in run.team.hands
-                    if helper.why_gone or not (trains or helper.is_of_use):
+                    if helper.why_gone or not (trains or helper.may_train or helper.is_of_use):
                         self._let_go(run, helper)
             while (run := self._most_to_write()) is not None and await self._get_help(run):
                 pass
-            while (run := self._most_to_train()) is not None and await self._get_help(run):
+            while (run := self._most_to_train()) is not None and await self._get_help(run, True):
                 pass
 
     def _most_to_write(self) -> Run | None:
         def for_each(run: Run) -> float:
             """How long all of them would write, with one more."""
-            coming = [h for h in run.helpers.values() if h.writer not in run.answers.writers]
+            coming = [
+                h
+                for h in run.helpers.values()
+                if h.layers is None and h.writer not in run.answers.writers
+            ]
             there = len(run.answers.writers)
             return run.answers.left_s() * there / (there + len(coming) + 1)
 
@@ -1309,23 +1332,38 @@ class Runs:
             return None
         runs = [r for r in self.going.values() if r.team is not None and r.ended is None]
         for run in sorted(runs, key=lambda r: -r.team.last.computing):
-            coming = sum(h.hand not in run.team.hands for h in run.helpers.values())
-            if run.sharing.wants_another(run.team, coming):
+            if run.sharing.wants_another(run.team, self._coming(run), run.steps_left):
                 return run
         return None
 
-    async def _get_help(self, run: Run) -> bool:
+    @staticmethod
+    def _coming(run: Run) -> list[Hand]:
+        """Macs that will probably take part soon."""
+        some = [h for h in run.helpers.values() if h.may_train and not h.why_gone]
+        hands = [h.hand or Hand(h.place, h.layers) for h in some]
+        return [hand for hand in hands if hand not in run.team.hands]
+
+    async def _get_help(self, run: Run, to_train: bool = False) -> bool:
         now = time.monotonic()
         no = {mac for mac, until in run.no_help.items() if until > now} | run.sharing.no_use()
         for other in self.going.values():
             no |= {*other.macs, *other.helpers}
-        place = await self.find_helper(run, sorted(no))
+        place = await self.find_helper(run, sorted(no), to_train)
         if place is None:
             return False
         if run.ended or place.id in no:
             await place.close()
             return False
-        run.helpers[place.id] = helper = Helper(run, place)
+        layers = None
+        if to_train and run.team is not None:
+            coming, count = self._coming(run), run.team.count
+            layers = run.sharing.layers_for(run.team, coming, run.steps_left, place)
+            if layers is None:
+                run.sharing.not_soon(place.id)
+                await place.close()
+                return True  # another one may be faster, or have more room
+            layers = None if layers == (0, count) else layers
+        run.helpers[place.id] = helper = Helper(run, place, layers)
         self._soon(self._join(run, helper))
         return True
 
@@ -1339,11 +1377,13 @@ class Runs:
             await helper.end()
             return
         helper.writer.wrote_at = time.monotonic()
-        if run.answers is not None:
+        if run.answers is not None and helper.layers is None:
             run.answers.join(helper.writer)
 
     def _let_go(self, run: Run, helper: Helper) -> None:
         run.helpers.pop(helper.place.id, None)
+        if run.team is not None and helper.hand is not None:
+            run.team.not_coming(helper.hand)
         if run.answers is not None:
             run.answers.leave(helper.writer)
         self._soon(helper.end()).set_name("finish")
@@ -1464,8 +1504,9 @@ async def _no_macs() -> list[float]:
     return []
 
 
-async def _no_macs() -> list[float]:
-    return []
+def _anew(hand: Hand) -> Hand:
+    """For another team."""
+    return Hand(hand.place, hand.loaded, hand.session_id, hand.room, hand.speed)
 
 
 def _quiet_for(run: Run) -> float:

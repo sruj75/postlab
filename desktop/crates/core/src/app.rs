@@ -934,16 +934,25 @@ impl App {
         }
     }
 
+    /// With what a planner has to know of it.
+    fn found(&self, host: HostConnection, name: String, base_model: &str) -> Found {
+        let candidates = self.candidates();
+        let status = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id).map(|c| &c.status);
+        let room_gb = status.and_then(HostStatus::info).map(|info| info.max_model_gb);
+        let speed = self.0.speeds.of(&host.endpoint_id, base_model);
+        Found { host, name, room_gb, speed }
+    }
+
     /// An idle Mac that can help with that run, the fastest first.
     fn helper(&self, need: &NeedHelper) -> Option<Found> {
         let mut left = self.candidates();
         loop {
             let best = self.with_need(&need.base_model, |all| {
                 let idle = Need { not_on: &need.not_on, ..*all };
-                pick::to_help(&left, &idle, &self.0.speeds).map(|c| c.host.clone())
+                pick::to_help(&left, &idle, &self.0.speeds, need.part).map(|c| c.host.clone())
             })?;
             if let Some(host) = self.0.hosts.connection(&best.id) {
-                return Some(Found { host, name: best.display_name() });
+                return Some(self.found(host, best.display_name(), &need.base_model));
             }
             left.retain(|c| c.host.id != best.id); // its link has just gone
         }
@@ -976,7 +985,8 @@ impl App {
             }
             let part = |c: &Candidate| {
                 let cant = c.cant_take_part(&need);
-                let mac = Found { host: self.0.hosts.connection(&c.host.id)?, name: c.host.display_name() };
+                let host = self.0.hosts.connection(&c.host.id)?;
+                let mac = self.found(host, c.host.display_name(), &run.base_model);
                 let room_gb = c.status.info()?.max_model_gb;
                 cant.is_none_or(Cant::passes).then_some(CouldShare { mac, room_gb, free: cant.is_none() })
             };
@@ -987,7 +997,7 @@ impl App {
     /// This Mac's room for some layers of the user's own run, and whether they said yes.
     fn own_share(&self, run: &str) -> Option<(CouldShare, bool)> {
         let (host, free) = self.0.sharing.for_own_runs()?;
-        let mac = Found { host, name: "This Mac".into() };
+        let mac = Found { host, name: "This Mac".into(), room_gb: None, speed: None };
         let allowed = self.0.own_mac_for.locked().contains(run);
         Some((CouldShare { mac, room_gb: self.0.sharing.memory_cap_gb(), free }, allowed))
     }
@@ -1009,7 +1019,7 @@ impl App {
             let name = host.display_name();
             let connection = self.0.hosts.connection(&host.id).filter(|_| self.is_online(&host));
             let connection = connection.ok_or(format!("This saved state is on {name}, which is offline."))?;
-            Ok(Found { host: connection, name })
+            Ok(Found { host: connection, name, room_gb: None, speed: None })
         })
     }
 
@@ -1022,6 +1032,9 @@ impl App {
     fn measure(&self, id: &str, event: &ProgressEvent) {
         let ProgressEvent::Step(step) = event else { return self.0.speeds.keep() };
         let Some(meta) = self.0.jobs.meta(id) else { return };
+        if self.0.jobs.job(id).is_some_and(|job| run_page::team(&job).is_some()) {
+            return; // the step was several Macs' work
+        }
         if let (Some(mac), Some(seconds)) = (&meta.host_id, step.mac_s) {
             self.0.speeds.saw(mac, &meta.base_model, step.tokens, seconds);
         }
@@ -1830,7 +1843,7 @@ impl ForScripts {
         }
         let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model, &need.taken, &need.not_on))?;
         self.searches.locked().insert(need.id.clone(), search);
-        Ok(Found { host, name })
+        Ok(app.found(host, name, &need.base_model))
     }
 }
 

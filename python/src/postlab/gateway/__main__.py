@@ -64,6 +64,13 @@ class Use(_Command):
     key: str
     id: str
     name: str
+    room_gb: float | None = None  # for a model
+    speed: float | None = None  # tokens a second with this model, in runs before
+
+    def place(self) -> Place:
+        place = Place(self.url, self.key, self.name, self.id)
+        place.room_gb, place.speed = self.room_gb, self.speed
+        return place
 
 
 class Part(BaseModel):
@@ -131,7 +138,7 @@ class Helper:
             not_on=list(run.not_there),
         )
         if isinstance(answer, Use):
-            return Place(answer.url, answer.key, answer.name, answer.id)
+            return answer.place()
         if answer.wait:
             raise NoMacNow(answer.why)
         if answer.together:  # else there's no other Mac at all
@@ -164,17 +171,17 @@ class Helper:
             raise Refused(f"{answer.why} {whole(macs).why}" + instead)
         return hands
 
-    async def find_helper(self, run: Run, not_on: list[str]) -> Place | None:
-        """Another idle Mac, to help with the run. The app says at once if there's none."""
+    async def find_helper(self, run: Run, not_on: list[str], part: bool) -> Place | None:
+        """Another idle Mac, to help with the run. The app says at once if there's none.
+        ``part``: also one that has no room for all of the model."""
         answer = await self._ask(
             "need_helper",
             id=run.journal.id,
             base_model=models.file_for(run.base_model),
             not_on=not_on,
+            part=part,
         )
-        if isinstance(answer, Use):
-            return Place(answer.url, answer.key, answer.name, answer.id)
-        return None
+        return answer.place() if isinstance(answer, Use) else None
 
     async def rooms_gb(self) -> list[float]:
         return (await self._ask("room")).rooms_gb

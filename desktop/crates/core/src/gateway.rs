@@ -53,11 +53,18 @@ pub struct NeedHelper {
     pub base_model: String,
     /// The Macs that this user's runs have, and those that couldn't help lately.
     pub not_on: Vec<String>,
+    /// It may have room for some layers of the model only.
+    #[serde(default)]
+    pub part: bool,
 }
 
 pub struct Found {
     pub host: HostConnection,
     pub name: String,
+    /// For a model, now.
+    pub room_gb: Option<f64>,
+    /// Tokens a second with this model, in this user's runs before.
+    pub speed: Option<f64>,
 }
 
 pub struct NotFound {
@@ -280,7 +287,12 @@ pub fn url() -> String {
 }
 
 fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
-    let way = |Found { host, name }: Found| json!({"url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name});
+    let way = |Found { host, name, room_gb, speed }: Found| {
+        json!({
+            "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
+            "room_gb": room_gb, "speed": speed,
+        })
+    };
     let mut answer = match found {
         Ok(found) => {
             let mut answer = way(found);

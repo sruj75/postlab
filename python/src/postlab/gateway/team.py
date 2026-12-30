@@ -26,6 +26,8 @@ from postlab._client import APIError
 from postlab.gateway import state_files
 from postlab.gateway.batches import Batch, groups
 from postlab.gateway.place import LOST, Place, adapter_of
+from postlab.gateway.plan import LATENCY_S
+from postlab.gateway.ways import Way, next_way, stretches_of
 
 SCALES = (1.0, 2.0**-6, 2.0**-12)  # the engine's, for numbers too large for 16 bits
 OTHERS_CAN_S = 20.0  # how long a Mac may be silent if the others have its layers too
@@ -42,7 +44,8 @@ class Hand:
     """One Mac of the team."""
 
     place: Place
-    layers: types.Layers | None = None  # None: all of them
+    layers: types.Layers | None = None  # that it trains. None: all of them
+    loaded: types.Layers | None = None  # it can only train some of these. None: all
     session_id: str = ""
     room: int = ROOM  # tokens at once
     speed: float | None = None  # layers x tokens a second
@@ -52,6 +55,10 @@ class Hand:
     did: float = 0.0  # layers x tokens in this step
     worked: float = 0.0  # its ``place.worked`` when the step began
     lost: APIError | None = None
+    reached: set[str] = field(default_factory=set)  # Macs to which its way is measured
+
+    def __post_init__(self) -> None:
+        self.loaded = self.loaded or self.layers
 
     @property
     def id(self) -> str:
@@ -64,12 +71,13 @@ class Hand:
     def has(self, layers: types.Layers) -> bool:
         return self.layers is None or (self.layers[0] <= layers[0] and layers[1] <= self.layers[1])
 
+    def could(self, layers: types.Layers) -> bool:
+        """Has loaded them, whether it trains them or not."""
+        return self.loaded is None or (self.loaded[0] <= layers[0] and layers[1] <= self.loaded[1])
+
     def began(self, made: types.CreateSessionResponse) -> None:
         self.session_id = made.session_id
         self.room = made.model_info.get("tokens_at_once", ROOM)
-
-
-Way = tuple[tuple[Hand, types.Layers], ...]  # through all layers
 
 
 @dataclass(eq=False)
@@ -79,7 +87,7 @@ class Piece:
     ask: types.ForwardBackwardRequest
     group: list[int] | None  # its places in the batch. None: only its gradients are missing
     forward_only: bool = False
-    way: Way = ()
+    way: Way[Hand] = ()
 
     @property
     def tokens(self) -> int:
@@ -133,6 +141,7 @@ class Team:
         self.id = f"team-{next(self._ids)}-{hands[0].id}"  # who has a state that's in parts
         self.count = 1  # layers of the model, once a Mac has said it
         self.adapter_bytes = 0
+        self.across_bytes = 0.0  # for each token, from one layer to the next
         self.took = Took()  # so far in this step
         self.last = Took()  # the whole step before
         self.worked: float | None = None  # seconds. None: a Mac's PostLab is too old to say
@@ -141,6 +150,14 @@ class Team:
         self._since: list[Piece] = []  # whose gradients the next step takes
         self._owed: list[Piece] | None = None  # the same, if the Macs don't have them now
         self._patience_s: float | None = None
+        self.stepped = False  # from then on Adam has a memory
+        self._guests: list[Hand] = []  # may join soon
+        self._meeting = asyncio.Lock()
+
+    @property
+    def parted(self) -> bool:
+        """At least one of them has only some of the layers."""
+        return any(h.layers not in (None, (0, self.count)) for h in self.hands)
 
     @property
     def split(self) -> bool:
@@ -151,6 +168,11 @@ class Team:
     def whole(self) -> list[Hand]:
         """The Macs with all layers. The first one also writes the run's answers."""
         return [h for h in self.hands if h.has((0, self.count)) and h.lost is None]
+
+    @property
+    def writers(self) -> list[Hand]:
+        """The Macs that have loaded the whole model, whatever they train of it."""
+        return [h for h in self.hands if h.could((0, self.count)) and h.lost is None]
 
     @property
     def name(self) -> str:
@@ -164,7 +186,7 @@ class Team:
         """How long a Mac may be silent. The others only wait for one that they need."""
         self._patience_s = seconds
         for hand in self.hands:
-            dear = not self._cover([h for h in self.hands if h is not hand])
+            dear = not self.cover([h for h in self.hands if h is not hand])
             hand.place.patience_s = seconds if dear else min(seconds, OTHERS_CAN_S)
 
     def _count_work(self) -> None:
@@ -181,6 +203,7 @@ class Team:
 
     async def create(self, req: types.CreateSessionRequest) -> None:
         async def one(hand: Hand) -> types.CreateSessionResponse:
+            hand.loaded = hand.layers
             return await hand.place.create(req.model_copy(update={"layers": hand.layers}))
 
         await self._begin(one)
@@ -189,6 +212,7 @@ class Team:
         """``paths``: by the Macs' IDs. They have only the layers that a Mac needs."""
 
         async def one(hand: Hand) -> types.CreateSessionResponse:
+            hand.loaded = hand.layers
             return await hand.place.from_state(paths[hand.id], with_optimizer, hand.layers)
 
         await self._begin(one)
@@ -205,21 +229,45 @@ class Team:
         """All hear of each other, and the new ones look for a direct way to everybody else."""
         if len(self.hands) < 2:
             return
-        ids = [h.id for h in self.hands]
-        others = {h: [mac for mac in ids if mac != h.id] for h in self.hands}
-        await self._each(lambda h: h.place.works_with(h.session_id, others[h]))
-        known = [h for h in self.hands if h not in new]
-        to = {h: [*known, *new[:i]] for i, h in enumerate(new)}
+        async with self._meeting:
+            await self._each(self._tell)
+            known = [h for h in self.hands if h not in new]
+            to = {h: [*known, *new[:i]] for i, h in enumerate(new)}
+            await self._each(lambda h: self._look(h, to[h]), new)
 
-        async def look(hand: Hand) -> None:
-            rates = await hand.place.reach(hand.session_id, [h.me for h in to[hand]])
-            if None in rates:
-                other = to[hand][rates.index(None)].place.name
-                why = f"{hand.place.name} and {other} can't reach each other directly."
-                raise HandLost(hand, APIError(409, "no_way", why))
-            hand.link = min(rates)
+    async def _tell(self, hand: Hand) -> None:
+        """Whose work it may take."""
+        macs = [h.id for h in [*self.hands, *self._guests] if h is not hand]
+        await hand.place.works_with(hand.session_id, list(dict.fromkeys(macs)))
 
-        await self._each(look, [h for h in new if to[h]])
+    async def _look(self, hand: Hand, to: list[Hand]) -> None:
+        """For a direct way to them, and how fast it is."""
+        to = [h for h in to if h.id not in hand.reached]
+        if not to:
+            return
+        rates = await hand.place.reach(hand.session_id, [h.me for h in to])
+        if None in rates:
+            other = to[rates.index(None)].place.name
+            why = f"{hand.place.name} and {other} can't reach each other directly."
+            raise HandLost(hand, APIError(409, "no_way", why))
+        hand.link = min([hand.link or math.inf, *rates])
+        hand.reached |= {h.id for h in to}
+
+    async def meet(self, hand: Hand) -> None:
+        """While the run goes on: how fast its way to the others is. Then it's known whether it
+        should take part."""
+        async with self._meeting:
+            self._guests.append(hand)
+            others = [h for h in [*self.hands, *self._guests] if h is not hand]
+            try:
+                await asyncio.gather(*(self._tell(h) for h in [*others, hand]))
+                await self._look(hand, others)
+            except BaseException:
+                self._guests.remove(hand)
+                raise
+
+    def not_coming(self, hand: Hand) -> None:
+        self._guests = [h for h in self._guests if h is not hand]
 
     def knows(self, made: list[types.CreateSessionResponse]) -> None:
         info = made[0].model_info
@@ -231,7 +279,7 @@ class Team:
         """To each Mac, what it needs of it. Returns the paths there."""
         cut = folder.with_name(f"{folder.name}.for-{self.id}")
         shutil.rmtree(cut, ignore_errors=True)
-        count = await asyncio.to_thread(state_files.layers_in, folder) if self.split else 0
+        count = await asyncio.to_thread(state_files.layers_in, folder) if self.parted else 0
 
         async def one(hand: Hand) -> str:
             if hand.layers is None:
@@ -378,7 +426,7 @@ class Team:
                 counts = {name: good}
                 await self._each(lambda h, c=counts: h.place.settle(h.session_id, c), hands)
             if good:
-                if len(way) == 1 and scale == 1.0 and not piece.forward_only:
+                if not self.parted and scale == 1.0 and not piece.forward_only:
                     self._saw(hands[0], self.count * piece.tokens, time.monotonic() - began)
                 return said[-1].output
         raise APIError(422, "not_finite", NOT_FINITE)
@@ -414,46 +462,33 @@ class Team:
 
     def _stretches(self) -> list[tuple[types.Layers, list[Hand]]]:
         """Layers in a row that the same Macs have."""
-        ends = {at for h in self.hands for at in h.layers or ()} | {0, self.count}
-        return [
-            (layers, [h for h in self.hands if h.has(layers)])
-            for layers in itertools.pairwise(sorted(ends))
-        ]
+        whole = (0, self.count)
+        return stretches_of([(h, h.layers or whole) for h in self.hands], self.count)
 
-    def _cover(self, hands: list[Hand]) -> bool:
+    def cover(self, hands: list[Hand]) -> bool:
         return all(any(h.has((i, i + 1)) for h in hands) for i in range(self.count))
 
-    def _usual(self) -> float:
+    def cover_more(self, hands: list[Hand], one: Hand) -> int:
+        """Layers that only this one would bring."""
+        ones = [(i, i + 1) for i in range(self.count)]
+        return sum(one.has(layer) and not any(h.has(layer) for h in hands) for layer in ones)
+
+    def usual(self) -> float:
+        """Layers x tokens a second, for a Mac that nobody knows yet. Rather too few: then the
+        first groups go to different Macs, and all are known after one step."""
         known = [h.speed for h in self.hands if h.speed]
-        return sum(known) / len(known) if known else 1000.0 * self.count
+        return sum(known) / len(known) if known else 100.0 * self.count
 
-    def _way(self, tokens: int) -> Way:
+    def _way(self, tokens: int) -> Way[Hand]:
         """The one on which this group is done first. Empty: it's better to wait for a Mac."""
-        now, usual, stretches = time.monotonic(), self._usual(), self._stretches()
-        most = 1 if self.whole else len(stretches) + 1
-        way: list[tuple[Hand, types.Layers]] = []
-        for n, (layers, hands) in enumerate(stretches):
-            left = {hand for hand, _ in way[:-1]}  # a group comes to each Mac only once
-            last = way[-1][0] if way else None
 
-            def leads_on(hand: Hand, left: set = left, last: Hand | None = last, n: int = n):
-                out = left if hand is last else {*left, last}
-                return all(any(h not in out for h in some) for _, some in stretches[n:])
+        def cross_s(a: Hand, b: Hand) -> float:
+            links = [h.link for h in (a, b) if h.link]
+            return tokens * self.across_bytes / min(links, default=math.inf) + LATENCY_S
 
-            hands = [h for h in hands if h not in left and leads_on(h)]
-
-            def ready(hand: Hand, work: float = tokens * (layers[1] - layers[0])) -> float:
-                return max(hand.free_at, now) + work / (hand.speed or usual)
-
-            # As it is with the Mac before, if that's no slower: nothing has to be sent.
-            hand = min(hands, key=lambda h: (ready(h), h is not last, h.under_way))
-            if hand.under_way >= most:
-                return ()
-            if hand is last:
-                way[-1] = hand, (way[-1][1][0], layers[1])
-            else:
-                way.append((hand, layers))
-        return tuple(way)
+        stretches, now = self._stretches(), time.monotonic()
+        most = len(stretches) + 1 if self.parted else 1
+        return next_way(stretches, now, tokens, self.usual(), most, cross_s)
 
     def _starts(self, piece: Piece) -> None:
         for hand, (a, b) in piece.way:
@@ -461,7 +496,7 @@ class Team:
             hand.under_way += 1
             hand.did += work
             free = max(hand.free_at, time.monotonic())
-            hand.free_at = free + work / (hand.speed or self._usual())
+            hand.free_at = free + work / (hand.speed or self.usual())
 
     def _ends(self, piece: Piece) -> None:
         for hand, _ in piece.way:
@@ -497,10 +532,10 @@ class Team:
             worked = (hand.place.worked or 0.0) - hand.worked
             known = hand.place.worked is not None
             self.took.macs.append(Did(hand, hand.did, worked if known else None))
-            if self.split and hand.did and worked > 0:
+            if self.parted and hand.did and worked > 0:
                 hand.speed = hand.did / worked
             hand.did, hand.worked = 0.0, hand.place.worked or 0.0
-        self.last, self.took = self.took, Took()
+        self.last, self.took, self.stepped = self.took, Took(), True
         return out
 
     async def _step(self, params: types.AdamParams, norm: float | None) -> types.OptimStepResponse:
@@ -593,7 +628,7 @@ class Team:
             return
         hand.lost = hand.lost or e.why
         others = [h for h in self.hands if h is not hand]
-        if not self._cover(others):
+        if not self.cover(others):
             raise e
         self.hands = others
         if self._patience_s is not None:
@@ -607,29 +642,60 @@ class Team:
                 self._lose(HandLost(hand, APIError(409, "let_go", "It isn't needed any more.")))
 
     async def admit(self, hands: list[Hand]) -> None:
-        """Between two steps, Macs with all layers that have loaded the model. They get the weights
-        as they are now, and count from the next step on."""
-        if self._since or self._owed is not None or not self.whole:
+        """Between two steps, Macs that have loaded their layers. They get the weights as they are
+        now, and count from the next step on."""
+        await self.arrange(hands, {})
+
+    async def arrange(self, new: list[Hand], holds: dict[str, types.Layers]) -> None:
+        """Between two steps: some join, and others get different layers of those that they have
+        loaded. ``holds``: what's different, by the Macs' IDs. Whoever has none yet gets them as
+        they are now, from one that does."""
+        if self._since or self._owed is not None:
             return
-        first = self.whole[0]
-        all_new = hands
-        for hand in hands:
+        old, all_new, whole = list(self.hands), new, (0, self.count)
+        had = {h: h.layers or whole for h in old}
+        for hand in new:
             hand.worked = hand.place.worked or 0.0
-        self.hands = [*self.hands, *hands]
+            self.not_coming(hand)
+        gets = {h: holds.get(h.id, h.layers or whole) for h in [*old, *new]}
+        self.hands = [*old, *new]
         try:
             await self._start_over()  # they may have trained before
-            hands = await self._reachable(hands)
-            await self._copy((0, self.count), first, hands)
-        except HandLost:
-            # The first one is gone, and nobody knows what the new ones have by now.
+            await self._reachable(new)
+            ways = stretches_of([*had.items(), *gets.items()], self.count)
+            for (a, b), _ in ways:
+                has, need = (
+                    [h for h, (x, y) in some.items() if x <= a and b <= y and h in self.hands]
+                    for some in (had, gets)
+                )
+                if need := [h for h in need if h not in has]:
+                    await self._copy((a, b), has[0], need)
+        except HandLost as e:
+            # Who had the weights is gone, and nobody knows what the new ones have by now.
             for hand in [h for h in self.hands if h in all_new]:
                 self.hands.remove(hand)
                 self.gone(hand)
-            if not self.hands:
-                self.hands = [first]
+            if not self.cover(self.hands):
+                self.hands = [h for h in old if h in self.hands or h is e.hand]
                 raise
+            gets = {}
+        self._now_train({h: layers for h, layers in gets.items() if h in self.hands})
         if self._patience_s is not None:
             self.be_patient(self._patience_s)
+
+    def _now_train(self, layers: dict[Hand, types.Layers]) -> None:
+        before = {h: h.layers for h in layers}
+        for hand, its in layers.items():
+            hand.layers = None if its == (0, self.count) else its
+        if not self.cover(self.hands):  # one that was to have some of them left meanwhile
+            for hand, its in before.items():
+                hand.layers = its
+
+    async def make_whole(self) -> None:
+        """So that one has all layers as they are now: to write with them."""
+        if not self.whole and self.writers:
+            await self._whole_again()
+            await self.arrange([], {self.writers[0].id: (0, self.count)})
 
     async def _reachable(self, new: list[Hand]) -> list[Hand]:
         """Those of them that can stay."""
@@ -669,6 +735,8 @@ class Team:
 
     async def save(self, kind: str, name: str) -> dict[str, str]:
         """Weights to write with go on every Mac that can write."""
+        if kind == "sampler_weights":
+            await self.make_whole()
         while True:
             whole = self.whole
             few = whole if kind == "sampler_weights" else whole[:STATES_ON]
@@ -680,10 +748,13 @@ class Team:
                 self._lose(e)
                 continue
             on = {h.id: path for h, path in zip(hands, paths, strict=True)}
-            return on if whole else {self.id: json.dumps(on)}
+            if whole:
+                return on
+            parts = {h.id: (on[h.id], *h.layers) for h in hands}  # they may have others later
+            return {self.id: json.dumps(parts)}
 
     def has(self, on: dict[str, str]) -> bool:
-        return self.id in on or any(h.id in on for h in self.whole)
+        return self.id in on or any(h.id in on for h in self.hands)
 
     def drop(self, on: dict[str, str]) -> None:
         """It isn't there after all."""
@@ -693,25 +764,28 @@ class Team:
     async def forget_state(self, on: dict[str, str]) -> None:
         """It was deleted. A Mac that can't be reached deletes it after a day."""
         if self.id in on:
-            on = json.loads(on[self.id])
+            on = {**on, **{mac: path for mac, (path, *_) in json.loads(on[self.id]).items()}}
         for hand in self.hands:
             if hand.id in on:
                 await hand.place.forget_state(on[hand.id])
 
     async def fetch_state(self, on: dict[str, str], folder: Path) -> None:
-        for hand in self.whole:
+        for hand in self.hands:
             if hand.id in on:
                 return await hand.place.fetch_state(on[hand.id], folder)
-        paths, parts, at = json.loads(on[self.id]), [], 0
+        saved, parts, at = json.loads(on[self.id]), [], 0
+        there = {h.id: h for h in self.hands}
+        if gone := saved.keys() - there.keys():
+            raise APIError(404, "checkpoint_not_found", f"{len(gone)} of its Macs left the run.")
         coming = folder.with_name(folder.name + ".parts")
         shutil.rmtree(coming, ignore_errors=True)
         try:
-            for hand in sorted(self.hands, key=lambda h: h.layers):
-                if hand.layers[1] > at:
+            for mac, (path, _, end) in sorted(saved.items(), key=lambda s: s[1][1:]):
+                if end > at:
                     part = coming / str(at)
-                    await hand.place.fetch_state(paths[hand.id], part)
-                    parts.append((part, (at, hand.layers[1])))
-                    at = hand.layers[1]
+                    await there[mac].place.fetch_state(path, part)
+                    parts.append((part, (at, end)))
+                    at = end
             whole = coming / "whole"
             await asyncio.to_thread(state_files.put_together, parts, self.count, whole)
             shutil.rmtree(folder, ignore_errors=True)
@@ -722,7 +796,7 @@ class Team:
     async def bring(
         self, on: dict[str, str], folder: Path, add: Callable[[Any], None]
     ) -> progress.Adapter:
-        for hand in self.whole:
+        for hand in self.hands:
             if hand.id in on:
                 return await hand.place.bring(on[hand.id], folder, add)
         state = folder / "adapter-state"

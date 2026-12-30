@@ -428,6 +428,9 @@ fn three_macs_moves() {
             if (job.status, &job.notes, job.moves.len()) != (&before.0, &before.1, before.2) {
                 say(&format!("step {} on {}: {}, {:?}", job.step, job.host_name, job.status, job.notes));
                 before = (job.status.to_owned(), job.notes, job.moves.len());
+                if job.step >= 16 {
+                    you.app.set_name("Asker moved").unwrap(); // only the Mac where it began crashes
+                }
             }
             let its_mac = three.lend.iter().find(|mac| mac.share_title() == "In use");
             match (its_mac, &mut crashed) {

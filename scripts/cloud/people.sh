@@ -5,7 +5,8 @@
 #   people.sh open APP     install PostLab, open it, wait until it's set up, and call yourself $WHO
 #   people.sh invite FILE  copy invite links into a file, one per line: each part of the test uses one
 #   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a run of $MOVES starts on crashes in
-#                          the middle, comes back, and later leaves
+#                          the middle, comes back, and later leaves. From the crash on it's a run of $MOVED: the Mac that
+#                          has it then does the first steps again, and mustn't take it for the beginning
 #   people.sh show         a picture, the window's words, and the logs
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,7 +15,7 @@ TEMP="${RUNNER_TEMP:-/tmp}"
 BIN="$TEMP/postlab-cloud"
 SEEN="$TEMP/seen" # what the workflow keeps
 APP=/Applications/PostLab.app
-MOVES="Asker moving" CRASH_AT=16 LEAVE_AT=28 AWAY_S=900
+MOVES="Asker moving" MOVED="Asker moved" CRASH_AT=16 LEAVE_AT=28 AWAY_S=900
 LINKS=12 # all parts, and all again
 export POSTLAB_BUNDLE_ID=com.srujan.postlab.check
 mkdir -p "$BIN" "$SEEN"
@@ -79,7 +80,8 @@ case "${1:-}" in
         did=nothing mine=no
       fi
       step="$(ui value "Steps done" 2>/dev/null || echo none)"
-      if ! [[ "$step" =~ ^[0-9]+$ && "$(ui value Whose 2>/dev/null)" == "$MOVES" ]]; then
+      whose="$(ui value Whose 2>/dev/null || true)"
+      if ! [[ "$step" =~ ^[0-9]+$ && ("$whose" == "$MOVES" || ("$whose" == "$MOVED" && $did == crashed)) ]]; then
         [[ $did == crashed ]] || mine=no
       elif ((step > 0 && step < CRASH_AT)); then
         mine=yes

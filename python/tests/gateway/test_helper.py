@@ -226,9 +226,17 @@ def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
         found = []
         for reply in (
             {"cmd": "none", "why": "No other Mac is idle.", "room_gb": 0.0, "wait": False},
-            {"cmd": "use", "url": "http://127.0.0.1:1", "key": KEY, "id": "b", "name": "Mini"},
+            {
+                "cmd": "use",
+                "url": "http://127.0.0.1:1",
+                "key": KEY,
+                "id": "b",
+                "name": "Mini",
+                "room_gb": 5.3,
+                "speed": 97.0,
+            },
         ):
-            asking = asyncio.create_task(helper.find_helper(run, ["a"]))
+            asking = asyncio.create_task(helper.find_helper(run, ["a"], True))
             await asyncio.sleep(0)
             asked = json.loads(capsys.readouterr().out)
             helper.handle(json.dumps({"ask": asked.pop("ask"), **reply}))
@@ -237,9 +245,11 @@ def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
                 "id": "j_1",
                 "base_model": BASE,
                 "not_on": ["a"],
+                "part": True,
             }
             found.append(await asking)
         assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
+        assert (found[1].room_gb, found[1].speed) == (5.3, 97.0)
 
     asyncio.run(go())
 

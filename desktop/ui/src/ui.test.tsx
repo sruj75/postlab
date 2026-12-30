@@ -286,7 +286,7 @@ describe("a run that learns from its answers", () => {
     expect(read("run on several Macs", true)).toContain("Studio 48% 4.3 s 31 MB a second");
     const split = read("run of a model split over several Macs");
     expect(split).toContain("Farid's Air 22% 12 to 20 of 40 about 1.7 GB");
-    expect(split).toContain("so they see your examples");
+    expect(split).toContain("Your examples are seen by Asha's MacBook and Studio");
     expect(read("run from code")).not.toContain("train it together");
   });
   test("a model that needs your own Mac asks first", () => {

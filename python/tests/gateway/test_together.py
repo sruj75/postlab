@@ -10,8 +10,9 @@ from postlab import models
 from postlab.engine.part import Relay
 from postlab.gateway import sharing
 from postlab.gateway.place import Place
+from postlab.gateway.plan import Plan
 from postlab.gateway.sharing import Candidate, could_hold, split
-from postlab.gateway.team import Hand
+from postlab.gateway.team import Hand, Team
 
 from .conftest import BASE, until
 from .test_helpers import Many, ask
@@ -171,8 +172,27 @@ class Small(Many):
         return [Hand(self.place(free[0]), (0, 1)), Hand(self.place(free[1]), (1, 2))]
 
 
+def test_more_macs_join_a_split_model(tmp_path, quickly, slow, gateway, monkeypatch):
+    monkeypatch.setattr("postlab.gateway.plan.SOONER", 0.98)  # so small a model is a close call
+    macs = Small(tmp_path, 3)
+    try:
+        client = trainer(macs)
+        losses = train_until(client, lambda: len(hands(macs)) == 3)
+        losses += train(client, 3)
+        said = macs.progress("trained")[-1]
+        assert [mac["layers"] for mac in said["macs"]][:2] == [[0, 1], [1, 2]]
+        assert macs.helping() == [2] and len(macs.runs.active.macs) == 2
+        assert losses == pytest.approx(train(trainer(gateway), len(losses)), abs=1e-4)
+        macs.leave(0)  # the third has its layers too, so the run goes on
+        losses += train(client, 2)
+        assert not macs.progress("resumed") and "mac-0" not in macs.runs.active.macs
+    finally:
+        macs.close()
+
+
 def test_a_split_model_trains_saves_moves_and_goes_on(tmp_path, quickly, slow, gateway):
     macs, alone = Small(tmp_path, 4), trainer(gateway)
+    macs.may_help = set()
     try:
         client = trainer(macs)
         losses = train(client, 2)
@@ -231,3 +251,84 @@ def test_a_faster_mac_gets_more_layers():
 
     layers = {hand.id: hand.layers[1] - hand.layers[0] for hand in asyncio.run(go())}
     assert sum(layers.values()) == 40 and layers["fast"] >= 2 * layers["slow"]
+
+
+def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
+    many, gateway, monkeypatch
+):
+    monkeypatch.setattr(
+        models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
+    )
+    forward = Relay.forward
+
+    def slowly(self, group, layers, data, *how):
+        time.sleep(0.02 * len(data) * (layers[1] - layers[0]))
+        return forward(self, group, layers, data, *how)
+
+    monkeypatch.setattr(Relay, "forward", slowly)
+    macs = many(2)
+    find = macs.find_helper
+
+    async def small(run, no, part):
+        assert part  # it's asked for Macs that hold only a part of the model too
+        place = await find(run, no, part)
+        if place is not None:
+            place.room_gb = 2.5  # for one of the two layers
+        return place
+
+    macs.runs.find_helper = small
+    client = trainer(macs)
+    losses = train_until(client, lambda: len(hands(macs)) == 2)
+    path = client.save_state("here").result().path
+    losses += train(client, 3)
+    said = macs.progress("trained")[-1]
+    # The first has them all, and leaves one of the two to the other while they train.
+    assert sorted(mac["layers"] for mac in said["macs"]) == [[0, 1], [1, 2]]
+    assert said["of_layers"] == 2 and said["alone_s"] > 1.1 * said["seconds"]
+    alone = trainer(gateway)
+    assert losses == pytest.approx(train(alone, len(losses)), abs=1e-4)
+    prompt = ask(client.save_weights_and_get_sampling_client(), 2, 2)
+    assert len(prompt) == 2  # the first has all layers, so it can write
+    again = macs.client().create_training_client_from_state_with_optimizer(path).result()
+    assert train(again, 1)
+
+
+def test_nobody_waits_for_a_mac_with_a_slow_connection(many, monkeypatch):
+    look = Team._look
+
+    async def slow_link(self, hand, others):
+        await look(self, hand, others)
+        hand.link = 1000.0
+
+    monkeypatch.setattr(Team, "_look", slow_link)
+    macs = many(2)
+    client = trainer(macs)
+    met = []
+    train_until(client, lambda: macs.runs.active.sharing.no_use())
+    met = hands(macs)
+    train(client, 2)
+    assert met == hands(macs) == ["mac-0"]
+    assert all(len(said.get("macs", [])) < 2 for said in macs.progress("trained"))
+    assert not macs.progress("moved")
+
+
+def test_layers_change_hands_and_one_gets_them_all_to_write(many, gateway, monkeypatch):
+    macs = many(2)
+    client = trainer(macs)
+    losses = train_until(client, lambda: len(hands(macs)) == 2)
+    macs.may_help = set()
+    path = client.save_state("before").result().path
+    parts = Plan(holds={"mac-0": (0, 1), "mac-1": (1, 2)})
+    monkeypatch.setattr(sharing, "plan", lambda *_: parts)
+    losses += train_until(client, lambda: not macs.runs.active.team.whole)
+    monkeypatch.setattr(sharing, "plan", lambda *_: None)
+    losses += train(client, 2)
+    assert [mac["layers"] for mac in macs.progress("trained")[-1]["macs"]] == [[0, 1], [1, 2]]
+    assert len(ask(client.save_weights_and_get_sampling_client(), 2, 2)) == 2
+    assert macs.runs.active.team.whole
+    losses += train(client, 2)
+    alone = trainer(gateway)
+    before = train(alone, len(losses))
+    assert losses == pytest.approx(before, abs=1e-4)
+    again = macs.client().create_training_client_from_state_with_optimizer(path).result()
+    assert train(again, 1)  # its files are on Macs that had other layers then

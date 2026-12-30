@@ -109,14 +109,17 @@ pub fn team(job: &Job) -> Option<TeamView> {
         seconds: mac.seconds,
         bytes_per_second: mac.bytes_per_s,
     });
-    let (text, note) = if newest.of_layers.is_some() {
-        split(newest)
-    } else {
-        let same: Vec<_> = job.trained.iter().rev().take_while(|trained| names(trained) == names(newest)).collect();
-        let sum = |of: fn(&Trained) -> Option<f64>| same.iter().filter_map(|trained| of(trained)).sum::<f64>();
-        (gain(&newest.macs[0].name, sum(|t| t.alone_s) / sum(|t| t.seconds), same.len()), None)
+    let same: Vec<_> = job.trained.iter().rev().take_while(|trained| names(trained) == names(newest)).collect();
+    let sum = |of: fn(&Trained) -> Option<f64>| same.iter().filter_map(|trained| of(trained)).sum::<f64>();
+    let gained = gain(&newest.macs[0].name, sum(|t| t.alone_s) / sum(|t| t.seconds), same.len());
+    let whole =
+        newest.macs.iter().any(|mac| mac.layers.is_none_or(|(from, to)| from == 0 && Some(to) == newest.of_layers));
+    let text = match newest.of_layers {
+        None => gained,
+        Some(_) if whole => format!("{gained} Some have only a part of the model's layers."),
+        Some(_) => format!("Each of these Macs has a part of the model's layers.{}", waits(newest)),
     };
-    let notes = note.into_iter().chain(newest.why.clone()).collect();
+    let notes = newest.of_layers.map(|_| sees(newest)).into_iter().chain(newest.why.clone()).collect();
     Some(TeamView { text, notes, macs: macs.collect() })
 }
 
@@ -130,18 +133,22 @@ fn gain(first: &str, times: f64, steps: usize) -> String {
     }
 }
 
-/// How a split model does, and who sees what.
-fn split(trained: &Trained) -> (String, Option<String>) {
+fn waits(trained: &Trained) -> String {
     let mut busy: Vec<_> = trained.macs.iter().filter_map(|mac| Some((mac.seconds?, &mac.name))).collect();
     busy.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let slowest = match busy[..] {
+    match busy[..] {
         [(most, name), (next, _), ..] if most > 1.2 * next => format!(" The others wait for {name} most."),
         _ => String::new(),
-    };
+    }
+}
+
+/// Who sees what when some have only a part of the layers.
+fn sees(trained: &Trained) -> String {
     let ends = |mac: &&MacTrained| mac.layers.is_some_and(|(from, to)| from == 0 || Some(to) == trained.of_layers);
     let (sees, between): (Vec<_>, Vec<_>) = trained.macs.iter().partition(ends);
     let named = |macs: Vec<&MacTrained>| list(&macs.iter().map(|mac| mac.name.as_str()).collect::<Vec<_>>());
-    let mut note = format!("{} have the first and last layers, so they see your examples.", named(sees));
+    let has = if sees.len() == 1 { "has" } else { "have" };
+    let mut note = format!("Your examples are seen by {}, which {has} the first or the last layers.", named(sees));
     if !between.is_empty() {
         let gets = if between.len() == 1 { "gets" } else { "get" };
         note += &format!(
@@ -149,7 +156,7 @@ fn split(trained: &Trained) -> (String, Option<String>) {
             named(between)
         );
     }
-    (format!("The model is too big for one of these Macs, so each has some of its layers.{slowest}"), Some(note))
+    note
 }
 
 /// "A", "A and B", "A, B and C".

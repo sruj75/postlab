@@ -16,7 +16,7 @@ from postlab import models
 from postlab._client import APIError
 from postlab.gateway.answers import Gone, NotNow, Writer
 from postlab.gateway.place import LORA_ALPHA, Place
-from postlab.gateway.team import Hand
+from postlab.gateway.team import Hand, Team
 from postlab.gateway.wire import Refused
 
 if TYPE_CHECKING:
@@ -30,11 +30,16 @@ _THE_QUESTION = (413, 422)
 
 
 class Helper:
-    def __init__(self, run: Run, place: Place):
-        self.run, self.place = run, place
+    def __init__(self, run: Run, place: Place, layers: types.Layers | None = None):
+        """``layers``: if it only trains, and has no more of the model than these."""
+        self.run, self.place, self.layers = run, place, layers
+        self.met: Any = None  # the team to which its way is measured
+        self.meeting: asyncio.Task | None = None
         self.session_id = ""
         self.hand: Hand | None = None  # once it has the model
         self.why_gone = ""
+        self.ready_at = 0.0
+        self.no_way = ""  # to the others: it can only write
         self.writer = Writer(self.write, self.drop, self.bring_s, helps=True)
         self._weights: OrderedDict[Any, asyncio.Task[str]] = OrderedDict()  # by sampler
         self._since: dict[Any, float] = {}
@@ -49,12 +54,31 @@ class Helper:
                 base_model=models.file_for(run.base_model),
                 lora_alpha=LORA_ALPHA,
                 helping=True,
+                layers=self.layers,
                 **run.lora,
             )
         )
         self.session_id = made.session_id
-        self.hand = Hand(self.place)
+        self.hand = Hand(self.place, self.layers)
         self.hand.began(made)
+        self.ready_at = time.monotonic()
+
+    def meets(self, team: Team) -> bool:
+        """Whether it's known how fast its way to them is. That's found out while the run goes
+        on, which never waits for a Mac that may be of no use."""
+        if self.meeting is None and self.met is not team:
+            self.meeting = asyncio.create_task(self._meet(team))
+        return self.met is team
+
+    async def _meet(self, team: Team) -> None:
+        try:
+            await team.meet(self.hand)
+            self.met = team
+        except APIError as e:
+            if e.code == "no_way" or getattr(e, "hand", None) is self.hand:
+                self.no_way = e.message
+        finally:
+            self.meeting = None
 
     async def stays(self) -> None:
         """The run's own Mac is gone, so this one is it now."""
@@ -62,6 +86,8 @@ class Helper:
             await self.place.stays(self.session_id)
 
     async def end(self) -> None:
+        if self.meeting is not None:
+            self.meeting.cancel()
         for task in self._weights.values():
             task.cancel()
         with contextlib.suppress(APIError):
@@ -138,8 +164,21 @@ class Helper:
 
     @property
     def is_of_use(self) -> bool:
+        """For writing."""
+        if self.layers is not None or self.run.answers is None:
+            return False
         busy = self.writer.group is not None
         return busy or time.monotonic() - self.writer.wrote_at < NOT_WANTED_S
+
+    @property
+    def may_train(self) -> bool:
+        """As far as anybody knows by now."""
+        if self.hand is None:
+            return True
+        team, since = self.run.team, time.monotonic() - self.ready_at
+        if team is None or not team.last.examples or since > NOT_WANTED_S:
+            return False
+        return not self.no_way and self.place.id not in self.run.sharing.no_use()
 
 
 def _seen(task: asyncio.Task) -> None:

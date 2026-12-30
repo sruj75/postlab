@@ -113,9 +113,8 @@ print(endpoint.chat([{"role": "user", "content": "Hello"}])["content"])
 endpoint.stop()
 ```
 
-`run.model` is the model with its latest checkpoint, which the other Mac keeps for 24 hours. The trained
-adapter itself comes to this Mac when the run ends and stays: **Save adapter…** on the run's page in the
-app puts it where the user wants it. `Endpoint` only works while no run is going. Ask the
+`run.model` is the model with its latest checkpoint. The trained adapter itself comes to this Mac when the run ends and stays: **Save adapter…** on the run's page in the
+app puts it where the user wants it. `Endpoint` works while a run is going too. Ask the
 untrained model the same questions (`Endpoint.launch("Qwen/Qwen3-0.6B")`) and show both.
 
 ## When it fails

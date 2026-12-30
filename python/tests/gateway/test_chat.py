@@ -141,6 +141,8 @@ def test_the_mac_is_given_back(here, monkeypatch):
     until(lambda: not here.runs.going and here.engine.engine.session is None)
     assert here.progress()[-1]["why"] == "Nobody asked it anything for 5 minutes."
     assert here.progress("wrote")
+    abouts = [json.loads(f.read_text()) for f in here.jobs.glob("*/job.json")]
+    assert [(a["name"], a["only_asks"]) for a in abouts if a["only_asks"]] == [("Asking six", True)]
     monkeypatch.setattr("postlab.gateway.runs.SILENT_S", 60)
     assert one(here).chat.completions.create(**ask).choices[0].message.content == first
     # It isn't a run of the user's.

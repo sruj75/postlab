@@ -29,7 +29,7 @@
 ## D: parity
 - [x] D1 Saved states: list, label, copy, delete, expire, download, bring in
 - [x] D2 Several target words per position; losses sent as a calculation
-- [ ] D3 Talking to a saved model over the two usual interfaces; the command line
+- [x] D3 Talking to a saved model over the two usual interfaces; the command line
 - [ ] D4 Long examples; the table with a test for every line
 
 ## E: planner

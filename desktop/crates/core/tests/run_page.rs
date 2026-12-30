@@ -142,9 +142,10 @@ fn who_sees_what_of_a_split_model() {
 #[test]
 fn a_run_that_writes_its_first_answers_is_training() {
     let mut run = job(&[r#"{"event":"started","job_id":"j"}"#.into()]);
-    assert_eq!(run_page::status(&run).0, "Waiting for its first step");
+    assert_eq!(run_page::status(&run, false).0, "Waiting for its first step");
+    assert_eq!(run_page::status(&run, true).0, "Answering");
     run.apply(ProgressEvent::parse(&wrote(1, 4, 1)).unwrap());
-    assert_eq!(run_page::status(&run).0, "Training");
+    assert_eq!(run_page::status(&run, false).0, "Training");
 }
 
 #[test]
@@ -280,7 +281,7 @@ fn a_run_from_code_has_its_own_words() {
     let mut run = Job::new("j");
     let mut says = |phase: Phase| {
         run.phase = phase;
-        run_page::status(&run).0
+        run_page::status(&run, false).0
     };
     let failed = |code: &str| Phase::Failed { code: code.into(), message: String::new() };
     assert_eq!(says(Phase::Running), "Waiting for its first step");
@@ -291,7 +292,7 @@ fn a_run_from_code_has_its_own_words() {
     assert_eq!(says(failed("invalid_request")), "Failed");
     run.waiting = Some("unavailable".into());
     run.phase = Phase::Running;
-    assert_eq!(run_page::status(&run).0, "No connection");
+    assert_eq!(run_page::status(&run, false).0, "No connection");
 }
 
 #[test]

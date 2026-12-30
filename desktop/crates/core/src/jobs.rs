@@ -125,6 +125,11 @@ impl JobMeta {
         self.source.as_deref() == Some("code")
     }
 
+    /// Nothing is trained in it: a model is only asked.
+    pub fn only_asks(&self) -> bool {
+        self.more.get("only_asks").is_some_and(|asks| asks == true)
+    }
+
     /// The ID of the recipe's run in `rent/runs`. None for a script's own run, and for the form's.
     pub fn recipe_run(&self) -> Option<&str> {
         let id = self.more.get("training_run_id")?.as_str()?;

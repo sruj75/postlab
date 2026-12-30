@@ -919,6 +919,7 @@ class Runs:
             seed=run.lora.get("seed"),
             run_id=run.id,
             from_state=run.origin[0].path if run.origin else None,
+            only_asks=run.script.only_asks,
         )
         about = {k: whole(run.script.metadata.get(k)) for k in ("step", "steps", "examples")}
         run.home = run.journal.folder

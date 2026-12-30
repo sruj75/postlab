@@ -124,6 +124,28 @@ trainer.save_weights_for_sampler("mine").result()
 A script's own run lives as long as the script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with
 `save_state` and start from that path with `create_training_client_from_state_with_optimizer`.
 
+## Asking a saved model
+
+Any program that speaks one of the two usual chat interfaces can ask a saved model, or an untrained one. Nothing has to be trained for it: an idle Mac of a connection answers, and is
+free again after 5 minutes without a question. A run of yours that needs the Mac gets it sooner.
+
+```python
+import os
+
+import openai  # start it with: postlab start my_questions.py
+
+client = openai.OpenAI(base_url=os.environ["TINKER_BASE_URL"] + "/v1", api_key=os.environ["TINKER_API_KEY"])
+answer = client.chat.completions.create(
+    model="tinker://…/sampler_weights/mine",  # what save_weights_for_sampler gave as .path, or a model's name
+    messages=[{"role": "user", "content": "Hello"}],
+)
+```
+
+- It's `/v1/chat/completions` or `/v1/messages`, on this Mac only, whole or in pieces (`stream`). `/v1/models` lists what you can ask.
+- What it can't do is refused and never left out: pictures, `logprobs`, and tools in `/v1/messages`.
+- `postlab start PROGRAM` starts any program with `TINKER_BASE_URL` and `TINKER_API_KEY` set, a script or a command. So the SDK's own command works too, for looking after saved states:
+  `postlab start tinker checkpoint list`, and `info`, `download`, `set-ttl`, `delete`.
+
 ## Several runs, and Macs that leave
 
 Start as many runs as you like: each gets a Mac of its own, and the ones that find none wait until a Mac is free. When a friend closes their Mac, its run waits 2 minutes for
@@ -139,5 +161,5 @@ it and then goes on at another one, with the same numbers. Your script does noth
 These answer at once with "PostLab doesn't support … yet":
 
 - Images, and top-k logprobs
-- Examples over 2,048 tokens, or answers over 1,024
-- Models too big for one connected Mac. [Which models we've tested](models.md)
+- Examples over 2,048 tokens, or one sampled answer over 1,024 (a chat's answer can be longer)
+- Asking a model that has room on no single Mac. Training it works: several Macs hold a part each. [Which models we've tested](models.md)

@@ -103,3 +103,18 @@ def test_the_skills_way_to_see_the_models_says_nothing_else(here):
         warnings.simplefilter("error")
         found = RestClient().get_server_capabilities().result().supported_models
     assert "Qwen/Qwen3-0.6B" in [m.model_name for m in found]
+
+
+def test_start_runs_a_script_or_a_program(here, monkeypatch, capsys, tmp_path):
+    ran = []
+    monkeypatch.setattr(cli.os, "execve", lambda *of: ran.append(of))
+    script = tmp_path / "mine.py"
+    script.touch()
+    assert cli.main(["start", str(script), "--fast"]) == 0
+    assert cli.main(["start", "tinker", "run", "list"]) == 0
+    (python, one, env), (_, other, _) = ran
+    assert one == [python, str(script), "--fast"] and env["TINKER_BASE_URL"]
+    assert other[0].endswith("/tinker") and other[1:] == ["run", "list"]
+    for nothing in ("not_there.py", "no-such-program"):
+        assert cli.main(["start", nothing]) == 1
+        assert f"There's no file {nothing}" in capsys.readouterr().err

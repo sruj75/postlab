@@ -1553,7 +1553,11 @@ impl App {
             Phase::Stopped => ("Stopped", Tone::Warn),
         };
         let trend = job.trend();
-        let (status, tone) = if is_code { run_page::status(&job) } else { (status, tone) };
+        let (status, tone) = if is_code {
+            run_page::status(&job, settings.is_some_and(|meta| meta.only_asks()))
+        } else {
+            (status, tone)
+        };
         let over = !job.phase.is_running() && job.phase != Phase::Done;
         let carry_on = self
             .recipe(&id)

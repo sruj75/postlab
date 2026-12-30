@@ -313,12 +313,13 @@ pub fn notes(job: &Job, host_name: &str) -> Vec<String> {
     notes
 }
 
-/// A run from code, in its own words.
-pub fn status(job: &Job) -> (&'static str, Tone) {
+/// A run from code, in its own words. `asks`: nothing is trained, a script or a chat only asks a model.
+pub fn status(job: &Job, asks: bool) -> (&'static str, Tone) {
     match &job.phase {
         _ if job.cancelling && job.phase.is_running() => ("Stopping…", Tone::Plain),
         Phase::Starting | Phase::Running if job.is_waiting() => waiting(job.waiting.as_deref().unwrap_or_default()),
         Phase::Starting | Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
+        Phase::Starting | Phase::Running if asks => ("Answering", Tone::Good),
         Phase::Starting | Phase::Running if job.points.is_empty() && job.wrote.is_empty() => {
             ("Waiting for its first step", Tone::Plain)
         }

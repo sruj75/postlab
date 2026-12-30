@@ -1,6 +1,6 @@
 # Spec: shared-batches — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `shared-batches` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `shared-batches` ([map](capability-map-0.6.md)). Builds on
 [SPEC-movable-runs](SPEC-movable-runs.md).
 
 ## Objective
@@ -50,7 +50,7 @@ from measurements, not an estimate.
 ## How it's built
 
 `gateway/share.py` hands out groups and tells the Macs the order of the ring. `engine/ring.py` passes the pieces on, from Mac to Mac over iroh, which
-[SPEC-connections](SPEC-connections.md) allows with a pass for that run.
+[SPEC-connections](SPEC-connections.md) allows, for that run only.
 `pick.rs` decides whether extra Macs are worth it.
 
 ## Testing

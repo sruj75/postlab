@@ -1,6 +1,6 @@
 # Spec: split-model — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `split-model` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `split-model` ([map](capability-map-0.6.md)). Builds on
 [SPEC-movable-runs](SPEC-movable-runs.md) and [SPEC-models](SPEC-models.md).
 
 ## Objective
@@ -36,7 +36,7 @@ gateway ──tokens──▶ Mac A: layers 1–9 ⇄ Mac B: 10–22 ⇄ Mac C: 
    └── order, saved copies, one decision for all (below)
 ```
 
-- **Two, five or more Macs, each talking to its neighbours directly.** They let each other in with a pass for that run ([SPEC-connections](SPEC-connections.md)). Through the
+- **Two, five or more Macs, each talking to its neighbours directly.** They let each other in for that run only ([SPEC-connections](SPEC-connections.md)). Through the
   user's Mac, everything would travel twice and all of it over one connection.
 - **The gateway keeps the order and the saved copies,** as the coordinator does in Agora (2026), but doesn't carry the numbers.
 - **Only used when the model fits no single free Mac.** Then: as few Macs as possible, layers shared out by measured speed within

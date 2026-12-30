@@ -1,6 +1,6 @@
 # Spec: rl — V1
 
-Status: **draft, waiting for the user's approval**. Module id: `rl` ([map](capability-map-0.6.md)). Builds on [SPEC-connections](SPEC-connections.md) and
+Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `rl` ([map](capability-map-0.6.md)). Builds on [SPEC-connections](SPEC-connections.md) and
 [SPEC-movable-runs](SPEC-movable-runs.md). Replaces "only SFT".
 
 ## Objective
@@ -31,6 +31,10 @@ In RL much of the time goes into the model writing answers, and each answer is s
 | 4 at once | 70 |
 | 16 at once | 142 |
 | 32 at once | 206 |
+
+As built (2026-12-30, the same Mac, tokens of up to 64 answers to 4 questions): one at a time 39, 16 at once 234 to 244, 32 at once 340, 64 at once 477.
+What `stable_reinforce` needs recorded costs a tenth. With 16-bit numbers an answer's probabilities differ by up to 0.12 in the logarithm depending on what's written
+next to it, so a long answer with the same seed can differ too. With 32 bits it's under 0.0001.
 
 So writing in batches comes first: it's worth 9 Macs. By these numbers, the longest that writing the answers for one step can take
 on that M2 alone:
@@ -71,8 +75,13 @@ Not tried yet: a whole RL run, several real Macs, passing the adapter along.
 | `save_weights_and_get_sampling_client(kind="inflight")` | New answers use the newest weights. One already being written is finished with its own |
 | `compute_logprobs`, `topk_sample_logprobs`, `topk_prompt_logprobs` | Needed for DPO and distillation as well |
 
-**`stable_reinforce`:** Tinker describes it, but hasn't published the whole formula. Google's OpenRL has an open version (Apache 2.0), which
-also uses the most likely tokens recorded while sampling. We use that one, and the run's page says "PostLab's version of StableReinforce".
+**`stable_reinforce`:** Tinker publishes its KL part (`kl_coeff` 0.01, `kl_estimator` "k1" or "k3"), and we use exactly that. It hasn't published the
+rest. For that we use score centering ([Marek and Ryabinin, 2026](https://arxiv.org/abs/2609.20807)) in its plain form: REINFORCE, minus what any token
+would have done on average, from the 32 most likely tokens recorded while the answer was written. Google's OpenRL (Apache 2.0) has it too, and ours
+gives its numbers. OpenRL also weights by p/q as soon as a script sends the original probabilities, which the cookbook always does. Then the center
+cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). The run's page says "PostLab's version of StableReinforce".
+
+**`dro`** needs its `beta` in `loss_fn_config`, because Tinker's page names no default. `ppo` clips at 0.8 and 1.2, the "0.2" of that page.
 **If you'd rather have only published formulas,** a script can choose any of the five others with one setting.
 
 ## Spreading the answers
@@ -85,7 +94,7 @@ also uses the most likely tokens recorded while sampling. We use that one, and t
 - **A helper is used only if it saves time,** by measured speeds: writing its answers has to take longer than getting the adapter there. Over a
   relay that's rarely so.
 - **A helper gives way at once** when anybody's run is waiting for a Mac. Only the trainer keeps its place.
-- **Helpers of people who don't know each other** hand the adapter on with a pass for this run ([SPEC-connections](SPEC-connections.md)).
+- **Helpers of people who don't know each other** hand the adapter on, let in for this run only ([SPEC-connections](SPEC-connections.md)).
 - A helper that leaves loses only its unfinished answers, which another Mac writes again. The script notices nothing.
 - With one Mac, it does both in turn.
 - With several RL runs at once, idle Macs go where they save the most time.

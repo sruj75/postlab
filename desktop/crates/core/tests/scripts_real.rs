@@ -105,7 +105,7 @@ fn recipe(
     say("it's in the app");
     let name = renter.job().id;
     meanwhile(&id, &say);
-    within(400.max(u64::from(steps) * 40), "it's over", || !renter.job().running);
+    within(900.max(u64::from(steps) * 40), "it's over", || !renter.job().running);
     let job = renter.job();
     if !job.done {
         let paths = AppPaths::new(&renter.dir.0);
@@ -161,7 +161,10 @@ fn mine(renter: &PostLab, steps: u32) -> PathBuf {
     let folder = renter.dir.join("mine");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("my-chats.jsonl"), chats().join("\n")).unwrap();
-    let short = format!("recipes.Chat(num_rollout={steps}, global_batch_size=4, save_interval=4, eval_interval=6)");
+    // A small adapter: the free relay, if there's no direct way, brings about 0.1 MB a second.
+    let short = format!(
+        "recipes.Chat(num_rollout={steps}, global_batch_size=4, save_interval=4, eval_interval=6, lora_rank=2)"
+    );
     let code = from_the_docs(1).replace("recipes.Chat()", &short) + "print(run.training_run_id)\n";
     assert!(code.contains(&short));
     std::fs::write(folder.join("recipe.py"), code).unwrap();
@@ -290,7 +293,7 @@ fn with_two_cloud_macs() {
     say("a run that learns from its answers is over, and both Macs wrote");
 
     // A run of its own lets both Macs do a share of each step.
-    let team = trains_together(&you, &folder, "Qwen/Qwen3-0.6B", (10, 64, 64)).expect("both Macs trained it");
+    let team = trains_together(&you, &folder, "Qwen/Qwen3-0.6B", (5, 128, 64)).expect("both Macs trained it");
     assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()), "{team:?}");
     say(&format!("both trained one run: {} {:?}", team.text, team.macs));
     // Neither has room for this one.
@@ -325,7 +328,7 @@ fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u
 import random
 import tinker
 
-client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=4).result()
+client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=1).result()
 pick = random.Random(0)
 words = [pick.randrange(1000, 9000) for _ in range(6)]
 losses = []
@@ -377,7 +380,8 @@ run = TrainConfig(
     model="Qwen/Qwen3-0.6B",
     dataset="sums.jsonl",
     recipe=recipes.RightAnswers(
-        num_rollout=4, rollout_batch_size=8, n_samples_per_prompt=8, rollout_max_response_len=200, hold_back=8
+        num_rollout=4, rollout_batch_size=8, n_samples_per_prompt=8, rollout_max_response_len=200, hold_back=8,
+        lora_rank=2
     ),
 ).launch()
 print(run.training_run_id)
@@ -388,7 +392,7 @@ print(run.training_run_id)
     assert!(launched.status.success(), "{}", said(&launched));
     within(60, "it's in the app", || open_job(you).is_some_and(|job| Some(&job.id) != before.as_ref()));
     let (mut step, mut most) = (0, 0);
-    within(1200, "it's over", || {
+    within(2400, "it's over", || {
         let job = you.job();
         if let Some(writing) = job.writing.filter(|writing| job.step == writing.step && step < job.step) {
             step = job.step;

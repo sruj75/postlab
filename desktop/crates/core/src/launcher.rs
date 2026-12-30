@@ -46,7 +46,8 @@ pub struct PythonLauncher {
 impl PythonLauncher {
     pub fn command(&self, module: &str, args: &[String], stderr_log: Option<PathBuf>) -> Command {
         // Only these variables reach Python, and PATH is fixed. Nothing else leaks from the app.
-        let mut env: Env = ["HOME", "HF_HOME"]
+        // The last is for tests on Macs that never get a direct way to each other.
+        let mut env: Env = ["HOME", "HF_HOME", "POSTLAB_THROUGH_RELAY"]
             .into_iter()
             .filter_map(|name| Some((name.to_string(), self.base_env.get(name)?.clone())))
             .collect();

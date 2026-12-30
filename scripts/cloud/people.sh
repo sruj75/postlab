@@ -24,6 +24,8 @@ ui() {
   [[ -x "$BIN/ui" ]] || swiftc -O -o "$BIN/ui" ui.swift
   "$BIN/ui" "$@"
 }
+# Cloud Macs may have no direct way to each other. For a few megabytes, and only here, a relay does.
+launch() { open --env POSTLAB_THROUGH_RELAY=1 -a "$APP"; }
 now() { python3 -c 'import time; print(time.time())'; }
 since() { python3 -c "import time; print(f'{time.time() - $1:.1f} s')"; }
 
@@ -39,7 +41,7 @@ case "${1:-}" in
     codesign --verify --deep --strict "$APP"
     ui trusted || fail "this Mac doesn't let scripts read windows"
     start="$(now)"
-    open -a "$APP"
+    launch
     ui wait "Welcome to PostLab" 60
     ui wait "Use a recipe" 900 || { ui read; fail "PostLab didn't get through its setup"; }
     say "set up in $(since "$start")"
@@ -77,7 +79,7 @@ case "${1:-}" in
         say "crashed after step $step"
         did=crashed
         sleep 45
-        open -a "$APP"
+        launch
         ui wait "Share" 60
         page Share
         say "PostLab is open again"

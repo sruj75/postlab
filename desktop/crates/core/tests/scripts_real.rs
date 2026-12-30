@@ -237,6 +237,27 @@ fn a_recipe_learns_from_its_answers() {
     renter.app.shut_down();
 }
 
+/// (SPEC-shared-batches) Two friends, and one run of yours. Both use this Mac's GPU, so it gains nothing here.
+#[test]
+#[ignore = "runs two real engines, and needs the internet and port 8791"]
+fn two_friends_macs_train_one_run() {
+    let (asha, renter) = two();
+    let ben = open(false);
+    ben.app.set_name("Ben").unwrap();
+    ben.app.show_page(Page::Share);
+    ben.app.set_sharing(true, true);
+    connect(ben.app.connections(), renter.app.connections());
+    let macs = || shown!(renter, Hosts).unwrap_or_default().iter().filter(|host| host.can_take_jobs).count();
+    within(60, "both are there", || macs() == 2);
+    let folder = mine(&renter, STEPS);
+    let team = trains_together(&renter, &folder, "Qwen/Qwen3-0.6B", (7, 24, 40));
+    println!("{team:?}");
+    for postlab in [&asha, &ben, &renter] {
+        postlab.app.shut_down();
+    }
+    assert_eq!(team.unwrap().macs.len(), 2);
+}
+
 /// (docs/cloud-macs.md) Your Mac asks, and two of GitHub's lend. `POSTLAB_LINKS` is a folder with an invite link of
 /// each. The Mac a long run starts on crashes after step 16, comes back 45 seconds later, and leaves for good after
 /// step 28 (scripts/cloud/people.sh).
@@ -268,6 +289,15 @@ fn with_two_cloud_macs() {
     learns_from_answers(&you, &folder, 2);
     say("a run that learns from its answers is over, and both Macs wrote");
 
+    // A run of its own lets both Macs do a share of each step.
+    let team = trains_together(&you, &folder, "Qwen/Qwen3-0.6B", (10, 64, 64)).expect("both Macs trained it");
+    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()), "{team:?}");
+    say(&format!("both trained one run: {} {:?}", team.text, team.macs));
+    // Neither has room for this one.
+    let team = trains_together(&you, &folder, "Qwen/Qwen3-8B", (3, 4, 32)).expect("it's split");
+    assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_some()), "{team:?}");
+    say(&format!("a model too big for either: {} {:?}", team.text, team.macs));
+
     let folder = mine(&you, LONG);
     let moved = recipe(&you, &folder, LONG, |_, say| {
         let mut before = (String::new(), Vec::new(), 0);
@@ -285,6 +315,52 @@ fn with_two_cloud_macs() {
     let calm = recipe(&you, &folder, LONG, |_, _| ());
     you.app.shut_down();
     assert_same(&calm, &moved);
+}
+
+/// A script that trains `model` for so many steps of so many examples of so many tokens. Who trained the last step.
+fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u32)) -> Option<TeamView> {
+    let (steps, examples, tokens) = size;
+    let code = format!(
+        r#"
+import random
+import tinker
+
+client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=4).result()
+pick = random.Random(0)
+words = [pick.randrange(1000, 9000) for _ in range(6)]
+losses = []
+for step in range({steps}):
+    batch = []
+    for _ in range({examples}):
+        ids = [pick.choice(words) for _ in range({tokens} + 1)]
+        inputs = {{"target_tokens": ids[1:], "weights": [1.0] * {tokens}}}
+        batch.append(tinker.Datum(model_input=tinker.ModelInput.from_ints(ids[:-1]), loss_fn_inputs=inputs))
+    did = client.forward_backward(batch, "cross_entropy")
+    client.optim_step(tinker.AdamParams(learning_rate=1e-3)).result()
+    losses.append(did.result().metrics["loss:sum"])
+assert losses[-1] < losses[0], losses
+"#
+    );
+    std::fs::write(folder.join("together.py"), code).unwrap();
+    let before = open_job(you).map(|job| job.id);
+    let mut command = terminal(you, folder, &["-m", "postlab.training.cli", "start", "together.py"]);
+    let running = std::thread::spawn(move || command.output().unwrap());
+    let mut step = 0;
+    within(3600, "the script is through", || {
+        if let Some(job) = open_job(you).filter(|job| Some(&job.id) != before.as_ref() && job.step > step) {
+            step = job.step;
+            let last = job.time.and_then(|time| time.steps.last().cloned());
+            println!("  step {step}: {last:?} {:?}", job.team.map(|team| (team.text, team.macs.len())));
+        }
+        running.is_finished()
+    });
+    let output = running.join().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    within(120, "its run is over", || !you.job().running);
+    let job = you.job();
+    assert!(job.done && job.step == steps, "{} at {}: {:?} {:?}", job.status, job.step, job.failure, job.notes);
+    adapter_is_here(you, &job.id);
+    job.team
 }
 
 /// Sums, with every idle Mac writing.

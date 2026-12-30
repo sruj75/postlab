@@ -14,8 +14,14 @@ say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
 about() { gh run view "$run" --json status,attempt,jobs --jq "$1"; }
 nc -z 127.0.0.1 8791 2>/dev/null && { say "PostLab is open. Quit it first."; exit 1; }
 
-# Built before there are Macs that wait for it.
-(cd desktop && cargo test -q -p postlab-core --test scripts_real --no-run)
+# The same PostLab as theirs, whatever you change here meanwhile. Built before there are Macs that wait for it.
+mkdir "$folder/tree"
+git archive "$(gh run view "$run" --json headSha --jq .headSha)" desktop python docs | tar -x -C "$folder/tree"
+UV_PROJECT_ENVIRONMENT="$folder/tree/python/.venv" uv sync -q --frozen --all-extras --project "$folder/tree/python"
+unset POSTLAB_TEST_PYTHON
+cd "$folder/tree/desktop"
+cargo test -q -p postlab-core --test scripts_real --no-run
+cd "$OLDPWD"
 
 # GitHub drops a job that got no Mac within 15 minutes. Then both are asked for again.
 for _ in 1 2 3 4 5 6 7 8; do
@@ -38,7 +44,7 @@ cp "$folder/$try"/*/* "$folder/links"
 say "both Macs are there"
 
 ended=0
-(cd desktop && POSTLAB_LINKS="$folder/links" cargo test -q -p postlab-core --test scripts_real with_two_cloud_macs -- --ignored --nocapture) || ended=$?
+(cd "$folder/tree/desktop" && POSTLAB_LINKS="$folder/links" cargo test -q -p postlab-core --test scripts_real with_two_cloud_macs -- --ignored --nocapture) || ended=$?
 gh run cancel "$run"
 until [[ "$(about .status)" == completed ]]; do sleep 5; done
 gh run download "$run" --pattern "seen-*-$try" --dir "$folder/seen"

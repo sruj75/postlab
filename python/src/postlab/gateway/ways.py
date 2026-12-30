@@ -1,5 +1,5 @@
 """Which Macs a group of examples goes through, and how long a whole step takes that way. The team
-hands out its groups with ``next_way``, and the planner tries a plan out with the same one before
+hands out its groups with ``that_start``, and the planner tries a plan out with the same one before
 anybody loads anything."""
 
 from __future__ import annotations
@@ -36,17 +36,46 @@ def stretches_of(held: Sequence[tuple[H, Layers]], count: int) -> list[tuple[Lay
     ]
 
 
-def next_way(
+def that_start(
+    stretches: Stretches,
+    now: float,
+    todo: Sequence[float],
+    usual: float,
+    most: int,
+    cross_s: Callable[[H, H, float], float],
+) -> list[tuple[int, Way]]:
+    """Which of the groups ``todo`` (tokens in each) start now, and their ways. The others wait.
+    A group may be done sooner if it waits for a fast Mac. Those after it count that in, so a slow
+    one that's free gets the first of them for which the wait would be too long. ``most``: groups
+    that a Mac may have at a time."""
+    hands = {hand: hand.free_at for _, some in stretches for hand in some}
+    room, found = {hand: most - hand.under_way for hand in hands}, []
+    try:
+        for i, tokens in enumerate(todo):
+            if any(all(room[h] <= 0 for h in some) for _, some in stretches):
+                break
+            way = quickest_way(stretches, now, tokens, usual, cross_s)
+            if all(room[hand] > 0 for hand, _ in way):
+                found.append((i, way))
+                for hand, _ in way:
+                    room[hand] -= 1
+            for hand, (a, b) in way:
+                hand.free_at = max(hand.free_at, now) + tokens * (b - a) / (hand.speed or usual)
+    finally:
+        for hand, at in hands.items():
+            hand.free_at = at
+    return found
+
+
+def quickest_way(
     stretches: Stretches,
     now: float,
     tokens: float,
     usual: float,
-    most: int,
-    cross_s: Callable[[H, H], float],
+    cross_s: Callable[[H, H, float], float],
 ) -> Way:
-    """The one on which this group is done first. It comes to each Mac only once. Empty: it's better
-    to wait for a Mac. ``most``: groups that a Mac may have at a time. ``usual``: the speed of one
-    that nobody knows."""
+    """The one on which this group is done first. It comes to each Mac only once. ``usual``: the
+    speed of one that nobody knows."""
     ways: dict[H, tuple[float, Way]] = {}
     for n, (layers, hands) in enumerate(stretches):
         work, then = tokens * (layers[1] - layers[0]), {}
@@ -60,7 +89,7 @@ def next_way(
                 elif any(h is hand for h, _ in way):
                     continue
                 else:
-                    came = at + cross_s(last, hand)
+                    came = at + cross_s(last, hand, tokens)
                     found = max(hand.free_at, came) + took, (*way, (hand, layers))
                 if best is None or (found[0], len(found[1])) < (best[0], len(best[1])):
                     best = found
@@ -68,12 +97,8 @@ def next_way(
                 then[hand] = best
         ways = then
     if not ways:  # each of those comes back to a Mac. This one doesn't
-        way = _straight(stretches)
-    else:
-        way = min(
-            ways.values(), key=lambda w: (w[0], len(w[1]), sum(h.under_way for h, _ in w[1]))
-        )[1]
-    return () if any(hand.under_way >= most for hand, _ in way) else way
+        return _straight(stretches)
+    return min(ways.values(), key=lambda w: (w[0], len(w[1]), sum(h.under_way for h, _ in w[1])))[1]
 
 
 def _straight(stretches: Stretches) -> Way:
@@ -116,23 +141,27 @@ def step_takes(
     each, stretches = tokens / groups, stretches_of(held, count)
     most = len(stretches) + 1 if len(stretches) > 1 else 1
 
-    def cross_s(a: Tried, b: Tried) -> float:
-        return each * across / min(a.link, b.link) + latency_s
+    def cross_s(a: Tried, b: Tried, tokens: float) -> float:
+        return tokens * across / min(a.link, b.link) + latency_s
 
     now, left, number, events = 0.0, groups, itertools.count(), []
 
     def comes(at: float, way: Way, i: int, back: bool) -> None:
         heapq.heappush(events, (at, next(number), way, i, back))
 
+    freed = True
     while left or events:
-        while left and (way := next_way(stretches, now, each, 1.0, most, cross_s)):
+        for _, way in (
+            that_start(stretches, now, [each] * left, 1.0, most, cross_s) if freed else ()
+        ):
             left -= 1
             for hand, (a, b) in way:
                 hand.under_way += 1
                 hand.free_at = max(hand.free_at, now) + each * (b - a) / hand.speed
             comes(now, way, 0, False)
         now, _, way, i, back = heapq.heappop(events)
-        if i < 0:  # it's through
+        freed = i < 0
+        if freed:  # it's through
             for hand, _ in way:
                 hand.under_way -= 1
                 if hand.under_way == 0:

@@ -7,6 +7,19 @@ the one table that says what works.
 
 A Tinker user can look up any feature and see whether it works on PostLab. Whatever friends' Macs can do, it does.
 
+**What we swap is only the server** (the user, 2026-12-31). Tinker is a client, the `tinker` library in a script, and a server that gets its calls. PostLab is another server: the same calls at the same
+addresses, and replies in the same format. So a script runs as it is, with another `TINKER_BASE_URL` and `TINKER_API_KEY`. The server is PostLab's gateway on the user's own Mac, and behind it their
+connections' Macs train together. Spindle also has users own the infrastructure and pick GPUs. PostLab doesn't: it chooses the Macs, and nobody is asked.
+
+| The script decides, as on Tinker | PostLab decides, and it's never a setting |
+|---|---|
+| Data, prompts, rewards, the whole training loop | Which Macs, how many, and how the model and the batch are divided |
+| Learning rate, LoRA rank, and the other settings of a call | The engine under it, and how much it does at once |
+| A built-in loss, or one of its own | Which models there are, and how long an example may be |
+| Temperature, most tokens, and the other sampling settings | Whose turn it is, and when a run moves. There are no prices |
+
+What's on the left works exactly as on Tinker. What's on the right is shown on the run's page, for reading only.
+
 ## The whole of Tinker 0.43.0
 
 | Tinker | On PostLab | Module |

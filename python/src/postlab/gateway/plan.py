@@ -48,6 +48,7 @@ class Mac:
     helped: float = 0.0  # hours, lately
     loaded: Layers | None = None  # it can only have some of these
     has: Layers | None = None  # what it does already. None: it takes no part yet
+    alone: float | None = None  # ``speed``, as measured while it had no others: larger groups
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,7 @@ class Plan:
     holds: dict[str, Layers] = field(default_factory=dict)  # by the Mac's ID. Empty: it can't be
     seconds: float = math.inf  # of a step
     alone_s: float = math.inf  # on the one Mac that has it, or on as few as can hold it
+    few: int = 1  # Macs that this is about
     why: str = ""  # why no more Macs, in words for the run's page
 
     @property
@@ -129,11 +131,11 @@ def plan(macs: list[Mac], work: Work, first: str | None = None) -> Plan:
         best, work, step_s
     ):
         why = _why_alone(macs, base[0][0], work, alone)
-        return Plan({base[0][0].id: work.whole}, alone, alone, why)
+        return Plan({base[0][0].id: work.whole}, alone, alone, why=why)
     left = [m for m in macs if m not in [h for h, _ in best]]
     why = f"Another Mac wouldn't make it end {1 - _bar(work):.0%} sooner." if left else ""
     held = sorted(best, key=lambda h: (h[1], h[0].id != must))
-    return Plan({m.id: layers for m, layers in held}, step_s(best, work), alone, why)
+    return Plan({m.id: layers for m, layers in held}, step_s(best, work), alone, len(base), why)
 
 
 def until_over(macs: list[Mac], holds: dict[str, Layers], work: Work) -> float:
@@ -146,6 +148,8 @@ def until_over(macs: list[Mac], holds: dict[str, Layers], work: Work) -> float:
 
 def step_s(held: Held, work: Work) -> float:
     """Tried out group by group, as the team would do it."""
+    if len(held) == 1 and held[0][0].alone:
+        return work.tokens / held[0][0].alone
     macs = [(Tried(m.speed * work.layers, m.link), layers) for m, layers in held]
     groups = min(work.groups, MOST_GROUPS)
     computing = step_takes(macs, work.layers, work.tokens, groups, work.across_bytes, LATENCY_S)
@@ -154,6 +158,8 @@ def step_s(held: Held, work: Work) -> float:
 
 def _at_best_s(held: Held, work: Work) -> float:
     """The same, but quick to say: if every Mac always had something to do."""
+    if len(held) == 1:
+        return step_s(held, work)
     each, way = work.tokens / work.groups, _once(held, work)
     once = sum((b - a) / work.layers / m.speed for m, (a, b) in way)
     rest = (work.tokens - each) / _pace(held, work)

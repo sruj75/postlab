@@ -134,6 +134,15 @@ fn who_sees_what_of_a_split_model() {
         ]
     );
     assert_eq!(team.macs[1].layers.as_deref(), Some("10 to 20 of 40"));
+    line["few"] = 3.into();
+    let team = run_page::team(&job(&[line.to_string()])).unwrap();
+    assert!(team.text.starts_with("It takes these 3 Macs to hold the model."), "{}", team.text);
+    line["few"] = 2.into();
+    line["few_s"] = 8.0.into();
+    line["planned_s"] = 4.8.into();
+    let team = run_page::team(&job(&[line.to_string()])).unwrap();
+    let why = "3 Macs. 2 could just hold the model, and the other one makes a step 40% shorter.";
+    assert!(team.text.starts_with(why), "{}", team.text);
     line["macs"][0]["layers"] = serde_json::json!([0, 40]);
     let team = run_page::team(&job(&[line.to_string()])).unwrap();
     assert!(team.text.starts_with("1.6× as fast as Air alone"), "{}", team.text);

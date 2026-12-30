@@ -6,6 +6,7 @@ import functools
 import itertools
 import random
 import time
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -205,12 +206,30 @@ async def test_a_mac_leaves_and_the_others_do_its_work(macs, alone, call, nth, m
 @pytest.mark.parametrize("moment", ["before", "during", "after"])
 @pytest.mark.parametrize("call, nth", [*LEAVES, ("settle", 3)])
 @in_a_loop
-async def test_a_mac_leaves_whose_layers_another_one_has(macs, alone, call, nth, moment):
+async def test_a_mac_leaves_whose_layers_another_one_has(
+    macs, alone, call, nth, moment, monkeypatch
+):
+    # All equally fast. Else one of them might get nothing to do, and never come to that call.
+    monkeypatch.setattr(Hand, "speed", property(lambda _: 100.0, lambda *_: None))
     macs = macs(3)
-    team = await begin(macs, [(0, 4), (2, 6), (3, 6)])
+    team = await begin(macs, [WHOLE, (0, 4), (2, 6)])  # the last two go together
     macs[2].leaves_at(call, nth, moment)
     assert await train(team, range(6)) == same(macs[:2], alone, 6)
     assert [h.id for h in team.went] == ["mac-2"]
+
+
+@in_a_loop
+async def test_a_mac_that_was_slow_at_first_gets_another_try(macs):
+    macs = macs(2)
+    team = await begin(macs)
+    await train(team, range(1))
+    slow = team.hands[1]
+    slow.speed = at_first = team.hands[0].speed / 1000
+    await train(team, range(1, 2))
+    assert slow.speed > at_first  # it got nothing to do
+    slow.speed = team.hands[0].speed / 2
+    await train(team, range(2, 3))
+    assert team.last.macs[1].work
 
 
 def test_a_group_comes_to_each_mac_only_once():
@@ -226,7 +245,7 @@ def test_a_group_comes_to_each_mac_only_once():
         for hand in hands:
             hand.speed = rng.choice([None, 10.0, 100.0, 1000.0])
             hand.free_at = time.monotonic() + rng.choice([-1, 0.01, 0.1, 1])
-        way = team._way(100)
+        way = team._that_start([SimpleNamespace(work=100)])[0].way
         assert len({id(hand) for hand, _ in way}) == len(way)
         assert [0, *(b for _, (_, b) in way)] == [*(a for _, (a, _) in way), 12]
         assert all(hand.has(layers) for hand, layers in way)

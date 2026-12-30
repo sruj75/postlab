@@ -27,11 +27,12 @@ from postlab.gateway import state_files
 from postlab.gateway.batches import Batch, groups
 from postlab.gateway.place import LOST, Place, adapter_of
 from postlab.gateway.plan import LATENCY_S
-from postlab.gateway.ways import Way, next_way, stretches_of
+from postlab.gateway.ways import FORWARD, Way, stretches_of, that_start
 
 SCALES = (1.0, 2.0**-6, 2.0**-12)  # the engine's, for numbers too large for 16 bits
 OTHERS_CAN_S = 20.0  # how long a Mac may be silent if the others have its layers too
 GROUPS_EACH = 3  # at least so many for each Mac, if there are enough examples
+AGAIN = 1.25  # a Mac that had nothing to do in a step is taken to be so much faster
 NEWEST = 0.3  # how much the newest group counts in what's known about a Mac's speed
 STATES_ON = 2  # Macs that keep a saved state until it's here
 ROOM = 512  # tokens at once, for a Mac that doesn't say
@@ -49,11 +50,12 @@ class Hand:
     session_id: str = ""
     room: int = ROOM  # tokens at once
     speed: float | None = None  # layers x tokens a second
+    alone: float | None = None  # tokens a second, in the last step without others
     link: float | None = None  # bytes a second to the next Mac
     under_way: int = 0  # groups
     free_at: float = 0.0  # when it will have done them, as far as we know
     did: float = 0.0  # layers x tokens in this step
-    worked: float = 0.0  # its ``place.worked`` when the step began
+    trained: float = 0.0  # its ``place.trained`` when the step began
     lost: APIError | None = None
     reached: set[str] = field(default_factory=set)  # Macs to which its way is measured
 
@@ -94,6 +96,11 @@ class Piece:
         lengths = [d.model_input.length for d in self.ask.data]
         return len(lengths) * max(lengths)
 
+    @property
+    def work(self) -> float:
+        """Tokens that would be as much to do, if they went forward and back."""
+        return self.tokens * (FORWARD if self.forward_only else 1)
+
     def halves(self) -> list[Piece]:
         half = len(self.ask.data) // 2
         return [
@@ -111,7 +118,7 @@ class Took:
     """What a step was, and where its time went, in seconds."""
 
     examples: int = 0
-    tokens: int = 0
+    tokens: int = 0  # as ``Piece.work``
     computing: float = 0.0
     adding_up: float = 0.0
     macs: list[Did] = field(default_factory=list)
@@ -326,8 +333,8 @@ class Team:
             self._count_work()
         if not forward_only:
             self.took.examples += len(batch.lengths)
-            self.took.tokens += sum(batch.lengths)
-            self.took.computing += time.monotonic() - began
+        self.took.tokens += round(sum(batch.lengths) * (FORWARD if forward_only else 1))
+        self.took.computing += time.monotonic() - began
         return batch.whole()
 
     def _at_once(self, batch: Batch) -> int:
@@ -351,9 +358,7 @@ class Team:
 
         try:
             while todo or running:
-                while todo and (way := self._way(todo[0].tokens)):
-                    piece = todo.pop(0)
-                    piece.way = way
+                for piece in self._that_start(todo):
                     self._starts(piece)
                     running[asyncio.create_task(self._group(piece))] = piece
                 done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
@@ -479,20 +484,30 @@ class Team:
         known = [h.speed for h in self.hands if h.speed]
         return sum(known) / len(known) if known else 100.0 * self.count
 
-    def _way(self, tokens: int) -> Way[Hand]:
-        """The one on which this group is done first. Empty: it's better to wait for a Mac."""
+    def _that_start(self, todo: list[Piece]) -> list[Piece]:
+        """Takes those out that start now, and says which way they go."""
 
-        def cross_s(a: Hand, b: Hand) -> float:
+        def cross_s(a: Hand, b: Hand, tokens: float) -> float:
             links = [h.link for h in (a, b) if h.link]
             return tokens * self.across_bytes / min(links, default=math.inf) + LATENCY_S
 
         stretches, now = self._stretches(), time.monotonic()
         most = len(stretches) + 1 if self.parted else 1
-        return next_way(stretches, now, tokens, self.usual(), most, cross_s)
+        for hand in self.hands:
+            if hand.under_way and hand.free_at < now:
+                # It's late, so nobody waits for it: it may well be as late again.
+                hand.free_at = now + (now - hand.free_at)
+        sizes = [piece.work for piece in todo]
+        ways = dict(that_start(stretches, now, sizes, self.usual(), most, cross_s))
+        starting = [todo[i] for i in ways]
+        for piece, way in zip(starting, ways.values(), strict=True):
+            piece.way = way
+        todo[:] = [piece for i, piece in enumerate(todo) if i not in ways]
+        return starting
 
     def _starts(self, piece: Piece) -> None:
         for hand, (a, b) in piece.way:
-            work = piece.tokens * (b - a)
+            work = piece.work * (b - a)
             hand.under_way += 1
             hand.did += work
             free = max(hand.free_at, time.monotonic())
@@ -528,13 +543,17 @@ class Team:
         finally:
             self._count_work()
         self._since, self._owed = [], None
+        if len(self.hands) == 1 and self.took.computing:
+            self.hands[0].alone = self.took.tokens / self.took.computing
         for hand in self.hands:
-            worked = (hand.place.worked or 0.0) - hand.worked
+            worked = hand.place.trained - hand.trained
             known = hand.place.worked is not None
             self.took.macs.append(Did(hand, hand.did, worked if known else None))
             if self.parted and hand.did and worked > 0:
                 hand.speed = hand.did / worked
-            hand.did, hand.worked = 0.0, hand.place.worked or 0.0
+            elif hand.speed and not hand.did:  # maybe it was only slow at first: it gets a try
+                hand.speed *= AGAIN
+            hand.did, hand.trained = 0.0, hand.place.trained
         self.last, self.took, self.stepped = self.took, Took(), True
         return out
 
@@ -655,7 +674,7 @@ class Team:
         old, all_new, whole = list(self.hands), new, (0, self.count)
         had = {h: h.layers or whole for h in old}
         for hand in new:
-            hand.worked = hand.place.worked or 0.0
+            hand.trained = hand.place.trained
             self.not_coming(hand)
         gets = {h: holds.get(h.id, h.layers or whole) for h in [*old, *new]}
         self.hands = [*old, *new]

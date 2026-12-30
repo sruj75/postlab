@@ -127,6 +127,12 @@ pub struct Trained {
     pub seconds: Option<f64>,
     /// The first one by itself, at the speed it had.
     pub alone_s: Option<f64>,
+    /// So many could hold a split model by themselves.
+    pub few: Option<usize>,
+    /// How long a step of theirs would take, by the plan.
+    pub few_s: Option<f64>,
+    /// And one of all of them.
+    pub planned_s: Option<f64>,
     pub why: Option<String>,
 }
 

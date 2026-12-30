@@ -38,4 +38,5 @@
 - [x] E3 Several Macs taken at once: each holds itself for 20 seconds, and nobody waits forever
 - [x] E4 Choosing by the earliest finish: measured speeds and links, what's on disk, the chance to stay, fair among lenders
 - [x] E5 During a run: one Mac moves to other layers; the estimate is corrected by what happened
-- [ ] E6 Every kind of training on 1 and on 8 engines; the run's page says in one line why these Macs; the last try on cloud Macs
+- [x] E6 Every kind of training on 1 and on 8 engines; the run's page says in one line why these Macs; free Macs get work while a faster one is busy
+- [ ] E7 The last try on cloud Macs, all six parts

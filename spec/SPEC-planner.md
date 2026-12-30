@@ -176,7 +176,13 @@ then wants 20% instead of 10% before adding a further laptop.
 - **Moving one laptop:** once a minute, and whenever one would be let go, it looks whether that laptop would make the run end at least 10% sooner with layers it hasn't loaded, counting the
   time to get them twice. If so, it leaves between two steps, while the others go on, and is asked again like any idle one. Only a laptop that the others can do without moves. If one leaves
   that they can't do without, the run goes on from its last copy with whoever is there, as before.
-- A new laptop whose speed isn't known yet never replaces one that's measured.
+- A new laptop whose speed isn't known yet never replaces one that's measured, and there's no estimate while one's speed is only guessed.
+- **Who gets the next group:** a group may be done sooner if it waits for a fast laptop. Those after it count that in, so a slower one that's free gets the first of them for which the wait would be
+  too long. Before, all of them waited, and slower laptops stood idle. Simulated with 6 to 10 different laptops, a step takes 16–28% less time, and 10–15% more than if nobody ever waited. A laptop that's late isn't waited for.
+- **Eight engines on one computer, slowed down differently, 8 steps of each kind of training** (`test_every_kind.py`): the same results as on one, all eight work, and the first is busy at most 40
+  points more than the last. 10 points can't be shown there, since they also share one processor. That, and the estimate, need Macs of their own.
+- "N× as fast as this Mac alone" compares with what that Mac took for a step while it was alone. In a team its groups are smaller, and slower. The planner compares with that too.
+- A laptop that got nothing to do in a step is taken to be 25% faster in the next. So one that was only slow at first gets another try.
 
 ## Who's in charge
 

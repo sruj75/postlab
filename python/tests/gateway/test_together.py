@@ -344,7 +344,7 @@ def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
     forward = Relay.forward
 
     def slowly(self, group, layers, data, *how):
-        time.sleep(0.02 * len(data) * (layers[1] - layers[0]))
+        time.sleep(0.05 * len(data) * (layers[1] - layers[0]))
         return forward(self, group, layers, data, *how)
 
     monkeypatch.setattr(Relay, "forward", slowly)

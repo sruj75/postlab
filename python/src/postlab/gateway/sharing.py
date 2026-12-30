@@ -118,6 +118,7 @@ class Sharing:
             return replace(
                 mac,
                 speed=(hand.speed / team.count) if hand.speed else mac.speed,
+                alone=hand.alone,
                 link=hand.link or (math.inf if there else facts.link or LINK),
                 join_s=0.0,  # it has them already
                 loaded=hand.loaded or whole,
@@ -172,6 +173,8 @@ class Sharing:
             return self.trust.expects(None)
         if (hand := self._of_more_use(team, steps)) is not None:
             await team.let_go(hand, MOVES)  # it's asked again, and gets the other layers
+        if not all(h.speed or h.place.facts.speed for h in team.hands):
+            return self.trust.expects(None)  # how fast one of them is, is only guessed
         holds = {h.id: h.layers or (0, team.count) for h in team.hands}
         held = tuple((m, holds[m.id]) for m in self.macs if m.id in holds)
         self.trust.expects(step_s(held, self.work), self.work.tokens)
@@ -250,8 +253,16 @@ class Sharing:
             return None if said == self._said else progress.Trained(step=step, why=why or None)
         self._said = None
         whole = sum(did.work for did in last.macs) or 1.0
+        plan = self.plan if team.parted and not team.writers else None
+        if plan is not None and (plan.few < 2 or set(plan.holds) != {d.hand.id for d in last.macs}):
+            plan = None  # it's of other Macs
         expected = self.trust.for_tokens(last.tokens)
-        speed, shape = first.hand.speed, models.shape_of(base_model) if team.parted else None
+        alone_s = None
+        if team.writers and first.hand.alone:  # in a team its groups are smaller, and slower
+            alone_s = last.tokens / first.hand.alone
+        elif team.writers and first.hand.speed:
+            alone_s = whole / first.hand.speed
+        shape = models.shape_of(base_model) if team.parted else None
 
         def about(layers: tuple[int, int]) -> float:
             words = (layers[0] == 0) + (layers[1] == shape.layers)
@@ -275,7 +286,10 @@ class Sharing:
             of_layers=team.count if team.parted else None,
             seconds=round(last.computing + last.adding_up, 3),
             expected_s=expected and round(expected, 3),
-            alone_s=round(whole / speed, 3) if speed and team.writers else None,
+            alone_s=alone_s and round(alone_s, 3),
+            few=plan and plan.few,
+            few_s=plan and round(plan.alone_s, 3),
+            planned_s=plan and round(plan.seconds, 3),
             why=why or None,
         )
 

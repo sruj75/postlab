@@ -117,7 +117,7 @@ pub fn team(job: &Job) -> Option<TeamView> {
     let text = match newest.of_layers {
         None => gained,
         Some(_) if whole => format!("{gained} Some have only a part of the model's layers."),
-        Some(_) => format!("Each of these Macs has a part of the model's layers.{}", waits(newest)),
+        Some(_) => format!("{}{}", needs(newest), waits(newest)),
     };
     let notes = newest.of_layers.map(|_| sees(newest)).into_iter().chain(newest.why.clone()).collect();
     Some(TeamView { text, notes, macs: macs.collect() })
@@ -130,6 +130,21 @@ fn gain(first: &str, times: f64, steps: usize) -> String {
         t if t >= 1.05 => format!("{t:.1}× as fast as {first} alone, measured {over}."),
         t if t > 0.95 => format!("As fast as {first} alone, measured {over}."),
         t => format!("{t:.1}× as fast as {first} alone, measured {over}. Macs that keep slowing it down are let go."),
+    }
+}
+
+/// Why so many have a part of the model each.
+fn needs(trained: &Trained) -> String {
+    let (all, few) = (trained.macs.len(), trained.few.unwrap_or(0));
+    let saves = trained.few_s.zip(trained.planned_s).map_or(0.0, |(few, all)| 100.0 * (1.0 - all / few));
+    match all.checked_sub(few) {
+        _ if few < 2 => "Each of these Macs has a part of the model's layers.".into(),
+        Some(0) => format!("It takes these {all} Macs to hold the model. Each has a part of its layers."),
+        Some(more) if saves >= 1.0 => {
+            let others = if more == 1 { "one makes".into() } else { format!("{more} make") };
+            format!("{all} Macs. {few} could just hold the model, and the other {others} a step {saves:.0}% shorter.")
+        }
+        _ => "Each of these Macs has a part of the model's layers.".into(),
     }
 }
 

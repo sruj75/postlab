@@ -110,6 +110,15 @@ def test_one_that_takes_part_stays_more_easily_than_it_joins():
     assert len(plan(there, work(), first="0").holds) == 5
 
 
+def test_a_team_has_to_beat_what_one_mac_did_alone():
+    """In a team its groups are smaller, and it's slower than it was alone."""
+    macs = [replace(mac(str(i)), loaded=(0, 36), has=(0, 36)) for i in range(2)]
+    assert len(plan(macs, work(), first="0").holds) == 2
+    macs[0] = replace(macs[0], alone=600.0)
+    p = plan(macs, work(), first="0")
+    assert set(p.holds) == {"0"} and p.seconds == pytest.approx(128 * 512 / 600)
+
+
 def test_a_mac_that_took_part_least_lately_is_taken():
     macs = [mac("0"), *(replace(mac(str(i)), helped=10.0 - i) for i in range(1, 9))]
     assert set(plan(macs, work(), first="0").holds) == {"0", "4", "5", "6", "7", "8"}

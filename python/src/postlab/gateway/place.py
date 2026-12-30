@@ -81,6 +81,7 @@ class Place:
         self.addresses: list[str] = []  # as other Macs may need them
         self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
+        self.trained = 0.0  # of that, what wasn't for answers
         self.bringing = asyncio.Lock()  # one state at a time goes there
         self._ticket = ""  # while it's kept for us
         self._keeping: asyncio.Task | None = None
@@ -140,6 +141,8 @@ class Place:
             else:
                 if (ms := r.headers.get(types.COMPUTE_MS)) is not None:
                     self.worked = (self.worked or 0.0) + float(ms) / 1000
+                    if path != "/v1/answers":
+                        self.trained += float(ms) / 1000
                 if r.status_code < 400:
                     return response.model_validate_json(r.content)
                 error = _error(r)

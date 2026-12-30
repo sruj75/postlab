@@ -58,15 +58,15 @@ rate is 10–100 times higher.
 
 ## How it's built
 
-`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/graph.py` (sent losses,
-from Tinker's fixed list of operations). The table above moves to `docs/tinker-parity.md` and each line links to its test.
+`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
+SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table above moves to `docs/tinker-parity.md` and each line links to its test.
 
 ## Testing
 
 - **A test goes through every public method of the SDK** and fails if one is neither supported nor on the refused list. So a new SDK
   version can't add something we don't notice.
 - Each supported method against the real SDK and a tiny model. Each refused one gives its reason.
-- Sent losses: same gradients as the client-side way; an operation outside the list is refused.
+- `create_custom_loss`: same gradients as the same loss as a function, with one or several target words per position.
 - The cookbook is our test of compatibility, not a feature: its scripts for the methods we offer are started with a small model.
 
 ## Success criteria

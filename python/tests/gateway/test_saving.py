@@ -172,7 +172,8 @@ def test_reading_about_a_run(gateway):
 # Every public method of the SDK is on one of these lists. A new one fails the test below until
 # somebody decides which.
 WORKS = {
-    "ServiceClient": "close copy_weights create_lora_training_client create_rest_client "
+    "ServiceClient": "close copy_weights create_custom_loss create_lora_training_client "
+    "create_rest_client "
     "create_sampling_client "
     "create_training_client_from_state create_training_client_from_state_with_optimizer "
     "get_server_capabilities get_telemetry",
@@ -193,7 +194,6 @@ WORKS = {
 # What reaches the gateway for each of the others, and a word of its answer.
 REFUSED = {
     "ServiceClient": {
-        "create_custom_loss": ("POST", "create_custom_loss", "doesn't support"),
         "get_console_url": None,  # makes a link to Tinker's website, without asking anybody
     },
     "TrainingClient": {"get_console_url": None},

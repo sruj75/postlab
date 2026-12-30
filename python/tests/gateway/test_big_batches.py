@@ -218,3 +218,40 @@ def test_a_custom_loss_gives_the_gradients_of_plain_autograd(gateway):
         expected = [e + g for e, g in zip(expected, grads, strict=True)]
     assert difference(expected, found) < 1e-5
     assert isinstance(out, tinker.ForwardBackwardOutput)
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_a_loss_made_with_create_custom_loss_gives_the_same_gradients(gateway, wide):
+    """The SDK works it out on this Mac, one input per example at a time. ``wide``: several target
+    tokens at each position, as when learning from a teacher."""
+    client = gateway.client()
+    tc = client.create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
+    batch = []
+    for d in (theirs(*row) for row in ROWS):
+        targets = d.loss_fn_inputs["target_tokens"].to_torch()
+        if wide:
+            targets = torch.stack([targets, (targets + 1) % 30, (targets + 2) % 30], dim=1)
+        hopes = torch.linspace(-1, 1, targets.numel()).reshape(targets.shape)
+        inputs = {"target_tokens": targets, "hopes": hopes}
+        inputs = {name: tinker.TensorData.from_torch(t) for name, t in inputs.items()}
+        batch.append(tinker.Datum(model_input=d.model_input, loss_fn_inputs=inputs))
+
+    def near(logprobs, hopes):
+        loss = ((logprobs.exp() - hopes) ** 2).sum()
+        return loss, {"custom/far:mean": loss}
+
+    def by_hand(data, logprobs):
+        pairs = zip(logprobs, (d.loss_fn_inputs["hopes"].to_torch() for d in data), strict=True)
+        losses = [near(lp, hopes)[0] for lp, hopes in pairs]
+        return sum(losses), {"custom/far:mean": sum(losses).item() / len(losses)}
+
+    rank = 2 if wide else 1
+    made = client.create_custom_loss(near, {"logprobs": rank, "hopes": rank}).result()
+    session, found = gateway.engine.engine.session, []
+    for loss in (by_hand, made):
+        out = tc.forward_backward_custom(batch, loss).result()
+        found.append((out.metrics, [g.clone() for g in session.grads]))
+        tc.optim_step(tinker.AdamParams(learning_rate=0.0)).result()  # and it starts from zero
+    (metrics, grads), (same_metrics, same_grads) = found
+    assert same_metrics == pytest.approx(metrics, rel=1e-6) and metrics["custom/far:mean"] > 0
+    assert difference(grads, same_grads) < 1e-6

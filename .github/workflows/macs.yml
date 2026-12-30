@@ -59,23 +59,18 @@ jobs:
       - if: matrix.who == 'Second'
         run: scripts/cloud/people.sh get used 2400 && scripts/cloud/people.sh refused First && scripts/cloud/people.sh connect Second
 
-      # Three runs: a short one, one whose Mac crashes in the middle, and one after that Mac has left.
+      # Three runs: a short one, one whose Mac crashes, comes back and then leaves for good in the middle, and the
+      # same one again on the Mac that's left, undisturbed.
       - if: matrix.who != 'Asker'
         run: scripts/cloud/people.sh lend
       - if: matrix.who == 'Asker'
         run: |
           scripts/cloud/people.sh idle 2 2400
           scripts/cloud/people.sh train short-run 6
-          scripts/cloud/people.sh train long-run 30
-      - if: matrix.who == 'Asker'
-        run: mkdir -p "$RUNNER_TEMP/half" && date >"$RUNNER_TEMP/half/when"
-      - if: matrix.who == 'Asker'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "half-${{ github.run_attempt }}", path: "${{ runner.temp }}/half", retention-days: 1 }
-      - if: matrix.who == 'Asker'
-        run: |
+          scripts/cloud/people.sh train long-run 40
           scripts/cloud/people.sh left 600
-          scripts/cloud/people.sh train last-run 6
+          scripts/cloud/people.sh train calm-run 40
+          scripts/cloud/people.sh same long-run calm-run
 
       - if: always()
         run: scripts/cloud/people.sh show

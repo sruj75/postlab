@@ -13,8 +13,9 @@ gh run watch                              # how it goes
 1. Asker copies two invite links. First presses theirs. Second presses First's, which was used and connects nobody, and then their own.
 2. Asker sees two idle Macs, and whether they're reached directly or through a relay.
 3. A short run trains on one of them.
-4. A longer one trains, and the Mac it's on crashes after step 8. Its PostLab is opened again 45 seconds later, and the run carries on there.
-5. That Mac leaves for good. The next run trains on the other one.
+4. A longer one trains, and the Mac it's on crashes after step 8. Its PostLab is opened again 45 seconds later, and the run carries on by itself.
+5. After step 20 that Mac leaves for good. The run goes on at the other one, by itself.
+6. The same run again, undisturbed, on the Mac that's left: both have the same losses.
 
 They're played by [people.sh](../scripts/cloud/people.sh), which does only what a person can: read the window, press its buttons, open a link, type in a terminal, pull the plug.
 Each Mac's `seen-…` is kept for a week: `story.txt` (what happened when), `window-story.txt` (every change in the window), pictures, the runs' files and the logs.

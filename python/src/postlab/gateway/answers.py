@@ -140,7 +140,9 @@ class Writer:
 class Answers:
     """The questions of one run, and the Macs that answer them."""
 
-    def __init__(self) -> None:
+    def __init__(self, weights: Callable[[Any], Any] = lambda sampler: sampler) -> None:
+        """``weights``: what a sampler means now. One may always mean the newest weights."""
+        self._weights = weights
         self.waiting: list[Asked] = []
         self.writers: dict[Writer, asyncio.Task] = {}
         self.usual = 1.0  # how much of what they may, answers have lately written
@@ -222,7 +224,7 @@ class Answers:
 
     async def _write(self, writer: Writer, group: Group) -> types.AnswersResponse | None:
         """None: another Mac wrote it first."""
-        sampler = group[0][0].sampler
+        sampler = self._weights(group[0][0].sampler)
         writer.group, writer.began, writer.dropped = group, now(), False
         writer.name = f"g{next(self._names)}"
         writer.tokens = sum(count * self._length(asked) for asked, _, count in group)
@@ -266,6 +268,9 @@ class Answers:
                 return
             await asyncio.sleep(left)
 
+    def _together(self, a: Asked, b: Asked) -> bool:
+        return self._weights(a.sampler) is self._weights(b.sampler) and not a.alone
+
     def _length(self, asked: Asked) -> float:
         """About how many tokens an answer will have."""
         return max(asked.most * self.usual, 1.0)
@@ -281,7 +286,7 @@ class Answers:
         if not todo:
             return []
         first = todo[0]
-        same = [first] if first.alone else [a for a in todo if _together(a, first)]
+        same = [first] if first.alone else [a for a in todo if self._together(a, first)]
         share = self._share(writer, same)
         rows, group = 0, []
         tokens = FIRST_TOKENS if writer.speed is None else int(writer.speed * GROUP_S)
@@ -300,7 +305,7 @@ class Answers:
         """How many answers, so that all Macs are done at the same time."""
         count = sum(len(a.left) for a in same)
         work = sum(len(a.left) * self._length(a) for a in same)
-        each, sampler = work / count, same[0].sampler
+        each, sampler = work / count, self._weights(same[0].sampler)
         others = [
             (self._rate(w), w.rest() + w.bring_s(sampler)) for w in self.writers if w is not writer
         ]
@@ -324,7 +329,7 @@ class Answers:
             if not group or twice:
                 continue
             tokens = sum(count * self._length(asked) for asked, _, count in group)
-            here = writer.bring_s(group[0][0].sampler) + tokens / self._rate(writer)
+            here = writer.bring_s(self._weights(group[0][0].sampler)) + tokens / self._rate(writer)
             if (saves := AGAIN_IF * other.rest() - here) > most:
                 found, most = group, saves
         return found
@@ -376,10 +381,6 @@ def _owed(group: Group | None) -> Group:
 
 def _shares(group: Group | None, other: Group) -> bool:
     return any(a is b and x < y + m and y < x + n for a, x, n in group or [] for b, y, m in other)
-
-
-def _together(a: Asked, b: Asked) -> bool:
-    return a.sampler is b.sampler and not a.alone
 
 
 def _stretches(numbers: list[int]) -> list[tuple[int, int]]:

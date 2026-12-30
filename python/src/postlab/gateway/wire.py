@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +38,8 @@ class ForwardBackward:
     seq_id: int
     forward_only: bool
     ask: types.ForwardBackwardRequest
+    # For stable_reinforce: which answers each example's tokens are from.
+    spans: list[tuple[Sequence[pb.ProvenanceSpan], Sequence[pb.ProvenanceSpan]]] | None = None
 
 
 def _tokens(chunk: pb.Chunk) -> list[int]:
@@ -100,7 +102,7 @@ def read_forward_backward(body: bytes) -> ForwardBackward:
         r.ParseFromString(body)
     except DecodeError:
         raise Refused("PostLab can't read the request.") from None
-    if r.loss_fn not in _losses.KINDS or r.loss_fn == "stable_reinforce":
+    if r.loss_fn not in _losses.KINDS:
         raise not_yet(f"the loss {r.loss_fn!r}")
     # Newer SDKs send the settings twice. Only the second kind can hold words.
     config: dict[str, float | str] = dict(r.loss_fn_config)
@@ -116,7 +118,16 @@ def read_forward_backward(body: bytes) -> ForwardBackward:
     if len({tuple(d.loss_fn_inputs["target_tokens"].shape[1:]) for d in data}) > 1:
         raise Refused("The examples have different numbers of target_tokens at each position.")
     ask = types.ForwardBackwardRequest(data=data, loss_fn=r.loss_fn, loss_fn_config=config or None)
-    return ForwardBackward(r.model_id, r.seq_id, r.forward_only, ask)
+    spans = None
+    if r.loss_fn == "stable_reinforce":
+        spans = [(d.model_input_spans, d.loss_fn_input_spans) for d in r.data]
+        for i, both in enumerate(spans):
+            if not all(both):
+                raise Refused(
+                    f"example {i + 1} doesn't say which answers its tokens are from. "
+                    "stable_reinforce needs that: see Datum.with_provenance."
+                )
+    return ForwardBackward(r.model_id, r.seq_id, r.forward_only, ask, spans)
 
 
 def write_forward_backward(out: types.ForwardBackwardOutput) -> bytes:
@@ -172,6 +183,7 @@ def read_sample(b: Mapping[str, Any]) -> types.Ask:
         prompt_top=b.get("topk_prompt_logprobs") or 0,
         prompt_targets=targets,
         prompt_others=b.get("prompt_alt_tokens_k") or 0,
+        record=bool(b.get("record_stability_info")),
     )
 
 

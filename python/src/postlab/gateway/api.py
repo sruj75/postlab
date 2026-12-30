@@ -27,7 +27,6 @@ from postlab.gateway import wire
 from postlab.gateway.runs import Runs, Saved, in_short
 from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, STOPPED, Refused, not_yet
 
-NOT_SAMPLED_YET = ("record_stability_info",)
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
@@ -237,11 +236,12 @@ def create_app(
         b = await request.json()
         if b.get("path") is not None:
             return save(b, "sampler_weights")
-        if b.get("kind", "snapshot") != "snapshot":
-            raise not_yet("sampling while the weights change")
         run = runs.run(b["model_id"])
         sampler = runs.sampler(
-            run.script.id, b["sampling_session_seq_id"], base_model=run.base_model
+            run.script.id,
+            b["sampling_session_seq_id"],
+            base_model=run.base_model,
+            newest=b.get("kind") == "inflight",
         )
 
         async def work():
@@ -289,18 +289,20 @@ def create_app(
     @api.post("/asample")
     async def asample(request: Request):
         b = await request.json()
-        for name in NOT_SAMPLED_YET:
-            if b.get(name):
-                raise not_yet(name)
         if not b.get("sampling_session_id"):
             raise not_yet("sampling without a sampling client")
         sampler = known_sampler(b["sampling_session_id"])
         ask = wire.read_sample(b)
 
         async def work():
-            return wire.write_sample(await runs.sample(sampler, ask), ask.prompt_targets)
+            out = await runs.sample(sampler, ask)
+            if ask.record:
+                about = (sampler.script.id, request_id, ask.prompt, out.sequences)
+                await asyncio.to_thread(runs.recordings.keep, *about)
+            return wire.write_sample(out, ask.prompt_targets)
 
-        request_id = runs.later(sampler, b["seq_id"], work)
+        request_id = f"{sampler.id}:{b['seq_id']}"
+        runs.later(sampler, b["seq_id"], work)
         ids = [f"{request_id}:{i}" for i in range(ask.num_samples)]
         return {"request_id": request_id, "sample_sequence_ids": ids}
 
@@ -363,6 +365,10 @@ def create_app(
     async def forward_backward(request: Request):
         r = await asyncio.to_thread(wire.read_forward_backward, await request.body())
         run = runs.run(r.model_id)
+        if r.spans is not None and not runs.asked(run, r.seq_id):
+            data = (run.script.id, r.ask.data, r.spans)
+            data = await asyncio.to_thread(runs.recordings.attach, *data)
+            r.ask = r.ask.model_copy(update={"data": data})
 
         async def work():
             out = await run.forward_backward(r.ask, r.forward_only)
@@ -400,9 +406,10 @@ def create_app(
 
     @api.post("/postlab/report")
     async def report(request: Request):
-        """Not in the SDK: what a recipe worked out itself, such as a loss of its own."""
+        """Not in the SDK: what a script worked out itself, such as a loss of its own or a
+        reward."""
         b = await request.json()
-        run = runs.run(b["model_id"])
+        run = runs.run(b["model_id"]) if "model_id" in b else runs.of_process(b["pid"])
         if run.numbers is not None:
             if b.get("loss") is not None or b.get("held_out") is not None:
                 run.numbers.told(b.get("loss"), b.get("held_out"))

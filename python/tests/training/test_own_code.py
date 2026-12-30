@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import tinker
 
@@ -51,6 +52,28 @@ def test_a_script_needs_no_settings(gateway, written, tmp_path, sdk):  # noqa: F
     assert done.returncode == 3, done.stderr
     assert done.stdout.startswith("loss ") and "['--lr', '1']" in done.stdout
     assert [e["step"] for e in gateway.progress("step")] == [1]
+
+
+def test_a_scripts_own_numbers_are_on_its_page(gateway, written, recwarn):  # noqa: F811
+    client = postlab.ServiceClient().create_lora_training_client(BASE, rank=4).result()
+    datum = tinker.Datum(
+        model_input=tinker.ModelInput.from_ints([1, 2, 3]),
+        loss_fn_inputs={"target_tokens": [2, 3, 4], "weights": [1.0, 1.0, 1.0]},
+    )
+    client.forward_backward([datum], "cross_entropy").result()
+    client.optim_step(tinker.AdamParams(learning_rate=1e-3)).result()
+    postlab.log({"reward/total": np.float32(0.5)}, length=12, nothing=float("nan"))
+    (event,) = gateway.progress("numbers")
+    assert (event["step"], event["numbers"]) == (1, {"reward/total": 0.5, "length": 12.0})
+    assert not [w for w in recwarn if "postlab.log" in str(w.message)]
+
+
+def test_a_number_that_cant_be_shown_stops_nothing(gateway, written, monkeypatch):  # noqa: F811
+    with pytest.warns(UserWarning, match="No run of this script"):
+        postlab.log(reward=1)
+    written.unlink()
+    with pytest.warns(UserWarning, match="isn't set up"):
+        postlab.log(reward=1)
 
 
 def test_our_names_are_the_sdks():

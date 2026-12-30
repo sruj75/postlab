@@ -25,11 +25,12 @@ from postlab import models, progress
 from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._parent import alive
 from postlab.gateway import place as places
-from postlab.gateway.answers import Answers, Writer
+from postlab.gateway.answers import Answers, NotNow, Writer
 from postlab.gateway.helping import Helper
 from postlab.gateway.journal import Journal, Numbers, Say
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, Place
+from postlab.gateway.recordings import Recordings
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
 TOKENS_AT_ONCE = 512  # for a Mac whose PostLab is too old to say
@@ -200,6 +201,12 @@ class Sampler:
     path: str | None = None
     gone: str | None = None  # why it no longer works
     at: Run | None = None  # the one whose Mac it asks
+    newest: bool = False  # always the weights that the run saved last this way ("inflight")
+
+    @property
+    def now(self) -> Sampler:
+        """Whose weights an answer that begins now is written with."""
+        return self.saved.run.newest if self.newest and self.saved is not None else self
 
 
 class Run:
@@ -234,7 +241,7 @@ class Run:
         self.tokens_at_once = TOKENS_AT_ONCE
         self.broken: str | None = None  # why no more training
         self.live: deque[Sampler] = deque()
-        self.lives = 0
+        self.newest: Sampler | None = None  # to sample from while the training goes on
         # Moving
         self.move: Callable[[Run, APIError | None], Awaitable[None]] | None = None
         self.order = asyncio.Lock()  # one call of the run at a time, and none while it moves
@@ -472,19 +479,23 @@ class Run:
     async def save_live(self, sampler: Sampler) -> None:
         """Unnamed weights to sample from. Only the newest few stay on the Mac."""
         async with self.order:
-            name = f"postlab-live-{self.lives % LIVE_SAMPLERS}"
             if len(self.live) == LIVE_SAMPLERS:
                 self._drop_oldest()
+            taken = {s.saved.name for s in self.live}
+            names = (f"postlab-live-{i}" for i in range(LIVE_SAMPLERS))
+            name = next(name for name in names if name not in taken)
             sampler.saved = Saved(self, "sampler_weights", name, None)
             await self._save_there(sampler.saved)
-            self.lives += 1
             self.live.append(sampler)
+            if sampler.newest:
+                self.newest = sampler
         for helper in self.helpers.values():
             if helper.writer in self.answers.writers and helper.is_of_use:
                 helper.bring(sampler)
 
     def _drop_oldest(self) -> None:
-        oldest = self.live.popleft()
+        oldest = next(s for s in self.live if s is not self.newest)  # that one may still be asked
+        self.live.remove(oldest)
         oldest.gone = TOO_OLD
         if (task := self._coming.pop(oldest, None)) is not None:
             task.cancel()
@@ -517,7 +528,7 @@ class Run:
 
     async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
         if self.answers is None:
-            self.answers = Answers()
+            self.answers = Answers(lambda sampler: sampler.now)
             self.answers.join(Writer(self._write, self._drop))
         self.asking += 1
         try:
@@ -540,6 +551,8 @@ class Run:
             place = self._place()
             # Checked each time: new weights may have taken this one's file meanwhile.
             if sampler.gone:
+                if sampler.newest and sampler.now is not sampler:
+                    raise NotNow  # with the ones that are the newest by now
                 raise Refused(sampler.gone)
             try:
                 which = {"base_model": models.file_for(self.base_model)}
@@ -665,6 +678,7 @@ class Runs:
     ):
         self.find_place, self.jobs, self.say = find_place, jobs, say
         self.find_helper, self._helping = find_helper, False
+        self.recordings = Recordings(jobs.with_name("recordings"))
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
         self.going: dict[str, Run] = {}  # each has a Mac, or waits for one
@@ -701,6 +715,13 @@ class Runs:
             raise Refused(f"PostLab doesn't know the run {run_id!r}. Was it restarted?")
         self.runs[run_id].script.is_there()
         return self.runs[run_id]
+
+    def of_process(self, pid: int) -> Run:
+        """The newest that's going."""
+        run = next((r for r in reversed(self.going.values()) if r.script.pid == pid), None)
+        if run is None:
+            raise Refused("No run of this script is going now.")
+        return run
 
     def script_of(self, script_id: str) -> Script:
         if script_id not in self.scripts:
@@ -1016,6 +1037,8 @@ class Runs:
             run.journal.add(how)
         run.journal.close()
         run.calls.close()
+        if not any(r.script is run.script for r in self.going.values()):
+            self.recordings.forget(run.script.id)
         self._soon(self._last_states(run))
 
     async def _last_states(self, run: Run) -> None:

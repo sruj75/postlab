@@ -360,9 +360,21 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
                 f"in the recipe higher than {plan.epochs}."
             )
     how = written_down(settled)
+    functions = how.pop("functions", {})
+    for name, function in functions.items():
+        if "<" in function.__qualname__ or "." in function.__qualname__:
+            raise ConfigError(f"{name}={function.__name__} has to be at the top of its file.")
     run.folder.mkdir(parents=True, mode=0o700)
     if not how["module"].startswith("postlab."):
-        how["beside"] = _keep_code(type(config.recipe), run.folder)
+        how["beside"] = _keep_code(type(config.recipe), run.folder, "recipe.py")
+    how["functions"] = {
+        name: {
+            "module": function.__module__,
+            "name": function.__name__,
+            "beside": _keep_code(function, run.folder, f"{name}.py"),
+        }
+        for name, function in functions.items()
+    }
     _write(rows, run.folder / "train.jsonl")
     if held:
         _write(held, run.folder / "eval.jsonl")
@@ -420,12 +432,12 @@ def _write(rows: list[Any], path: Path) -> None:
         f.writelines(json.dumps(row) + "\n" for row in rows)
 
 
-def _keep_code(recipe: type, folder: Path) -> str:
+def _keep_code(recipe: Any, folder: Path, name: str) -> str:
     """The run keeps the code it was started with: changing the file later doesn't change it.
     Returns the folder to import from, as the file does."""
     try:
         file = Path(inspect.getfile(recipe))
-        shutil.copyfile(file, folder / "recipe.py")
+        shutil.copyfile(file, folder / name)
     except (OSError, TypeError):
         raise ConfigError(f"{recipe.__name__} has to be in a file, not only typed in.") from None
     return str(file.resolve().parents[recipe.__module__.count(".")])

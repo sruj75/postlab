@@ -1070,7 +1070,6 @@ class Runs:
             how.step = run.numbers.step
         if goes_on and run.script.metadata["attempt"] in self.stopped:  # just now
             how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
-        run.numbers.written()
         if not goes_on:
             run.numbers.checked()
             run.journal.add(how)

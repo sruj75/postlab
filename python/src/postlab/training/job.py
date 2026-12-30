@@ -35,6 +35,7 @@ from postlab.gateway.wire import AGAIN, KEPT, MAX_TOKENS_PER_EXAMPLE, STOPPED
 from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
 from postlab.training import run as run_module
+from postlab.training.answers import Question, Scorer, Scoring, ScoringFailed, Try
 from postlab.training.asking import in_words, ours, tokenizer_for
 from postlab.training.run import ENDING_S, TrainingRun, TrainingRunStatus
 from postlab.training.settings import Plan
@@ -118,21 +119,30 @@ def datum(example: Example, weights: list[float]) -> tinker.Datum:
 
 def recipe_of(folder: Path, about: dict[str, Any]) -> Any:
     """The recipe the run was started with, with its settings."""
-    name = about["module"]
     if "beside" not in about:
-        module = importlib.import_module(name)
+        module = importlib.import_module(about["module"])
     else:
-        name = "recipe" if name == "__main__" else name
-        sys.path.insert(0, about["beside"])
-        spec = importlib.util.spec_from_file_location(name, folder / "recipe.py")
-        module = sys.modules[name] = importlib.util.module_from_spec(spec)
-        run_module.only_reading = True
-        # A script without ``if __name__ == "__main__"`` starts its run here again. It has the
-        # recipe by then.
-        with contextlib.suppress(run_module.OnlyReading):
-            spec.loader.exec_module(module)
-        run_module.only_reading = False
-    return getattr(module, about["name"])(**about["own"])
+        module = _read(folder / "recipe.py", about)
+    functions = {
+        name: getattr(_read(folder / f"{name}.py", one), one["name"])
+        for name, one in about.get("functions", {}).items()
+    }
+    return getattr(module, about["name"])(**about["own"], **functions)
+
+
+def _read(file: Path, about: dict[str, str]) -> Any:
+    """Your file as it was when the run was started."""
+    name = "recipe" if about["module"] == "__main__" else about["module"]
+    sys.path.insert(0, about["beside"])
+    spec = importlib.util.spec_from_file_location(name, file)
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
+    run_module.only_reading = True
+    # A script without ``if __name__ == "__main__"`` starts its run here again. It has the recipe
+    # by then.
+    with contextlib.suppress(run_module.OnlyReading):
+        spec.loader.exec_module(module)
+    run_module.only_reading = False
+    return module
 
 
 class Job:
@@ -155,6 +165,7 @@ class Job:
         self.service: tinker.ServiceClient | None = None
         self.wandb: Any = None
         self.tokenizer = tokenizer
+        self.scorer: Scorer | None = None
         self.has_mac = False
         self.states = 0
         self.attempt = secrets.token_hex(8)  # tells the gateway it's still this process
@@ -262,6 +273,43 @@ class Job:
             )
         return found
 
+    def question(self, messages: list[dict], right: str | None, more: dict) -> Question:
+        """In the model's chat format, up to where it answers."""
+        tokens = _render(self.tokenizer, messages, True, self.plan.template)
+        return Question(tokens, messages, right, more)
+
+    def write(self, questions: list[Question], count: int, seed: int) -> list[list[Try]]:
+        """The model's own answers as it is now, ``count`` to each question. Every idle Mac that has
+        room for the model helps. ``seed``: the same ones again after a break. 0 is for checking."""
+        r = self.recipe
+        most, top_p = r.rollout_max_response_len, r.rollout_top_p
+        if seed == 0:
+            most, top_p = min(r.eval_max_response_len, most), r.eval_top_p
+        params = tinker.SamplingParams(
+            max_tokens=most,
+            temperature=r.rollout_temperature,
+            top_p=top_p,
+            stop=r.rollout_stop_token_ids,
+        )
+        sampler = self.client.save_weights_and_get_sampling_client().result()
+        asked = []
+        for number, question in enumerate(questions):
+            own = random.Random(f"{self.plan.seed} {seed} {number}").getrandbits(31)
+            prompt = tinker.ModelInput.from_ints(question.tokens)
+            asked.append(sampler.sample(prompt, count, params.model_copy(update={"seed": own})))
+        return [[Try.of(self.tokenizer, one) for one in a.result().sequences] for a in asked]
+
+    def scored(
+        self, function: Scoring, questions: list[Question], tries: list[list[Try]]
+    ) -> list[list[float]]:
+        """The reward of each try, by your function."""
+        if self.scorer is None:
+            self.scorer = Scorer(function, self.recipe)
+        try:
+            return self.scorer(questions, tries, self.tokenizer)
+        except ScoringFailed as e:
+            raise CannotGoOn(str(e)) from e
+
     def once(self, name: str, make: Callable[[], Any]) -> Any:
         """Made once, and kept with the run until it's complete: after a break it's there."""
         path = self.run.folder / f"once-{name}.json"
@@ -285,6 +333,8 @@ class Job:
         """One more step is done, and this is how it went."""
         self.run.step += 1
         self._show(numbers)
+        if "reward" in numbers:  # the loss is known without being told
+            self.report(numbers={"reward": numbers["reward"]})
 
     def tell(self, numbers: dict[str, float]) -> None:
         """Shows numbers of any name: in the app, the log and the run's metrics."""
@@ -325,7 +375,9 @@ class Job:
             raise CannotGoOn(
                 f"There are {len(self.examples)} examples, and each step takes {self.plan.batch}."
             )
-        self.in_a_pass = len(self.examples) // self.plan.batch if self.plan.epochs else None
+        self.in_a_pass = None
+        if self.plan.epochs:
+            self.in_a_pass = len(self.examples) // self.plan.batch * self.plan.parts
         self.steps = self.in_a_pass * self.plan.epochs if self.in_a_pass else self.plan.steps
         every = self.plan.save_interval
         if every is None:  # as in Dojo: at the end of each pass, or of the run
@@ -339,6 +391,9 @@ class Job:
             return []
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         found, left_out, nothing = [], 0, 0
+        most = MAX_TOKENS_PER_EXAMPLE
+        if self.recipe.from_answers:
+            most -= self.recipe.rollout_max_response_len
         for number, row in enumerate(self.recipe.rows(self, path.stem, rows), start=1):
             try:
                 example = self.recipe.prepare(self, row)
@@ -347,8 +402,8 @@ class Job:
             if example is None:
                 nothing += 1
                 continue
-            parts = [example] if isinstance(example, Example) else example
-            if any(len(part.tokens) > MAX_TOKENS_PER_EXAMPLE for part in parts):
+            parts = [example] if isinstance(example, Example | Question) else example
+            if any(len(part.tokens) > most for part in parts):
                 left_out += 1
             else:
                 found.append(example)
@@ -357,7 +412,7 @@ class Job:
         if left_out:
             print(
                 f"{left_out:,} of {left_out + len(found):,} examples in {name} are longer than "
-                f"{MAX_TOKENS_PER_EXAMPLE:,} tokens. They were left out."
+                f"{most:,} tokens. They were left out."
             )
         return found
 

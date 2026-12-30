@@ -74,6 +74,12 @@ fn what_was_written_and_by_whom() {
     assert_eq!(number(&run, "answerLength"), [(2, 100.0)]);
     assert_eq!(number(&run, "endedThemselves"), [(2, 0.75)]);
     assert_eq!(number(&run, "writtenPerSecond"), [(2, 300.0)]);
+    // For a last look at how good it has become, which no step follows.
+    run.apply(ProgressEvent::parse(&wrote(3, 2, 1)).unwrap());
+    assert_eq!(run_page::writing(&run).unwrap().step, 3);
+    let mut over = run.clone();
+    over.phase = Phase::Done;
+    assert_eq!(run_page::writing(&over).unwrap().step, 2);
     run.apply(ProgressEvent::parse(r#"{"event":"resumed","from_step":1}"#).unwrap());
     assert!(run_page::writing(&run).is_none());
 }

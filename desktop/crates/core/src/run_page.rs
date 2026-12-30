@@ -77,7 +77,9 @@ fn per_second(mac: &MacWrote) -> f64 {
 
 /// Who writes the answers it learns from, for the newest step that has some.
 pub fn writing(job: &Job) -> Option<WritingView> {
-    let wrote = job.wrote.last().filter(|w| w.answers > 0)?;
+    // What's written for a last check, after the last step, isn't for a step.
+    let of_a_step = |w: &&Wrote| w.answers > 0 && (job.phase.is_running() || w.step <= job.current_step());
+    let wrote = job.wrote.iter().rev().find(of_a_step)?;
     let mut macs: Vec<_> = wrote.macs.iter().collect();
     macs.sort_by_key(|mac| std::cmp::Reverse(mac.answers));
     let macs = macs.into_iter().map(|mac| WriterView {

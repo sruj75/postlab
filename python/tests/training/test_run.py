@@ -161,7 +161,7 @@ def cut_at(monkeypatch, step, how):
 
     def then(self, numbers):
         show(self, numbers)
-        if self.run.step == step and "loss" in numbers and not times:
+        if self.run.step == step and "lr" in numbers and not times:
             times.append(1)
             how(self)
 

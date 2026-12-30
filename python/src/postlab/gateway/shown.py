@@ -125,7 +125,8 @@ class Shown:
             ]
         except Exception as e:  # whatever that model's files are like: the training goes on
             self._failed = True
-            print(f"the answers can't be shown: {e}", file=sys.stderr, flush=True)
+            why = (str(e) or type(e).__name__).splitlines()[0]
+            print(f"the answers can't be shown: {why}", file=sys.stderr, flush=True)
             return
         with full_disk_is_fine():
             self._write({"step": step, "questions": questions, "left_out": left_out})

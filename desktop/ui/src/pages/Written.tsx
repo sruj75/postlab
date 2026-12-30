@@ -41,18 +41,16 @@ export function LearnedFrom({ job, learnsWith, first }: { job: JobView; learnsWi
   const newest = at === view.steps.length - 1;
   return (
     <Panel title="What it learned from">
-      <div className="row">
-        <p className="soft">
-          Some answers of step {view.step}, and how strongly each was rewarded or discouraged. {view.leftOut > 0 && `${view.leftOut.toLocaleString()} more aren't shown.`}
-        </p>
-        <div className="buttons">
-          <button type="button" disabled={at <= 0} onClick={() => setStep(view.steps[at - 1])}>
-            Step before
-          </button>
-          <button type="button" disabled={newest} onClick={() => setStep(at + 2 < view.steps.length ? view.steps[at + 1] : null)}>
-            Step after
-          </button>
-        </div>
+      <p className="soft">
+        Some answers of step {view.step}, and how strongly each was rewarded or discouraged. {view.leftOut > 0 && `${view.leftOut.toLocaleString()} more aren't shown.`}
+      </p>
+      <div className="buttons">
+        <button type="button" disabled={at <= 0} onClick={() => setStep(view.steps[at - 1])}>
+          Step before
+        </button>
+        <button type="button" disabled={newest} onClick={() => setStep(at + 2 < view.steps.length ? view.steps[at + 1] : null)}>
+          Step after
+        </button>
       </div>
       {view.questions.map((q, i) => (
         <details key={`${view.step} ${i}`} className="question" open={i === 0}>

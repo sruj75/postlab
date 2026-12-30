@@ -53,14 +53,14 @@ def test_it_shows_while_they_are_still_being_written(gateway):
     assert gateway.progress("wrote") == []  # the file has each step once
 
 
-def test_answers_that_no_step_followed_are_counted_at_the_end(gateway):
+def test_answers_that_no_step_followed_belong_to_none(gateway):
+    """Such as those of a last check."""
     tc = trainer(gateway)
     train(tc, 1)
     written(sampler_of(tc), n=2)
     gateway.stop_run()
     until(lambda: gateway.progress("cancelled"))
-    (one,) = gateway.progress("wrote")
-    assert (one["step"], one["answers"]) == (2, 2)
+    assert gateway.progress("wrote") == []
 
 
 def test_the_time_for_writing_is_a_part_of_its_own(gateway):

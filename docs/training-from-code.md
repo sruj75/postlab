@@ -48,6 +48,31 @@ postlab run stop calm-lark-…
 
 How recipes are proven, and with what results: [recipes](recipes.md).
 
+## Learning from its own answers
+
+With `RightAnswers` the model tries each question several times, and learns from the tries that were right. With `Reward` your own function says how good a try was. It
+runs on your Mac, like everything else of yours.
+
+```python
+from postlab import TrainConfig, recipes
+
+
+def my_reward(args, sample, **kwargs):
+    return -len(sample.response)  # any number: more is better
+
+
+run = TrainConfig(
+    model="Qwen/Qwen3-0.6B",
+    dataset="my-questions.jsonl",
+    recipe=recipes.Reward(reward=my_reward),
+).launch()
+```
+
+A line of the file is `{"question": "…", "answer": "84"}`. `Reward` also takes questions without an answer; if there's one, your function finds it as `sample.label`.
+
+Writing answers takes most of the time, so every idle Mac that has room for the model writes some of them. The run's page shows who wrote how many, and what they
+wrote. For more than 512 tokens an answer, set `rollout_max_response_len`.
+
 ## When you need more control
 
 Take the recipe's own code and change anything in it:
@@ -99,16 +124,20 @@ trainer.save_weights_for_sampler("mine").result()
 A script's own run lives as long as the script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with
 `save_state` and start from that path with `create_training_client_from_state_with_optimizer`.
 
+## Several runs, and Macs that leave
+
+Start as many runs as you like: each gets a Mac of its own, and the ones that find none wait until a Mac is free. When a friend closes their Mac, its run waits 2 minutes for
+it and then goes on at another one, with the same numbers. Your script does nothing for this; its next call only takes longer. The run's page says where it is and why.
+
 ## Where things are
 
 - **The adapter** comes to your Mac when the run ends: **Save adapter…** on the run's page. It's in PEFT's format.
-- **Saved states** stay on the friend's Mac for 24 hours, so a run can go on from them. **Finish** deletes them sooner.
+- **Saved states** are copied to your Mac, so a script can go on from them on any Mac. On the friend's Mac they stay for 24 hours; **Finish** deletes them sooner.
 
 ## What doesn't work yet
 
 These answer at once with "PostLab doesn't support … yet":
 
-- Reinforcement learning losses, images, top-k logprobs
-- More than one run at a time
+- Images, and top-k logprobs
 - Examples over 2,048 tokens, or answers over 1,024
 - Models too big for one connected Mac. [Which models we've tested](models.md)

@@ -52,6 +52,12 @@ print(run.training_run_id)
 - For `Teacher` each line is `{"prompt": "…"}`: only questions. `recipes.Teacher(prompt="…")` teaches
   the model to do without a long prompt, and `teacher="…"` names a stronger model that answers. It has
   to fit a Mac too. The answers come one after another first, so training starts later.
+- For `RightAnswers` each line is `{"question": "…", "answer": "…"}`: the model tries, and learns from
+  what was right. `recipes.Reward(reward=my_reward)` scores with the user's own function
+  `my_reward(args, sample, **kwargs)`, which gives a number and has `sample.response` and
+  `sample.label`. It must be at the top of the script's file. For both, `eval/reward` on held-back
+  questions says whether it learned, and `reward` jumps about from step to step. Read some of the
+  answers on the run's page too: a model finds ways to a high reward that nobody wanted.
 - For a dataset on Hugging Face use `HuggingFaceDataset("owner/name", hf_split="train[:1000]",
   input_column="messages", input_format="messages")`.
 - A tenth of the examples is held back (at most 100, none if there are fewer than 20) to check on. A
@@ -114,6 +120,6 @@ untrained model the same questions (`Endpoint.launch("Qwen/Qwen3-0.6B")`) and sh
 
 ## When it fails
 
-Read `error` from `postlab run get <run id>` and tell the user in its words. "No Mac" and "One run at a
-time" aren't fixed by trying again at once. Don't start a second run to get around the first, and don't
-stop a run that you didn't start without asking.
+Read `error` from `postlab run get <run id>` and tell the user in its words. "No Mac" isn't fixed by
+trying again at once. A run that waits for a Mac goes on by itself when one is free, and so does one whose
+Mac left: don't start it again. Don't stop a run that you didn't start without asking.

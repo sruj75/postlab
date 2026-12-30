@@ -4,9 +4,11 @@ import allModels from "../../../spec/fixtures/models.json";
 import chat from "../../../python/src/postlab/training/recipes/chat.py?raw";
 import preferences from "../../../python/src/postlab/training/recipes/preferences.py?raw";
 import proofs from "../../../python/src/postlab/training/recipes/proven.json";
+import reward from "../../../python/src/postlab/training/recipes/reward.py?raw";
+import rightAnswers from "../../../python/src/postlab/training/recipes/rightanswers.py?raw";
 import teacher from "../../../python/src/postlab/training/recipes/teacher.py?raw";
 
-type Sample = { dataset: string; column: string; format: string };
+type Sample = { dataset: string; column: string; format: string; more?: string };
 export type Recipe = {
   /** Its name in Python. */
   name: string;
@@ -16,7 +18,7 @@ export type Recipe = {
   /** What you should know before you choose it. */
   note?: string;
   /** What's only there once it's built. */
-  code?: { source: string; file: string; needs: string; line: string; sample?: Sample };
+  code?: { source: string; file: string; needs: string; line: string; sample?: Sample; /** What its script has to define first. */ first?: string };
 };
 
 export const RECIPES: Recipe[] = [
@@ -58,8 +60,34 @@ export const RECIPES: Recipe[] = [
       line: '{"prompt": "Where is my order?"}',
     },
   },
-  { name: "RightAnswers", title: "Right answers", does: "Tries, checks itself against the right answer, and improves. Good for maths.", brings: "Questions with known answers" },
-  { name: "Reward", title: "Your own reward", does: "Tries, gets scored your way, and improves.", brings: "Questions and a scoring function" },
+  {
+    name: "RightAnswers",
+    title: "Right answers",
+    does: "Tries your questions, checks itself against the right answers, and improves.",
+    brings: "Questions with known answers",
+    code: {
+      source: rightAnswers,
+      file: "my-questions.jsonl",
+      needs: "",
+      line: '{"question": "A pack has 12 pens. How many are in 7 packs?", "answer": "84"}',
+      sample: { dataset: "openai/gsm8k", column: "question", format: "text", more: 'hf_config="main", output_column="answer"' },
+    },
+  },
+  {
+    name: "Reward",
+    title: "Your own reward",
+    does: "Tries your questions, is scored your way, and improves.",
+    brings: "Questions and a scoring function",
+    code: {
+      source: reward,
+      file: "my-questions.jsonl",
+      needs: "reward=my_reward",
+      line: '{"question": "Where is my order?"}',
+      first: `def my_reward(args, sample, **kwargs):
+    """Any number: more is better. It runs on your Mac. This one likes short answers."""
+    return -len(sample.response)`,
+    },
+  },
   { name: "Coding", title: "Code that passes tests", does: "Writes code, runs the tests, and improves.", brings: "Coding problems with tests", note: "The written code only runs on this Mac, in Docker." },
   { name: "Tools", title: "Using tools", does: "Acts, sees what happened, and improves. For search or a terminal.", brings: "Tasks and tools", note: "Your tools only run on this Mac." },
 ];
@@ -80,10 +108,10 @@ export function script({ name, code }: Recipe, model: string, withSample: boolea
   const dataset = sample
     ? `HuggingFaceDataset(
         "${sample.dataset}", hf_split="train[:200]",
-        input_column="${sample.column}", input_format="${sample.format}"),`
+        input_column="${sample.column}", input_format="${sample.format}"${sample.more ? `,\n        ${sample.more}` : ""}),`
     : `"${code.file}",`;
   return `from postlab import ${sample ? "HuggingFaceDataset, " : ""}TrainConfig, recipes
-
+${code.first ? `\n\n${code.first}\n\n` : ""}
 run = TrainConfig(
     model="${model}",
     dataset=${dataset}

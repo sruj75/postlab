@@ -182,7 +182,7 @@ fn a_recipe_and_a_script_train_on_a_friends_mac() {
     let (host, renter) = two();
     within(60, "scripts can connect", || shown!(renter, App).is_some_and(|app| app.scripts.ready));
     let folder = mine(&renter, STEPS);
-    let code = from_the_docs(2).replace("from postlab import", "from tinker import");
+    let code = from_the_docs(3).replace("from postlab import", "from tinker import");
     std::fs::write(folder.join("script.py"), code).unwrap();
 
     let calm = recipe(&renter, &folder, STEPS, |_, _| ());

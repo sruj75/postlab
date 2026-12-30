@@ -22,6 +22,7 @@ same losses, both from a saved state and from the very beginning. Both were on o
   memory, never by the name of its chip. When several of your runs wait, the one needing the most memory goes first.
 - **When several people wait,** a Mac that gets free goes to the person who has used that Mac least in the last 7 days, with all their Macs counted together. Each Mac decides
   this itself, so nobody has to run a queue. A run that's going isn't interrupted for it.
+- **A run that needs several Macs** asks them all at once and takes all or none, so two runs never wait for each other ([SPEC-planner](SPEC-planner.md), 5).
 - Speeds come from real steps (tokens per second for each model) and are remembered on the user's Mac.
 - **A script with two runs and one Mac** would wait forever: one waits for a Mac while the other sits idle on it. So a run without a call for 10 seconds lends its Mac to
   another run of the same script, and gets one again, with the same numbers, when it's called. (Changed while building, 2026-12-30: the draft only said so in the app.) Using two

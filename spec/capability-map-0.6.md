@@ -45,9 +45,9 @@ never choose between them:
 | Splitting the model | Some of the layers | `split-model` |
 
 **How PostLab divides them,** again whenever a Mac comes, goes or gets idle:
-1. A run gets one Mac that holds its model, or the fewest that hold it together.
+1. A run gets the Macs with which it ends soonest: often one, or several that share the batches, split the model, or both ([SPEC-planner](SPEC-planner.md)).
 2. Runs that wait come before speeding up runs that already go.
-3. Macs left over go where measured speeds say they save the most time.
+3. Macs left over go where measured speeds say they save the most time. One that wouldn't help enough stays free.
 4. They're given back as soon as somebody's run needs them.
 
 Each person's PostLab decides this for their own runs, among their own connections' Macs, and each Mac decides whose turn it is on it. There's no central

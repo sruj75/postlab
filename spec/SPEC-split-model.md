@@ -39,17 +39,19 @@ gateway ──tokens──▶ Mac A: layers 1–9 ⇄ Mac B: 10–22 ⇄ Mac C: 
 - **Two, five or more Macs, each talking to its neighbours directly.** They let each other in for that run only ([SPEC-connections](SPEC-connections.md)). Through the
   user's Mac, everything would travel twice and all of it over one connection.
 - **The gateway keeps the order and the saved copies,** as the coordinator does in Agora (2026), but doesn't carry the numbers.
-- **Only used when the model fits no single free Mac.** Then: as few Macs as possible, layers shared out by measured speed within
-  each one's memory. By our memory rule:
+- **Used when the model fits no single free Mac, or when splitting ends the run sooner** ([SPEC-planner](SPEC-planner.md) decides). Layers are shared
+  out by measured speed, within each one's memory. The fewest Macs that hold a model, by our memory rule:
 
 | Model | Enough |
 |---|---|
 | Qwen 3 14B, 40 layers | 8 + 16 GB, or 3 × 8 GB |
 | Qwen 3 32B, 64 layers | 3 × 16 GB (8 + 16 + 16 only just) |
 
-- **More Macs than needed** don't make a split model faster by themselves, so they take other work. Splitting and sharing at once is a later step.
+- **More Macs than needed** can hold layers that another one has too, and share the work on them, if each makes the run end at least 10% sooner. Otherwise
+  they stay free for other work.
 
-- **Several small groups of examples are under way at once**, so one Mac works while another waits for the network.
+- **Several small groups of examples are under way at once**, so one Mac works while another waits for the network. There's a limit, since each
+  unfinished group takes memory on every Mac it has passed through.
 - **The user's own Mac can hold a share.** It's never chosen for ordinary runs. The first time, the app asks: "This model needs your Mac
   too. It will be slow to use meanwhile."
 - **Direct connections only.** One 2,048-token group of a 14B moves about 42 MB, or twice that if the numbers can't be sent in
@@ -98,7 +100,7 @@ layers are shared out again; everyone returns to the last copy and repeats the c
 2. After 50 steps, held-out loss is lower than before training, and the adapter loads in stock `peft`.
 3. It reaches at least 50% of the Macs' combined computing speed.
 4. One Mac leaving and coming back changes no loss by more than rounding.
-5. A model that fits one Mac is never split.
+5. A model that fits one Mac is split only if the run ends at least 1.25 times as fast as on the best one alone.
 
 ## Boundaries
 
@@ -110,4 +112,4 @@ layers are shared out again; everyone returns to the last copy and repeats the c
 
 - **Writing text with a split model** (`sample`, the app's Try it, and so RL): the script is told so. Held-out checks do work. Writing many answers at once
   should make it bearable: for 64 answers a 14B sends about 0.7 MB between two Macs per word. To be tried once this works.
-- Splitting and sharing batches at once, moving layers during a run to balance speed, splitting one layer across Macs.
+- Splitting one layer across Macs. Moving layers during a run is in [SPEC-planner](SPEC-planner.md).

@@ -4,13 +4,16 @@
 
 Reads one JSON command per stdin line, and listens once it has the scripts' key:
 ``{"cmd":"key","key":"tml-…"}``, also later, for a new one. ``{"cmd":"use","ask":1,"url",
-"key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb"}`` answers ``need_mac``, and
+"key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb","wait"}`` answers ``need_mac``
+(``wait``: one may get free, so the run asks again in a moment), and
 ``{"cmd":"room","ask":1,"room_gb"}`` answers ``room``: the biggest model that a Mac online now
 takes, 0 if there's none. ``{"cmd":"stop","id":"<job>"}`` stops a run.
 
 Writes ``{"event":"ready","port"}``, and ``{"event":"need_mac","ask":1,"id":"<job>","name",
-"base_model","only":"<endpoint id>"|null,"refused":"<code>"|null}``: ``only`` is the one Mac that
-has the saved state, ``refused`` what the last one said. ``{"event":"room","ask":1}`` when a
+"base_model","only":"<endpoint id>"|null,"refused":"<code>"|null,"taken":[…],"not_on":[…]}``:
+``only`` is the one Mac that has the saved state, ``refused`` what the last one said, ``taken`` the
+Macs with other runs of this user, and ``not_on`` those that this run was sent away from.
+``{"event":"room","ask":1}`` when a
 script wants to know which models there are. ``{"event":"run","id"}`` when a run's
 ``job.json`` changed, and ``{"event":"progress","id","progress":{…}}`` for each line of its
 ``progress.jsonl``. When stdin closes it ends the run, frees the Mac, and exits.
@@ -37,7 +40,7 @@ from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Runs
+from postlab.gateway.runs import NoMacNow, Run, Runs
 from postlab.gateway.wire import Refused
 
 
@@ -64,6 +67,7 @@ class NoMac(_Command):
     ask: int
     why: str
     room_gb: float
+    wait: bool = False
 
 
 class Room(_Command):
@@ -103,9 +107,13 @@ class Helper:
             base_model=models.file_for(run.base_model),
             only=only,
             refused=refused,
+            taken=self.runs.taken(run),
+            not_on=list(run.not_there),
         )
         if isinstance(answer, Use):
             return Place(answer.url, answer.key, answer.name, answer.id)
+        if answer.wait:
+            raise NoMacNow(answer.why)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
 
     async def room_gb(self) -> float:

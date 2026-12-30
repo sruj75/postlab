@@ -98,7 +98,7 @@ def test_asks_for_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_u
     two = start()
     making = two.client().create_training_client_from_state_with_optimizer(path)
     ask = two.next("need_mac")
-    assert ask["only"] == "mac-1"  # the state is there
+    assert ask["only"] is None  # the state is here
     two.use(ask, engine_url)
     assert train(making.result(), 2) == pytest.approx(expected, abs=1e-5)
 
@@ -115,6 +115,21 @@ def test_no_mac_and_the_script_gets_every_reason(start):
         "code": "no_mac",
         "message": why,
     }
+
+
+def test_every_mac_is_busy_and_the_run_waits(start, engine_url):
+    helper = start()
+    making = create(helper, display_name="patient")
+    why = "Asha's MacBook: busy with a job."
+    ask = helper.next("need_mac")
+    helper.send(cmd="none", ask=ask["ask"], why=why, room_gb=12.0, wait=True)
+    waiting = {"event": "waiting", "reason": "no_mac", "why": why}
+    assert helper.next("progress")["progress"] == waiting
+    helper.use(helper.next("need_mac"), engine_url)
+    train(making.result(), 1)
+    second = create(helper)
+    assert helper.next("need_mac")["taken"] == ["mac-1"]
+    del second
 
 
 def test_a_model_too_big_for_every_mac_names_the_biggest_that_fits(start):

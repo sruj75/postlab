@@ -168,7 +168,7 @@ def cut_at(monkeypatch, step, how):
     monkeypatch.setattr(job.Job, "_show", then)
 
 
-def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick, monkeypatch):
+def test_a_run_that_lost_its_mac_goes_on_to_the_same_weights(here, quick, monkeypatch):
     whole = adapter(here, trained(num_rollout=6, eval_dataset=HELD_OUT))
 
     def lose_the_mac(_):
@@ -180,8 +180,8 @@ def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick
     cut_at(monkeypatch, 4, lose_the_mac)
     run = trained(num_rollout=6, eval_dataset=HELD_OUT)
     assert (run.status, run.step) == (STATUS.COMPLETED, 6)
-    assert [e["from_step"] for e in here.progress("resumed")] == [3]
-    assert steps(here) == [1, 2, 3, 4, 4, 5, 6]
+    assert [e["again"] for e in here.progress("moved")] == [4] and not here.progress("resumed")
+    assert steps(here) == [1, 2, 3, 4, 5, 6]
     assert same(whole, adapter(here, run))
 
 
@@ -444,8 +444,8 @@ def test_stop_before_a_run_begins(process):
     assert run.step == 0 and [e["event"] for e in process.progress()] == ["cancelled"]
 
 
-def test_a_second_run_doesnt_push_itself_before_the_one_thats_going(here):
+def test_a_second_run_is_there_at_once_and_waits(here):
     client = here.client().create_lora_training_client(BASE, rank=4)
     client.result()
     config().launch()
-    assert len(shown(here)) == 1
+    assert len(shown(here)) == 2 and here.runs.runs[client.result().model_id].ended is None

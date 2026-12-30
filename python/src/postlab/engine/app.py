@@ -22,12 +22,12 @@ from typing import Any, Literal
 import torch
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from postlab import __version__
 from postlab import _types as types
-from postlab.engine import device, sampling
+from postlab.engine import device, sampling, states
 from postlab.engine import guards as host
 from postlab.engine.checkpoints import HERE, Store
 from postlab.engine.errors import APIError
@@ -664,6 +664,40 @@ def create_app(
             media_type="application/gzip",
             headers=headers,
         )
+
+    # A state on its way to or from another Mac. Not on the worker: it's only files, and a run that
+    # goes on meanwhile isn't held up.
+
+    @api.get("/states")
+    async def state_about(path: str, request: Request) -> types.StateAbout:
+        owner_only(request, state.store.resolve(path).session_id)
+        return await asyncio.to_thread(states.about, state.store, path)
+
+    @api.get("/states/file")
+    async def state_file(path: str, name: str, request: Request) -> FileResponse:
+        owner_only(request, state.store.resolve(path).session_id)
+        state.keep_alive(path)
+        return FileResponse(states.file_of(state.store, path, name))
+
+    @api.post("/states")
+    async def state_expect(request: Request, req: types.StateAbout) -> types.SaveWeightsResponse:
+        if who(request) != HERE and who(request) not in people:
+            raise APIError(403, "not_connected", "You aren't connected with this Mac's owner.")
+        path = await asyncio.to_thread(states.expect, state.store, req, who(request))
+        return types.SaveWeightsResponse(path=path)
+
+    @api.put("/states/piece")
+    async def state_piece(path: str, name: str, offset: int, request: Request) -> types.Ok:
+        owner_only(request, state.store.resolve(path).session_id)
+        data = await request.body()
+        await asyncio.to_thread(states.piece, state.store, path, name, offset, data)
+        return types.Ok(ok=True)
+
+    @api.post("/states/done")
+    async def state_done(path: str, request: Request) -> types.SaveWeightsResponse:
+        owner_only(request, state.store.resolve(path).session_id)
+        done = await asyncio.to_thread(states.arrived, state.store, path)
+        return types.SaveWeightsResponse(path=done)
 
     @api.post("/sample")
     async def sample(request: Request, req: types.SampleRequest) -> types.SampleResponse:

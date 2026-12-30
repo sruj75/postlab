@@ -64,13 +64,18 @@ def file_for(name: str) -> str:
     raise ValueError(f"PostLab doesn't know the model {name!r}. These work: {known}.")
 
 
+def need_gb(name: str) -> float:
+    """0 for one we don't know."""
+    return next((m.need_gb for m in MODELS if name in (m.name, m.file)), 0.0)
+
+
 def that_fit(room_gb: float) -> list[Model]:
     return [m for m in MODELS if m.need_gb <= room_gb]
 
 
 def instead_of(name: str, room_gb: float) -> str:
     """After a refusal: the biggest that fits, if this one doesn't. Otherwise nothing."""
-    need = next((m.need_gb for m in MODELS if name in (m.name, m.file)), 0.0)
+    need = need_gb(name)
     if need <= room_gb or not (fits := that_fit(room_gb)):
         return ""
     return f" The biggest model that fits a Mac online now is {fits[-1].name}."

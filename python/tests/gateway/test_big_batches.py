@@ -11,6 +11,7 @@ import torch
 from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
 from postlab.gateway.journal import Journal, Numbers
+from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
 from postlab.gateway.runs import Run, Script, groups
 from postlab.gateway.wire import Refused
@@ -57,9 +58,10 @@ class Mac:
         self.run = Run(Script("s", None, {}), 0, BASE, {"rank": 4, "seed": 3})
         self.run.journal = Journal(folder / "jobs", lambda **_: None)
         self.run.numbers = Numbers(self.run.journal)
+        self.run.calls = Keep(folder / "moving")
 
     async def start(self, at_once):
-        await self.run.create(self.place)
+        await self.run.begin(self.place)
         self.run.tokens_at_once = at_once
         return self.run
 

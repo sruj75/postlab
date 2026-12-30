@@ -7,10 +7,14 @@ for a minute with one Idempotency-Key, so nothing counts twice.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import hashlib
 import itertools
+import os
+import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -30,15 +34,25 @@ from postlab._client import (
 )
 
 M = TypeVar("M", bound=BaseModel)
+PIECE = 8 * 2**20  # of a state on its way to a Mac
+ABOUT = "about.json"
+TOO_SLOW_S = 30 * 60.0  # a copy that takes longer isn't worth making
+JUDGED_AFTER_S = 10.0
+
+
+class TooSlow(Exception):
+    """The connection is too slow for a copy of the run."""
 
 
 class Place:
     def __init__(self, url: str, key: str, name: str = "a Mac", id: str = ""):
         self.url, self.key, self.name, self.id = url, key, name, id
+        self.patience_s = RETRY_BUDGET_S  # how long it's tried when it can't be reached
         self.worked: float | None = None  # seconds it computed. None: its PostLab is too old to say
         # The Mac does one thing at a time. A script may ask 2,000 questions at once: these few
         # wait there, the rest here, so a training step gets its turn between them.
         self._samples = asyncio.Semaphore(4)
+        self.bringing = asyncio.Lock()  # one state at a time goes there
         self._http = httpx.AsyncClient(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=_TIMEOUT
         )
@@ -48,9 +62,11 @@ class Place:
 
     async def _send(self, method: str, path: str, response: type[M], body: Any, **kw: Any) -> M:
         headers = {"Idempotency-Key": str(uuid.uuid4())}
-        if body is not None:
+        if isinstance(body, BaseModel):
             kw["content"] = body.model_dump_json()
             headers["Content-Type"] = "application/json"
+        elif body is not None:
+            kw["content"] = body
         waits = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
         deadline = None
         while True:
@@ -68,7 +84,7 @@ class Place:
                 if r.status_code < 500 or r.status_code == 507 or error.code in _FINAL_5XX:
                     raise error
             # A step can be slow, so the minute starts at the first failure.
-            deadline = deadline or time.monotonic() + RETRY_BUDGET_S
+            deadline = deadline or time.monotonic() + self.patience_s
             left = deadline - time.monotonic()
             if left <= 0:
                 raise error
@@ -131,12 +147,96 @@ class Place:
         took = round(time.monotonic() - began, 1)
         return progress.Adapter(dir=str(folder / "adapter"), bytes=size, seconds=took)
 
+    async def fetch_state(self, path: str, folder: Path) -> None:
+        """A saved state's files into ``folder``, which is only there once all of them are whole.
+        A cut connection goes on where it stopped."""
+        params = {"path": path}
+        about = await self._send("GET", "/v1/states", types.StateAbout, None, params=params)
+        coming = folder.with_name(folder.name + ".coming")
+        shutil.rmtree(coming, ignore_errors=True)
+        coming.mkdir(mode=0o700, parents=True)
+        total, done, began = sum(f.bytes for f in about.files.values()), 0, time.monotonic()
+        try:
+            for name, file in about.files.items():
+                with (coming / name).open("wb") as f:
+                    async for data in self._bytes({**params, "name": name}, file.bytes):
+                        await asyncio.to_thread(f.write, data)
+                        done += len(data)
+                        took = time.monotonic() - began
+                        if took > JUDGED_AFTER_S and took / done * total > TOO_SLOW_S:
+                            raise TooSlow
+                if await asyncio.to_thread(_digest, coming / name) != file.sha256:
+                    raise APIError(502, "not_whole", f"{name} didn't arrive whole.")
+            (coming / ABOUT).write_text(about.model_dump_json())
+            shutil.rmtree(folder, ignore_errors=True)
+            os.replace(coming, folder)
+        finally:
+            shutil.rmtree(coming, ignore_errors=True)
+
+    async def _bytes(self, params: dict[str, str], size: int) -> AsyncIterator[bytes]:
+        at, last = 0, time.monotonic()
+        waits = itertools.chain(RETRY_BACKOFF_S, itertools.repeat(RETRY_BACKOFF_S[-1]))
+        while at < size:
+            headers = {"Range": f"bytes={at}-"}
+            try:
+                async with self._http.stream(
+                    "GET", "/v1/states/file", params=params, headers=headers
+                ) as r:
+                    if r.status_code >= 400:
+                        await r.aread()
+                        raise _error(r)
+                    async for data in r.aiter_bytes(2**20):
+                        at, last = at + len(data), time.monotonic()
+                        yield data
+            except httpx.TransportError as e:
+                if time.monotonic() - last > self.patience_s:
+                    why = f"{self.name} can't be reached ({type(e).__name__})."
+                    raise APIError(503, "unavailable", why) from None
+                await asyncio.sleep(next(waits))
+
+    async def send_state(self, folder: Path) -> str:
+        """Brings a state to this Mac. Returns its path there."""
+        about = types.StateAbout.model_validate_json((folder / ABOUT).read_text())
+        made = await self._send("POST", "/v1/states", types.SaveWeightsResponse, about)
+        for name, file in about.files.items():
+            with (folder / name).open("rb") as f:
+                for at in range(0, file.bytes, PIECE):
+                    data = await asyncio.to_thread(f.read, PIECE)
+                    where = {"path": made.path, "name": name, "offset": at}
+                    await self._send("PUT", "/v1/states/piece", types.Ok, data, params=where)
+        done = {"path": made.path}
+        await self._send("POST", "/v1/states/done", types.SaveWeightsResponse, None, params=done)
+        return made.path
+
+    async def forget(self, path: str) -> None:
+        """Deletes a state that only came here to go on from, with its folder."""
+        session_id = path.removeprefix("postlab://").partition("/")[0]
+        with contextlib.suppress(APIError):
+            where = f"/v1/sessions/{session_id}"
+            await self._send("DELETE", where, types.DeleteSessionResponse, None)
+
     async def end(self, session_id: str) -> None:
         """Frees the Mac for the next job. The saved states stay on it for 24 hours."""
         path = f"/v1/sessions/{session_id}"
         await self._send(
             "DELETE", path, types.DeleteSessionResponse, None, params={"keep_saved": "true"}
         )
+
+
+def adapter_of(state: Path, folder: Path) -> progress.Adapter:
+    """From a saved state that's here already."""
+    began, to = time.monotonic(), folder / "adapter"
+    shutil.rmtree(to, ignore_errors=True)
+    to.mkdir()
+    for name in ("adapter_config.json", "adapter_model.safetensors"):
+        shutil.copyfile(state / name, to / name)
+    size = sum(f.stat().st_size for f in to.iterdir())
+    return progress.Adapter(dir=str(to), bytes=size, seconds=round(time.monotonic() - began, 1))
+
+
+def _digest(file: Path) -> str:
+    with file.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _error(r: httpx.Response) -> APIError:

@@ -17,14 +17,15 @@ same losses, both from a saved state and from the very beginning. Both were on o
 
 - Each run gets its own Mac. `create_lora_training_client` can be called many times, from one script or several.
 - **When no Mac is free, the run waits.** The SDK keeps waiting by itself and shows the reason we give: "Waiting for a Mac: 2 are
-  busy, 1 is on battery".
+  busy, 1 is on battery". The SDK shows a reason only after 15 minutes; the app shows it at once.
 - **Which Mac:** the fastest free one that has room, by its own measured speed. A Mac we haven't measured is judged by
   memory, never by the name of its chip. When several of your runs wait, the one needing the most memory goes first.
 - **When several people wait,** a Mac that gets free goes to the person who has used that Mac least in the last 7 days, with all their Macs counted together. Each Mac decides
   this itself, so nobody has to run a queue. A run that's going isn't interrupted for it.
 - Speeds come from real steps (tokens per second for each model) and are remembered on the user's Mac.
-- **A script that needs two runs at the same moment** and only gets one Mac would wait forever. After 2 minutes of one run waiting for a
-  Mac while the other sits idle, the app says so.
+- **A script with two runs and one Mac** would wait forever: one waits for a Mac while the other sits idle on it. So a run without a call for 10 seconds lends its Mac to
+  another run of the same script, and gets one again, with the same numbers, when it's called. (Changed while building, 2026-12-30: the draft only said so in the app.) Using two
+  runs in turn this way is slow, since the model is loaded each time.
 
 ## Moving a run
 

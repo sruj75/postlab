@@ -86,12 +86,32 @@ class Resumed(_Event):
     from_step: int
 
 
+class Moved(_Event):
+    """A run from code goes on at another Mac, because the one it was on is gone."""
+
+    event: Literal["moved"] = "moved"
+    step: int
+    again: int  # how many of the steps before it were done a second time
+    host: HostSummary
+
+
+class CantMove(_Event):
+    """The connection to its Mac is too slow for a copy. If that Mac leaves, the run does all steps
+    since the last copy again elsewhere, or all of them."""
+
+    event: Literal["cant_move"] = "cant_move"
+    step: int
+
+
 class Waiting(_Event):
     """The host paused the job, and ``resumed`` follows once it takes jobs again; or this Mac's disk
     is too full for the result, and ``adapter`` follows once there's room."""
 
     event: Literal["waiting"] = "waiting"
-    reason: Literal["on_battery", "low_battery", "disk_full"]
+    # The last three are from code: there's no Mac for the run, it's on its way to another one, or
+    # its script uses its Mac for another run.
+    reason: Literal["on_battery", "low_battery", "disk_full", "no_mac", "moving", "lent"]
+    why: str | None = None
 
 
 class Download(_Event):
@@ -148,6 +168,8 @@ AnyEvent = Annotated[
     | Numbers
     | Checkpoint
     | Resumed
+    | Moved
+    | CantMove
     | Waiting
     | Download
     | Adapter

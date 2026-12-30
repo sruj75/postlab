@@ -263,6 +263,12 @@ class Session:
         }
 
     def load_optimizer_state(self, state: dict[str, Tensor]) -> None:
+        for full, value in state.items():
+            name, _, key = full.rpartition("/")
+            if name not in self.params or key not in ("step", "exp_avg", "exp_avg_sq"):
+                raise APIError(422, "invalid_request", "checkpoint does not match this model")
+            if key != "step" and value.shape != self.params[name].shape:
+                raise APIError(422, "invalid_request", "checkpoint does not match this model")
         self.optimizer = self._new_optimizer()
         for full, value in state.items():
             name, _, key = full.rpartition("/")

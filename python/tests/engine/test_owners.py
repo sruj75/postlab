@@ -58,7 +58,7 @@ def code(r):
     return r.status_code, r.json()["error"]["code"]
 
 
-def calls(sid, saved, adapter):
+def calls(sid, saved, adapter, coming):
     """Every call of the engine's about one session or something it saved."""
     s = f"/v1/sessions/{sid}"
     return {
@@ -78,6 +78,16 @@ def calls(sid, saved, adapter):
         ),
         ("GET", "/v1/weights/archive"): ("/v1/weights/archive", {"params": {"path": adapter}}),
         ("POST", "/v1/sessions/from_state"): ("/v1/sessions/from_state", {"json": {"path": saved}}),
+        ("GET", "/v1/states"): ("/v1/states", {"params": {"path": saved}}),
+        ("GET", "/v1/states/file"): (
+            "/v1/states/file",
+            {"params": {"path": saved, "name": "adapter_model.safetensors"}},
+        ),
+        ("PUT", "/v1/states/piece"): (
+            "/v1/states/piece",
+            {"params": {"path": coming, "name": "adapter_config.json", "offset": 0}},
+        ),
+        ("POST", "/v1/states/done"): ("/v1/states/done", {"params": {"path": coming}}),
         ("POST", "/v1/sample"): ("/v1/sample", {"json": SAMPLE | {"model_path": adapter}}),
         ("DELETE", "/v1/sessions/{session_id}"): (s, {}),
     }
@@ -88,6 +98,7 @@ ABOUT_NO_SESSION = {
     ("GET", "/v1/info"),
     ("PUT", "/v1/people"),
     ("POST", "/v1/sessions"),
+    ("POST", "/v1/states"),
 }
 
 
@@ -97,7 +108,9 @@ def test_for_another_person_nothing_of_it_exists(mac):
     adapter = mac.rahul.post(
         f"/v1/sessions/{sid}/save_weights_for_sampler", json={"name": "b"}
     ).json()["path"]
-    all_calls = calls(sid, saved, adapter)
+    about = mac.rahul.get("/v1/states", params={"path": saved}).json()
+    coming = mac.rahul.post("/v1/states", json=about).json()["path"]
+    all_calls = calls(sid, saved, adapter, coming)
     has = {(m, r.path) for r in api_routes(mac.app.routes) for m in r.methods}
     assert has == set(all_calls) | ABOUT_NO_SESSION, "a new call needs an owner check"
     for (method, _), (url, how) in all_calls.items():
@@ -108,6 +121,7 @@ def test_for_another_person_nothing_of_it_exists(mac):
     base = SAMPLE | {"base_model": CREATE["base_model"]}
     assert code(mac.priya.post("/v1/sample", json=base)) == (404, "session_not_found")
     del all_calls["POST", "/v1/sessions/from_state"]  # it would start another session
+    del all_calls["POST", "/v1/states/done"]  # nothing of it came
     for (method, _), (url, how) in all_calls.items():
         assert mac.rahul.request(method, url, **how).status_code == 200, url
 

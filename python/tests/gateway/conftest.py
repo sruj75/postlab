@@ -1,16 +1,23 @@
 """The gateway in front of a real engine (tiny model), and the official ``tinker`` SDK."""
 
 import asyncio
+import contextlib
+import copy
 import json
+import socket
+import threading
+import time
 
 import pytest
 import tinker
 
+from postlab.engine.app import create_app as engine_app
 from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Runs
+from postlab.gateway.runs import NoMacNow, Runs
 
 from ..conftest import KEY, EngineServer
+from ..engine.conftest import tiny_factory
 
 TOKEN = "tml-postlab-test-0123456789"
 BASE = "unsloth/tiny-bnb-4bit"
@@ -43,6 +50,157 @@ class Gateway:
         folder = max(self.jobs.glob("*/progress.jsonl"), key=lambda f: f.stat().st_mtime_ns)
         events = [json.loads(line) for line in folder.read_text().splitlines()]
         return [e for e in events if kind in (None, e["event"])]
+
+
+class Wire:
+    """The way to a Mac, which can be cut: its connections break, and new ones are refused."""
+
+    def __init__(self, port):
+        self.to, self.open = port, []
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.port = self.server.getsockname()[1]
+        threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
+
+    def _accept(self, server):
+        while True:
+            try:
+                a, _ = server.accept()
+            except OSError:
+                return
+            b = socket.create_connection(("127.0.0.1", self.to))
+            self.open += [a, b]
+            for x, y in ((a, b), (b, a)):
+                threading.Thread(target=self._copy, args=(x, y), daemon=True).start()
+
+    @staticmethod
+    def _copy(x, y):
+        with contextlib.suppress(OSError):
+            while data := x.recv(65536):
+                y.sendall(data)
+        x.close()
+        y.close()
+
+    def cut(self):
+        self.server.close()
+        for s in self.open:
+            with contextlib.suppress(OSError):
+                s.shutdown(socket.SHUT_RDWR)
+        self.open = []
+
+    def mend(self):
+        self.server = socket.create_server(("127.0.0.1", self.port))
+        threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
+
+
+def tiny_copies():
+    """The same tiny model for every Mac. Making it needs PyTorch's seed, and there's one of that
+    per process, while here several Macs are in one."""
+    model, tokenizer = tiny_factory()("")
+    return lambda _: (copy.deepcopy(model), tokenizer)
+
+
+class Leaves:
+    """An engine whose Mac goes away at the ``nth`` call of a kind: before it, during it, or after
+    it, when the answer is lost."""
+
+    def __init__(self, folder):
+        self.app = engine_app(KEY, tiny_copies(), sessions_dir=folder)
+        self.state = self.app.state
+        self.call, self.nth, self.moment, self.cut = None, 1, "before", lambda: None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.call or not scope["path"].endswith(self.call):
+            return await self.app(scope, receive, send)
+        self.nth -= 1
+        if self.nth != 0:
+            return await self.app(scope, receive, send)
+        if self.moment == "before":
+            return self.cut()
+
+        async def nowhere(_):
+            pass
+
+        doing = asyncio.create_task(self.app(scope, receive, nowhere))
+        if self.moment == "after":
+            await asyncio.wait([doing])
+        self.cut()
+        await asyncio.wait([doing])
+
+
+class Macs(Gateway):
+    """Several Macs that come and go. ``find_place`` picks as the app does."""
+
+    def __init__(self, folder, count):
+        self.apps = [Leaves(folder / f"mac-{i}") for i in range(count)]
+        self.engines = [EngineServer(app=app) for app in self.apps]
+        self.online = set(range(count))
+        self.wires = [Wire(e.port) for e in self.engines]
+        self.asked = []
+        super().__init__(None, folder / "jobs")
+
+    async def find_place(self, run, only, refused):
+        self.loop = asyncio.get_running_loop()
+        self.asked.append((run.name, only, refused))
+        no = {*self.runs.taken(run), *run.not_there}
+        for i in sorted(self.online):
+            mac, engine = f"mac-{i}", self.engines[i].engine
+            busy = engine.loading or engine.session is not None
+            if only in (None, mac) and mac not in no and not busy:
+                return Place(f"http://127.0.0.1:{self.wires[i].port}", KEY, f"Mac {i}", mac)
+        raise NoMacNow("Every Mac is busy or gone.")
+
+    def leave(self, i):
+        """For good, or until it's back. Its engine doesn't know."""
+        self.online.discard(i)
+        self.wires[i].cut()
+
+    def back(self, i):
+        self.wires[i].mend()
+        self.online.add(i)
+
+    def leaves_at(self, i, call, nth, moment):
+        app = self.apps[i]
+        app.cut = lambda: self.leave(i)
+        app.call, app.nth, app.moment = call, nth, moment
+
+    def busy(self):
+        return [i for i, e in enumerate(self.engines) if e.engine.session is not None]
+
+    def close(self):
+        self.server.stop()
+        for wire in self.wires:
+            wire.cut()
+        for engine in self.engines:
+            engine.stop()
+
+
+def until(what, seconds=10):
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end, "it never happened"
+        time.sleep(0.02)
+
+
+@pytest.fixture
+def quickly(monkeypatch):
+    """The same waits, only shorter."""
+    monkeypatch.setattr("postlab.gateway.runs.SAME_MAC_S", 0.3)
+    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.5)
+    monkeypatch.setattr("postlab.gateway.place.RETRY_BUDGET_S", 0.3)
+
+
+@pytest.fixture
+def macs(tmp_path, quickly):
+    made = []
+
+    def make(count):
+        made.append(Macs(tmp_path, count))
+        return made[-1]
+
+    yield make
+    for one in made:
+        one.close()
 
 
 @pytest.fixture

@@ -44,15 +44,20 @@ def test_carrying_on_from_a_state_is_like_never_having_stopped(gateway):
     first, *later = train(fresh, 4)
     assert first == pytest.approx(rest[0], abs=1e-5)  # the same weights
     assert later != pytest.approx(rest[1:], abs=1e-3)  # but Adam starts over
-    with pytest.raises(tinker.RequestFailedError, match="carried on from a saved state"):
-        train(tc, 1)
 
 
-def test_a_second_run_is_told_which_one_is_going(gateway):
-    client = gateway.client(display_name="my first")
-    client.create_lora_training_client(base_model=BASE, rank=4).result()
-    with pytest.raises(tinker.RequestFailedError, match="“my first” is still going"):
-        trainer(gateway)
+def test_a_script_with_two_runs_and_one_mac_uses_them_in_turn(gateway, monkeypatch):
+    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    alone = train(trainer(gateway), 6)
+    one, two = trainer(gateway), trainer(gateway, seed=2)
+    assert train(one, 2) == pytest.approx(alone[:2], abs=1e-5)
+    train(two, 1)
+    waiting = one.forward_backward(BATCH, "cross_entropy")  # no step yet when it lends its Mac
+    waiting.result()
+    train(two, 1)
+    one.optim_step(ADAM).result()
+    assert train(one, 3) == pytest.approx(alone[3:], abs=1e-5)
 
 
 def test_a_model_that_cannot_work_is_refused_at_once(gateway):

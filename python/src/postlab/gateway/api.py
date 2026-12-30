@@ -35,6 +35,7 @@ NOT_SAMPLED_YET = (
     "record_stability_info",
 )
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
+SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
 
 class OnlyThisMac:
@@ -181,17 +182,16 @@ def create_app(
     @api.post("/sessions/{script_id}/finish")
     async def finish(script_id: str, request: Request):
         """The script closed its ``ServiceClient``. Its calls so far still count."""
-        script, run = runs.script_of(script_id), runs.active
+        script = runs.script_of(script_id)
         b = await request.json()
         if b.get("detail") == AGAIN:
             return {"status": "ok"}  # nothing is over: ``Runs.start`` puts the next in its place
-        if run is not None and (run.script is script or run.script.is_same_run(script)):
-            if run.last is not None:
-                await asyncio.wait([run.last])
-            how = script.end(
-                "The script ended.", (b.get("reason") or {}).get("type"), b.get("detail")
-            )
-            runs.finish_soon(run, how)
+        said = (b.get("reason") or {}).get("type"), b.get("detail")
+        for run in list(runs.going.values()):
+            if run.script is script or run.script.is_same_run(script):
+                if run.last is not None:
+                    await asyncio.wait([run.last])
+                runs.finish_soon(run, script.end("The script ended.", *said))
         return {"status": "ok"}
 
     @api.post("/create_model")
@@ -247,7 +247,7 @@ def create_app(
             raise not_yet("sampling while the weights change")
         run = runs.run(b["model_id"])
         sampler = runs.sampler(
-            run.script.id, b["sampling_session_seq_id"], base_model=run.base_model, run=run
+            run.script.id, b["sampling_session_seq_id"], base_model=run.base_model
         )
 
         async def work():
@@ -274,8 +274,7 @@ def create_app(
             saved = runs.state(b["model_path"])
             what = {
                 "base_model": saved.run.base_model,
-                "run": saved.run,
-                "on_mac": saved.on_mac,
+                "saved": saved,
                 "path": saved.path,
             }
         else:
@@ -319,7 +318,7 @@ def create_app(
     @api.get("/training_runs/{run_id}")
     async def training_run(run_id: str):
         run = runs.run(run_id)
-        states = {s.kind: s for s in runs.saved.values() if s.run is run and s.on_mac}
+        states = {s.kind: s for s in runs.saved.values() if s.run is run and s.there}
         return {
             "training_run_id": run.id,
             "base_model": run.base_model,
@@ -336,7 +335,7 @@ def create_app(
     async def checkpoints(run_id: str):
         run = runs.run(run_id)
         return {
-            "checkpoints": [checkpoint(s) for s in runs.saved.values() if s.run is run and s.on_mac]
+            "checkpoints": [checkpoint(s) for s in runs.saved.values() if s.run is run and s.there]
         }
 
     @api.post("/weights_info")
@@ -426,9 +425,13 @@ def create_app(
     async def retrieve_future(request: Request):
         request_id = (await request.json())["request_id"]
         answer = runs.answer(request_id)
-        done, _ = await asyncio.wait([answer], timeout=WAIT_S)
+        waits = runs.waits_for(request_id) is not None
+        done, _ = await asyncio.wait([answer], timeout=SAY_AGAIN_S if waits else WAIT_S)
         if not done:
-            return {"type": "try_again", "request_id": request_id, "queue_state": "active"}
+            again = {"type": "try_again", "request_id": request_id, "queue_state": "active"}
+            if (why := runs.waits_for(request_id)) is not None:  # the SDK shows it
+                again |= {"queue_state": "paused_capacity", "queue_state_reason": why.rstrip(".")}
+            return again
         try:
             result = answer.result()
         except asyncio.CancelledError:

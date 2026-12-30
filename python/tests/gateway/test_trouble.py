@@ -1,10 +1,8 @@
 """What happens when something goes wrong: every row of SPEC-gateway's table."""
 
 import asyncio
-import contextlib
 import json
 import math
-import socket
 import threading
 import time
 from datetime import datetime
@@ -17,17 +15,10 @@ from postlab.gateway import runs
 from postlab.gateway.place import Place
 
 from ..conftest import KEY, EngineServer
-from .conftest import TOKEN
-from .test_saving import BATCH, train, trainer
+from .conftest import TOKEN, Wire, until
+from .test_saving import ADAM, BATCH, train, trainer
 
 DEAD = 2**22 + 1  # above macOS's highest process number
-
-
-def until(what, seconds=10):
-    end = time.monotonic() + seconds
-    while not what():
-        assert time.monotonic() < end, "it never happened"
-        time.sleep(0.02)
 
 
 def on_the_mac(gateway, method, path, **params):
@@ -43,46 +34,6 @@ def busy(gateway):
 def last(gateway):
     until(lambda: gateway.progress()[-1]["event"] in ("done", "error", "cancelled"))
     return gateway.progress()[-1]
-
-
-class Wire:
-    """The way to a Mac, which can be cut: its connections break, and new ones are refused."""
-
-    def __init__(self, port):
-        self.to, self.open = port, []
-        self.server = socket.create_server(("127.0.0.1", 0))
-        self.port = self.server.getsockname()[1]
-        threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
-
-    def _accept(self, server):
-        while True:
-            try:
-                a, _ = server.accept()
-            except OSError:
-                return
-            b = socket.create_connection(("127.0.0.1", self.to))
-            self.open += [a, b]
-            for x, y in ((a, b), (b, a)):
-                threading.Thread(target=self._copy, args=(x, y), daemon=True).start()
-
-    @staticmethod
-    def _copy(x, y):
-        with contextlib.suppress(OSError):
-            while data := x.recv(65536):
-                y.sendall(data)
-        x.close()
-        y.close()
-
-    def cut(self):
-        self.server.close()
-        for s in self.open:
-            with contextlib.suppress(OSError):
-                s.shutdown(socket.SHUT_RDWR)
-        self.open = []
-
-    def mend(self):
-        self.server = socket.create_server(("127.0.0.1", self.port))
-        threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
 
 
 @pytest.fixture
@@ -117,66 +68,85 @@ def test_a_cut_connection_changes_no_loss(gateway, wire):
     until(lambda: [e["step"] for e in gateway.progress("step")] == list(range(1, 13)))
 
 
-def test_a_mac_out_of_reach_for_too_long_ends_the_run(gateway, wire, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.place.RETRY_BUDGET_S", 0.3)
+def test_a_mac_out_of_reach_for_too_long_and_no_other(gateway, wire, quickly):
+    """The run waits, says why, and goes on once there's a Mac."""
+    expected = train(trainer(gateway), 4)
+    gateway.stop_run()
+    until(lambda: gateway.runs.active is None)
     tc = trainer(gateway)
-    path = tc.save_state("here").result().path
+    got = train(tc, 2)
+    until(lambda: len(gateway.progress("step")) == 2)
     wire.cut()
-    with pytest.raises(tinker.RequestFailedError, match="can't be reached.*last saved state"):
-        train(tc, 1)
-    end = last(gateway)
-    assert (end["event"], end["code"]) == ("error", "unavailable")
-    with pytest.raises(tinker.RequestFailedError, match="can't be reached"):  # also later calls
-        train(tc, 1)
+    late = tc.forward_backward(BATCH, "cross_entropy")
+    tc.optim_step(ADAM)
+    until(lambda: gateway.progress("waiting"))
+    assert "can't be reached" in gateway.progress("waiting")[0]["why"]
+    time.sleep(1)
     wire.mend()
-    again = gateway.client().create_training_client_from_state_with_optimizer(path).result()
-    train(again, 1)
+    got += [late.result().metrics["loss:sum"], *train(tc, 1)]
+    assert got == pytest.approx(expected, abs=1e-5)
+    moved = gateway.progress("moved")
+    assert [(e["step"], e["again"]) for e in moved] == [(2, 2)]
 
 
-def test_the_mac_is_unplugged_and_the_script_starts_again_later(gateway):
+def test_the_mac_is_unplugged_and_the_run_goes_on(gateway, quickly):
+    expected = train(trainer(gateway), 4)
+    gateway.stop_run()
+    until(lambda: gateway.runs.active is None)
     tc = trainer(gateway)
-    train(tc, 2)
-    path = tc.save_state("two").result().path
-    expected = train(tc, 2)
+    got = train(tc, 2)
     session = gateway.runs.active.session_id
     on_the_mac(gateway, "DELETE", f"/v1/sessions/{session}", reason="on_battery")
-    with pytest.raises(tinker.RequestFailedError, match="on battery.*last saved state"):
-        train(tc, 1)
-    assert last(gateway)["code"] == "on_battery"
-    again = gateway.client().create_training_client_from_state_with_optimizer(path).result()
-    assert train(again, 2) == pytest.approx(expected, abs=1e-5)
+    assert got + train(tc, 2) == pytest.approx(expected, abs=1e-5)
+    assert "on battery" in gateway.progress("waiting")[0]["why"]
 
 
-def test_the_host_stops_the_run(gateway):
+def test_the_host_stops_the_run_and_isnt_asked_again(macs):
+    both = macs(2)
+    tc = trainer(both)
+    train(tc, 1)
+    session = both.runs.active.session_id
+    headers = {"Authorization": f"Bearer {KEY}"}
+    url = f"{both.engines[0].url}/v1/sessions/{session}?reason=stopped_by_host"
+    httpx.delete(url, headers=headers).raise_for_status()
+    train(tc, 1)
+    assert both.runs.active.mac == "mac-1" and both.busy() == [1]
+    both.leave(1)
+    late = tc.forward_backward(BATCH, "cross_entropy")
+    until(lambda: both.runs.active.waits_for)
+    time.sleep(0.5)
+    assert both.busy() == [1]  # not the first one, though it's free
+    both.back(1)
+    late.result()
+
+
+def test_after_a_long_sleep_the_mac_has_let_go(gateway, quickly):
+    """Over 30 minutes without a call: the engine unloads the session, and the run is brought
+    back."""
     tc = trainer(gateway)
-    path = tc.save_state("gone").result().path
-    session = gateway.runs.active.session_id
-    on_the_mac(gateway, "DELETE", f"/v1/sessions/{session}", reason="stopped_by_host")
-    with pytest.raises(tinker.RequestFailedError, match="The host stopped this job"):
-        train(tc, 1)
-    assert last(gateway)["code"] == "stopped_by_host"
-    with pytest.raises(tinker.RequestFailedError, match="The host stopped this job"):
-        gateway.client().create_training_client_from_state(path).result()
-
-
-def test_after_a_long_sleep_the_mac_has_let_go(gateway):
-    """Over 30 minutes without a call: the engine unloads the session, but keeps its files."""
-    tc = trainer(gateway)
-    path = tc.save_state("before").result().path
+    first = train(tc, 1)
     gateway.engine.engine.unload_idle(now=math.inf)
-    with pytest.raises(tinker.RequestFailedError, match="after 30 minutes.*last saved state"):
-        train(tc, 1)
-    assert last(gateway)["code"] == "session_not_found"
-    train(gateway.client().create_training_client_from_state(path).result(), 1)
+    assert train(tc, 1)[0] < first[0]
+    assert "after 30 minutes" in gateway.progress("waiting")[0]["why"]
 
 
 def test_a_state_the_mac_no_longer_has(gateway):
     tc = trainer(gateway)
+    train(tc, 2)
     path = tc.save_state("old").result().path
-    session = gateway.runs.active.session_id
+    expected = train(tc, 1)
+    run = gateway.runs.active
+    until(lambda: run.states[0].here)
     gateway.stop_run()
     until(lambda: gateway.runs.active is None)
-    on_the_mac(gateway, "DELETE", f"/v1/sessions/{session}")  # Finish, or a day later
+    on_the_mac(gateway, "DELETE", f"/v1/sessions/{run.session_id}")  # Finish, or a day later
+    again = gateway.client().create_training_client_from_state(path).result()
+    assert train(again, 1) == pytest.approx(expected, abs=1e-5)  # it's on this Mac
+    gateway.stop_run()
+    until(lambda: gateway.runs.active is None)
+    run.states[0].here = None  # deleted by hand, and there too
+    moved = run.states[0].on["mac-1"].split("/")[2]
+    on_the_mac(gateway, "DELETE", f"/v1/sessions/{moved}")
     with pytest.raises(tinker.RequestFailedError, match="no longer has tinker://.*24 hours"):
         gateway.client().create_training_client_from_state(path).result()
 
@@ -234,7 +204,7 @@ def test_a_script_that_went_silent(gateway, monkeypatch):
         train(tc, 1)
 
 
-def test_starting_again_after_a_crash_is_quick(gateway, monkeypatch):
+def test_starting_again_after_a_crash_is_quick(gateway, quickly, monkeypatch):
     crashed = trainer(gateway)
     gateway.runs.runs[crashed.model_id].script.pid = None
     monkeypatch.setattr(runs, "GONE_S", 0.5)
@@ -259,6 +229,7 @@ def test_a_result_that_cannot_be_copied_is_said(gateway, monkeypatch):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr("postlab._weights.unpack_adapter", full)
+    monkeypatch.setattr("postlab.gateway.place.adapter_of", full)
     run.script.pid = DEAD
     assert "couldn't be copied to this Mac: No space left" in last(gateway)["message"]
 
@@ -295,7 +266,9 @@ def test_what_is_written_down(gateway):
         "Asha's MacBook",
         "mac-1",
     )
-    written = "".join(f.read_text() for f in folder.iterdir()) + json.dumps(gateway.events)
+    written = "".join(f.read_text() for f in folder.iterdir() if f.is_file()) + json.dumps(
+        gateway.events
+    )
     assert KEY not in written and TOKEN not in written
     assert 'tokens": [' not in written and "target" not in written
 

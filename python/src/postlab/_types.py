@@ -207,6 +207,23 @@ class FromStateRequest(_Wire):
     with_optimizer: bool = False
 
 
+class Ok(_Wire):
+    ok: bool
+
+
+class StateFile(_Wire):
+    bytes: int = Field(ge=0)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class StateAbout(_Wire):
+    """A saved state that goes from one Mac to another: how its session was made, and its files."""
+
+    kind: Literal["weights", "sampler_weights"]
+    request: CreateSessionRequest
+    files: dict[str, StateFile]
+
+
 class PeopleRequest(_Wire):
     """Which Macs may use this one, and whose they are. Only from the app on this Mac."""
 

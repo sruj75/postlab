@@ -18,6 +18,8 @@ three of GitHub's ([cloud-macs](../docs/cloud-macs.md)).
 - **Sharing and splitting are one thing** (the user, 2026-12-29: "one single hybrid strategy"). For each Mac, PostLab decides which layers in a row it holds: none, some or all. One Mac with all
   of them is an ordinary run; several with all share batches; parts split the model; parts that overlap do both. So there's one session kind, one ring and one planner, not two features.
 - **The planner is one function without a network:** what each Mac can hold, its measured speed and its links go in; who holds what comes out.
+- **The batch size is given, never changed** (from the research on 2026-12-29). First the model has to fit, then the script's batch is kept, then comes speed. Macs that wouldn't help are left
+  free, and the run's page says when a batch is too small for more to help. A run times a few groups before it settles, and a split model has a limit on unfinished groups, since each takes memory on every Mac.
 - **The gateway stays in charge of a run,** the engines never decide anything. Large data (gradients, numbers between layers, adapters) goes from Mac to Mac.
 - **Mac to Mac needs a pass** when the two aren't connected. Built with C, the first that needs it. Before that, only between a run's owner and their connections.
 

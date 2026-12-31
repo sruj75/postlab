@@ -21,6 +21,7 @@ Needs the friend's Mac and a 0.7 build. Every step is in [two-mac.md](../docs/tw
 - [ ] GSM8K with the real 0.6B, all of it. Takes this Mac for hours
 - [ ] Qwen 3 4B: speed and memory per token, with everything else closed ([models](../docs/models.md))
 - [ ] A live run watched in the real window
+- [ ] The planner needs 0.7 s for 20 different Macs, and the gateway answers nobody meanwhile. Faster, or beside it
 - [ ] `scripts/cloud/ask.sh here shares`, on a network where Macs find a direct way. On 2026-12-31 one of the two was only reached through
   the relay each time, so the run stayed on one Mac, and its page didn't say why. The code of a day earlier did the same
 - [ ] The look of the start page and a run's page, once more with the user: "not really but its good for now" (2026-12-30)

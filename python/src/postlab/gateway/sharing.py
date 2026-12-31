@@ -89,6 +89,7 @@ class Sharing:
         self.no_more = ""  # why, if another one wouldn't help
         self.writes = False  # the run asks for answers too
         self.trust = Trust()
+        self._answer: tuple[tuple, Plan] | None = None  # the planner's last one, after its question
         self._looked = time.monotonic()  # for a Mac that could move
         self._strikes = 0  # steps in a row for which another plan was better
         self._not_until: dict[str, float] = {}  # by ID: Macs that made it slower
@@ -147,7 +148,11 @@ class Sharing:
                 sooner=Trust.CAREFUL if self.trust.careful else None,
             ),
         )
-        return plan(macs, self.work, first.id if first in team.writers else None)
+        # Asked every second, and an answer for many Macs takes most of one. Often nothing changed.
+        question = macs, self.work, first.id if first in team.writers else None
+        if self._answer is None or self._answer[0] != question:
+            self._answer = question, plan(*question)
+        return self._answer[1]
 
     def wants_another(self, team: Team, coming: list[Hand], steps: int) -> bool:
         """Whether one more would help, if it's like the first one."""

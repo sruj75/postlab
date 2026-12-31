@@ -171,7 +171,7 @@ After each step it compares its estimate with what happened, and corrects speeds
 then wants 20% instead of 10% before adding a further laptop.
 
 **As built (0.7):**
-- It plans after every step, which takes up to 0.1 s with 20 laptops. A laptop only goes, or gets fewer layers, if another plan was better three steps in a row.
+- It plans after every step, and in between only when something changed. With 8 different laptops that takes about 0.1 s, with 20 about 0.7 s (M2). A laptop only goes, or gets fewer layers, if another plan was better three steps in a row.
 - The correction: how many times longer the last steps took than estimated, for plans with several laptops. Three good steps in a row bring the 10% back.
 - **Moving one laptop:** once a minute, and whenever one would be let go, it looks whether that laptop would make the run end at least 10% sooner with layers it hasn't loaded, counting the
   time to get them twice. If so, it leaves between two steps, while the others go on, and is asked again like any idle one. Only a laptop that the others can do without moves. If one leaves

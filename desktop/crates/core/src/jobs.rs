@@ -1,4 +1,4 @@
-//! Fine-tune jobs: running `sl_basic`, one at a time, and the list of past ones from their
+//! Fine-tune jobs: running `postlab.app.selftest`, one at a time, and the list of past ones from their
 //! folders (SPEC-app-rent: Job view, Jobs).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -961,7 +961,7 @@ impl Jobs {
             "--job-id",
             id,
         ]);
-        let mut command = (helpers.command)("postlab.recipes.sl_basic", args);
+        let mut command = (helpers.command)("postlab.app.selftest", args);
         command.delete_after_exit.push(key_file);
         Ok(command)
     }
@@ -1016,7 +1016,7 @@ impl Jobs {
         true
     }
 
-    /// `sl_basic --validate-only`: the counts, or the first problem (with its line number). A
+    /// `--validate-only`: the counts, or the first problem (with its line number). A
     /// passed check isn't run again until the file or the model changes. A problem always is: it
     /// may have been the network, or be fixed by now.
     pub fn check(&self, dataset: &Path, base_model: &str) -> DatasetCheck {
@@ -1027,7 +1027,7 @@ impl Jobs {
             return result.clone();
         }
         let args = args!["--validate-only", "--data", dataset.display(), "--base-model", base_model];
-        let command = (self.0.helpers.command)("postlab.recipes.sl_basic", args);
+        let command = (self.0.helpers.command)("postlab.app.selftest", args);
         let mut result = None;
         let ended = self.0.helpers.runner.start(command).and_then(|mut child| {
             for event in child.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
@@ -1176,7 +1176,7 @@ impl Jobs {
         state.known.get(id).cloned()
     }
 
-    /// `postlab.recipes.close` deletes the job's session and files on the host, and `job.json`
+    /// `postlab.app.finish` deletes the job's session and files on the host, and `job.json`
     /// remembers that it's done.
     pub fn finish(&self, id: &str, target: &TryItTarget) -> Finished {
         self.close(id, &target.host, &target.session_id, false)
@@ -1207,7 +1207,7 @@ impl Jobs {
         if keep_saved {
             args.push("--keep-saved".into());
         }
-        let mut command = (helpers.command)("postlab.recipes.close", args);
+        let mut command = (helpers.command)("postlab.app.finish", args);
         command.delete_after_exit.push(key_file);
         let (mut deleted, mut failure) = (None, None);
         let ended = helpers.runner.start(command).and_then(|mut child| {

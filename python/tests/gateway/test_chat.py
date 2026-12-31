@@ -13,7 +13,7 @@ from postlab import _types as types
 from postlab.gateway import chat as chat_module
 from postlab.gateway.chat import Answer, Chat, _sure, calls_in, from_openai, parts_of
 
-from ..recipes.test_sl_basic import FakeTokenizer
+from ..app.test_selftest import FakeTokenizer
 from .conftest import BASE, TOKEN, tiny_copies, until
 from .test_saving import train, trainer
 

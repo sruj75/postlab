@@ -5,7 +5,6 @@
     recipes.Chat()
 
 What a recipe's own code needs is here too, for when you change one (``postlab recipes copy``).
-The app's helpers are in this folder as well. They drive a host directly (SPEC-recipes).
 """
 
 import json as _json

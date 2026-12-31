@@ -290,7 +290,7 @@ fn the_real_parts_come_from_the_app_and_its_home() {
     // Python's home is the app's too, whatever the environment says.
     let dev = real(&[("POSTLAB_DEV_PYTHON_PROJECT", "/repo/python".into()), ("HOME", "/Users/me".into())]);
     assert!(matches!(dev.setup, SetupConfig::NotNeeded));
-    assert_eq!(dev.sample, PathBuf::from("/repo/python/src/postlab/recipes/data/pirate_toy.jsonl"));
+    assert_eq!(dev.sample, PathBuf::from("/repo/python/src/postlab/app/data/pirate_toy.jsonl"));
     let command = (dev.helpers.command)("postlab.engine", vec![]);
     assert_eq!(command.env["HOME"], dir.0.display().to_string());
     assert!(command.stderr_log.unwrap().starts_with(dir.join("Library/Logs/PostLab")));

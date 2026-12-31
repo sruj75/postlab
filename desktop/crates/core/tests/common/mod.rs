@@ -89,8 +89,8 @@ pub fn fake_helpers(dir: &TempDir, env: &[(&str, &str)]) -> Helpers {
                 "postlab.engine" => "fake_engine.sh",
                 "postlab.link" => "fake_link.pl",
                 "postlab.gateway" => "fake_gateway.sh",
-                "postlab.recipes.chat" => "fake_chat.sh",
-                "postlab.recipes.close" => "fake_close.sh",
+                "postlab.app.tryit" => "fake_chat.sh",
+                "postlab.app.finish" => "fake_close.sh",
                 _ => "fake_recipe.sh",
             };
             let mut command = sh("");

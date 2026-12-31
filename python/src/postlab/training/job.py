@@ -31,8 +31,8 @@ import tinker
 
 from postlab import _connect, models
 from postlab._own_code import RestClient, ServiceClient
+from postlab.chats import render, to_datum
 from postlab.gateway.wire import AGAIN, KEPT, STOPPED
-from postlab.recipes.sl_basic import _render, to_datum
 from postlab.training import process
 from postlab.training import run as run_module
 from postlab.training.answers import Question, Scorer, Scoring, ScoringFailed, Try
@@ -250,7 +250,7 @@ class Job:
                 for number in range(len(there()), len(chats)):
                     self.say(f"asking {model}: {number + 1:,} of {len(chats):,}", quiet=number % 20)
                     prompt = tinker.ModelInput.from_ints(
-                        _render(tokenizer, chats[number], True, template)
+                        render(tokenizer, chats[number], True, template)
                     )
                     (out,) = sampler.sample(prompt, 1, params).result().sequences
                     whole = str(out.stop_reason) != "length"
@@ -275,7 +275,7 @@ class Job:
 
     def question(self, messages: list[dict], right: str | None, more: dict) -> Question:
         """In the model's chat format, up to where it answers."""
-        tokens = _render(self.tokenizer, messages, True, self.plan.template)
+        tokens = render(self.tokenizer, messages, True, self.plan.template)
         return Question(tokens, messages, right, more)
 
     def write(self, questions: list[Question], count: int, seed: int) -> list[list[Try]]:

@@ -117,7 +117,7 @@ impl Config {
         let dev = Mode::from_env(&base_env, Some(&uv).filter(|uv| platform::is_executable(uv)).map(PathBuf::as_path));
         let (setup, sample, package) = match &dev {
             Some(Mode::Dev { project, .. }) => {
-                (SetupConfig::NotNeeded, project.join("src/postlab/recipes/data/pirate_toy.jsonl"), project.clone())
+                (SetupConfig::NotNeeded, project.join("src/postlab/app/data/pirate_toy.jsonl"), project.clone())
             }
             _ => {
                 let bundle = Bundle::find(uv, resources);
@@ -654,7 +654,7 @@ impl App {
         let recipe = self.ui().open_job.clone().and_then(|id| self.0.jobs.meta(&id)?.recipe_run().map(String::from));
         let module = match name {
             LogName::Job if self.open_run_is_code() => "postlab.gateway",
-            LogName::Job => "postlab.recipes.sl_basic",
+            LogName::Job => "postlab.app.selftest",
             LogName::Engine => "postlab.engine",
         };
         let mut end = Vec::new();

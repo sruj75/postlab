@@ -8,8 +8,8 @@ from postlab import ConfigError, Endpoint, PostLabError
 from postlab.gateway import chat
 from postlab.training.endpoint import endpoints_dir
 
+from ..app.test_selftest import FakeTokenizer
 from ..gateway.conftest import BASE, TOKEN
-from ..recipes.test_sl_basic import FakeTokenizer
 from .conftest import trained
 from .test_run import until_over
 

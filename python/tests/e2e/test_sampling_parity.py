@@ -11,10 +11,11 @@ def test_engine_sample_equals_stock_peft(tmp_path):
     from fastapi.testclient import TestClient
     from peft import PeftModel
 
+    from postlab.app.selftest import DEFAULT_MODEL
+    from postlab.chats import render, to_datum
     from postlab.engine import device
     from postlab.engine.app import create_app
     from postlab.engine.session import load_model
-    from postlab.recipes.sl_basic import DEFAULT_MODEL, _render, to_datum
 
     key = "e2e-key-0123456789"
     auth = {"Authorization": f"Bearer {key}"}
@@ -40,7 +41,7 @@ def test_engine_sample_equals_stock_peft(tmp_path):
     route = f"/v1/sessions/{sid}/save_weights_for_sampler"
     path = ok(c.post(route, json={"name": "final"}, headers=auth))["path"]
 
-    prompt = _render(tokenizer, chat[:1], add_generation_prompt=True)
+    prompt = render(tokenizer, chat[:1], add_generation_prompt=True)
     req = {
         "model_path": path,
         "prompt": {"chunks": [{"type": "encoded_text", "tokens": prompt}]},

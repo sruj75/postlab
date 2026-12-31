@@ -16,7 +16,7 @@ def test_spec_example_runs(tmp_path, monkeypatch):
         from postlab import _client as tinker
         from postlab import _types as types
         from postlab import _weights
-        from postlab.recipes.sl_basic import _render, to_datum
+        from postlab.chats import render, to_datum
 
         service = tinker.ServiceClient(base_url=url, api_key=KEY)
         tc = service.create_lora_training_client(
@@ -28,7 +28,7 @@ def test_spec_example_runs(tmp_path, monkeypatch):
             {"role": "assistant", "content": "Ahoy, matey!"},
         ]
         batch = [to_datum(tok, chat, 2048)[0]]
-        ids = _render(tok, chat[:1], add_generation_prompt=True)  # a list of token ids
+        ids = render(tok, chat[:1], add_generation_prompt=True)  # a list of token ids
 
         # --- the example, verbatim from SPEC-sdk ---
         fwd = tc.forward_backward(batch, "cross_entropy")  # returns APIFuture right away

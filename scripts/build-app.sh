@@ -87,7 +87,7 @@ cat > "$OUT/tauri.json" <<JSON
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",
     "Resources/python/requirements.lock": "$PY/requirements.lock",
-    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl"
+    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/app/data/pirate_toy.jsonl"
   } } }
 }
 JSON

@@ -16,8 +16,8 @@ import time
 
 import pytest
 
+from postlab.app import pirate
 from postlab.progress import parse_line
-from postlab.recipes import pirate
 
 pytestmark = pytest.mark.slow
 STEPS = int(os.environ.get("POSTLAB_E2E_STEPS", "50"))
@@ -70,7 +70,7 @@ def test_fifty_pirate_steps(tmp_path, over):
         drain(engine)
         began = time.monotonic()
         recipe = python(
-            "postlab.recipes.sl_basic",
+            "postlab.app.selftest",
             "--host", f"http://127.0.0.1:{port}",
             "--key-file", str(key),
             "--data", str(pirate.TRAIN_PATH),

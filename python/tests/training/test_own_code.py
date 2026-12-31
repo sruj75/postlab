@@ -105,7 +105,7 @@ def test_before_the_app_was_opened(written):
 def test_the_app_and_the_engine_do_not_need_the_sdk():
     code = (
         "import sys; sys.modules['tinker'] = None\n"
-        "import postlab, postlab.gateway.api, postlab.engine.app, postlab.recipes.sl_basic\n"
+        "import postlab, postlab.gateway.api, postlab.engine.app, postlab.app.selftest\n"
         "try: postlab.ServiceClient\n"
         "except ImportError as e: print(e)\n"
     )

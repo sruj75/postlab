@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from postlab.recipes import pirate
+from postlab.app import pirate
 
 CASES = json.loads(
     (Path(__file__).resolve().parents[3] / "spec" / "fixtures" / "pirate_cases.json").read_text()

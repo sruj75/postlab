@@ -18,8 +18,8 @@ from postlab.training import cli, data, job
 from postlab.training import run as run_module
 from postlab.training.settings import plan
 
+from ..app.test_selftest import FakeTokenizer
 from ..conftest import KEY
-from ..recipes.test_sl_basic import FakeTokenizer
 from .conftest import DATA, Tiny, adapter, go
 from .test_recipes import lines
 from .test_run import cut_at

@@ -1,5 +1,5 @@
 //! Self-test (SPEC-app-shell): this Mac fine-tunes for itself. The engine runs on a random local
-//! port with a throwaway key, `sl_basic` trains against it, and both are gone afterwards.
+//! port with a throwaway key, `postlab.app.selftest` trains against it, and both are gone afterwards.
 
 use std::fs;
 use std::io;
@@ -376,7 +376,7 @@ impl SelfTest {
         let mut args = args!["--host", format!("http://127.0.0.1:{port}"), "--key-file", key_file.display()];
         args.extend(args!["--data", dataset.display(), "--steps", steps, "--out", job_dir.display()]);
         args.push("--close-at-end".into()); // leaves nothing behind on the host
-        let mut command = (helpers.command)("postlab.recipes.sl_basic", args);
+        let mut command = (helpers.command)("postlab.app.selftest", args);
         command.delete_after_exit.push(key_file);
         let mut recipe =
             helpers.runner.start(command).map_err(|e| format!("the job couldn't start: {}", e.reason()))?;

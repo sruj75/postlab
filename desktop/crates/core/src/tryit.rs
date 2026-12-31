@@ -1,4 +1,4 @@
-//! Try it (SPEC-app-rent): keeps `postlab.recipes.chat` running while the pane is open. Each
+//! Try it (SPEC-app-rent): keeps `postlab.app.tryit` running while the pane is open. Each
 //! message is asked on its own, and the two answers are matched to it by `id`.
 
 use std::io;
@@ -134,7 +134,7 @@ impl TryIt {
         }
         let (mut args, key_file) = host_args(helpers, &target.host)?;
         args.extend(args!["--sampler-path", target.sampler_path, "--base-model", target.base_model]);
-        let mut command = (helpers.command)("postlab.recipes.chat", args);
+        let mut command = (helpers.command)("postlab.app.tryit", args);
         command.delete_after_exit.push(key_file);
         command.with_input = true;
         let mut child = match helpers.runner.start(command) {

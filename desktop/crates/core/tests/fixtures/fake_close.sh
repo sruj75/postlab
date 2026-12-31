@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fake postlab.recipes.close: records its arguments, prints {"session_id", "deleted"}.
+# Fake postlab.app.finish: records its arguments, prints {"session_id", "deleted"}.
 # FAKE_CLOSE_GONE=1 says "deleted": false (the host had already forgotten it).
 # FAKE_CLOSE_FAIL=1 prints an error and exits 1.
 echo "$@" > "$FAKE_ARGS_FILE.close"

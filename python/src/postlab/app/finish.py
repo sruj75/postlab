@@ -1,6 +1,6 @@
 """Finish: end a session on the host and delete its files there (SPEC-recipes, Amendment A1).
 
-    python -m postlab.recipes.close --host URL --key-file KEY --session s_…
+    python -m postlab.app.finish --host URL --key-file KEY --session s_…
 
 Prints ``{"session_id", "deleted": true}``, or ``"deleted": false`` when the host had
 already forgotten it (closing twice is fine). ``--keep-saved`` ends the session but leaves its
@@ -23,7 +23,7 @@ from postlab._parent import watch_parent
 
 
 def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m postlab.recipes.close")
+    ap = argparse.ArgumentParser(prog="python -m postlab.app.finish")
     ap.add_argument("--host", required=True)
     ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--session", required=True)

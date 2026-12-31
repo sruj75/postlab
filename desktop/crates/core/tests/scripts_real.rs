@@ -34,7 +34,7 @@ fn from_the_docs(number: usize) -> String {
 
 /// Questions with answers, one per line, as the page describes them.
 fn chats() -> Vec<String> {
-    let chats = include_str!("../../../../python/src/postlab/recipes/data/pirate_toy.jsonl");
+    let chats = include_str!("../../../../python/src/postlab/app/data/pirate_toy.jsonl");
     let row = |line: &str| {
         let chat: serde_json::Value = serde_json::from_str(line).unwrap();
         let says = |i: usize| chat["messages"][i]["content"].clone();

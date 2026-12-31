@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fake sl_basic: records its arguments, then prints progress events like the real recipe.
+# Fake postlab.app.selftest: records its arguments, then prints progress events like the real one.
 # FAKE_RECIPE_FAIL=1 ends with an error event and exit 1.
 # FAKE_LINGER=<s> keeps running after `done`, like Python shutting down.
 # FAKE_NO_ADAPTER=1 reports an adapter folder but writes no files into it.

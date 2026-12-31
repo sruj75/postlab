@@ -3,7 +3,8 @@
 import pytest
 
 from postlab._client import load_tokenizer
-from postlab.recipes.sl_basic import DEFAULT_MODEL, to_datum
+from postlab.app.selftest import DEFAULT_MODEL
+from postlab.chats import to_datum
 
 
 @pytest.mark.slow

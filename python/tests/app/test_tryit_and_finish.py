@@ -1,4 +1,4 @@
-"""Recipe helpers: sl_basic --validate-only, chat (Try it), close (Finish)."""
+"""What the app starts: the self-test's --validate-only, Try it and Finish."""
 
 import io
 import json
@@ -8,10 +8,10 @@ import pytest
 
 from postlab import _client
 from postlab import _types as types
+from postlab.app import finish, pirate, selftest, tryit
 from postlab.progress import parse_line
-from postlab.recipes import chat, close, pirate, sl_basic
 
-from .test_sl_basic import FakeTokenizer, write_key
+from .test_selftest import FakeTokenizer, write_key
 
 BASE = "unsloth/tiny-bnb-4bit"
 
@@ -29,7 +29,7 @@ def closed_port_url():
 
 def test_validate_only_never_contacts_the_host(tmp_path):
     lines = []
-    code = sl_basic.main(
+    code = selftest.main(
         ["--data", str(pirate.TRAIN_PATH), "--validate-only", "--max-seq-len", "512"],
         tokenizer=FakeTokenizer(),
         emit=lines.append,
@@ -37,7 +37,7 @@ def test_validate_only_never_contacts_the_host(tmp_path):
     assert code == 0
     (event,) = [parse_line(line) for line in lines]
     assert event.event == "validated"
-    assert event.examples == len(sl_basic.load_examples(pirate.TRAIN_PATH))
+    assert event.examples == len(selftest.load_examples(pirate.TRAIN_PATH))
     assert event.tokens > event.examples and event.truncated == 0
     assert not (tmp_path / "out").exists()
 
@@ -45,7 +45,7 @@ def test_validate_only_never_contacts_the_host(tmp_path):
 def test_validate_only_with_an_unreachable_host_still_validates(tmp_path):
     lines = []
     args = ["--host", closed_port_url(), "--key-file", str(tmp_path / "missing-key")]
-    code = sl_basic.main(
+    code = selftest.main(
         [*args, "--data", str(pirate.TRAIN_PATH), "--validate-only"],
         tokenizer=FakeTokenizer(),
         emit=lines.append,
@@ -62,7 +62,7 @@ def test_validate_only_counts_truncations(tmp_path):
         + "\n"
     )
     lines = []
-    code = sl_basic.main(
+    code = selftest.main(
         ["--data", str(data), "--validate-only", "--max-seq-len", "10"],
         tokenizer=FakeTokenizer(),
         emit=lines.append,
@@ -76,7 +76,7 @@ def test_validate_only_reports_bad_lines(tmp_path):
     data = tmp_path / "d.jsonl"
     data.write_text('{"prompt": "a", "completion": "b"}\nnope\n')
     lines = []
-    code = sl_basic.main(
+    code = selftest.main(
         ["--data", str(data), "--validate-only"], tokenizer=FakeTokenizer(), emit=lines.append
     )
     assert code == 1
@@ -86,7 +86,7 @@ def test_validate_only_reports_bad_lines(tmp_path):
 
 def test_training_without_host_is_a_usage_error(tmp_path):
     with pytest.raises(SystemExit):
-        sl_basic.main(["--data", str(pirate.TRAIN_PATH)], tokenizer=FakeTokenizer())
+        selftest.main(["--data", str(pirate.TRAIN_PATH)], tokenizer=FakeTokenizer())
 
 
 # --- chat ---
@@ -107,7 +107,7 @@ def run_chat(url, tmp_path, requests, sampler_path):
         "".join(r if isinstance(r, str) else json.dumps(r) + "\n" for r in requests)
     )
     stdout = io.StringIO()
-    code = chat.main(
+    code = tryit.main(
         [
             "--host", url,
             "--key-file", str(write_key(tmp_path)),
@@ -197,7 +197,7 @@ def test_chat_with_a_run_that_has_left_the_host_loads_the_model_again(
 
 def run_close(url, tmp_path, session_id, *extra):
     stdout = io.StringIO()
-    code = close.main(
+    code = finish.main(
         ["--host", url, "--key-file", str(write_key(tmp_path)), "--session", session_id, *extra],
         stdout=stdout,
     )
@@ -227,7 +227,7 @@ def test_close_with_the_wrong_key_fails(engine_url, tmp_path):
     key.write_text("wrong-key-0123456789")
     key.chmod(0o600)
     stdout = io.StringIO()
-    code = close.main(
+    code = finish.main(
         ["--host", engine_url, "--key-file", str(key), "--session", "s_abc123"], stdout=stdout
     )
     assert code == 1
@@ -240,7 +240,7 @@ def test_close_takes_the_apps_parent_pid(engine_url, tmp_path):
 
     stdout = io.StringIO()
     args = ["--host", engine_url, "--key-file", str(write_key(tmp_path)), "--session", "s_abc123"]
-    code = close.main([*args, "--parent-pid", str(os.getpid())], stdout=stdout)
+    code = finish.main([*args, "--parent-pid", str(os.getpid())], stdout=stdout)
     assert code == 0 and json.loads(stdout.getvalue())["deleted"] is False
 
 
@@ -248,16 +248,16 @@ def test_close_with_the_host_unreachable_is_an_error_line(tmp_path, monkeypatch)
     monkeypatch.setattr("postlab._client.RETRY_BUDGET_S", 0.5)  # the real budget is 60 s
     stdout = io.StringIO()
     args = ["--host", closed_port_url(), "--key-file", str(write_key(tmp_path))]
-    code = close.main([*args, "--session", "s_abc123"], stdout=stdout)
+    code = finish.main([*args, "--session", "s_abc123"], stdout=stdout)
     assert code == 1
     assert json.loads(stdout.getvalue())["error"]["code"] == "unavailable"
 
 
-@pytest.mark.parametrize("module", ["sl_basic", "chat", "close"])
-def test_every_recipe_the_app_launches_accepts_parent_pid(module, capsys):
+@pytest.mark.parametrize("module", ["selftest", "tryit", "finish"])
+def test_everything_the_app_starts_accepts_parent_pid(module, capsys):
     import importlib
 
-    mod = importlib.import_module(f"postlab.recipes.{module}")
+    mod = importlib.import_module(f"postlab.app.{module}")
     with pytest.raises(SystemExit) as e:  # --help exits 0 after parsing
         mod.main(["--help"])
     assert e.value.code == 0

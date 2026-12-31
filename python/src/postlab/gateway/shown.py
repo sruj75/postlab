@@ -15,7 +15,7 @@ from typing import Any
 
 from postlab import _types as types
 from postlab import models
-from postlab.recipes.sl_basic import full_disk_is_fine
+from postlab.logfile import full_disk_is_fine
 
 QUESTIONS, ANSWERS = 4, 8  # of each step, and to each question
 LONGEST = 4000  # letters

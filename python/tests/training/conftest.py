@@ -12,8 +12,8 @@ from postlab.training import run as run_module
 from postlab.training.job import main
 from postlab.training.settings import Recipe
 
+from ..app.test_selftest import FakeTokenizer
 from ..gateway.conftest import BASE, TOKEN, gateway  # noqa: F401
-from ..recipes.test_sl_basic import FakeTokenizer
 
 REAL_START = run_module.start
 
@@ -72,7 +72,7 @@ def process(here, tmp_path, monkeypatch):
     monkeypatch.setattr(run_module, "start", REAL_START)
     (tmp_path / "sitecustomize.py").write_text(
         "import postlab._client as c\n"
-        "from tests.recipes.test_sl_basic import FakeTokenizer\n"
+        "from tests.app.test_selftest import FakeTokenizer\n"
         "c.load_tokenizer = lambda *_: FakeTokenizer()\n"
     )
     monkeypatch.setenv("PYTHONPATH", f"{tmp_path}:{os.getcwd()}")

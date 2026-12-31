@@ -20,7 +20,7 @@ from typing import Any
 
 from postlab import _types as types
 from postlab import progress
-from postlab.recipes.sl_basic import LogFile, full_disk_is_fine
+from postlab.logfile import LogFile, full_disk_is_fine
 
 Say = Callable[..., None]  # one event to the app
 SAY_EVERY_S = 0.5  # how the writing goes

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fake postlab.recipes.chat: records its arguments and every request line, then answers
+# Fake postlab.app.tryit: records its arguments and every request line, then answers
 # {"id", "base", "finetuned"} per line until stdin closes, like the real helper.
 # FAKE_CHAT_SWAP=1 reads two requests, then answers the second one first.
 # FAKE_CHAT_CRASH=1 says "boom" on stderr and exits 1 at the first request.

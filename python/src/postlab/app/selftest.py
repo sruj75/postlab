@@ -1,6 +1,6 @@
-"""sl_basic: the supervised fine-tune job (SPEC-recipes). Runs on the renter's Mac.
+"""The supervised fine-tune job (SPEC-recipes). Runs on the renter's Mac.
 
-    python -m postlab.recipes.sl_basic --host http://127.0.0.1:8790 --key-file KEY \\
+    python -m postlab.app.selftest --host http://127.0.0.1:8790 --key-file KEY \\
         --data pirate_toy.jsonl --steps 50 --save-every 10 --out <job folder>
 
 stdout carries only progress events (one JSON object per line) for the app, and the same
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import errno
 import json
 import os
 import random
@@ -35,133 +34,17 @@ from postlab import _weights as weights
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
-from postlab.recipes import pirate
+from postlab.app import pirate
+from postlab.chats import DatasetError, load_examples, render, to_datum
+from postlab.logfile import LogFile, full_disk_is_fine
 
 DEFAULT_MODEL = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"
-ROLES = {"system", "user", "assistant"}
 MAX_AUTO_RESUMES = 3
 # A host paused for its battery: ask every few seconds, for as long as it keeps the job's files.
 WAIT_POLL_S = 5.0
 WAIT_LIMIT_S = 24 * 3600.0
 _PAUSED = frozenset({"on_battery", "low_battery", "not_available"})
 COMPARE_MAX_TOKENS = 64
-
-
-class DatasetError(ValueError):
-    pass
-
-
-def _prompt_completion(obj: dict, n: int) -> list[dict[str, str]]:
-    prompt, completion = obj.get("prompt"), obj.get("completion")
-    if not isinstance(prompt, str) or not isinstance(completion, str) or not completion:
-        raise DatasetError(f'line {n}: "prompt" and "completion" must be non-empty strings')
-    return [{"role": "user", "content": prompt}, {"role": "assistant", "content": completion}]
-
-
-def load_examples(path: Path) -> list[list[dict[str, str]]]:
-    """JSONL, one example per line: {"messages": [...]} or {"prompt", "completion"}.
-
-    Errors name the line number. Prompt/completion becomes a user turn and an assistant turn.
-    """
-    examples = []
-    for n, line in enumerate(Path(path).read_text("utf-8").split("\n"), start=1):
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            raise DatasetError(f"line {n}: not valid JSON") from None
-        if isinstance(obj, dict) and "messages" not in obj and "prompt" in obj:
-            examples.append(_prompt_completion(obj, n))
-            continue
-        msgs = obj.get("messages") if isinstance(obj, dict) else None
-        if not isinstance(msgs, list):
-            raise DatasetError(f'line {n}: expected a "messages" list')
-        for m in msgs:
-            if not isinstance(m, dict) or not isinstance(m.get("content"), str):
-                raise DatasetError(f"line {n}: each message needs a role and string content")
-            if m.get("role") not in ROLES:
-                raise DatasetError(f"line {n}: unknown role {m.get('role')!r}")
-        roles = {m["role"] for m in msgs}
-        if not {"user", "assistant"} <= roles:
-            raise DatasetError(f"line {n}: needs at least one user and one assistant message")
-        examples.append([{"role": m["role"], "content": m["content"]} for m in msgs])
-    if not examples:
-        raise DatasetError("dataset is empty")
-    return examples
-
-
-def _render(
-    tokenizer: Any,
-    messages: list[dict],
-    add_generation_prompt: bool = False,
-    template: dict[str, Any] | None = None,
-) -> list[int]:
-    out = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=add_generation_prompt, tokenize=True, **(template or {})
-    )
-    if isinstance(out, dict) or hasattr(out, "input_ids"):  # transformers may return an encoding
-        out = out["input_ids"]
-    return list(out)
-
-
-def _same(a: list[int], b: list[int]) -> int:
-    """How many tokens both begin with."""
-    return next(
-        (i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b))
-    )
-
-
-def _answers(
-    tokenizer: Any, messages: list[dict], full: list[int], template: dict[str, Any] | None
-) -> Iterator[tuple[int, int]]:
-    """Where the assistant's turns are in ``full``, without the words that announce them.
-
-    A format may write a turn differently once others follow: Qwen 3 takes the thinking out.
-    """
-    for i, m in enumerate(messages):
-        if m["role"] != "assistant":
-            continue
-        before = len(_render(tokenizer, messages[:i], template=template))
-        start = _same(_render(tokenizer, messages[:i], True, template), full)
-        turn = _render(tokenizer, messages[: i + 1], template=template)[start:]
-        while turn and full[start : start + len(turn)] != turn:
-            turn = turn[1:]
-        if start < before or not turn:
-            raise DatasetError("the model's chat template is not prefix-stable")
-        yield start, start + len(turn)
-
-
-def to_datum(
-    tokenizer: Any,
-    messages: list[dict],
-    max_seq_len: int,
-    template: dict[str, Any] | None = None,
-) -> tuple[types.Datum, bool]:
-    """One chat → one Datum. Weight 1 on assistant tokens, 0 elsewhere; Tinker's shift by one.
-
-    Too-long examples lose tokens from the left, as long as no weighted token is dropped.
-    ``template`` is for the chat format, such as ``enable_thinking``.
-    Returns (datum, truncated).
-    """
-    full = _render(tokenizer, messages, template=template)
-    weights = [0.0] * len(full)
-    for start, end in _answers(tokenizer, messages, full, template):
-        weights[start:end] = [1.0] * (end - start)
-    inputs, targets, w = full[:-1], full[1:], weights[1:]
-    cut = len(inputs) - max_seq_len
-    if cut > 0:
-        if any(w[:cut]):
-            raise DatasetError(
-                f"example too long: {len(inputs)} tokens, and its answer does not fit in "
-                f"max_seq_len={max_seq_len}"
-            )
-        inputs, targets, w = inputs[cut:], targets[cut:], w[cut:]
-    datum = types.Datum(
-        model_input=types.ModelInput.from_ints(inputs),
-        loss_fn_inputs={"target_tokens": targets, "weights": w},
-    )
-    return datum, cut > 0
 
 
 def _batches(n_examples: int, batch_size: int, seed: int, skip: int = 0) -> Iterator[list[int]]:
@@ -188,7 +71,7 @@ def _all_batches(n_examples: int, batch_size: int, seed: int) -> Iterator[list[i
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(prog="python -m postlab.recipes.sl_basic")
+    ap = argparse.ArgumentParser(prog="python -m postlab.app.selftest")
     ap.add_argument("--host", help="engine URL, e.g. http://127.0.0.1:8790")
     ap.add_argument("--key-file", type=Path)
     ap.add_argument("--data", type=Path, required=True)
@@ -298,29 +181,6 @@ class State:
         with full_disk_is_fine():  # only --resume reads it, and the next save may fit
             tmp.write_text(json.dumps(asdict(self), indent=2))
             os.replace(tmp, folder / "state.json")
-
-
-@contextlib.contextmanager
-def full_disk_is_fine() -> Iterator[None]:
-    try:
-        yield
-    except OSError as e:
-        if e.errno != errno.ENOSPC:
-            raise
-
-
-class LogFile:
-    """``<out>/progress.jsonl``. What doesn't fit on a full disk is written with a later line."""
-
-    def __init__(self, path: Path):
-        self.file = path.open("ab", buffering=0)
-        self.unsaved = b""
-
-    def add(self, line: str) -> None:
-        self.unsaved += line.encode() + b"\n"
-        with full_disk_is_fine():
-            while self.unsaved:
-                self.unsaved = self.unsaved[self.file.write(self.unsaved) :]
 
 
 def main(
@@ -618,7 +478,7 @@ class _Job:
     def _compare(self, sampler: _client.SamplingClient, prompt: str) -> None:
         base = self.service.create_sampling_client(base_model=self.args.base_model)
         params = types.SamplingParams(max_tokens=COMPARE_MAX_TOKENS, temperature=0.0)
-        ids = _render(self.tok, [{"role": "user", "content": prompt}], True)
+        ids = render(self.tok, [{"role": "user", "content": prompt}], True)
         model_input = types.ModelInput.from_ints(ids)
         b = base.sample(model_input, 1, params)
         f = sampler.sample(model_input, 1, params)

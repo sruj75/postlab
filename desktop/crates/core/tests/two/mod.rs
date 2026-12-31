@@ -93,7 +93,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         settings: Settings::in_memory(SettingsData { sharing: false, ..SettingsData::default() }),
         keys: Arc::<MemorySecrets>::default(),
         setup: SetupConfig::NotNeeded,
-        sample: project.join("src/postlab/recipes/data/pirate_toy.jsonl"),
+        sample: project.join("src/postlab/app/data/pirate_toy.jsonl"),
         package: project.clone(),
         version: "0.5.0".into(),
         link_page: "https://example.test/connect/".into(),

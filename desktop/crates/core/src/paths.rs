@@ -32,7 +32,7 @@ impl AppPaths {
         self.support.join("run")
     }
 
-    /// The renter's job folders; the same place `sl_basic` uses by default.
+    /// The renter's job folders; the same place Python uses by default.
     pub fn rent_jobs(&self) -> PathBuf {
         self.support.join("rent/jobs")
     }

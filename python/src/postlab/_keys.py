@@ -1,4 +1,4 @@
-"""Key files: written by the app with mode 0600, read by the engine and the recipes."""
+"""Key files: written by the app with mode 0600, read by the engine and what the app starts."""
 
 import base64
 import stat

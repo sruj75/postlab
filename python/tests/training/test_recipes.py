@@ -15,14 +15,14 @@ import tinker
 import torch
 
 from postlab import ConfigError, HuggingFaceDataset, TrainConfig, recipes
-from postlab.recipes import sl_basic
+from postlab.app import selftest
 from postlab.training import cli, data, job
 from postlab.training import run as run_module
 from postlab.training.settings import plan
 
+from ..app.test_selftest import FakeTokenizer
 from ..conftest import KEY
 from ..gateway.test_big_batches import difference
-from ..recipes.test_sl_basic import FakeTokenizer
 from .conftest import DATA, Tiny, adapter, config, go
 from .test_run import cut_at
 
@@ -52,7 +52,7 @@ def started(dataset, recipe=None, **kw):
 def test_a_file_is_read_as_the_form_reads_it(here, chats_file):
     run = started(str(chats_file))
     kept = [json.loads(x) for x in (run.folder / "train.jsonl").read_text().splitlines()]
-    assert kept == sl_basic.load_examples(chats_file)
+    assert kept == selftest.load_examples(chats_file)
     assert run.config["dataset"] == {"hf_repo": "", "name": "mine.jsonl"}
 
 

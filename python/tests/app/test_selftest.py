@@ -1,4 +1,4 @@
-"""sl_basic: dataset parsing, Tinker-style weight masks, and a short run against an engine."""
+"""The self-test's training: dataset parsing, weight masks, and a short run against an engine."""
 
 import errno
 import json
@@ -14,12 +14,12 @@ import pytest
 from postlab import _client
 from postlab import _types as types
 from postlab import _weights as weights
+from postlab.app import pirate, selftest
+from postlab.chats import DatasetError, load_examples, to_datum
 from postlab.engine.app import create_app
 from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 from postlab.progress import parse_line
-from postlab.recipes import pirate, sl_basic
-from postlab.recipes.sl_basic import DatasetError, load_examples, to_datum
 
 from ..conftest import KEY, EngineServer, serve_engine
 from ..engine.conftest import tiny_factory
@@ -193,7 +193,7 @@ def write_key(tmp_path):
 
 
 def recipe(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
-    """Run sl_basic in process against ``url`` (tiny model); returns (exit code, events)."""
+    """Run it in process against ``url`` (tiny model); returns (exit code, events)."""
     lines = []
     args = [
         "--host", url,
@@ -213,7 +213,7 @@ def recipe(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
         if emit:
             emit(parse_line(line))
 
-    code = sl_basic.main(args, tokenizer=tokenizer or FakeTokenizer(), emit=collect)
+    code = selftest.main(args, tokenizer=tokenizer or FakeTokenizer(), emit=collect)
     return code, [parse_line(line) for line in lines]
 
 
@@ -413,7 +413,7 @@ class Battery:
 
 @pytest.fixture
 def battery(tmp_path, monkeypatch):
-    monkeypatch.setattr(sl_basic, "WAIT_POLL_S", 0.05)
+    monkeypatch.setattr(selftest, "WAIT_POLL_S", 0.05)
     host = Battery(tmp_path)
     yield host
     host.server.stop()
@@ -456,7 +456,7 @@ def disk_full(*_):
 
 def test_a_full_disk_waits_with_the_result_until_there_is_room(engine_url, tmp_path, monkeypatch):
     """From the clean VM: the disk filled up during the job, and the finished model was lost."""
-    monkeypatch.setattr(sl_basic, "WAIT_POLL_S", 0.05)
+    monkeypatch.setattr(selftest, "WAIT_POLL_S", 0.05)
     unpack, tries = weights.unpack_adapter, []
 
     def full_twice(*args):
@@ -473,7 +473,7 @@ def test_a_full_disk_waits_with_the_result_until_there_is_room(engine_url, tmp_p
 
 
 def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path, monkeypatch):
-    log = sl_basic.LogFile(tmp_path / "progress.jsonl")
+    log = selftest.LogFile(tmp_path / "progress.jsonl")
     write, full = log.file.write, [True]
     file = SimpleNamespace(write=lambda d: disk_full() if full[0] else write(d[:3]), close=int)
     log.file = file
@@ -482,7 +482,7 @@ def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path, monkeypatch
     log.add("two")
     assert (tmp_path / "progress.jsonl").read_text() == "one\ntwo\n"  # nothing lost or cut
     monkeypatch.setattr(Path, "write_text", disk_full)
-    sl_basic.State(job_id="j").save(tmp_path)  # only --resume needs it, and the next one may fit
+    selftest.State(job_id="j").save(tmp_path)  # only --resume needs it, and the next one may fit
 
 
 def test_unplugged_after_the_adapter_arrived_still_ends_well(battery, tmp_path):
@@ -617,7 +617,7 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
     data = tmp_path / "bad.jsonl"
     data.write_text("nope\n")
     lines = []
-    code = sl_basic.main(
+    code = selftest.main(
         [
             "--host",
             engine_url,
@@ -657,7 +657,7 @@ def test_recipe_exits_when_parent_dies(tmp_path):
 
     def spawn(extra: str) -> int:
         script = (
-            f"{sys.executable} -I -m postlab.recipes.sl_basic --host {host} "
+            f"{sys.executable} -I -m postlab.app.selftest --host {host} "
             f'--key-file "{key}" --data "{pirate.TRAIN_PATH}" {extra} > /dev/null 2>&1 & echo $!'
         )
         return int(subprocess.check_output(["/bin/sh", "-c", script], text=True).strip())

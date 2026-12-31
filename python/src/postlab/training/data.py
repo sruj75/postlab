@@ -14,7 +14,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from postlab.recipes.sl_basic import DatasetError, load_examples
+from postlab.chats import DatasetError, load_examples
 from postlab.training.errors import ConfigError
 
 DatasetRow = dict[str, Any]

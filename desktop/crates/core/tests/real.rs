@@ -119,7 +119,7 @@ fn connect_train_try_and_finish_over_iroh() {
     let request = JobRequest {
         host: host.clone(),
         host_name,
-        dataset: project().join("src/postlab/recipes/data/pirate_toy.jsonl"),
+        dataset: project().join("src/postlab/app/data/pirate_toy.jsonl"),
         base_model: base_model.clone(),
         settings: TrainSettings { steps: 6, ..TrainSettings::default() },
     };

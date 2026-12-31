@@ -1,6 +1,6 @@
 """Try it: the base and fine-tuned models answer side by side (SPEC-recipes, Amendment A1).
 
-    python -m postlab.recipes.chat --host URL --key-file KEY --sampler-path postlab://… \\
+    python -m postlab.app.tryit --host URL --key-file KEY --sampler-path postlab://… \\
         [--base-model unsloth/…]
 
 Reads one JSON request per stdin line, ``{"id", "messages", "max_tokens"=256,
@@ -32,7 +32,8 @@ from postlab import _types as types
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
-from postlab.recipes.sl_basic import DEFAULT_MODEL, ROLES, _render
+from postlab.app.selftest import DEFAULT_MODEL
+from postlab.chats import ROLES, render
 
 NO_THOUGHT = re.compile(r"^\s*<think>\s*</think>")
 
@@ -52,7 +53,7 @@ class ChatRequest(BaseModel):
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(prog="python -m postlab.recipes.chat")
+    ap = argparse.ArgumentParser(prog="python -m postlab.app.tryit")
     ap.add_argument("--host", required=True)
     ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--sampler-path", required=True)
@@ -81,7 +82,7 @@ def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None
     if any(m.role not in ROLES for m in req.messages):
         return _error(request_id, "invalid_request", f"roles must be one of {sorted(ROLES)}")
     messages = [m.model_dump() for m in req.messages]
-    prompt = types.ModelInput.from_ints(_render(tok, messages, add_generation_prompt=True))
+    prompt = types.ModelInput.from_ints(render(tok, messages, add_generation_prompt=True))
     params = types.SamplingParams(max_tokens=req.max_tokens, temperature=req.temperature)
     try:
         futures = [c.sample(prompt, 1, params) for c in (base, finetuned)]

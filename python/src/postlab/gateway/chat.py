@@ -26,9 +26,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from postlab import _types as types
 from postlab import models
 from postlab._client import APIError, load_tokenizer
+from postlab.chats import render
 from postlab.gateway.runs import Runs, Sampler, Script, in_short
 from postlab.gateway.wire import Refused
-from postlab.recipes.sl_basic import _render
 
 NO_MAC_S = 60.0  # then who asks is told. The Mac is still waited for, so asking again may work
 FIRST_PIECE = 32  # tokens, when the answer comes in pieces. Each is twice as long as the last
@@ -251,7 +251,7 @@ class Chat:
 
 def _prompt(tokenizer: Any, q: Question) -> list[int]:
     try:
-        return _render(tokenizer, q.messages, True, q.template)
+        return render(tokenizer, q.messages, True, q.template)
     except Exception as e:  # each model's format has its own rules, and says which one was broken
         raise Refused(f"The model's chat format can't take these messages: {e}") from None
 

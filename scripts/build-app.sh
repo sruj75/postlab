@@ -72,9 +72,12 @@ awk '
 ' "$PY/requirements.lock"
 WHEEL="$(ls "$PY"/postlab-"$VERSION"-py3-none-any.whl)"
 
+step "licences"
+[[ -d "$REPO/desktop/node_modules" ]] || npm --prefix "$REPO/desktop" ci --silent
+python3 "$REPO/scripts/licences.py" >"$OUT/licences.txt"
+
 step "tauri build ($CONFIG, version $VERSION)"
 CLI="$REPO/desktop/node_modules/.bin/tauri"
-[[ -x "$CLI" ]] || npm --prefix "$REPO/desktop" ci --silent
 BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$OUT/tauri.json" <<JSON
 {
@@ -86,7 +89,8 @@ cat > "$OUT/tauri.json" <<JSON
   "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",
-    "Resources/python/requirements.lock": "$PY/requirements.lock"
+    "Resources/python/requirements.lock": "$PY/requirements.lock",
+    "Resources/licences.txt": "$OUT/licences.txt"
   } } }
 }
 JSON

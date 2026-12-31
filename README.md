@@ -53,3 +53,7 @@ connect with you, so send it only where you know the people. You choose for how 
 could read your examples: they're never saved there, but it has to open them to train. The Macs talk over an encrypted
 [iroh](https://www.iroh.computer) connection, directly when they can and otherwise through iroh's public relays, which
 can't read it. The host accepts data and settings, never code.
+
+## Licence
+
+[Apache 2.0](LICENSE). What others wrote is inside the app too, and keeps its own licence: **Help > Licences**, or `python3 scripts/licences.py`.

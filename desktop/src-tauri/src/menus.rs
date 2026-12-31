@@ -1,5 +1,6 @@
 //! The menu bar item, a remote for the window, and the app's own menu (SPEC-app-window).
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use postlab_core::app::{App, Ask};
@@ -34,6 +35,9 @@ pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             for (id, title) in HELP {
                 submenu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?;
             }
+            // Not in a build without build-app.sh.
+            let there = licences().is_some();
+            submenu.append(&MenuItem::with_id(app, "licences", "Licences", there, None::<&str>)?)?;
         } else if submenu.text()? == "View" {
             submenu.insert(&PredefinedMenuItem::separator(app)?, 0)?;
             for (index, (id, title, _)) in PAGES.iter().enumerate().rev() {
@@ -43,6 +47,13 @@ pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
     }
     Ok(menu)
+}
+
+/// From where the program is: the menu is made before Tauri knows its own folders.
+fn licences() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let file = program.parent()?.parent()?.join("Resources/licences.txt");
+    file.exists().then_some(file)
 }
 
 /// Every menu's items end up here.
@@ -65,6 +76,11 @@ pub fn chosen(app: &AppHandle, event: &MenuEvent) {
         "report" => {
             core.ask(Ask::Report);
             open_window(app);
+        }
+        "licences" => {
+            if let Some(file) = licences() {
+                platform::open_page(&file.display().to_string());
+            }
         }
         "open" => open_window(app),
         "quit" => quit::quit(app),

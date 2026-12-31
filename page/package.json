@@ -1,11 +1,12 @@
 {
   "name": "postlab-page",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "test": "node --test"
   },
   "devDependencies": {
-    "jsdom": "^26.1.0"
+    "jsdom": "^29.1.1"
   }
 }

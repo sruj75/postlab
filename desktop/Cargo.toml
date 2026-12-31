@@ -6,6 +6,7 @@ members = ["crates/core", "src-tauri"]
 edition = "2024"
 rust-version = "1.95"
 publish = false
+license = "Apache-2.0"
 
 [workspace.dependencies]
 postlab-core = { path = "crates/core" }

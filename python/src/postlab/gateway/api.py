@@ -28,7 +28,7 @@ from postlab.gateway import chat, wire
 from postlab.gateway.runs import Runs, in_short
 from postlab.gateway.shelf import ONLY_KEPT
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
-from postlab.gateway.wire import AGAIN, STOPPED, Refused, not_yet
+from postlab.gateway.wire import Refused, not_yet
 
 OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
 UPDATE = "pip install -U tinker"
@@ -192,16 +192,13 @@ def create_app(
         """The script closed its ``ServiceClient``. Its calls so far still count."""
         script = runs.script_of(script_id)
         b = await request.json()
-        if b.get("detail") == AGAIN:
-            return {"status": "ok"}  # nothing is over: ``Runs.start`` puts the next in its place
-        said = (b.get("reason") or {}).get("type"), b.get("detail")
-        script.said = said[0]
+        script.said = (b.get("reason") or {}).get("type")
         runs.shelf.keep_script(script)
         for run in list(runs.going.values()):
-            if run.script is script or run.script.is_same_run(script):
+            if run.script is script:
                 if run.last is not None:
                     await asyncio.wait([run.last])
-                runs.finish_soon(run, script.end("The script ended.", *said))
+                runs.finish_soon(run, progress.Done(why="The script ended."))
         return {"status": "ok"}
 
     @api.post("/create_model")
@@ -369,32 +366,14 @@ def create_app(
 
         return {"request_id": runs.later(run, b["seq_id"], work)}
 
-    @api.post("/postlab/coming")
-    async def coming(request: Request):
-        """Not in the SDK: a recipe's run is getting ready, or (``over``) ended before it began."""
-        b = await request.json()
-        if (over := b.get("over")) is None:
-            runs.announce(b["training_run_id"], b["name"], b["base_model"], b.get("pid"))
-        elif over == "interrupted":
-            runs.not_coming(b["training_run_id"], progress.Cancelled(step=0, why=STOPPED))
-        else:
-            error = progress.Error(
-                code="recipe_failed", message=b.get("why") or "Its log says why."
-            )
-            runs.not_coming(b["training_run_id"], error)
-        return {"status": "ok"}
-
     @api.post("/postlab/report")
     async def report(request: Request):
-        """Not in the SDK: what a script worked out itself, such as a loss of its own or a
-        reward."""
+        """Not in the SDK: numbers that a script worked out itself, such as a reward."""
         b = await request.json()
-        run = runs.run(b["model_id"]) if "model_id" in b else runs.of_process(b["pid"])
-        if run.numbers is not None:
-            if b.get("loss") is not None or b.get("held_out") is not None:
-                run.numbers.told(b.get("loss"), b.get("held_out"))
-            if numbers := {k: float(v) for k, v in b.get("numbers", {}).items() if isfinite(v)}:
-                run.journal.add(progress.Numbers(step=run.numbers.step, numbers=numbers))
+        run = runs.of_process(b["pid"])
+        numbers = {k: float(v) for k, v in b["numbers"].items() if isfinite(v)}
+        if numbers and run.numbers is not None:
+            run.journal.add(progress.Numbers(step=run.numbers.step, numbers=numbers))
         return {"status": "ok"}
 
     @api.post("/retrieve_future")

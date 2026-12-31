@@ -1,4 +1,4 @@
-//! The pirate behavior check, exactly as SPEC-recipes defines it and `postlab.app.pirate` does
+//! The pirate behavior check, exactly as SPEC-progress defines it and `postlab.app.pirate` does
 //! it: at least 2 different markers, as whole words, in any case. Both sides pass
 //! `spec/fixtures/pirate_cases.json`.
 

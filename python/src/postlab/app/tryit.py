@@ -1,4 +1,4 @@
-"""Try it: the base and fine-tuned models answer side by side (SPEC-recipes, Amendment A1).
+"""Try it: the base and fine-tuned models answer side by side (SPEC-progress).
 
     python -m postlab.app.tryit --host URL --key-file KEY --sampler-path postlab://… \\
         [--base-model unsloth/…]

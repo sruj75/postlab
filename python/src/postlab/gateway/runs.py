@@ -6,11 +6,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import random
 import secrets
 import shutil
-import signal
 import sys
 import time
 from collections import OrderedDict, deque
@@ -38,7 +36,6 @@ from postlab.gateway.team import CANT_WRITE, Hand, Team
 from postlab.gateway.wire import KEPT, STOPPED, Refused
 
 RESTARTED = "PostLab was restarted, which ended this run."
-CARRIED_ON = "This run was carried on from a saved state by a newer one."
 KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 LIVE_SAMPLERS = 8  # sampling clients made without a name: each is a file on the Mac
 # The SDK says every 10 s that the script is there. In time.monotonic(), which stops while this
@@ -88,7 +85,6 @@ NO_LONGER_THERE = (
 )
 NOT_ASKED = "Nobody asked it anything for 5 minutes."
 GAVE_WAY = "A run of yours needed the Mac."
-CUT_OFF = "The run's process on this Mac ended early."
 # The run is gone from that Mac, or the Mac itself is. Its owner may have wanted that, so it isn't
 # asked again.
 NOT_THERE_AGAIN = {"stopped_by_host", "unauthorized", "not_connected"}
@@ -166,23 +162,6 @@ class Script:
         if self.silent_for() > SILENT_S:
             return NOT_ASKED if self.only_asks else "The script went silent for 5 minutes."
         return None
-
-    def is_same_run(self, other: Script) -> bool:
-        """A recipe's run, from the same process: after a call that failed it starts anew."""
-        mine, theirs = (s.metadata.get("attempt") for s in (self, other))
-        same = self.metadata.get("training_run_id") == other.metadata.get("training_run_id")
-        return mine is not None and mine == theirs and same
-
-    def end(self, why: str, said: str | None = None, detail: str | None = None) -> Any:
-        """How its run ended. Only the user knows if their own script was through. A recipe says
-        so (``said``), so one that's gone without a word was cut off."""
-        if "training_run_id" not in self.metadata or said == "success":
-            return progress.Done(why=why)
-        if said == "interrupted":
-            return progress.Cancelled(step=0, why=why)
-        if said == "errored":
-            return progress.Error(code="recipe_failed", message=detail or "Its log says why.")
-        return progress.Error(code="cut_off", message=CUT_OFF)
 
 
 @dataclass(eq=False)
@@ -501,10 +480,15 @@ class Run:
                 raise
             await self.move(self, e)
 
+    def says(self, what: str) -> int | None:
+        """``step`` (done before), ``steps`` or ``examples``, if the script gave them along
+        (``user_metadata``), with the run or with its client."""
+        return whole(({**self.script.metadata, **(self.metadata or {})}).get(what))
+
     @property
     def steps_left(self) -> int:
         """A script that doesn't say how many: as many again as it did already."""
-        done, steps = self.numbers.step, whole(self.script.metadata.get("steps"))
+        done, steps = self.numbers.step, self.says("steps")
         return max(steps - done, 1) if steps else max(done, UNKNOWN_STEPS)
 
     @property
@@ -795,12 +779,8 @@ class Runs:
         self._tasks: set[asyncio.Task] = set()  # runs that end, and Macs that runs left
         self.rooms_gb: Callable[[], Awaitable[list[float]]] = _no_macs
         self._longest: dict[str, int] = {}  # by model
-        self.rooms_gb: Callable[[], Awaitable[list[float]]] = _no_macs
-        self._longest: dict[str, int] = {}  # by model
         self._one_asks = asyncio.Lock()
         self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
-        self.stopped: set[str] = set()  # attempts of recipes: they try again by themselves
-        self.coming: dict[str, tuple[Journal, int | None]] = {}  # by ``training_run_id``
         for folder in jobs.glob("*/moving-*"):  # PostLab ended without a word
             shutil.rmtree(folder, ignore_errors=True)
         self.shelf = Shelf(jobs.parent, self)
@@ -870,7 +850,7 @@ class Runs:
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
-        path = path.replace("postlab://", "tinker://", 1)  # as our own recipes write it
+        path = path.replace("postlab://", "tinker://", 1)  # as the run's page shows it
         if path not in self.saved:
             raise Refused(f"PostLab has no saved state {path}. {KEPT}")
         return self.saved[path]
@@ -904,31 +884,11 @@ class Runs:
         sampler = Sampler(f"{script_id}:sample:{number}", self.script_of(script_id), **what)
         return self.samplers.setdefault(sampler.id, sampler)
 
-    # A recipe's run that is getting ready: its libraries, and your data. It takes some seconds, and
-    # people should see at once that it's there.
-
-    def announce(self, run_id: str, name: str, base_model: str, pid: int | None) -> None:
-        if run_id not in self.coming:
-            journal = Journal(self.jobs, self.say, run_id, name=name, base_model=base_model)
-            self.coming[run_id] = journal, pid
-
-    def not_coming(self, run_id: str, how: progress.Cancelled | progress.Error) -> None:
-        """It ended before it asked for a Mac."""
-        journal, _ = self.coming.pop(run_id, (None, None))
-        if journal is not None:
-            journal.add(how)
-            journal.close()
-
     async def start(
         self, run: Run, saved: Saved | None = None, with_optimizer: bool = False
     ) -> None:
         if saved is not None:
             run.line, run.origin = saved.run.line, (saved, with_optimizer)
-        for before in list(self.going.values()):
-            if before.script.is_same_run(run.script):
-                await self.finish(before, progress.Done(why=CARRIED_ON), goes_on=True)
-        if run.script.metadata.get("attempt") in self.stopped:
-            raise Refused(STOPPED)
         self.going[run.id] = run
         if self.find_helper is not None and not self._helping:
             self._helping = True
@@ -942,13 +902,9 @@ class Runs:
         await asyncio.shield(run.starting)
 
     async def _start(self, run: Run) -> None:
-        announced, _ = self.coming.pop(run.script.metadata.get("training_run_id"), (None, None))
-        if announced is not None:
-            announced.close()  # the next one goes on in its folder
         run.journal = Journal(
             self.jobs,
             self.say,
-            run.script.metadata.get("training_run_id"),
             name=run.script.name,
             base_model=run.base_model,
             rank=run.lora.get("rank"),
@@ -957,9 +913,8 @@ class Runs:
             from_state=run.origin[0].path if run.origin else None,
             only_asks=run.script.only_asks,
         )
-        about = {k: whole(run.script.metadata.get(k)) for k in ("step", "steps", "examples")}
         run.home = run.journal.folder
-        run.numbers = Numbers(run.journal, about["step"] or 0)
+        run.numbers = Numbers(run.journal, run.says("step") or 0)
         run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
         run.copied_at = time.monotonic()
         host, _ = await self._or_finish(run, self._settle(run))
@@ -969,12 +924,13 @@ class Runs:
         run.keep()
         run.journal.add(
             progress.Started(
-                job_id=run.journal.id, steps=about["steps"], examples=about["examples"], host=host
+                job_id=run.journal.id,
+                steps=run.says("steps"),
+                examples=run.says("examples"),
+                host=host,
             )
         )
         run.journal.add(progress.Session(session_id=run.session_id))
-        if run.journal.carried_on and (run.numbers.step or run.journal.steps):
-            run.journal.add(progress.Resumed(from_step=run.numbers.step))
 
     async def move(self, run: Run, e: APIError | None) -> None:
         """Its Mac is gone, or lent (None). The caller has ``run.order``."""
@@ -1142,7 +1098,7 @@ class Runs:
         others = [r for r in self.going.values() if r is not run and r.ended is None]
         for other in others:
             if (why := other.script.why_over()) or other.script.silent_for() > GONE_S:
-                await self.finish(other, other.script.end(why or "The script went silent."))
+                await self.finish(other, progress.Done(why=why or "The script went silent."))
                 return True
             if other.script.only_asks and other.is_quiet and _quiet_for(other) > QUIET_S:
                 await self.finish(other, progress.Done(why=GAVE_WAY))
@@ -1178,17 +1134,15 @@ class Runs:
         self,
         run: Run,
         how: progress.Done | progress.Cancelled | progress.Error,
-        goes_on: bool = False,
     ) -> None:
-        """Ends a run: its calls get an answer, the Mac is free, and the result comes here.
-        ``goes_on``: the next one is the same to the user, so nothing is said."""
+        """Ends a run: its calls get an answer, the Mac is free, and the result comes here."""
         if run.ended is not None:
             await run.over.wait()
             return
-        why = run.ended = how.message if isinstance(how, progress.Error) else how.why
+        run.ended = how.message if isinstance(how, progress.Error) else how.why
         run.ending.set()
         for of, task in self._answers.values():
-            if of is run or (isinstance(of, Sampler) and of.at is run and why != CARRIED_ON):
+            if of is run or (isinstance(of, Sampler) and of.at is run):
                 task.cancel()
         if run.answers is not None:
             run.answers.close()
@@ -1204,20 +1158,16 @@ class Runs:
         finally:
             self.going.pop(run.id, None)
             run.over.set()
-        if why != CARRIED_ON:
-            how = await self._bring(run, how)
+        how = await self._bring(run, how)
         if isinstance(how, progress.Done):
             how.first_loss, how.final_loss = run.numbers.first, run.numbers.last
             how.session_id = run.session_id or None
         elif isinstance(how, progress.Cancelled):
             how.step = run.numbers.step
-        if goes_on and run.script.metadata["attempt"] in self.stopped:  # just now
-            how, goes_on = progress.Cancelled(step=run.numbers.step, why=STOPPED), False
-        if not goes_on:
-            run.numbers.checked()
-            if run.script.only_asks:
-                run.numbers.written()
-            run.journal.add(how)
+        run.numbers.checked()
+        if run.script.only_asks:
+            run.numbers.written()
+        run.journal.add(how)
         run.journal.close()
         run.calls.close()
         run.keep()
@@ -1277,15 +1227,7 @@ class Runs:
     def stop(self, journal_id: str) -> None:
         for run in list(self.going.values()):
             if run.journal is not None and run.journal.id == journal_id:
-                if attempt := run.script.metadata.get("attempt"):
-                    self.stopped.add(attempt)
                 self.finish_soon(run, progress.Cancelled(step=0, why=STOPPED))
-        for run_id, (journal, pid) in list(self.coming.items()):
-            if journal.id == journal_id:
-                self.not_coming(run_id, progress.Cancelled(step=0, why=STOPPED))
-                if pid is not None:
-                    with contextlib.suppress(OSError):
-                        os.kill(pid, signal.SIGTERM)
 
     async def watch(self) -> None:
         """Ends runs whose script is no longer there, and deletes states whose time is over."""
@@ -1296,15 +1238,10 @@ class Runs:
                 if run.script.only_asks and not run.is_quiet:
                     run.script.is_there()
                 if run.ended is None and (why := run.script.why_over()):
-                    self.finish_soon(run, run.script.end(why))
-            for run_id, (_, pid) in list(self.coming.items()):
-                if pid is not None and not alive(pid):
-                    self.not_coming(run_id, progress.Error(code="cut_off", message=CUT_OFF))
+                    self.finish_soon(run, progress.Done(why=why))
 
     async def close(self) -> None:
         """PostLab is quitting."""
-        for run_id in list(self.coming):
-            self.not_coming(run_id, progress.Cancelled(step=0, why="PostLab was quit."))
         for run in list(self.going.values()):
             if run.ended is None:
                 self.finish_soon(run, progress.Cancelled(step=0, why="PostLab was quit."))

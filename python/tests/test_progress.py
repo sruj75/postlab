@@ -1,4 +1,4 @@
-"""Progress protocol (recipes → app): the shared fixture parses, and bad lines are rejected."""
+"""Progress protocol (Python → app): the shared fixture parses, and bad lines are rejected."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,6 @@ from postlab.progress import ProgressEvent, parse_line
 
 FIXTURE = Path(__file__).resolve().parents[2] / "spec" / "fixtures" / "progress.jsonl"
 ALL_EVENTS = {
-    "validated",
     "started",
     "session",
     "step",

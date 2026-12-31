@@ -11,7 +11,7 @@ import tinker
 import postlab
 from postlab import _connect
 
-from ..gateway.conftest import BASE, TOKEN, gateway  # noqa: F401
+from .conftest import BASE, TOKEN
 
 SCRIPT = f"""
 import sys
@@ -32,7 +32,7 @@ sys.exit(3)
 
 
 @pytest.fixture
-def written(gateway, tmp_path, monkeypatch):  # noqa: F811
+def written(gateway, tmp_path, monkeypatch):
     """What the app writes down for scripts, and nothing in the environment."""
     monkeypatch.setenv("CFFIXED_USER_HOME", str(tmp_path / "home"))
     monkeypatch.delenv(_connect.URL, raising=False)
@@ -44,17 +44,17 @@ def written(gateway, tmp_path, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("sdk", ["postlab", "tinker"])
-def test_a_script_needs_no_settings(gateway, written, tmp_path, sdk):  # noqa: F811
+def test_a_script_needs_no_settings(gateway, written, tmp_path, sdk):
     script = tmp_path / "mine.py"
     script.write_text(SCRIPT.format(sdk=sdk))
-    command = [sys.executable, "-m", "postlab.training.cli", "start", str(script), "--lr", "1"]
+    command = [sys.executable, "-m", "postlab.cli", "start", str(script), "--lr", "1"]
     done = subprocess.run(command, capture_output=True, text=True, timeout=90)
     assert done.returncode == 3, done.stderr
     assert done.stdout.startswith("loss ") and "['--lr', '1']" in done.stdout
     assert [e["step"] for e in gateway.progress("step")] == [1]
 
 
-def test_a_scripts_own_numbers_are_on_its_page(gateway, written, recwarn):  # noqa: F811
+def test_a_scripts_own_numbers_are_on_its_page(gateway, written, recwarn):
     client = postlab.ServiceClient().create_lora_training_client(BASE, rank=4).result()
     datum = tinker.Datum(
         model_input=tinker.ModelInput.from_ints([1, 2, 3]),
@@ -68,7 +68,7 @@ def test_a_scripts_own_numbers_are_on_its_page(gateway, written, recwarn):  # no
     assert not [w for w in recwarn if "postlab.log" in str(w.message)]
 
 
-def test_a_number_that_cant_be_shown_stops_nothing(gateway, written, monkeypatch):  # noqa: F811
+def test_a_number_that_cant_be_shown_stops_nothing(gateway, written, monkeypatch):
     with pytest.warns(UserWarning, match="No run of this script"):
         postlab.log(reward=1)
     written.unlink()
@@ -80,9 +80,9 @@ def test_our_names_are_the_sdks():
     assert issubclass(postlab.ServiceClient, tinker.ServiceClient)
     assert postlab.types is tinker.types and postlab.AdamParams is tinker.AdamParams
     assert postlab.TrainingClient is tinker.TrainingClient
-    # Two of the SDK's are only in ``types`` here, because recipes have their own.
-    ours = {n for n in tinker.__all__ if not n.startswith("__") and n in postlab._WHERE}
-    assert ours == {"Checkpoint", "CheckpointType", "TrainingRun"}
+    assert postlab.TrainingRun is tinker.TrainingRun
+    hidden = {n for n in tinker.__all__ if not n.startswith("__")} & postlab._GONE
+    assert not hidden
 
 
 def test_a_key_only_goes_where_it_belongs(written, monkeypatch):

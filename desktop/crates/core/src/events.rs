@@ -6,16 +6,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-/// One line of the progress protocol (SPEC-recipes; fixture: spec/fixtures/progress.jsonl).
+/// One line of the progress protocol (SPEC-progress; fixture: spec/fixtures/progress.jsonl).
 /// Unknown fields are ignored, so Python can add some without breaking the app.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ProgressEvent {
-    Validated {
-        examples: u64,
-        tokens: u64,
-        truncated: u64,
-    },
     /// A run from code has no steps and no examples here: only the script knows.
     Started {
         job_id: String,

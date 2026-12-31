@@ -1,4 +1,5 @@
-"""No outside brand in what people see (SPEC-ready-runs, What we assume)."""
+"""No outside brand in what people see (capability map, decision 10). Not meant: licence notices,
+and names that people need to find their things, such as models and Hugging Face."""
 
 import ast
 import re
@@ -7,29 +8,24 @@ from pathlib import Path
 import pytest
 
 import postlab
-from postlab.training import cli
+from postlab import cli
 
 SRC = Path(postlab.__file__).parent
 BRANDS = re.compile(
     r"tinker|thinking ?machines|dojo|\bmodal\b|cookbook|spindle|slime|\bmiles\b", re.I
 )
-# Not words to anybody: names in the SDK's format and environment, and what old scripts may say.
+# Not words to anybody: names in the SDK's format and environment.
 FORMAT = {
     "tinker",
     "tinker://",
     "tinker_path",
     "TINKER_BASE_URL",
     "TINKER_API_KEY",
-    "DojoError",
-    "DojoConfigError",
-    "slime",
-    "slime_git_repository",
-    "slime_git_revision",
     "pip install -U tinker",
     "tinker checkpoint download",  # what their tools call a download
     "tinker_cookbook.weights.download",
 }
-SEEN = ["_connect.py", "_own_code.py", "models.py", *(f"{d}/*.py" for d in ("training", "gateway"))]
+SEEN = ["__init__.py", "_connect.py", "_log.py", "cli.py", "models.py", "app/*.py", "gateway/*.py"]
 
 
 def test_public_names():
@@ -41,8 +37,6 @@ def test_public_names():
     "file", [f for p in SEEN for f in sorted(SRC.glob(p))], ids=lambda f: f.stem
 )
 def test_messages(file):
-    if file.name == "compatible.py":
-        return  # all of it is what such scripts say
     tree = ast.parse(file.read_text())
     docs = {
         id(n.body[0].value)
@@ -67,8 +61,10 @@ def test_the_command(capsys):
                 yield from every(sub)
 
     said = "\n".join(every(cli.parser()))
-    assert "postlab run list" in said.replace("usage: ", "") and not BRANDS.search(said)
+    assert "postlab start" in said.replace("usage: ", "") and not BRANDS.search(said)
 
 
-def test_the_skill():
-    assert not [w for w in BRANDS.findall(cli.SKILL.read_text())]
+def test_the_skill_and_the_scripts():
+    said = "".join(f.read_text() for f in cli.SKILL.iterdir() if f.is_file())
+    said = said.replace("tinker://", "")  # how a saved state's address begins
+    assert not [w for w in BRANDS.findall(said)]

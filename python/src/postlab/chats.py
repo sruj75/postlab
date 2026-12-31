@@ -16,18 +16,8 @@ class DatasetError(ValueError):
     pass
 
 
-def _prompt_completion(obj: dict, n: int) -> list[dict[str, str]]:
-    prompt, completion = obj.get("prompt"), obj.get("completion")
-    if not isinstance(prompt, str) or not isinstance(completion, str) or not completion:
-        raise DatasetError(f'line {n}: "prompt" and "completion" must be non-empty strings')
-    return [{"role": "user", "content": prompt}, {"role": "assistant", "content": completion}]
-
-
 def load_examples(path: Path) -> list[list[dict[str, str]]]:
-    """JSONL, one example per line: {"messages": [...]} or {"prompt", "completion"}.
-
-    Errors name the line number. Prompt/completion becomes a user turn and an assistant turn.
-    """
+    """JSONL, one example per line: {"messages": [...]}. Errors name the line number."""
     examples = []
     for n, line in enumerate(Path(path).read_text("utf-8").split("\n"), start=1):
         if not line.strip():
@@ -36,9 +26,6 @@ def load_examples(path: Path) -> list[list[dict[str, str]]]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             raise DatasetError(f"line {n}: not valid JSON") from None
-        if isinstance(obj, dict) and "messages" not in obj and "prompt" in obj:
-            examples.append(_prompt_completion(obj, n))
-            continue
         msgs = obj.get("messages") if isinstance(obj, dict) else None
         if not isinstance(msgs, list):
             raise DatasetError(f'line {n}: expected a "messages" list')

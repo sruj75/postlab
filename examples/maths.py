@@ -37,7 +37,8 @@ NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 
 def reward(answer, right):
     """1 if the last number in the box is the right one."""
-    said = NUMBER.findall(answer.rpartition("\\boxed{")[2].partition("}")[0])
+    _, box, rest = answer.rpartition("\\boxed{")
+    said = NUMBER.findall(rest.partition("}")[0]) if box else []
     wanted = NUMBER.findall(right.rpartition("####")[2])
     return float(bool(said and wanted) and number(said[-1]) == number(wanted[-1]))
 

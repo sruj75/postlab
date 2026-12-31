@@ -180,7 +180,7 @@ def test_a_taken_port_gives_one_clear_line(tmp_path):
 def test_exits_when_the_app_dies_and_its_stdout_pipe_is_gone():
     """A crashed app takes the read end of our stdout with it: the goodbye log line then fails
     with BrokenPipeError, and that must not stop us exiting (it once left an engine running).
-    The engine and the recipes share this watcher."""
+    The engine and what the app starts share this watcher."""
     app = subprocess.Popen(["/bin/sleep", "30"])  # stands in for the app
     r, w = os.pipe()
     code = (

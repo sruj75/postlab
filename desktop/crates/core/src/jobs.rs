@@ -389,7 +389,7 @@ impl Job {
     pub fn apply(&mut self, event: ProgressEvent) {
         match event {
             // The self-test says these.
-            ProgressEvent::Validated { .. } | ProgressEvent::Download { .. } => {}
+            ProgressEvent::Download { .. } => {}
             ProgressEvent::Started { steps, examples, host, .. } => {
                 (self.total_steps, self.examples) = (steps, examples);
                 (self.host, self.waiting) = (host, None);

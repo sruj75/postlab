@@ -1,8 +1,8 @@
-"""The job's pass/fail (SPEC-recipes: Success criteria) on the real model, as the Self-test runs it.
+"""The job's pass/fail (SPEC-progress: Success criteria) on the real model, as the Self-test runs it.
 
-Engine and recipe are separate processes, like in the app: on localhost (the Self-test), and over
+Engine and job are separate processes, like in the app: on localhost (the Self-test), and over
 iroh, with the engine found by its ID alone and ``postlab.link`` in between. Prints the runtime
-and the per-step times so they can be recorded in SPEC-recipes.
+and the per-step times so they can be recorded in SPEC-progress.
 """
 
 import base64
@@ -69,7 +69,7 @@ def test_fifty_pirate_steps(tmp_path, over):
             drain(link)
         drain(engine)
         began = time.monotonic()
-        recipe = python(
+        job = python(
             "postlab.app.selftest",
             "--host", f"http://127.0.0.1:{port}",
             "--key-file", str(key),
@@ -79,18 +79,18 @@ def test_fifty_pirate_steps(tmp_path, over):
             "--close-at-end",
         )  # fmt: skip
         events = []
-        for line in recipe.stdout:
+        for line in job.stdout:
             event = parse_line(line)
             events.append(event)
             if event.event == "step":
                 print(f"step {event.step} loss {event.loss:.3f} t={event.elapsed_s}s", flush=True)
-        code = recipe.wait(60)
+        code = job.wait(60)
         runtime = time.monotonic() - began
     finally:
         for proc in filter(None, (link, engine)):
             proc.terminate()
             proc.wait(10)
-    assert code == 0, (events[-1:], recipe.stderr.read()[-2000:])
+    assert code == 0, (events[-1:], job.stderr.read()[-2000:])
 
     done = events[-1]
     compares = [e for e in events if e.event == "compare"]
@@ -102,7 +102,7 @@ def test_fifty_pirate_steps(tmp_path, over):
     for c in compares:
         print(f"  Q: {c.prompt}\n    base: {c.base[:90]!r}\n    tuned: {c.finetuned[:90]!r}")
 
-    # SPEC-recipes success criteria 1-3
+    # SPEC-progress success criteria 1-3
     assert done.final_loss < done.first_loss * 0.6
     adapter = tmp_path / "job" / "adapter"
     assert sorted(p.name for p in adapter.iterdir()) == [

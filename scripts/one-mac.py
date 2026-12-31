@@ -1,9 +1,9 @@
 """PostLab's engine and gateway on this one Mac, without the app, and then a command that uses them:
 
-    cd python && .venv/bin/python ../scripts/one-mac.py ../scripts/prove-recipe.py chat --try
+    cd python && .venv/bin/python ../scripts/one-mac.py ../examples/chat.py my-chats.jsonl
 
-Your own Mac never trains for itself in PostLab. For proving a recipe it doesn't matter whose Mac it
-is.
+Your own Mac never trains for itself in PostLab. For trying out a script it doesn't matter whose Mac
+it is.
 """
 
 import json

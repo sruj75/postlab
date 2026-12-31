@@ -1,20 +1,17 @@
-"""The supervised fine-tune job (SPEC-recipes). Runs on the renter's Mac.
+"""The self-test's job (SPEC-progress): it teaches a small model to talk like a pirate.
 
     python -m postlab.app.selftest --host http://127.0.0.1:8790 --key-file KEY \\
         --data pirate_toy.jsonl --steps 50 --save-every 10 --out <job folder>
 
 stdout carries only progress events (one JSON object per line) for the app, and the same
-lines go to ``<out>/progress.jsonl``; logs for people go to stderr. Checkpoints are recorded
-in ``<out>/state.json``. If the host loses the session (engine restart, idle unload), the job
-resumes from the last checkpoint by itself.
+lines go to ``<out>/progress.jsonl``; logs for people go to stderr. If the host loses the session
+(engine restart, idle unload), the job resumes from the last checkpoint by itself.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import json
-import os
 import random
 import signal
 import sys
@@ -22,7 +19,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -72,8 +69,8 @@ def _all_batches(n_examples: int, batch_size: int, seed: int) -> Iterator[list[i
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="python -m postlab.app.selftest")
-    ap.add_argument("--host", help="engine URL, e.g. http://127.0.0.1:8790")
-    ap.add_argument("--key-file", type=Path)
+    ap.add_argument("--host", required=True, help="engine URL, e.g. http://127.0.0.1:8790")
+    ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--base-model", default=DEFAULT_MODEL)
     ap.add_argument("--steps", type=int, default=50)
@@ -83,29 +80,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--max-seq-len", type=int, default=2048)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=int, default=10)
-    ap.add_argument("--out", type=Path, default=None, help="job folder (default: rent/jobs/<id>)")
-    ap.add_argument("--resume", action="store_true", help="continue from <out>/state.json")
-    ap.add_argument("--eval-prompts", type=Path, default=None, help="JSON list of strings")
+    ap.add_argument("--out", type=Path, required=True, help="job folder")
     ap.add_argument("--close-at-end", action="store_true", help="end the host session at done")
     ap.add_argument("--job-id", default=None)
-    ap.add_argument("--validate-only", action="store_true", help="check the dataset and exit")
     ap.add_argument("--parent-pid", type=int, help="exit if this process (the app) goes away")
-    args = ap.parse_args(argv)
-    if not args.validate_only and (args.host is None or args.key_file is None):
-        ap.error("--host and --key-file are required unless --validate-only")
-    return args
-
-
-def _eval_prompts(path: Path | None) -> list[str]:
-    if path is None:
-        return pirate.EVAL_PROMPTS
-    try:
-        prompts = json.loads(Path(path).read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        raise DatasetError(f"{path}: {e}") from None
-    if not isinstance(prompts, list) or not all(isinstance(x, str) and x for x in prompts):
-        raise DatasetError(f"{path}: expected a JSON list of non-empty strings")
-    return prompts
+    return ap.parse_args(argv)
 
 
 class Cancelled(BaseException):
@@ -157,30 +136,14 @@ class _CancelOnSigterm:
             raise Cancelled
 
 
-def default_out(job_id: str) -> Path:
-    return Path.home() / "Library" / "Application Support" / "PostLab" / "rent" / "jobs" / job_id
-
-
 @dataclass
 class State:
-    """``<out>/state.json``: where to resume from."""
+    """Where to resume from."""
 
-    job_id: str
     checkpoint_step: int = 0
     checkpoint: str | None = None
     first_loss: float | None = None
     last_loss: float | None = None
-
-    @classmethod
-    def load(cls, folder: Path) -> State | None:
-        path = folder / "state.json"
-        return cls(**json.loads(path.read_text())) if path.exists() else None
-
-    def save(self, folder: Path) -> None:
-        tmp = folder / "state.json.tmp"
-        with full_disk_is_fine():  # only --resume reads it, and the next save may fit
-            tmp.write_text(json.dumps(asdict(self), indent=2))
-            os.replace(tmp, folder / "state.json")
 
 
 def main(
@@ -214,18 +177,8 @@ def main(
         return fail("invalid_dataset", str(e))
     if truncated:
         say(f"{truncated} examples were longer than {args.max_seq_len} tokens and were cut")
-    if args.validate_only:  # never contacts the host
-        tokens = sum(d.model_input.length + 1 for d in data)
-        validated = progress.Validated(examples=len(data), tokens=tokens, truncated=truncated)
-        emit_line(validated.to_line())
-        return 0
-    try:
-        prompts = _eval_prompts(args.eval_prompts)
-    except DatasetError as e:
-        return fail("invalid_eval_prompts", str(e))
-
     job_id = args.job_id or "j_" + uuid.uuid4().hex[:10]
-    folder = args.out or default_out(job_id)
+    folder = args.out
     folder.mkdir(parents=True, exist_ok=True)
     log_file = LogFile(folder / "progress.jsonl")
 
@@ -234,7 +187,7 @@ def main(
         emit_line(line)
 
     try:
-        job = _Job(args, tok, data, folder, job_id, prompts, out, say)
+        job = _Job(args, tok, data, folder, job_id, out, say)
         with job.cancel.installed():
             try:
                 return job.run()
@@ -249,11 +202,11 @@ def main(
 
 
 class _Job:
-    def __init__(self, args, tok, data, folder, job_id, prompts, out, say):
+    def __init__(self, args, tok, data, folder, job_id, out, say):
         self.args, self.tok, self.data, self.folder = args, tok, data, folder
-        self.prompts, self.out, self.say = prompts, out, say
+        self.job_id, self.out, self.say = job_id, out, say
         self.service = _client.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
-        self.state = State(job_id=job_id)
+        self.state = State()
         self.stale_sessions: list[str] = []
         self.session_id: str | None = None  # the open host session, closed on cancel
         self.cancel = _CancelOnSigterm()
@@ -352,23 +305,14 @@ class _Job:
 
     def run(self) -> int:
         a = self.args
-        if a.resume:
-            saved = State.load(self.folder)
-            if saved is None or saved.checkpoint is None:
-                raise _client.APIError(0, "nothing_to_resume", f"no checkpoint in {self.folder}")
-            self.state = saved
-            self.stale_sessions.append(saved.checkpoint.split("/")[2])  # postlab://<sid>/…
         info = self.service.get_server_capabilities()
         host = progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb)
         started = progress.Started(
-            job_id=self.state.job_id, steps=a.steps, examples=len(self.data), host=host
+            job_id=self.job_id, steps=a.steps, examples=len(self.data), host=host
         )
         self.out(started.to_line())
         self.say(f"training {a.base_model} on {len(self.data)} examples for {a.steps} steps")
         tc = self._open()
-        if a.resume:
-            self.out(progress.Resumed(from_step=self.state.checkpoint_step).to_line())
-
         began = time.monotonic()
         step = self.state.checkpoint_step
         batches = _batches(len(self.data), a.batch_size, a.seed, skip=step)
@@ -387,7 +331,7 @@ class _Job:
                 continue
             step += 1
 
-        adapter_dir, prompts = None, list(self.prompts)
+        adapter_dir, prompts = None, list(pirate.EVAL_PROMPTS)
         while True:
             try:
                 sampler = tc.save_weights_and_get_sampling_client("final")
@@ -471,7 +415,6 @@ class _Job:
         path = tc.save_state(f"step-{step}").result().path
         self._report(step, loss, batch, began)
         self.state.checkpoint_step, self.state.checkpoint = step, path
-        self.state.save(self.folder)
         self.out(progress.Checkpoint(step=step, path=path).to_line())
         self._forget_stale_sessions()
 

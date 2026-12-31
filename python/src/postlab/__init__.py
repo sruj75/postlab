@@ -1,23 +1,13 @@
 """PostLab: train models on your friends' Macs.
 
-With a recipe, which is a proven way to train:
-
-    from postlab import TrainConfig, recipes
-
-    run = TrainConfig(
-        model="Qwen/Qwen3-0.6B",
-        dataset="support-chats.jsonl",
-        recipe=recipes.Chat(),
-    ).launch()
-
-Or with your own code:
-
     import postlab
 
     client = postlab.ServiceClient()
-    trainer = client.create_lora_training_client("Qwen/Qwen3-0.6B")
+    trainer = client.create_lora_training_client("Qwen/Qwen3-0.6B").result()
     ...
     postlab.log(reward=0.4)  # any number of your own, on the run's page
+
+Two whole scripts are on PostLab's start page.
 """
 
 from importlib import import_module as _import_module
@@ -29,15 +19,6 @@ from ._connect import PostLabError  # noqa: F401
 __version__ = _version("postlab")
 
 # Loaded when they're used: the app and the engine need none of it, and have no SDK.
-_TRAINING = {
-    "config": ["TrainConfig"],
-    "data": ["DatasetConfig", "HuggingFaceDataset", "OnlineRollout"],
-    "endpoint": ["Endpoint"],
-    "errors": ["ConfigError"],
-    "metrics": ["DashboardMetricConfig", "MetricConfig", "WandbConfig"],
-    "models": ["HFModelConfiguration", "ModelConfig", "ParsedResponse", "ToolCall"],
-    "run": ["Checkpoint", "CheckpointType", "TrainingRun"],
-}
 _OWN_CODE = [
     "APIError",
     "APIFuture",
@@ -47,8 +28,12 @@ _OWN_CODE = [
     "TrainingClient",
     "types",
 ]
-_WHERE = {n: f"postlab.training.{module}" for module, names in _TRAINING.items() for n in names}
-__all__ = sorted(["PostLabError", "log", "recipes", *_WHERE, *_OWN_CODE, "__version__"])
+_GONE = {
+    *("ConfigError", "DashboardMetricConfig", "DatasetConfig", "Endpoint", "HFModelConfiguration"),
+    *("HuggingFaceDataset", "MetricConfig", "ModelConfig", "OnlineRollout", "ParsedResponse"),
+    *("ToolCall", "TrainConfig", "WandbConfig", "recipes"),
+}
+__all__ = sorted(["PostLabError", "log", *_OWN_CODE, "__version__"])
 
 
 def __getattr__(name: str) -> _Any:
@@ -56,10 +41,11 @@ def __getattr__(name: str) -> _Any:
         raise AttributeError(f"module 'postlab' has no attribute {name!r}")
     if name == "log":
         return _import_module("postlab._log").log
-    if name == "recipes":
-        return _import_module("postlab.recipes")
-    if name in _WHERE:
-        return getattr(_import_module(_WHERE[name]), name)
+    if name in _GONE:
+        raise ImportError(
+            f"{name} isn't in PostLab any more. Begin with a script from its start page instead: "
+            "it has the whole loop, and it's yours to change."
+        )
     try:
         if name in ("ServiceClient", "RestClient"):
             return getattr(_import_module("postlab._own_code"), name)
@@ -73,7 +59,7 @@ def __getattr__(name: str) -> _Any:
         sdk = None
     if name in getattr(sdk, "__all__", ()) or name in _OWN_CODE:
         return getattr(sdk, name)
-    return _import_module("postlab.training.compatible").find(name)
+    raise AttributeError(f"module 'postlab' has no attribute {name!r}")
 
 
 def __dir__() -> list[str]:

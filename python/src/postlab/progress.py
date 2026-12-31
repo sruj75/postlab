@@ -1,4 +1,4 @@
-"""Progress protocol: one JSON object per stdout line, read by the macOS app (SPEC-recipes)."""
+"""Progress protocol: one JSON object per stdout line, read by the macOS app (SPEC-progress)."""
 
 from __future__ import annotations
 
@@ -18,13 +18,6 @@ class HostSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chip: str
     memory_gb: float
-
-
-class Validated(_Event):
-    event: Literal["validated"] = "validated"
-    examples: int
-    tokens: int
-    truncated: int
 
 
 class Started(_Event):
@@ -219,8 +212,7 @@ class Error(_Event):
 
 
 AnyEvent = Annotated[
-    Validated
-    | Started
+    Started
     | Session
     | Step
     | Wrote

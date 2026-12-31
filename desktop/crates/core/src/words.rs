@@ -10,43 +10,33 @@ pub struct ModelSuggestion {
     pub id: &'static str,
     pub name: &'static str,
     pub need_gb: f64,
-    /// It passed the checks in docs/models.md.
-    pub tested: bool,
 }
 
-const fn model(id: &'static str, name: &'static str, need_gb: f64, tested: bool) -> ModelSuggestion {
-    ModelSuggestion { id, name, need_gb, tested }
+const fn model(id: &'static str, name: &'static str, need_gb: f64) -> ModelSuggestion {
+    ModelSuggestion { id, name, need_gb }
 }
 
 /// Smallest first. Scripts have the same list (`postlab.models`, spec/fixtures/models.json).
 pub const MODELS: [ModelSuggestion; 13] = [
-    model("unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", "Qwen 2.5 · 0.5B", 1.14, true),
-    model("unsloth/Qwen3-0.6B-bnb-4bit", "Qwen 3 · 0.6B", 1.3, true),
-    model("unsloth/Llama-3.2-1B-Instruct-bnb-4bit", "Llama 3.2 · 1B", 1.9, true),
-    model("unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", "Qwen 2.5 · 1.5B", 2.1, true),
-    model("unsloth/Qwen3-1.7B-bnb-4bit", "Qwen 3 · 1.7B", 2.4, true),
-    model("unsloth/Llama-3.2-3B-Instruct-bnb-4bit", "Llama 3.2 · 3B", 3.6, false),
-    model("unsloth/Qwen3-4B-bnb-4bit", "Qwen 3 · 4B", 4.2, false),
-    model("unsloth/Qwen3-4B-Instruct-2507-bnb-4bit", "Qwen 3 · 4B Instruct", 4.2, false),
-    model("unsloth/Qwen2.5-7B-Instruct-bnb-4bit", "Qwen 2.5 · 7B", 8.25, false),
-    model("unsloth/Llama-3.1-8B-Instruct-bnb-4bit", "Llama 3.1 · 8B", 8.5, false),
-    model("unsloth/Qwen3-8B-bnb-4bit", "Qwen 3 · 8B", 9.0, false),
-    model("unsloth/Qwen3-14B-bnb-4bit", "Qwen 3 · 14B", 14.4, false),
-    model("unsloth/Qwen3-32B-bnb-4bit", "Qwen 3 · 32B", 27.3, false),
+    model("unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", "Qwen 2.5 · 0.5B", 1.14),
+    model("unsloth/Qwen3-0.6B-bnb-4bit", "Qwen 3 · 0.6B", 1.3),
+    model("unsloth/Llama-3.2-1B-Instruct-bnb-4bit", "Llama 3.2 · 1B", 1.9),
+    model("unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", "Qwen 2.5 · 1.5B", 2.1),
+    model("unsloth/Qwen3-1.7B-bnb-4bit", "Qwen 3 · 1.7B", 2.4),
+    model("unsloth/Llama-3.2-3B-Instruct-bnb-4bit", "Llama 3.2 · 3B", 3.6),
+    model("unsloth/Qwen3-4B-bnb-4bit", "Qwen 3 · 4B", 4.2),
+    model("unsloth/Qwen3-4B-Instruct-2507-bnb-4bit", "Qwen 3 · 4B Instruct", 4.2),
+    model("unsloth/Qwen2.5-7B-Instruct-bnb-4bit", "Qwen 2.5 · 7B", 8.25),
+    model("unsloth/Llama-3.1-8B-Instruct-bnb-4bit", "Llama 3.1 · 8B", 8.5),
+    model("unsloth/Qwen3-8B-bnb-4bit", "Qwen 3 · 8B", 9.0),
+    model("unsloth/Qwen3-14B-bnb-4bit", "Qwen 3 · 14B", 14.4),
+    model("unsloth/Qwen3-32B-bnb-4bit", "Qwen 3 · 32B", 27.3),
 ];
 
 impl ModelSuggestion {
-    pub fn approx_gb(&self) -> u32 {
-        self.need_gb.ceil() as u32
-    }
-
     /// The file's size, of which `need_gb` is worked out.
     pub fn weights_gb(&self) -> f64 {
         (self.need_gb - 0.5) / 1.5
-    }
-
-    pub fn licence(&self) -> &'static str {
-        if self.id.contains("Llama") { "Llama Community License" } else { "Apache 2.0" }
     }
 
     /// The engine refuses a model whose estimate is above the host's limit.
@@ -85,7 +75,6 @@ pub fn error_text(code: &str, detail: &str) -> String {
         "unavailable" => "Can't reach the host. Check that it's awake, online and sharing.",
         "session_not_found" => "The host no longer has this job (it may have restarted). Start it again.",
         "checkpoint_not_found" => "The host no longer has that checkpoint. Start the job again.",
-        "nothing_to_resume" => "There's no checkpoint to continue from. Start the job again.",
         "disk_full" => "This Mac's disk is full. Free some space, then try again.",
         "gpu_failed" => {
             "The Mac's graphics chip gave up, most likely because its memory was full. Close other apps there and try again."
@@ -102,8 +91,6 @@ pub fn error_text(code: &str, detail: &str) -> String {
     let what = match code {
         "invalid_request" => "The host refused a request",
         "invalid_dataset" => "There's a problem with the dataset",
-        "recipe_failed" => "The recipe stopped with an error",
-        "invalid_eval_prompts" => "There's a problem with the eval prompts file",
         _ => "Something went wrong",
     };
     let detail = detail.trim().trim_end_matches('.');

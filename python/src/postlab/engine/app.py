@@ -442,7 +442,7 @@ class EngineState:
 
     def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
         path = self.store.save(self.get(session_id), kind, name)
-        # A script saves some to sample from all the time. A recipe's last ones have this name.
+        # A script saves some to sample from all the time. Its last ones usually have this name.
         last = kind != "weights" and name == "final"
         log(event="checkpoint_saved", session=session_id, kind=kind, last=last)
         if kind != "weights":  # it may now wait for Finish, and training held 2 GB more

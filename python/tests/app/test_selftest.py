@@ -5,7 +5,6 @@ import json
 import os
 import signal
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -153,7 +152,8 @@ def test_only_a_newline_ends_a_line(tmp_path):
     """JSON allows these inside text, and Python's splitlines() cuts there."""
     text = "one\u2028two\u2029three\x85four"
     p = tmp_path / "d.jsonl"
-    row = json.dumps({"prompt": text, "completion": "y"}, ensure_ascii=False)
+    turns = [{"role": "user", "content": text}, {"role": "assistant", "content": "y"}]
+    row = json.dumps({"messages": turns}, ensure_ascii=False)
     p.write_text(f"{row}\r\n{row}\n", encoding="utf-8")
     assert [chat[0]["content"] for chat in load_examples(p)] == [text, text]
 
@@ -192,7 +192,7 @@ def write_key(tmp_path):
     return key_file
 
 
-def recipe(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
+def job(url, tmp_path, *extra, steps=5, emit=None, tokenizer=None):
     """Run it in process against ``url`` (tiny model); returns (exit code, events)."""
     lines = []
     args = [
@@ -222,7 +222,7 @@ def kinds(events):
 
 
 def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp_path):
-    code, events = recipe(engine_url, tmp_path, "--save-every", "2")
+    code, events = job(engine_url, tmp_path, "--save-every", "2")
     assert code == 0
     assert kinds(events) == (
         ["started", "session", "step", "step", "checkpoint", "step", "step", "checkpoint", "step"]
@@ -248,9 +248,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
     ]
     logged = (out / "progress.jsonl").read_text().splitlines()
     assert [parse_line(line) for line in logged] == events
-    state = json.loads((out / "state.json").read_text())
-    assert state["checkpoint_step"] == 5
-    assert state["checkpoint"] == f"postlab://{done.session_id}/weights/step-5"
+    assert events[9].path == f"postlab://{done.session_id}/weights/step-5"
 
     service = _client.ServiceClient(base_url=engine_url, api_key=KEY)
     chat = service.create_sampling_client(model_path=done.sampler_path)  # still on the host
@@ -258,7 +256,7 @@ def test_full_run_emits_the_protocol_and_leaves_the_session_open(engine_url, tmp
 
 
 def test_close_at_end_deletes_the_session(engine_url, tmp_path):
-    code, events = recipe(engine_url, tmp_path, "--close-at-end", steps=2)
+    code, events = job(engine_url, tmp_path, "--close-at-end", steps=2)
     assert code == 0
     done = events[-1]
     assert done.event == "done" and done.session_id is None and done.sampler_path is None
@@ -282,7 +280,7 @@ def assert_host_free(url):
 
 
 def test_sigterm_mid_job_closes_the_session_and_says_cancelled(engine_url, tmp_path):
-    code, events = recipe(
+    code, events = job(
         engine_url, tmp_path, "--save-every", "2", steps=50, emit=sigterm_at("step", 3)
     )
     assert code == 143
@@ -306,13 +304,13 @@ def test_a_second_sigterm_does_not_cut_the_cleanup_short(engine_url, tmp_path):
         if event.event == "cancelled":
             os.kill(os.getpid(), signal.SIGTERM)  # would end pytest if not ignored
 
-    code, events = recipe(engine_url, tmp_path, steps=50, emit=hook)
+    code, events = job(engine_url, tmp_path, steps=50, emit=hook)
     assert code == 143 and events[-1].event == "cancelled"
     assert_host_free(engine_url)
 
 
 def test_sigterm_before_any_session_still_says_cancelled(engine_url, tmp_path):
-    code, events = recipe(engine_url, tmp_path, emit=sigterm_at("started"))
+    code, events = job(engine_url, tmp_path, emit=sigterm_at("started"))
     assert code == 143
     assert kinds(events) == ["started", "cancelled"] and events[-1].step == 0
     assert_host_free(engine_url)
@@ -320,7 +318,7 @@ def test_sigterm_before_any_session_still_says_cancelled(engine_url, tmp_path):
 
 def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_path):
     """Cancel during a slow model load (a host's first job downloads the model): the engine
-    finishes creating the session after the signal, and the recipe must still close it."""
+    finishes creating the session after the signal, and the job must still close it."""
     import time
 
     from postlab.engine.app import create_app
@@ -339,7 +337,7 @@ def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_pat
 
     app = create_app(KEY, slow_factory, sessions_dir=tmp_path / "sessions")
     with serve_engine(app=app) as url:
-        code, events = recipe(url, tmp_path, emit=cancel_soon)
+        code, events = job(url, tmp_path, emit=cancel_soon)
         assert code == 143 and kinds(events) == ["started", "session", "cancelled"]
         time.sleep(2)  # past the end of the model load
         assert_host_free(url)
@@ -348,7 +346,7 @@ def test_sigterm_while_the_session_is_being_created_still_frees_the_host(tmp_pat
 def test_sigterm_handler_is_put_back_after_the_run(engine_url, tmp_path):
 
     before = signal.getsignal(signal.SIGTERM)
-    recipe(engine_url, tmp_path, steps=1)
+    job(engine_url, tmp_path, steps=1)
     assert signal.getsignal(signal.SIGTERM) is before
 
 
@@ -362,7 +360,7 @@ def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
             server.restart()  # same port, same folder, nothing in memory
 
     try:
-        code, events = recipe(
+        code, events = job(
             server.url, tmp_path, "--save-every", "2", steps=5, emit=kill_after_step_3
         )
     finally:
@@ -378,7 +376,7 @@ def test_engine_killed_after_step_3_resumes_and_finishes(tmp_path):
     done = events[-1]
     assert done.event == "done"
     with serve_engine(tmp_path / "clean") as url:  # the same job without the restart
-        _, clean = recipe(url, tmp_path / "c", "--save-every", "2", steps=5)
+        _, clean = job(url, tmp_path / "c", "--save-every", "2", steps=5)
     clean_losses = [e.loss for e in clean if e.event == "step"]
     assert [x.loss for x in steps] == pytest.approx(clean_losses[:3] + clean_losses[2:], rel=1e-6)
     assert done.final_loss == pytest.approx(clean[-1].final_loss, rel=1e-6)
@@ -439,7 +437,7 @@ def test_an_unplugged_host_pauses_the_job_until_it_is_plugged_in(
         lambda e: e.event == "step" and e.step == unplugged_at,
         lambda: battery.unplug(plug_in_after=0.4),
     )
-    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    code, events = job(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
     assert code == 0, events[-1]
     at = kinds(events).index("waiting")
     assert events[at].reason == "on_battery" and kinds(events).count("waiting") == 1
@@ -464,7 +462,7 @@ def test_a_full_disk_waits_with_the_result_until_there_is_room(engine_url, tmp_p
         return disk_full() if len(tries) < 3 else unpack(*args)
 
     monkeypatch.setattr(weights, "unpack_adapter", full_twice)
-    code, events = recipe(engine_url, tmp_path, steps=2)
+    code, events = job(engine_url, tmp_path, steps=2)
     assert code == 0 and events[-1].event == "done"
     assert [e.reason for e in events if e.event == "waiting"] == ["disk_full"]  # said once
     at = kinds(events).index("waiting")
@@ -472,7 +470,7 @@ def test_a_full_disk_waits_with_the_result_until_there_is_room(engine_url, tmp_p
     assert (tmp_path / "out" / "adapter" / "adapter_model.safetensors").exists()
 
 
-def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path, monkeypatch):
+def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path):
     log = selftest.LogFile(tmp_path / "progress.jsonl")
     write, full = log.file.write, [True]
     file = SimpleNamespace(write=lambda d: disk_full() if full[0] else write(d[:3]), close=int)
@@ -481,13 +479,11 @@ def test_a_job_trains_on_while_its_own_log_cant_be_written(tmp_path, monkeypatch
     full[0] = False
     log.add("two")
     assert (tmp_path / "progress.jsonl").read_text() == "one\ntwo\n"  # nothing lost or cut
-    monkeypatch.setattr(Path, "write_text", disk_full)
-    selftest.State(job_id="j").save(tmp_path)  # only --resume needs it, and the next one may fit
 
 
 def test_unplugged_after_the_adapter_arrived_still_ends_well(battery, tmp_path):
     hook = once(lambda e: e.event == "compare", lambda: battery.unplug(plug_in_after=0.4))
-    code, events = recipe(battery.server.url, tmp_path, steps=2, emit=hook)
+    code, events = job(battery.server.url, tmp_path, steps=2, emit=hook)
     assert code == 0, events[-1]
     assert kinds(events).count("adapter") == 1  # not downloaded twice
     prompts = [e.prompt for e in events if e.event == "compare"]
@@ -502,7 +498,7 @@ def test_cancel_while_waiting_leaves_nothing_on_the_host(battery, tmp_path):
         if event.event == "waiting":
             threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
 
-    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    code, events = job(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
     assert events[-1].event == "cancelled" and events[-1].step == 3
     assert list((tmp_path / "s").iterdir()) == []
 
@@ -517,97 +513,8 @@ def test_waiting_gives_up_on_a_host_that_is_ready_but_wont_resume(battery, tmp_p
     hook = once(
         lambda e: e.event == "step" and e.step == 3, lambda: battery.unplug(plug_in_after=0.1)
     )
-    code, events = recipe(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
+    code, events = job(battery.server.url, tmp_path, "--save-every", "2", steps=5, emit=hook)
     assert code == 1 and events[-1].code == "on_battery"
-
-
-def test_resume_flag_continues_from_state(engine_url, tmp_path):
-    # the first run's session stays open on the host, as when the job process dies
-    code, first = recipe(engine_url, tmp_path, "--save-every", "2", steps=3)
-    assert code == 0
-    old_session = first[-1].session_id
-    code, events = recipe(engine_url, tmp_path, "--resume", steps=5)
-    assert code == 0
-    assert kinds(events)[:5] == ["started", "session", "resumed", "step", "step"]
-    assert events[2].from_step == 3
-    assert [e.step for e in events if e.event == "step"] == [4, 5]
-    assert events[-1].first_loss == first[2].loss
-    log = (tmp_path / "out" / "progress.jsonl").read_text().splitlines()
-    assert len(log) == len(first) + len(events)  # appended, not replaced
-    assert events[-1].session_id != old_session
-    with serve_engine(tmp_path / "clean") as url:  # the same 5 steps without stopping
-        _, clean = recipe(url, tmp_path / "c", "--save-every", "2", steps=5)
-    clean_losses = [e.loss for e in clean if e.event == "step"]
-    resumed = [e.loss for e in events if e.event == "step"]
-    assert resumed == pytest.approx(clean_losses[3:], rel=1e-6)
-    service = _client.ServiceClient(base_url=engine_url, api_key=KEY)
-    with pytest.raises(_client.APIError):  # the old session's files were deleted
-        weights.download(
-            f"postlab://{old_session}/weights/step-2", str(tmp_path / "x"), service_client=service
-        )
-
-
-def test_resume_without_a_checkpoint_is_an_error(engine_url, tmp_path):
-    code, events = recipe(engine_url, tmp_path, "--resume")
-    assert code == 1
-    assert events[-1].event == "error" and events[-1].code == "nothing_to_resume"
-
-
-@pytest.mark.parametrize("content", ["nope", "[]x", '["ok", 3]', '{"a": 1}'])
-def test_bad_eval_prompts_are_an_error_event(engine_url, tmp_path, content):
-    prompts = tmp_path / "eval.json"
-    prompts.write_text(content)
-    code, events = recipe(engine_url, tmp_path, "--eval-prompts", str(prompts), steps=1)
-    assert code == 1 and kinds(events) == ["error"]
-    assert events[0].code == "invalid_eval_prompts"
-
-
-class RecordingTokenizer(FakeTokenizer):
-    def __init__(self):
-        self.calls = []
-
-    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True):
-        self.calls.append((messages, add_generation_prompt))
-        return super().apply_chat_template(messages, add_generation_prompt, tokenize)
-
-
-def test_custom_eval_prompts_are_asked_as_a_user_turn(engine_url, tmp_path):
-    prompts = tmp_path / "eval.json"
-    prompts.write_text(json.dumps(["One?", "Two?"]))
-    tok = RecordingTokenizer()
-    code, events = recipe(
-        engine_url, tmp_path, "--eval-prompts", str(prompts), steps=1, tokenizer=tok
-    )
-    assert code == 0
-    assert [e.prompt for e in events if e.event == "compare"] == ["One?", "Two?"]
-    for prompt in ["One?", "Two?"]:  # rendered with the chat template, ready for the answer
-        assert ([{"role": "user", "content": prompt}], True) in tok.calls
-
-
-def test_prompt_completion_lines(tmp_path):
-    data = tmp_path / "pc.jsonl"
-    data.write_text(
-        '{"prompt": "hi", "completion": "yo"}\n'
-        '{"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]}\n'
-    )
-    examples = load_examples(data)
-    assert examples[0] == [
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "yo"},
-    ]
-    d, _ = to_datum(FakeTokenizer(), examples[0], max_seq_len=100)
-    assert sum(d.loss_fn_inputs["weights"].data) == 3  # "yo" + END, as for chat
-
-
-@pytest.mark.parametrize(
-    "line",
-    ['{"prompt": "hi"}', '{"prompt": 1, "completion": "x"}', '{"prompt": "a", "completion": ""}'],
-)
-def test_bad_prompt_completion_lines(tmp_path, line):
-    data = tmp_path / "pc.jsonl"
-    data.write_text(line + "\n")
-    with pytest.raises(DatasetError, match="line 1"):
-        load_examples(data)
 
 
 def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
@@ -629,6 +536,8 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
             "unsloth/tiny-bnb-4bit",
             "--steps",
             "1",
+            "--out",
+            str(tmp_path / "out"),
         ],
         tokenizer=FakeTokenizer(),
         emit=lines.append,
@@ -640,7 +549,7 @@ def test_bad_dataset_emits_error_event_and_exits_1(engine_url, tmp_path):
 
 
 @pytest.mark.slow  # needs the cached Qwen tokenizer
-def test_recipe_exits_when_parent_dies(tmp_path):
+def test_it_exits_when_its_parent_dies(tmp_path):
     import contextlib
     import socket
     import subprocess
@@ -650,7 +559,7 @@ def test_recipe_exits_when_parent_dies(tmp_path):
     key = tmp_path / "key"
     key.write_text(KEY)
     key.chmod(0o600)
-    hang = socket.socket()  # accepts connections (backlog) but never answers: the recipe blocks
+    hang = socket.socket()  # accepts connections (backlog) but never answers: it blocks
     hang.bind(("127.0.0.1", 0))
     hang.listen(4)
     host = f"http://127.0.0.1:{hang.getsockname()[1]}"
@@ -658,7 +567,8 @@ def test_recipe_exits_when_parent_dies(tmp_path):
     def spawn(extra: str) -> int:
         script = (
             f"{sys.executable} -I -m postlab.app.selftest --host {host} "
-            f'--key-file "{key}" --data "{pirate.TRAIN_PATH}" {extra} > /dev/null 2>&1 & echo $!'
+            f'--key-file "{key}" --data "{pirate.TRAIN_PATH}" '
+            f'--out "{tmp_path}" {extra} > /dev/null 2>&1 & echo $!'
         )
         return int(subprocess.check_output(["/bin/sh", "-c", script], text=True).strip())
 
@@ -676,7 +586,7 @@ def test_recipe_exits_when_parent_dies(tmp_path):
     watched = spawn("--parent-pid $$")
     try:
         assert alive_after(control, 8), "control exited on its own; the test proves nothing"
-        assert not alive_after(watched, 1), "recipe outlived its parent"
+        assert not alive_after(watched, 1), "it outlived its parent"
     finally:
         for pid in (control, watched):
             with contextlib.suppress(ProcessLookupError):

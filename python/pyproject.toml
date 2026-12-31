@@ -25,10 +25,10 @@ engine = [
     "transformers>=5.27,<6",
     "uvicorn>=0.30",
 ]
-# For the user's own Python: recipes and own code (SPEC-ready-runs).
+# For the user's own Python: scripts (SPEC-gateway).
 training = [
-    "datasets>=3,<6",
-    "jinja2>=3.1",
+    "datasets>=3,<6",  # examples/maths.py: public questions
+    "jinja2>=3.1",  # chat formats
     "tinker==0.43.0",
 ]
 dev = [
@@ -40,7 +40,7 @@ dev = [
 ]
 
 [project.scripts]
-postlab = "postlab.training.cli:main"
+postlab = "postlab.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]

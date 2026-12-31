@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fake postlab.app.selftest: records its arguments, then prints progress events like the real one.
-# FAKE_RECIPE_FAIL=1 ends with an error event and exit 1.
+# FAKE_TRAINING_FAIL=1 ends with an error event and exit 1.
 # FAKE_LINGER=<s> keeps running after `done`, like Python shutting down.
 # FAKE_NO_ADAPTER=1 reports an adapter folder but writes no files into it.
 # FAKE_HANG=1 stops after step 2 and waits (to be cancelled). On SIGTERM it takes
@@ -25,7 +25,7 @@ if [ "$FAKE_HANG" = "1" ]; then
   fi
   while true; do sleep 0.1; done
 fi
-if [ "$FAKE_RECIPE_FAIL" = "1" ]; then
+if [ "$FAKE_TRAINING_FAIL" = "1" ]; then
   emit '{"event":"error","code":"insufficient_memory","message":"not enough memory"}'
   exit 1
 fi

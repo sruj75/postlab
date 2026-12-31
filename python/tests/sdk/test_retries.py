@@ -140,7 +140,7 @@ def test_4xx_and_507_are_not_retried(tmp_path, status):
 
 @pytest.mark.parametrize("code", ["on_battery", "low_battery"])
 def test_503_battery_is_not_retried(tmp_path, code):
-    """The host refuses on purpose (SPEC-recipes: never resumed), so retrying only delays the
+    """The host refuses on purpose (SPEC-progress: never resumed), so retrying only delays the
     renter's error by the whole retry budget."""
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, code=code)
     with serve_engine(app=flaky) as url:

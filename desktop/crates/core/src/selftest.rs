@@ -24,7 +24,7 @@ use crate::sync::LockExt;
 const ADAPTER_FILES: [&str; 2] = ["adapter_model.safetensors", "adapter_config.json"];
 const QUESTIONS: usize = 5;
 
-/// SPEC-recipes success criteria 1 to 3, nothing more and nothing less.
+/// The three criteria of SPEC-progress, nothing more and nothing less.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Checks {
     /// `final_loss < first_loss × 0.6`.

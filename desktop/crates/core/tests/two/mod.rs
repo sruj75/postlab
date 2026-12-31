@@ -212,7 +212,7 @@ pub fn start(who: &PostLab, folder: &Path, script: &[&str]) -> Child {
     let open = || shown!(who, Job).flatten().map(|job| job.id);
     let before = open();
     let said = std::fs::File::create(folder.join("said.txt")).unwrap();
-    let args = [&["-m", "postlab.training.cli", "start"], script].concat();
+    let args = [&["-m", "postlab.cli", "start"], script].concat();
     let mut command = terminal(who, folder, &args);
     command.env("PYTHONUNBUFFERED", "1").stdout(said.try_clone().unwrap()).stderr(said).stdin(Stdio::null());
     let mut child = command.spawn().unwrap();

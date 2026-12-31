@@ -1,4 +1,4 @@
-"""The toy "did it learn?" task: answer in pirate speak (SPEC-recipes: Toy dataset)."""
+"""The toy "did it learn?" task: answer in pirate speak (SPEC-progress)."""
 
 import json
 import re

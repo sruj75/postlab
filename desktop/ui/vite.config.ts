@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
-  // The start page shows the recipes' own files, from python/.
+  // The start page shows the files in examples/.
   server: { port: 1420, strictPort: true, fs: { allow: ["../.."] } },
   build: { target: "safari18", assetsInlineLimit: 0 },
 });

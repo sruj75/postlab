@@ -55,6 +55,21 @@ def test_twenty_steps_give_the_same_losses_as_the_engine(gateway, tmp_path):
     assert losses[-1] < losses[0] / 2
 
 
+def test_checks_between_steps_change_nothing_in_the_training(gateway):
+    batch, others = [theirs(*ROWS[0])], [theirs(*row) for row in ROWS[1:]]
+    found = []
+    for checks in (0, 2):
+        with gateway.client() as client:
+            tc = client.create_lora_training_client(base_model=BASE, rank=4, seed=7).result()
+            for _ in range(6):
+                for _ in range(checks):
+                    tc.forward(others, "cross_entropy").result()
+                learned = tc.forward_backward(batch, "cross_entropy")
+                tc.optim_step(tinker.AdamParams(learning_rate=1e-2)).result()
+            found.append(learned.result().metrics["loss:sum"])
+    assert found[0] == found[1]
+
+
 def test_calls_sent_without_waiting_run_in_order(gateway):
     tc = gateway.client().create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
     batch = [theirs(*row) for row in ROWS]

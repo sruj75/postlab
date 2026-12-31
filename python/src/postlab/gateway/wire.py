@@ -16,10 +16,8 @@ from postlab.gateway.proto import tinker_public_pb2 as pb
 
 MOST_ROWS = 2**18  # in a table: more than the longest text of any model
 NO_TOKEN = -99999.0  # the SDK's sign for an empty place
-# A failed call only has a message, and our own recipes have to tell these two from the others.
 STOPPED = "You stopped this run in PostLab."
 KEPT = "Saved states are kept for 24 hours."
-AGAIN = "The same run goes on in a new session."  # a recipe's, after a call that failed
 _NUMPY = {pb.DTYPE_FLOAT32: "<f4", pb.DTYPE_INT64: "<i8", pb.DTYPE_INT32: "<i4"}
 
 

@@ -5,8 +5,6 @@ import math
 import pytest
 import tinker
 
-from postlab.gateway.runs import Runs
-
 from .conftest import BASE
 from .test_training import ROWS, theirs
 
@@ -165,29 +163,21 @@ def test_reading_about_a_run(gateway):
     assert [c.checkpoint_id for c in listed] == ["sampler_weights/b", "weights/a"]
 
 
-def test_a_named_run_that_is_carried_on_stays_one_run(gateway):
-    """Our recipes do this: the same run after an interruption."""
-    about = {"training_run_id": "calm-otter-1", "steps": "6", "examples": "2"}
-    one = gateway.client(user_metadata=about)
-    client = one.create_lora_training_client(BASE, rank=4, seed=1).result()
+def test_a_script_that_comes_back_goes_on_counting(gateway):
+    """It says how far it is, and its page shows that. The examples do this."""
+    about = {"steps": "6", "examples": "2"}
+    one = gateway.client()
+    client = one.create_lora_training_client(BASE, rank=4, seed=1, user_metadata=about).result()
     train(client, 2)
     path = client.save_state("two").result().path
-    train(client, 1)
     one.close("interrupted").result()
 
-    two = gateway.client(user_metadata={**about, "step": "2"})
-    client = two.create_training_client_from_state_with_optimizer(path).result()
-    train(client, 1)
-    path = client.save_state("three").result().path
-
-    (folder,) = gateway.jobs.iterdir()
-    events = gateway.progress()
-    assert [e["step"] for e in events if e["event"] == "step"] == [1, 2, 3, 3]
-    assert [e["steps"] for e in events if e["event"] == "started"] == [6, 6]
-    assert [e["from_step"] for e in events if e["event"] == "resumed"] == [2]
-    elapsed = [e["elapsed_s"] for e in events if e["event"] == "step"]
-    assert elapsed == sorted(elapsed)
-
-    # Both halves' states are still known after a restart.
-    kept = Runs(gateway.find_place, gateway.jobs)
-    assert path in kept.saved and len(kept.saved) == 2
+    about = {**about, "step": "2"}
+    client = gateway.client().create_training_client_from_state_with_optimizer(
+        path, user_metadata=about
+    )
+    train(client.result(), 1)
+    client.result().save_state("three").result()  # the step is done
+    (started,) = gateway.progress("started")
+    assert (started["steps"], started["examples"]) == (6, 2)
+    assert [e["step"] for e in gateway.progress("step")] == [3]

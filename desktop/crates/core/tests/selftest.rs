@@ -91,7 +91,7 @@ fn the_engine_and_the_training_each_get_their_own_key_file() {
 
 #[test]
 fn an_error_event_fails_the_run() {
-    let (f, run) = Fixture::run(&[("FAKE_RECIPE_FAIL", "1")]);
+    let (f, run) = Fixture::run(&[("FAKE_TRAINING_FAIL", "1")]);
     assert_eq!(run.phase, Phase::Failed("insufficient_memory: not enough memory".into()));
     assert_eq!(run.points.len(), 2);
     assert!(run.checks.is_none() && run.answers.is_empty());

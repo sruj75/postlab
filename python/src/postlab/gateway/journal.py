@@ -1,14 +1,10 @@
 """A run's folder, the same as a job's: ``job.json``, ``progress.jsonl`` and later ``adapter/``
 (SPEC-gateway: How it's built). No keys go in it, and no examples but the few answers that the run's
 page shows (``shown.py``).
-
-A recipe names its run (``training_run_id``). When it's carried on it's the same run, so it goes on
-in the same folder.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import secrets
@@ -27,38 +23,16 @@ SAY_EVERY_S = 0.5  # how the writing goes
 
 
 class Journal:
-    def __init__(self, jobs: Path, say: Say, training_run_id: str | None = None, **about: Any):
+    def __init__(self, jobs: Path, say: Say, **about: Any):
         now = datetime.now().astimezone().replace(microsecond=0)
-        before = _known(jobs, training_run_id) if training_run_id else None
-        self.carried_on = before is not None
-        if before is None:
-            before = {
-                "job_id": f"j_{now:%Y%m%d-%H%M%S}_{secrets.token_hex(2)}",
-                "source": "code",
-                "created_at": now.isoformat(),
-            }
-            if training_run_id:
-                before["training_run_id"] = training_run_id
-        self._about = before | about
-        self.id: str = before["job_id"]
+        self.id = f"j_{now:%Y%m%d-%H%M%S}_{secrets.token_hex(2)}"
+        self._about = {"job_id": self.id, "source": "code", "created_at": now.isoformat(), **about}
         self.folder = jobs / self.id
         self.folder.mkdir(parents=True, exist_ok=True)
         self._say = say
-        self.steps = self._steps()
         self._log = LogFile(self.folder / "progress.jsonl")
-        self._began = time.monotonic() - (self.steps[-1]["elapsed_s"] if self.steps else 0.0)
+        self._began = time.monotonic()
         self.about()
-
-    def _steps(self) -> list[dict[str, Any]]:
-        """What's in the log so far."""
-        if not self.carried_on:
-            return []
-        found = []
-        for line in (self.folder / "progress.jsonl").read_text().splitlines():
-            with contextlib.suppress(ValueError):  # cut short: a full disk
-                if (event := json.loads(line))["event"] == "step":
-                    found.append(event)
-        return found
 
     def about(self, **more: Any) -> None:
         """``job.json``: what the events don't say."""
@@ -86,16 +60,6 @@ class Journal:
 
     def close(self) -> None:
         self._log.file.close()
-
-
-def _known(jobs: Path, training_run_id: str) -> dict[str, Any] | None:
-    for file in jobs.glob("*/job.json"):
-        with contextlib.suppress(ValueError, OSError):
-            about = json.loads(file.read_text())
-            if about.get("training_run_id") == training_run_id:
-                # The app's notes on the Mac it had: that it's free, or that nothing is left there.
-                return {k: v for k, v in about.items() if k not in ("freed_at", "finished_at")}
-    return None
 
 
 class Clock:
@@ -152,14 +116,12 @@ class Numbers:
         self.journal = journal
         self.step = step
         self.clock = Clock()
-        losses = [s.get("loss") for s in journal.steps if s["step"] <= step]
-        self.first: float | None = losses[0] if losses else None
-        self.last: float | None = losses[-1] if losses else None
+        self.first: float | None = None
+        self.last: float | None = None
         self._trained = _Sum()
         # Checks since the last training. One whose examples are then trained on with other weights
         # was the first half of a custom loss, not a check.
         self._checks: dict[int, _Sum] = {}
-        self._told: float | None = None
         self._wrote: progress.Wrote | None = None
         self._said = 0.0
 
@@ -193,15 +155,6 @@ class Numbers:
         if wrote is not None:
             self.journal.add(wrote)
 
-    def told(self, loss: float | None, held_out: float | None) -> None:
-        """The script worked these out from the checks so far, so they mean nothing else."""
-        checks, self._checks = self._checks, {}
-        if loss is not None:
-            self._told = loss
-        if held_out is not None:
-            tokens = sum(one.tokens for one in checks.values())
-            self.journal.add(progress.HeldOut(step=self.step, loss=held_out, tokens=tokens))
-
     def saw(self, data: list[types.Datum], metrics: dict[str, float], forward_only: bool) -> None:
         one = _Sum()
         one.add(data, metrics)
@@ -220,8 +173,7 @@ class Numbers:
         self.written()
         self.step += 1
         t, self._trained = self._trained, _Sum()
-        loss, self._told = t.mean() if self._told is None else self._told, None
-        if loss is not None:
+        if (loss := t.mean()) is not None:
             self.first, self.last = self.first if self.first is not None else loss, loss
         self.journal.add(
             progress.Step(

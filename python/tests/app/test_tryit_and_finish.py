@@ -1,4 +1,4 @@
-"""What the app starts: the self-test's --validate-only, Try it and Finish."""
+"""What the app starts: Try it and Finish."""
 
 import io
 import json
@@ -8,8 +8,7 @@ import pytest
 
 from postlab import _client
 from postlab import _types as types
-from postlab.app import finish, pirate, selftest, tryit
-from postlab.progress import parse_line
+from postlab.app import finish, tryit
 
 from .test_selftest import FakeTokenizer, write_key
 
@@ -22,71 +21,6 @@ def closed_port_url():
     port = s.getsockname()[1]
     s.close()
     return f"http://127.0.0.1:{port}"
-
-
-# --- --validate-only ---
-
-
-def test_validate_only_never_contacts_the_host(tmp_path):
-    lines = []
-    code = selftest.main(
-        ["--data", str(pirate.TRAIN_PATH), "--validate-only", "--max-seq-len", "512"],
-        tokenizer=FakeTokenizer(),
-        emit=lines.append,
-    )
-    assert code == 0
-    (event,) = [parse_line(line) for line in lines]
-    assert event.event == "validated"
-    assert event.examples == len(selftest.load_examples(pirate.TRAIN_PATH))
-    assert event.tokens > event.examples and event.truncated == 0
-    assert not (tmp_path / "out").exists()
-
-
-def test_validate_only_with_an_unreachable_host_still_validates(tmp_path):
-    lines = []
-    args = ["--host", closed_port_url(), "--key-file", str(tmp_path / "missing-key")]
-    code = selftest.main(
-        [*args, "--data", str(pirate.TRAIN_PATH), "--validate-only"],
-        tokenizer=FakeTokenizer(),
-        emit=lines.append,
-    )
-    assert code == 0 and parse_line(lines[0]).event == "validated"
-
-
-def test_validate_only_counts_truncations(tmp_path):
-    data = tmp_path / "d.jsonl"
-    data.write_text(
-        json.dumps({"prompt": "x" * 40, "completion": "ok"})
-        + "\n"
-        + json.dumps({"prompt": "hi", "completion": "yo"})
-        + "\n"
-    )
-    lines = []
-    code = selftest.main(
-        ["--data", str(data), "--validate-only", "--max-seq-len", "10"],
-        tokenizer=FakeTokenizer(),
-        emit=lines.append,
-    )
-    assert code == 0
-    event = parse_line(lines[0])
-    assert (event.examples, event.truncated) == (2, 1)
-
-
-def test_validate_only_reports_bad_lines(tmp_path):
-    data = tmp_path / "d.jsonl"
-    data.write_text('{"prompt": "a", "completion": "b"}\nnope\n')
-    lines = []
-    code = selftest.main(
-        ["--data", str(data), "--validate-only"], tokenizer=FakeTokenizer(), emit=lines.append
-    )
-    assert code == 1
-    event = parse_line(lines[0])
-    assert event.code == "invalid_dataset" and "line 2" in event.message
-
-
-def test_training_without_host_is_a_usage_error(tmp_path):
-    with pytest.raises(SystemExit):
-        selftest.main(["--data", str(pirate.TRAIN_PATH)], tokenizer=FakeTokenizer())
 
 
 # --- chat ---

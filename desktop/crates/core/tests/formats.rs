@@ -10,14 +10,14 @@ use serde_json::Value;
 fn every_line_of_the_shared_progress_fixture_is_read() {
     let text = shared_fixture("progress.jsonl");
     let events: Vec<_> = text.lines().map(|l| ProgressEvent::parse(l).unwrap_or_else(|| panic!("{l}"))).collect();
-    assert_eq!(events.len(), 18);
+    assert_eq!(events.len(), 17);
     let name = |e: &ProgressEvent| format!("{e:?}").split([' ', '(']).next().unwrap().to_lowercase();
     let names: Vec<_> = events.iter().map(name).collect();
     assert_eq!(
         names.join(" "),
-        "validated started session step wrote trained heldout numbers checkpoint waiting waiting resumed download adapter compare done error cancelled"
+        "started session step wrote trained heldout numbers checkpoint waiting waiting resumed download adapter compare done error cancelled"
     );
-    assert_eq!(events[17], ProgressEvent::Cancelled { step: 12 });
+    assert_eq!(events[16], ProgressEvent::Cancelled { step: 12 });
 }
 
 #[test]
@@ -139,15 +139,7 @@ fn every_error_code_has_a_plain_message() {
         .map(|(_, code)| code)
         .collect();
     assert!(codes.len() >= 8, "{codes:?}"); // the named ones; 401 has no name in the spec
-    codes.extend([
-        "unauthorized",
-        "unavailable",
-        "http_error",
-        "invalid_dataset",
-        "disk_full",
-        "invalid_eval_prompts",
-        "nothing_to_resume",
-    ]);
+    codes.extend(["unauthorized", "unavailable", "http_error", "invalid_dataset", "disk_full"]);
     for code in codes {
         let text = error_text(code, "detail");
         assert_ne!(text, error_text("zzz_unknown", "detail"), "no message for {code}");

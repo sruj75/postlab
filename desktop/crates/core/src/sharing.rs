@@ -511,6 +511,7 @@ impl Sharing {
                 Engine::Running if self.paused_for_battery(&state) => Status::Paused,
                 Engine::Running if self.charge(&state) < START_FROM_PERCENT => Status::LowBattery,
                 Engine::Running if state.reach == Some(Reach::Offline) => Status::NoInternet,
+                Engine::Running if state.endpoint_id.is_none() => Status::Starting, // nobody could find it yet
                 Engine::Running if state.offered.is_none_or(|offer| !offer.available) => Status::WhileAway,
                 Engine::Running => Status::Available,
             },

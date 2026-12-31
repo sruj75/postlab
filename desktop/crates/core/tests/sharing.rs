@@ -309,6 +309,17 @@ fn an_engine_that_never_gets_online_is_offline() {
     assert!(mac.now().endpoint_id.is_some());
 }
 
+#[test]
+fn its_ready_only_once_others_can_find_it() {
+    let mac = Mac::new(&[("FAKE_ENGINE_ID_LATER", "1")]);
+    mac.sharing.set_on(true);
+    mac.wait("the engine answers", |s| s.reach == Some(Reach::Connecting));
+    assert_eq!((mac.now().status, mac.sharing.for_own_runs()), (Status::Starting, None));
+    std::fs::write(mac.dir.join("args.id"), "").unwrap();
+    mac.wait_for(Status::Available);
+    assert!(mac.sharing.for_own_runs().is_some());
+}
+
 // Keep awake
 
 #[test]

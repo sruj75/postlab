@@ -11,6 +11,7 @@
 # FAKE_ENGINE_JOB_CRASH=1 crashes mid-job instead.
 # FAKE_ENGINE_OFFLINE=1 never gets online; with FAKE_ENGINE_WIFI=1 it follows
 #   the file $FAKE_ARGS_FILE.wifi: on, or off once that file exists.
+# FAKE_ENGINE_ID_LATER=1 says who it is only once the file $FAKE_ARGS_FILE.id exists.
 # FAKE_ENGINE_DIE=1 exits with code 3 after becoming ready (a crash).
 if [ "$FAKE_ENGINE_FAIL" = "1" ]; then
   printf 'Traceback (most recent call last):\n  File "/x/postlab/engine/__main__.py", line 9\n' >&2
@@ -28,6 +29,7 @@ echo '{"event":"request","method":"GET","route":"/v1/health","status":200,"ms":1
 echo '{"event":"engine_ready","port":'"$PORT"',"version":"0.1.0","pid":1,"addresses":["127.0.0.1"]}'
 network() { echo '{"event":"network","endpoint_id":"'"$ID"'","online":'"$1"',"relay":null,"addresses":[]}'; }
 ID=$(printf %s "$IDENTITY" | shasum -a 256 | cut -c1-64)
+[ "$FAKE_ENGINE_ID_LATER" = "1" ] && while [ ! -e "$FAKE_ARGS_FILE.id" ]; do sleep 0.05; done
 if [ "$FAKE_ENGINE_WIFI" = "1" ]; then
   trap 'exit 0' TERM
   was=""

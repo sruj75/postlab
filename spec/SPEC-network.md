@@ -27,6 +27,7 @@ keys don't change, and the HTTP API gains only resumable downloads (below).
   **endpoint ID**.
 - `engine_ready` keeps its fields and still comes as soon as loopback accepts. A new event
   `network` (`endpoint_id`, `online`, `relay`) follows, and again on each change.
+  Until the first one, the app says "Starting…": nobody could find this Mac yet.
 - With `--connections`, which the app always gives (0.6), only Macs of people you're connected with get in. Any other is turned away before its first request.
 - Limits: 320 connections (every Mac that may use this one keeps one open), 32 streams each. When one more
   arrives, the connection idle longest gives way; if all are busy, it's refused. A stream that hasn't sent a

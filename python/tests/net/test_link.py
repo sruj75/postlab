@@ -225,7 +225,7 @@ def friends(make_friend):
     a, b = make_friend(), make_friend()
     a.knows(b)
     b.knows(a)
-    a.hears("peer", id=b.id, there=True, kind="direct", timeout=10)
+    a.hears("peer", id=b.id, there=True, timeout=10)
     b.hears("peer", id=a.id, there=True, timeout=10)
     return a, b
 
@@ -319,11 +319,13 @@ def test_through_a_relay_its_seen_to_be_there_and_to_be_gone(make_friend):
     b = make_friend(relay="public", under=["sandbox-exec", "-p", NOTHING_DIRECT])
     a.send("peers", macs={b.id: []})
     b.send("peers", macs={a.id: []})
-    a.hears("peer", id=b.id, there=True, kind="relay", timeout=30)
-    b.hears("peer", id=a.id, there=True, kind="relay", timeout=30)
+    a.hears("peer", id=b.id, there=True, timeout=30)
+    b.hears("peer", id=a.id, there=True, timeout=30)
     time.sleep(12)  # beats have to be noticed on both sides
     for friend in (a, b):
         assert not [e for _, e in friend.events if e["event"] == "peer" and not e["there"]]
+    how = {e.get("kind") for friend in (a, b) for _, e in friend.events if e["event"] == "peer"}
+    assert how - {None} == {"relay"}  # whoever made the connection always knows
     b.signal(signal.SIGSTOP)
     frozen = time.monotonic()
     gone, _ = a.hears("peer", id=b.id, there=False, since=frozen, timeout=6)

@@ -1225,7 +1225,7 @@ impl App {
             path: status
                 .info()
                 .and_then(|_| self.0.hosts.path(&host.id))
-                .map(|path| PathView { relay: path.kind == PathKind::Relay, rtt_ms: path.rtt_ms }),
+                .map(|path| PathView { relay: path.kind == Some(PathKind::Relay), rtt_ms: path.rtt_ms }),
             endpoint_id: host.endpoint_id.clone(),
             held_by,
         }

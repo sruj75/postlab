@@ -118,7 +118,7 @@ impl State {
                         Some(info) => self.states.insert(mac, info),
                         None => self.states.remove(&mac),
                     };
-                } else if let Some(path) = line.path().filter(|_| line.there == Some(true)) {
+                } else if let Some(path) = line.path() {
                     self.peers.insert(mac, path);
                 } else {
                     self.peers.remove(&mac);
@@ -152,7 +152,7 @@ struct Line {
     there: Option<bool>,
     state: Option<Value>,
     port: Option<u16>,
-    /// "direct", "relay" or "none".
+    /// "direct" or "relay". None: not known.
     kind: Option<String>,
     rtt_ms: Option<f64>,
     message: Option<String>,
@@ -177,8 +177,8 @@ impl Line {
     }
 
     fn path(&self) -> Option<HostPath> {
-        let kind = PathKind::named(self.kind.as_deref()?)?;
-        Some(HostPath { kind, rtt_ms: self.rtt_ms })
+        let kind = self.kind.as_deref().and_then(PathKind::named);
+        (self.there == Some(true)).then_some(HostPath { kind, rtt_ms: self.rtt_ms })
     }
 }
 

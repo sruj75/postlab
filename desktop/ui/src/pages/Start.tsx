@@ -20,7 +20,7 @@ export function Start({ app }: { app: AppView }) {
             <p className="cap">Once, so it knows how:</p>
             <Copy what="the command for your agent" text="postlab skills install" />
           </Panel>
-          <OwnCode advanced={app.advanced} />
+          <OwnCode />
         </div>
       </div>
       <p className="cap">Whichever way it starts, it shows up in Jobs by itself. The Macs that work on it belong to other people, who could read your examples.</p>
@@ -54,20 +54,18 @@ function Script() {
   );
 }
 
-function OwnCode({ advanced }: { advanced: boolean }) {
+function OwnCode() {
   const [asking, setAsking] = useState(false);
   const [problem, attempt] = useProblem();
   return (
     <Panel title="Have a script already?">
       <Copy what="the command for your script" text="postlab start my_script.py" />
-      {advanced && (
-        <div className="row">
-          <p className="cap">PostLab gives scripts its address and key by itself.</p>
-          <button type="button" onClick={() => setAsking(true)}>
-            New key…
-          </button>
-        </div>
-      )}
+      <div className="row">
+        <p className="cap">PostLab gives scripts its address and key by itself.</p>
+        <button type="button" onClick={() => setAsking(true)}>
+          New key…
+        </button>
+      </div>
       <Problem>{problem}</Problem>
       {asking && (
         <Confirm title="Make a new key for scripts?" yes="New key" close={() => setAsking(false)} confirm={() => attempt(act({ do: "newScriptKey" }))}>

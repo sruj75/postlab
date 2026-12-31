@@ -30,8 +30,6 @@ pub struct SettingsData {
     pub started: bool,
     #[serde(deserialize_with = "known_page")]
     pub page: Page,
-    /// Basic or Advanced (SPEC-design). It changes what's shown, never what runs.
-    pub advanced: bool,
     /// As saved; read it with `memory_cap_percent()`, which keeps it in range.
     pub memory_cap_percent: u32,
     pub only_on_power: bool,
@@ -55,7 +53,6 @@ impl Default for SettingsData {
         Self {
             started: false,
             page: Page::default(),
-            advanced: false,
             memory_cap_percent: 75,
             only_on_power: true,
             sharing: true, // until somebody is connected, that lets nobody in

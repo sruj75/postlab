@@ -12,7 +12,7 @@ import { Leave } from "./pages/Network";
 import { LearnedFrom } from "./pages/Written";
 import { HTML, learnedFrom, states } from "./states";
 
-const draw = (view: View, advanced = false) => renderToStaticMarkup(<App view={{ ...view, app: { ...view.app, advanced } }} />);
+const draw = (view: View) => renderToStaticMarkup(<App view={view} />);
 /** The words on the page, as a reader sees them. */
 const words = (html: string) =>
   html
@@ -23,36 +23,34 @@ const words = (html: string) =>
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&")
     .replace(/\s+/g, " ");
-const read = (name: string, advanced = false) => words(draw(states[name], advanced));
+const read = (name: string) => words(draw(states[name]));
 /** The buttons that can be pressed. */
-const buttons = (name: string, advanced = false) =>
-  [...draw(states[name], advanced).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)].filter(([, attributes]) => !/ disabled=""/.test(attributes)).map(([, , inside]) => words(inside).trim());
+const buttons = (name: string) =>
+  [...draw(states[name]).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)].filter(([, attributes]) => !/ disabled=""/.test(attributes)).map(([, , inside]) => words(inside).trim());
 
 describe.each(Object.keys(states))("%s", (name) => {
-  test.each([false, true])("is drawn, advanced: %s", (advanced) => {
-    const html = draw(states[name], advanced);
+  test("is drawn", () => {
+    const html = draw(states[name]);
     expect(words(html)).not.toMatch(/undefined|NaN|\[object|null/);
     expect(html.match(/<h1/g)).toHaveLength(1);
   });
 
   test("shows text from files, hosts and models as text", () => {
-    for (const html of [draw(states[name]), draw(states[name], true)]) {
-      expect(html).not.toMatch(/<img|<script|<a |<iframe/i);
-    }
+    expect(draw(states[name])).not.toMatch(/<img|<script|<a |<iframe/i);
   });
 });
 
 // Screen readers skip the name of an element that has no role of its own.
 test("everything with a name has a role", () => {
   for (const name of Object.keys(states)) {
-    expect(draw(states[name], true)).not.toMatch(/<(?:pre|div|span|p)\b(?![^>]* role=)[^>]* aria-label/);
+    expect(draw(states[name])).not.toMatch(/<(?:pre|div|span|p)\b(?![^>]* role=)[^>]* aria-label/);
   }
 });
 
 // Who controls the Mac by voice says what's on the button.
 test("a button's own words are the start of its name", () => {
   for (const name of Object.keys(states)) {
-    for (const [, attributes, inside] of draw(states[name], true).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)) {
+    for (const [, attributes, inside] of draw(states[name]).matchAll(/<button((?:"[^"]*"|[^>"])*)>(.*?)<\/button>/gs)) {
       const label = attributes.match(/ aria-label="([^"]*)"/)?.[1];
       const shown = words(inside).trim().replace(/…$/, "");
       if (label && shown) expect(words(label).slice(0, shown.length), name).toBe(shown);
@@ -80,7 +78,7 @@ describe("what a model answers", () => {
   });
 });
 
-describe("Basic never hides", () => {
+describe("always there", () => {
   test("a failure", () => expect(read("job failed")).toContain("The host Mac was unplugged."));
   test("that the job waits for the host", () => {
     expect(read("job waiting")).toContain("Once it's plugged in again, this carries on from step 50 by itself.");
@@ -103,9 +101,6 @@ describe("Basic never hides", () => {
     expect(read("jobs")).toContain("Its data is still on Asha's MacBook");
     expect(buttons("network")).toContain("Open job");
   });
-});
-
-describe("Advanced adds", () => {
   test.each([
     ["job running", "412 tok/s"],
     ["job running", "Checkpoint at step 25"],
@@ -117,8 +112,7 @@ describe("Advanced adds", () => {
     ["share on", "Memory for jobs: 75%"],
     ["share on", "home relay"],
   ])("%s: %s", (name, text) => {
-    expect(read(name, true)).toContain(text);
-    expect(read(name)).not.toContain(text);
+    expect(read(name)).toContain(text);
   });
 });
 
@@ -161,7 +155,7 @@ describe("the start page", () => {
 });
 
 test("no outside brands", () => {
-  for (const name of Object.keys(states)) for (const advanced of [false, true]) expect(read(name, advanced)).not.toMatch(/tinker|thinking machines|modal|cookbook|spindle/i);
+  for (const name of Object.keys(states)) expect(read(name)).not.toMatch(/tinker|thinking machines|modal|cookbook|spindle/i);
   for (const e of EXAMPLES) expect(JSON.stringify(e)).not.toMatch(/tinker|modal|cookbook|spindle/i);
 });
 
@@ -171,7 +165,7 @@ test("the scripts to begin with keep what they trained", () => {
 
 describe("a run's page", () => {
   test("no made-up total, percentage or time left when only the script knows", () => {
-    for (const advanced of [false, true]) expect(read("run from code", advanced).replace(/\d+%<\/b>/g, "")).not.toMatch(/Time left|of \d+ Loss|Step 62 of/);
+    expect(read("run from code").replace(/\d+%<\/b>/g, "")).not.toMatch(/Time left|of \d+ Loss|Step 62 of/);
     expect(draw(states["run from code"])).not.toContain("%</span>");
     expect(read("run from code")).toContain("Only your script knows how many are left.");
     expect(read("run that says how many steps")).toContain("Step 62 of 100");
@@ -189,15 +183,16 @@ describe("a run's page", () => {
     expect(read("run from code")).toContain("first run From your code");
   });
   test("where the time went, or that nobody knows", () => {
-    expect(read("run from code", true)).toContain("Most of each step is waiting for your script.");
-    expect(read("run from code", true)).toContain("Waiting for your script 57%");
-    expect(read("run on an older Mac", true)).toContain("too old to say");
-    expect(read("job running", true)).not.toContain("Where the time went");
+    expect(read("run from code")).toContain("Most of each step is waiting for your script.");
+    expect(read("run from code")).toContain("Waiting for your script 57%");
+    expect(read("run on an older Mac")).toContain("too old to say");
+    expect(read("job running")).not.toContain("Where the time went");
   });
+  test("a dash, and no unit, for what isn't known yet", () => expect(read("run waiting for its first step")).toContain("Time per step – Learning rate –"));
   test("every number it has, the script's own too", () => {
-    const text = read("run from code", true);
+    const text = read("run from code");
     for (const name of ["Learning rate", "Tokens per second", "Time per step", "Your script's own reward"]) expect(text).toContain(name);
-    expect(read("run that says how many steps", true)).toContain("politeness from your script 0.75");
+    expect(read("run that says how many steps")).toContain("politeness from your script 0.75");
   });
   test("a run that saved nothing has no model to show", () => {
     expect(read("run done, nothing saved")).toContain("The run is over");
@@ -215,9 +210,9 @@ describe("a run's page", () => {
     expect(draw(states["several runs"]).match(/disabled=""/g)).toHaveLength(2); // Delete, of the two that go
   });
   test("saved states have a path to copy", () => {
-    expect(read("run from code", true)).toContain("On this Mac");
-    expect(buttons("run from code", true).filter((b) => b === "Copy path")).toHaveLength(2);
-    expect(read("run from code", true)).toContain("to ask, not to train on from");
+    expect(read("run from code")).toContain("On this Mac");
+    expect(buttons("run from code").filter((b) => b === "Copy path")).toHaveLength(2);
+    expect(read("run from code")).toContain("to ask, not to train on from");
   });
 });
 
@@ -245,12 +240,11 @@ describe("a run that learns from its answers", () => {
     expect(read(name)).toContain("Writing answers for step 63 96 answers so far, about 214 tokens each. 91% ended by themselves");
     expect(read(`${name}, done`)).toContain("The answers of step 62 96 answers, about 214");
     expect(read(name)).toContain("Studio 58");
-    expect(read(name)).not.toContain("612");
-    expect(read(name, true)).toContain("Studio 58 612 3.2 s Asha's MacBook 26 244 –");
+    expect(read(name)).toContain("Studio 58 612 3.2 s Asha's MacBook 26 244 –");
   });
   test("several Macs: who does how much, and what it gains", () => {
-    expect(read("run on several Macs")).toContain("3 Macs train it together 2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps. Mac Share of the work Asha's MacBook 34%");
-    expect(read("run on several Macs", true)).toContain("Studio 48% 4.3 s 31 MB a second");
+    expect(read("run on several Macs")).toContain("3 Macs train it together 2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps. Mac Share of the work Computed Connection to the next Asha's MacBook 34%");
+    expect(read("run on several Macs")).toContain("Studio 48% 4.3 s 31 MB a second");
     const split = read("run of a model split over several Macs");
     expect(split).toContain("Farid's Air 22% 12 to 20 of 40 about 1.7 GB");
     expect(split).toContain("Your examples are seen by Asha's MacBook and Studio");
@@ -261,8 +255,8 @@ describe("a run that learns from its answers", () => {
     expect(read("run waiting for a Mac")).not.toContain("Use this Mac too");
   });
   test("writing has its own part of the time, and only here", () => {
-    expect(read(name, true)).toContain("Writing answers 66%");
-    expect(read("run from code", true)).not.toContain("Writing answers");
+    expect(read(name)).toContain("Writing answers 66%");
+    expect(read("run from code")).not.toContain("Writing answers");
   });
   test("the answers, each with how strongly it was rewarded", () => {
     const html = renderToStaticMarkup(<LearnedFrom job={states[name].job!} learnsWith="PostLab's version of StableReinforce" first={learnedFrom} />);
@@ -281,7 +275,7 @@ describe("the network", () => {
     for (const name of Object.keys(states).filter((name) => states[name].app.page === "network" || /^(welcome|share)/.test(name))) {
       if (name === "welcome failed") continue; // "exit code 2"
       expect(read(name)).not.toMatch(/\bpair|\bcode\b|\bkey\b|the number|accept/i);
-      expect(draw(states[name])).not.toContain("<input");
+      expect(draw(states[name])).not.toMatch(/<input(?! type="range")/);
     }
     expect(read("start")).toContain("who could read your examples");
     expect(read("network")).toContain("The owner of a Mac that works on your run could read your examples.");
@@ -336,14 +330,13 @@ describe("the network", () => {
     expect(dialog(ben)).not.toContain("and ends");
     expect(dialog(asha)).toContain("Your run “Qwen 2.5 · 0.5B” is on Asha's Mac and ends.");
   });
-  test("everybody's Macs, and only in Advanced how they're reached", () => {
+  test("everybody's Macs, how they're reached and when they were there", () => {
     const page = read("network");
     expect(page).toContain("1 Mac idle for your runs right now");
     expect(page).toContain("Asha Apple M1 Pro, 16 GB Waiting for you to finish Open job");
     expect(page).toMatch(/Apple M2 Max, 64 GB Offline · last seen/);
-    expect(page).not.toMatch(/18 ms|relay/);
-    expect(read("network", true)).toContain("Direct · 18 ms · models up to 12 GB");
-    expect(read("network", true)).toContain("Through a relay, which is slower · 96 ms");
+    expect(read("network")).toContain("Direct · 18 ms · models up to 12 GB");
+    expect(read("network")).toContain("Through a relay, which is slower · 96 ms");
     expect(read("network, all busy")).toContain("No Mac is idle right now");
   });
   test("whose link I pressed is there at once: offline, or why it came to nothing", () => {

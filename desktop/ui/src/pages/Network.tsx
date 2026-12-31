@@ -7,10 +7,10 @@ import { Confirm, Dialog, Menu, Note, Problem, useNow, useProblem } from "../ui"
 import { AddMac, Joining } from "./Connect";
 import { InviteDialog, InviteLink, type InviteStep } from "./Invite";
 
-type Props = { network: NetworkView; hosts: HostView[]; share: ShareView; advanced: boolean };
+type Props = { network: NetworkView; hosts: HostView[]; share: ShareView };
 type Attempt = (action: Promise<void>) => void;
 
-export function Network({ network, hosts, share, advanced }: Props) {
+export function Network({ network, hosts, share }: Props) {
   const { people, waiting, isMain, joining, problem: unreachable } = network;
   const [inviting, setInviting] = useState<InviteStep | null>(null);
   const alone = !people.length && !waiting.length;
@@ -21,7 +21,7 @@ export function Network({ network, hosts, share, advanced }: Props) {
         <Joining asked={joining} />
       ) : (
         <>
-          {!alone && <People network={network} hosts={hosts} advanced={advanced} invite={() => setInviting("link")} />}
+          {!alone && <People network={network} hosts={hosts} invite={() => setInviting("link")} />}
           {alone && isMain && (
             <section className="hello">
               <h2>Train on your friends' Macs</h2>
@@ -35,7 +35,7 @@ export function Network({ network, hosts, share, advanced }: Props) {
               <p className="soft">Invite people on your main Mac, and this one follows.</p>
             </section>
           )}
-          <YourMacs network={network} hosts={hosts} share={share} advanced={advanced} />
+          <YourMacs network={network} hosts={hosts} share={share} />
           <WhoSees />
         </>
       )}
@@ -45,7 +45,7 @@ export function Network({ network, hosts, share, advanced }: Props) {
   );
 }
 
-function People({ network, hosts, advanced, invite }: { network: NetworkView; hosts: HostView[]; advanced: boolean; invite: () => void }) {
+function People({ network, hosts, invite }: { network: NetworkView; hosts: HostView[]; invite: () => void }) {
   const { people, waiting, idle, isMain } = network;
   const [leaving, setLeaving] = useState<PersonView | null>(null);
   const [problem, attempt] = useProblem();
@@ -77,7 +77,7 @@ function People({ network, hosts, advanced, invite }: { network: NetworkView; ho
             {hosts
               .filter((host) => person.macs.includes(host.id))
               .map((host) => (
-                <Mac key={host.id} host={host} advanced={advanced} />
+                <Mac key={host.id} host={host} />
               ))}
           </Row>
         ))}
@@ -106,7 +106,7 @@ function Row({ name, icon, menu, children }: { name: string; icon?: ReactNode; m
   );
 }
 
-function Mac({ host, advanced }: { host: HostView; advanced: boolean }) {
+function Mac({ host }: { host: HostView }) {
   const { mac, specs, seen, status, tone, heldBy, yours } = host;
   const now = useNow(false);
   return (
@@ -122,7 +122,7 @@ function Mac({ host, advanced }: { host: HostView; advanced: boolean }) {
           Open job
         </button>
       )}
-      {advanced && <Details host={host} />}
+      <Details host={host} />
     </div>
   );
 }
@@ -179,7 +179,7 @@ export function Leave({ person: { person, name, yourRun }, attempt, close }: { p
   );
 }
 
-function YourMacs({ network: { isMain, myMacs }, hosts, share, advanced }: Props) {
+function YourMacs({ network: { isMain, myMacs }, hosts, share }: Props) {
   const [removing, setRemoving] = useState<{ person: string; mac: string } | "this" | null>(null);
   const [problem, attempt] = useProblem();
   const others = myMacs.flatMap(({ host: id, person }) => {
@@ -209,7 +209,7 @@ function YourMacs({ network: { isMain, myMacs }, hosts, share, advanced }: Props
         </Row>
         {others.map(({ host, person }) => (
           <Row key={host.id} name={host.mac} icon={<Icon name="mac" />} menu={person && <Menu name={host.mac} items={[["Remove…", () => setRemoving({ person, mac: host.mac })]]} />}>
-            <Mac host={{ ...host, mac: "" }} advanced={advanced} />
+            <Mac host={{ ...host, mac: "" }} />
           </Row>
         ))}
       </ul>

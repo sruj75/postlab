@@ -5,7 +5,7 @@ import type { AnswersView, JobView, WritingView } from "../core";
 import { ModelText } from "../ModelText";
 import { Panel, Table } from "../ui";
 
-export function WhoWrites({ job, writing, advanced }: { job: JobView; writing: WritingView; advanced: boolean }) {
+export function WhoWrites({ job, writing }: { job: JobView; writing: WritingView }) {
   const now = job.running && writing.step > job.step;
   const several = writing.macs.length > 1;
   return (
@@ -16,8 +16,8 @@ export function WhoWrites({ job, writing, advanced }: { job: JobView; writing: W
       </p>
       <Table
         name="Who wrote them"
-        head={["Mac", "Answers", ...(advanced ? ["Tokens per second", "New weights there after"] : [])]}
-        rows={() => writing.macs.map((mac) => [mac.name, mac.answers, ...(advanced ? [Math.round(mac.tokensPerSecond), mac.weightsSeconds == null ? "–" : `${mac.weightsSeconds.toFixed(1)} s`] : [])])}
+        head={["Mac", "Answers", "Tokens per second", "New weights there after"]}
+        rows={() => writing.macs.map((mac) => [mac.name, mac.answers, Math.round(mac.tokensPerSecond), mac.weightsSeconds == null ? "–" : `${mac.weightsSeconds.toFixed(1)} s`])}
       />
       {several && <p className="cap">Each Mac gets as many as let all of them be done at the same time.</p>}
     </Panel>

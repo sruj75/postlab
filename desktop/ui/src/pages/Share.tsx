@@ -6,7 +6,7 @@ import { later } from "../later";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-export function Share({ share, network, advanced }: { share: ShareView; network: NetworkView; advanced: boolean }) {
+export function Share({ share, network }: { share: ShareView; network: NetworkView }) {
   const { people, myMacs } = network;
   const who = [people.length === 1 ? "one connection" : people.length && `${people.length} connections`, myMacs.length && "other Macs"].filter(Boolean);
   return (
@@ -27,7 +27,7 @@ export function Share({ share, network, advanced }: { share: ShareView; network:
             Keep the lid open, or use an external display. Closing the lid puts this Mac to sleep and stops a job.
           </Note>
         )}
-        {share.job && <FriendsJob job={share.job} advanced={advanced} />}
+        {share.job && <FriendsJob job={share.job} />}
         <Panel title="Who can use this Mac">
           <p className="soft">
             {who.length
@@ -39,7 +39,7 @@ export function Share({ share, network, advanced }: { share: ShareView; network:
               {share.reach.text}
             </p>
           )}
-          {advanced && share.endpointId && (
+          {share.endpointId && (
             <p className="cap">
               Endpoint {shortId(share.endpointId)}
               {share.relay && ` · home relay ${share.relay}`}
@@ -51,18 +51,16 @@ export function Share({ share, network, advanced }: { share: ShareView; network:
             </button>
           </div>
         </Panel>
-        {advanced && (
-          <Panel>
-            <Log name="engine" again={share.job?.step ?? 0} />
-          </Panel>
-        )}
+        <Panel>
+          <Log name="engine" again={share.job?.step ?? 0} />
+        </Panel>
       </div>
-      <Limits share={share} advanced={advanced} />
+      <Limits share={share} />
     </div>
   );
 }
 
-function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean }) {
+function FriendsJob({ job }: { job: FriendsJobView }) {
   const [sure, setSure] = useState(false);
   const now = useNow(true);
   return (
@@ -73,8 +71,8 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
         <Stat name="Steps done" value={job.step} />
         <Stat name={job.step === 0 ? "Started" : "Last step"} value={ago(job.lastActivity, now)} />
         <Stat name="Memory in use" value={gb(job.memoryGb)} />
-        {advanced && job.loss != null && <Stat name="Loss" value={loss(job.loss)} />}
-        {advanced && <Stat name="Session" value={job.sessionId} />}
+        {job.loss != null && <Stat name="Loss" value={loss(job.loss)} />}
+        <Stat name="Session" value={job.sessionId} />
       </dl>
       {!job.trained && (
         <p className="cap">
@@ -95,7 +93,7 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
   );
 }
 
-function Limits({ share, advanced }: { share: ShareView; advanced: boolean }) {
+function Limits({ share }: { share: ShareView }) {
   const [problem, attempt] = useProblem();
   const set = (memoryCapPercent: number, onlyOnPower: boolean) => void act({ do: "setLimits", memoryCapPercent, onlyOnPower });
   const power = share.onBattery ? "On battery" : "On power adapter";
@@ -120,7 +118,7 @@ function Limits({ share, advanced }: { share: ShareView; advanced: boolean }) {
           <Problem>{problem}</Problem>
         </>
       )}
-      {advanced && <Memory share={share} save={(percent) => set(percent, share.onlyOnPower)} />}
+      <Memory share={share} save={(percent) => set(percent, share.onlyOnPower)} />
       {share.settingsPending && <Note>The new limits start when this job ends.</Note>}
       <hr />
       <h2>This Mac</h2>

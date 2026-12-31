@@ -67,7 +67,6 @@ pub enum Tone {
 pub struct AppView {
     pub screen: Screen,
     pub page: Page,
-    pub advanced: bool,
     pub version: String,
     /// The badges of the navigation.
     pub job_running: bool,

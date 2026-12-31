@@ -570,11 +570,6 @@ impl App {
         });
     }
 
-    pub fn set_advanced(&self, advanced: bool) {
-        self.0.settings.update(|s| s.advanced = advanced);
-        (self.0.changed)();
-    }
-
     /// Asked from the menu bar: the page shows the question.
     pub fn ask(&self, ask: Ask) {
         self.0.settings.update(|s| s.page = Page::Share);
@@ -1102,7 +1097,6 @@ impl App {
         AppView {
             screen: self.screen(),
             page: settings.page,
-            advanced: settings.advanced,
             version: self.0.version.clone(),
             job_running: self.0.jobs.current().is_some(),
             share_badge: self.0.sharing.snapshot().status.badge(),

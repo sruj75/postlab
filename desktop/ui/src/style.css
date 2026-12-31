@@ -143,22 +143,6 @@ progress {
 .switch[aria-checked="true"]::after {
   transform: translateX(26px);
 }
-.seg {
-  display: flex;
-  background: var(--panel);
-  border-radius: 11px;
-  padding: 3px;
-}
-.seg button {
-  background: none;
-  color: var(--dim);
-  padding: 6px 16px;
-  border-radius: 8px;
-}
-.seg button[aria-pressed="true"] {
-  background: #3a3a3d;
-  color: var(--text);
-}
 .choices {
   display: grid;
   grid-auto-flow: column;
@@ -334,6 +318,7 @@ main > .note {
 header {
   display: flex;
   align-items: center;
+  min-height: 66px; /* as high as with a button in it, so pages don't jump */
   gap: 14px;
   padding: 14px 18px;
 }

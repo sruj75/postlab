@@ -1,4 +1,4 @@
-// What Advanced adds to a job's page: every number it has, where the time went, what it saved.
+// The telemetry on a job's page: every number it has, where the time went, what it saved.
 import { useState } from "react";
 import type { JobView, TimeView } from "../core";
 import { Spark } from "../Curve";
@@ -30,9 +30,9 @@ const kindOf = (name: string): Kind => KINDS[name] ?? { title: name, about: "fro
 
 const allOf = (job: JobView) => (job.heldOut.length ? [...job.numbers, { name: "heldOut", points: job.heldOut }] : job.numbers).map(({ name, points }) => ({ ...kindOf(name), name, points }));
 /** The latest, as words, or a dash. */
-export function latest(job: JobView, name: string) {
+export function latest(job: JobView, name: string, unit = "") {
   const value = job.numbers.find((n) => n.name === name)?.points.at(-1)?.[1];
-  return value === undefined ? "–" : kindOf(name).show(value);
+  return value === undefined ? "–" : kindOf(name).show(value) + unit;
 }
 
 export function AllNumbers({ job }: { job: JobView }) {
@@ -84,13 +84,6 @@ function byStep(numbers: { points: [number, number][]; show: Kind["show"] }[]) {
       return value === undefined ? "" : numbers[i].show(value);
     }),
   ]);
-}
-
-export function CurveTable({ job }: { job: JobView }) {
-  const { rewards } = job;
-  const main = rewards ? [{ name: "reward", points: rewards.points }, ...(rewards.heldOut.length ? [{ name: "eval/reward", points: rewards.heldOut }] : [])] : [{ name: "loss", points: job.points }];
-  const lines = allOf({ ...job, heldOut: rewards ? [] : job.heldOut, numbers: main });
-  return main[0].points.length ? <AsTable name="The curve as a table" head={["Step", ...lines.map((n) => n.title)]} rows={() => byStep(lines)} /> : null;
 }
 
 const PARTS = [

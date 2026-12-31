@@ -572,11 +572,12 @@ fn finishing_needs_the_host() {
 fn the_page_asks_in_json() {
     let page = Window::new(&[]);
     let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
-    act(r#"{"do":"setAdvanced","on":true}"#).unwrap().unwrap();
-    wait_until("it changed", || shown!(page, App).advanced);
+    act(r#"{"do":"showPage","page":"share"}"#).unwrap().unwrap();
+    wait_until("it changed", || shown!(page, App).page == Page::Share);
     let nobody = act(r#"{"do":"disconnect","person":"x"}"#).unwrap();
     assert_eq!(nobody.unwrap_err(), "PostLab doesn't know that person.");
-    for json in [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"setAdvanced","on":true,"path":"/etc/passwd"}"#]
+    for json in
+        [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"showPage","page":"share","path":"/etc/passwd"}"#]
     {
         assert!(act(json).is_err(), "{json}");
     }
@@ -706,8 +707,8 @@ fn only_what_changed_is_sent() {
     let page = Window::new(&[]);
     std::thread::sleep(Duration::from_millis(100));
     page.all.lock().unwrap().clear();
-    page.app.set_advanced(true);
-    page.app.set_advanced(true);
+    page.app.ask(Ask::StopSharing);
+    page.app.ask(Ask::StopSharing);
     wait_until("it was sent", || !page.all.lock().unwrap().is_empty());
     std::thread::sleep(Duration::from_millis(100));
     let sent = page.all.lock().unwrap().clone();

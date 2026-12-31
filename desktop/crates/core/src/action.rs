@@ -14,9 +14,6 @@ pub enum Action {
     ShowPage {
         page: Page,
     },
-    SetAdvanced {
-        on: bool,
-    },
     RetrySetup,
     /// The question from the menu bar was answered with no.
     StopAsking,
@@ -108,7 +105,6 @@ impl App {
     pub fn act(&self, action: Action) -> Result<(), String> {
         match action {
             Action::ShowPage { page } => self.show_page(page),
-            Action::SetAdvanced { on } => self.set_advanced(on),
             Action::RetrySetup => self.start_setup(),
             Action::StopAsking => self.stop_asking(),
 

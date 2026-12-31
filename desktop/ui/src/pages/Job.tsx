@@ -9,34 +9,28 @@ import { ModelText } from "../ModelText";
 import { Confirm, Note, Panel, Problem, Reading, Readings, useNow, useProblem } from "../ui";
 import { Together } from "./Together";
 import { LearnedFrom, WhoWrites } from "./Written";
-import { AllNumbers, CurveTable, latest, SavedStates, WhereTheTimeWent } from "./Numbers";
+import { AllNumbers, latest, SavedStates, WhereTheTimeWent } from "./Numbers";
 
-type Props = { job: JobView; hosts: HostView[]; chat: ChatView | null; advanced: boolean };
+type Props = { job: JobView; hosts: HostView[]; chat: ChatView | null };
 
-export function JobPage({ job, hosts, chat, advanced }: Props) {
+export function JobPage({ job, hosts, chat }: Props) {
   const host = hosts.find((h) => h.id === job.hostId);
   return (
     <div className="grid job">
-      {chat?.jobId === job.id ? <TryIt chat={chat} /> : <Hero job={job} advanced={advanced} />}
+      {chat?.jobId === job.id ? <TryIt chat={chat} /> : <Hero job={job} />}
       <div className="stack wide">
-        {job.done ? <Result job={job} trying={chat?.jobId === job.id} /> : <Telemetry job={job} advanced={advanced} />}
+        {job.done ? <Result job={job} trying={chat?.jobId === job.id} /> : <Telemetry job={job} />}
         {job.answers.length > 0 && <Answers answers={job.answers} />}
-        {job.team && <Together team={job.team} advanced={advanced} />}
-        {job.writing && <WhoWrites job={job} writing={job.writing} advanced={advanced} />}
+        {job.team && <Together team={job.team} />}
+        {job.writing && <WhoWrites job={job} writing={job.writing} />}
         {job.learnsWith && <LearnedFrom key={job.id} job={job} learnsWith={job.learnsWith} />}
-        {advanced ? (
-          <>
-            {job.isCode && job.step > 0 && <WhereTheTimeWent time={job.time} />}
-            <AllNumbers job={job} />
-            <SavedStates job={job} />
-            <Details job={job} />
-          </>
-        ) : (
-          <CurveTable job={job} />
-        )}
+        {job.isCode && job.step > 0 && <WhereTheTimeWent time={job.time} />}
+        <AllNumbers job={job} />
+        <SavedStates job={job} />
+        <Details job={job} />
       </div>
       {job.hostName ? (
-        <HostCard name={job.hostName} host={host} advanced={advanced} />
+        <HostCard name={job.hostName} host={host} />
       ) : (
         <section className="panel stack" aria-label="Host: none">
           <h2>{job.running ? "No Mac yet" : "No Mac"}</h2>
@@ -48,7 +42,7 @@ export function JobPage({ job, hosts, chat, advanced }: Props) {
   );
 }
 
-function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
+function Hero({ job }: { job: JobView }) {
   const now = useNow(job.running);
   const seconds = job.running ? (now - job.createdAt) / 1000 : job.seconds;
   const { rewards } = job;
@@ -62,7 +56,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
         heldOut={heldOut}
         names={[name, held]}
         total={job.totalSteps ?? job.settings.steps}
-        checkpoints={advanced ? job.checkpoints : []}
+        checkpoints={job.checkpoints}
         resumedFrom={job.resumedFrom}
         cutAt={job.cutAt}
         moves={job.moves}
@@ -92,7 +86,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
           <Reading name="Started at" value={first == null ? "–" : loss(first)} />
         </dl>
         {(rewards || !job.learnsWith) && <p className={`val ${job.trendTone}`}>{job.trend}</p>}
-        <p className="cap">{whatItMeans(job, advanced)}</p>
+        <p className="cap">{whatItMeans(job)}</p>
       </div>
       <div className="corner">
         {job.running && (
@@ -113,13 +107,13 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
 }
 
 /** The curve, in words. */
-function whatItMeans(job: JobView, advanced: boolean): string {
+function whatItMeans(job: JobView): string {
   if (job.rewards) return `Higher means better answers, by your own scoring.${job.rewards.heldOut.length ? " Held-out questions are never trained on." : ""}`;
   if (job.learnsWith) return "Learning from its own answers, the loss doesn't say how good they are. With postlab.log(reward=…) in your script, your reward is here instead.";
-  return `${advanced ? "Mean loss per weighted token." : "Lower means fewer mistakes on your examples."}${job.heldOut.length ? " Held-out examples are never trained on." : ""}`;
+  return `Lower means fewer mistakes on your examples.${job.heldOut.length ? " Held-out examples are never trained on." : ""}`;
 }
 
-function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
+function Telemetry({ job }: { job: JobView }) {
   const { settings } = job;
   // Only the script knows how many steps there will be. Jobs from the form of before say it.
   const known = job.totalSteps != null || !job.isCode;
@@ -129,7 +123,7 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
       {job.failure && (
         <div role="alert">
           <h2 className={job.tone}>It stopped: {job.failure.text}</h2>
-          {advanced && <p className="cap">Error code: {job.failure.code}</p>}
+          <p className="cap">Error code: {job.failure.code}</p>
         </div>
       )}
       <Readings>
@@ -138,19 +132,15 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
         {known && <Reading name="Examples" value={job.examples ?? "–"} />}
         {job.dataset && <Reading name="Dataset" value={job.dataset} />}
         {!known && (job.rewards ? <Reading name="Reward" value={latest(job, "reward")} /> : <Reading name="Loss" value={latest(job, "loss")} />)}
-        {advanced && (
+        <Reading name="Speed" value={job.tokensPerSecond == null ? "–" : `${Math.round(job.tokensPerSecond)} tok/s`} />
+        <Reading name="Time per step" value={latest(job, "secondsPerStep", " s")} />
+        {job.isCode ? (
           <>
-            <Reading name="Speed" value={job.tokensPerSecond == null ? "–" : `${Math.round(job.tokensPerSecond)} tok/s`} />
-            <Reading name="Time per step" value={`${latest(job, "secondsPerStep")} s`} />
-            {job.isCode ? (
-              <>
-                <Reading name="Learning rate" value={latest(job, "lr")} />
-                <Reading name="Examples per step" value={latest(job, "examples")} />
-              </>
-            ) : (
-              <Settings settings={settings} />
-            )}
+            <Reading name="Learning rate" value={latest(job, "lr")} />
+            <Reading name="Examples per step" value={latest(job, "examples")} />
           </>
+        ) : (
+          <Settings settings={settings} />
         )}
       </Readings>
       {job.notes.map((note) => (

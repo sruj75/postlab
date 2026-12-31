@@ -221,7 +221,7 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
+  app: { screen: "home", page: "start", version: "0.4.0", jobRunning: false, shareBadge: null, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
   network,
   hosts: [asha, busy],
   jobs: [],

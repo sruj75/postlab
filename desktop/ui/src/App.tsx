@@ -60,13 +60,6 @@ function Home({ view }: { view: View }) {
             {open ? nameOf(open) : titleOf(app.page)}
             {open?.isCode && <span className="cap"> From your code</span>}
           </h1>
-          <div className="seg" role="group" aria-label="Detail">
-            {[false, true].map((on) => (
-              <button type="button" key={String(on)} aria-pressed={app.advanced === on} onClick={() => act({ do: "setAdvanced", on })}>
-                {on ? "Advanced" : "Basic"}
-              </button>
-            ))}
-          </div>
         </header>
         {app.update && (
           <Note
@@ -90,16 +83,15 @@ function Home({ view }: { view: View }) {
 
 function Current({ view }: { view: View }) {
   const { app, network, hosts, jobs, job, chat, share } = view;
-  const { advanced } = app;
   switch (app.page) {
     case "start":
       return <Start app={app} />;
     case "jobs":
-      return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
+      return job ? <JobPage job={job} hosts={hosts} chat={chat} /> : <Jobs jobs={jobs} />;
     case "network":
-      return <Network network={network} hosts={hosts} share={share} advanced={advanced} />;
+      return <Network network={network} hosts={hosts} share={share} />;
     case "share":
-      return <Share share={share} network={network} advanced={advanced} />;
+      return <Share share={share} network={network} />;
   }
 }
 

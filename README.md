@@ -1,59 +1,148 @@
-# PostLab
+<p align="center">
+  <img src="docs/images/banner.svg" alt="PostLab: fine-tune models on your friends' Macs. A script started on your Mac sends its examples to five Macs. When one owner comes back, the others carry on." width="100%">
+</p>
 
-LoRA fine-tuning on your friends' Macs. You start a Python script on your own Mac: PostLab finds idle Macs among those of your connections, trains there, shows the run live in its app, and brings the
-adapter back. Begin with [chat.py](examples/chat.py), which learns from a file of chats, or [maths.py](examples/maths.py), which learns from right answers: see
-[training from code](docs/training-from-code.md). Scripts written for the `tinker` SDK run unchanged.
-Two people connect once: one sends a link, the other presses it. From then on each can use the other's idle Macs, and sees at once who's online. Nobody else can.
-There's no server of ours in between: the Macs talk to each other directly.
+<p align="center">
+  <a href="https://github.com/sruj75/postlab/actions/workflows/checks.yml"><img src="https://github.com/sruj75/postlab/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache_2.0-ffd84d?labelColor=1c1c1e" alt="Licence: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/macOS_15+-Apple_Silicon-ffd84d?labelColor=1c1c1e" alt="macOS 15 or later, Apple Silicon">
+  <img src="https://img.shields.io/badge/Python-3.11+-ffd84d?labelColor=1c1c1e" alt="Python 3.11 or later">
+</p>
 
-Something doesn't work? [Look here](docs/help.md).
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="docs/training-from-code.md">Training from code</a> ·
+  <a href="docs/models.md">Models</a> ·
+  <a href="docs/help.md">Help</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
-**Status:** what's here is 0.7, which isn't released yet. [0.5.0](https://github.com/sruj75/postlab/releases/latest) is, and it's older than this page: no connecting by link and no training from
-Python. What's [open](tasks/todo.md), and what real Macs [still have to show](docs/two-mac.md).
+You write the training loop in Python and start it on your own Mac. PostLab finds idle Macs among the people you're connected with, trains there, and brings the LoRA adapter back.
 
-## What's here
+```python
+import postlab
 
-| Folder | What it is |
-|---|---|
-| `python/` | The engine that trains on the host (PyTorch), the gateway that scripts talk to, the `postlab` command, and the network link (iroh) |
-| `examples/` | Two whole scripts to begin with. The app shows them, and coding agents get them |
-| `desktop/` | The macOS app (Tauri): `crates/core` holds all the logic, `src-tauri` the window and menus, `ui` the pages (React) |
-| `page/` | The page behind an invitation: it opens PostLab, or offers the download. One file that contacts nothing |
-| `scripts/` | Build the app, and make a signed, notarized `.dmg` |
-| `spec/` | What each part does and why. Start with the [map](spec/capability-map.md) |
-| `tasks/` | [What's open](tasks/todo.md) |
-| `docs/` | [Training from code](docs/training-from-code.md), [what to do if something goes wrong](docs/help.md), [models](docs/models.md) with their results, and the tests on real Macs |
+trainer = postlab.ServiceClient().create_lora_training_client("Qwen/Qwen3-0.6B", rank=32).result()
 
-## Develop
+for batch in batches:
+    trainer.forward_backward(batch, "cross_entropy")                        # on your friends' Macs
+    trainer.optim_step(postlab.AdamParams(learning_rate=1e-4)).result()
 
-Needs an Apple Silicon Mac with macOS 15 or later, Xcode's command line tools, Rust 1.95 or later, Node and
-[uv](https://docs.astral.sh/uv/).
-
-```sh
-npm --prefix desktop ci
-npm --prefix desktop run build                               # the pages; the Rust build needs them
-
-(cd python && uv run --all-extras pytest tests -q)           # Python tests
-(cd desktop && cargo test --workspace)                       # Rust tests
-npm --prefix desktop test                                    # interface tests
-(cd page && npm ci && npm test)                              # the page behind an invitation
-
-POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev   # run it on this checkout's Python
+trainer.save_weights_for_sampler("mine").result()                           # back on yours
 ```
 
-`scripts/release.sh` makes the `.dmg`. It needs a Developer ID certificate and a notary profile
-(`spec/SPEC-release.md`).
+Scripts written for the `tinker` SDK run unchanged.
+
+> [!NOTE]
+> This page describes 0.7, which isn't released yet. The [latest release](https://github.com/sruj75/postlab/releases/latest) is 0.5.0, which can't connect by link or train from Python. Until 0.7 is out, [run it from source](#develop).
+
+## Watch it learn
+
+<p align="center">
+  <img src="docs/images/run.png" alt="A run's page in the PostLab app: the loss falling from 4.52 to 1.27, step 62 of 100, and three Macs that share the work" width="100%">
+  <br><sub>The app, with sample data</sub>
+</p>
+
+- **Several Macs, one run.** PostLab shares out the work when that's faster, and splits a model that's too big for one Mac.
+- **Macs come and go.** When one leaves, its run goes on at another.
+- **Owners come first.** A Mac is lent only while nobody uses it, and is its owner's again within 10 seconds.
+
+## Get started
+
+1. **Open PostLab** on your Mac, and have a friend do the same.
+2. **Connect once.** Send your invite link; your friend presses it. From then on each of you can use the other's idle Macs.
+3. **Start a script.** Copy the install command from **Start** in the app, then:
+
+```sh
+postlab start chat.py my-chats.jsonl     # learns to answer like your examples
+postlab start maths.py                   # learns from its own right answers
+```
+
+Both scripts are in [examples/](examples), and they're yours to change.
+
+## What you can train
+
+| To learn from | Use |
+|---|---|
+| Examples | [`chat.py`](examples/chat.py), with `cross_entropy` |
+| Rewards | [`maths.py`](examples/maths.py), with `importance_sampling`, `ppo`, `cispo`, `dro` or `gspo` |
+| Preferences (DPO) | `forward_backward_custom` |
+| A teacher model | The teacher's likelihoods, as targets or as rewards |
+| A loss of your own | `forward_backward_custom`: it's worked out on your Mac |
+
+[Every call, and the test that shows it works](docs/tinker-parity.md)
+
+## Models
+
+Loss on examples the model never trained on, after 50 steps on an M2 MacBook with 8 GB:
+
+| Model | Before | After | Memory |
+|---|--:|--:|--:|
+| Qwen 2.5 0.5B | 4.08 | **2.27** | 0.8 GB |
+| Qwen 3 0.6B | 5.17 | **2.05** | 1.0 GB |
+| Llama 3.2 1B | 4.72 | **1.89** | 1.6 GB |
+| Qwen 2.5 1.5B | 3.60 | **1.97** | 1.3 GB |
+| Qwen 3 1.7B | 7.13 | **1.62** | 1.4 GB |
+
+Bigger ones, up to Qwen 3 32B, are there too, but [we haven't tested them yet](docs/models.md).
 
 ## Security
 
-Scripts on your Mac reach PostLab with a key that only your user can read. A shared Mac only lets in the Macs of people its owner is connected with, one run at a time;
-anyone else is turned away before their first request. They get it only while you're away: 5 minutes without a touch, no call and nothing that fills the screen. Once you're back, it's yours again within 10 seconds,
-and they're only told that it isn't available. Whoever gets your invite link can
-connect with you, so send it only where you know the people. You choose for how long it works and for how many, and can cancel it or disconnect anybody at any time. The owner of a Mac that works on your run
-could read your examples: they're never saved there, but it has to open them to train. The Macs talk over an encrypted
-[iroh](https://www.iroh.computer) connection, directly when they can and otherwise through iroh's public relays, which
-can't read it. The host accepts data and settings, never code.
+| What | Who gets it |
+|---|---|
+| **Your script and files** | Stay on your Mac. A friend's Mac gets data and settings, never code |
+| **Your training examples** | Never saved on a friend's Mac, but its owner could read them while it trains |
+| **Your Mac, when you share it** | Only people you're connected with, one run at a time, and only while you're away: 5 minutes without a touch, no call and nothing that fills the screen |
+| **PostLab on your Mac** | Scripts reach it with a key that only your user can read |
+| **The way between Macs** | Encrypted, over [iroh](https://www.iroh.computer): direct when possible, otherwise through public relays that can't read it. There's no server of ours |
+
+Whoever gets your invite link can connect with you, so send it only to people you know. You choose how long it works and for how many, and can cancel it or disconnect anybody at any time.
+
+Found a hole? [Tell us privately](SECURITY.md).
+
+## Develop
+
+You need an Apple Silicon Mac with macOS 15 or later, Xcode's command line tools, Rust 1.95 or later, Node and [uv](https://docs.astral.sh/uv/).
+
+```sh
+npm --prefix desktop ci
+npm --prefix desktop run build               # the pages; the Rust build needs them
+POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev
+```
+
+<details>
+<summary><b>Run the tests</b></summary>
+
+```sh
+(cd python && uv run --all-extras pytest tests -q)           # Python
+(cd desktop && cargo test --workspace)                       # Rust
+npm --prefix desktop test                                    # interface
+(cd page && npm ci && npm test)                              # the page behind an invitation
+```
+
+</details>
+
+<details>
+<summary><b>What's in each folder</b></summary>
+
+| Folder | What it is |
+|---|---|
+| `python/` | The engine that trains (PyTorch), the gateway that scripts talk to, the `postlab` command, and the network link |
+| `examples/` | Two whole scripts to begin with |
+| `desktop/` | The macOS app (Tauri): `crates/core` holds the logic, `src-tauri` the window and menus, `ui` the pages (React) |
+| `page/` | The page behind an invitation. One file that contacts nothing |
+| `scripts/` | Build the app, and make a signed, notarized `.dmg` ([how](spec/SPEC-release.md)) |
+| `spec/` | What each part does and why. Start with the [map](spec/capability-map.md) |
+| `docs/`, `tasks/` | Guides, results, and what's open |
+
+</details>
+
+## Contributing
+
+- **Something's broken?** Look in [Help](docs/help.md) first. Then open an issue with what **Help > Copy report** gives you.
+- **Want to build something?** Start with the [map of the parts](spec/capability-map.md) and [what's open](tasks/todo.md). [CLAUDE.md](CLAUDE.md) has the tests and how we write, for people and coding agents.
+- **Have a Mac with 16 GB or more?** Test [a bigger model](docs/models.md) on it and send us the result.
 
 ## Licence
 
-[Apache 2.0](LICENSE). What others wrote is inside the app too, and keeps its own licence: **Help > Licences**, or `python3 scripts/licences.py`.
+[Apache 2.0](LICENSE). Other people's code inside the app keeps its own licence: see **Help > Licences**, or run `python3 scripts/licences.py`.

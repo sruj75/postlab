@@ -466,6 +466,7 @@ class AnswersRequest(_Wire):
 
 class AnswersResponse(_Wire):
     answers: list[SampleResponse]
+    seconds: float | None = None  # that the writing took, without the way here
 
 
 class NotNeededResponse(_Wire):

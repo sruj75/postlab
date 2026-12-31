@@ -9,7 +9,7 @@ import tinker
 
 from postlab import _types as types
 from postlab._client import APIError
-from postlab.gateway.answers import Answers, Writer
+from postlab.gateway.answers import Answers, Asked, Writer
 from postlab.gateway.wire import Refused
 
 from .test_saving import PROMPT, trainer
@@ -25,7 +25,7 @@ class Mac:
     """Writes the seed and number of each answer, as many tokens as it may."""
 
     def __init__(self, answers, seconds=0.0):
-        self.groups, self.seconds, self.wrong = [], seconds, None
+        self.groups, self.seconds, self.wrong, self.took = [], seconds, None, None
         self.writer = Writer(self.write, self.drop)
         answers.join(self.writer)
 
@@ -37,7 +37,7 @@ class Mac:
         await asyncio.sleep(self.seconds)
         if self.wrong is not None and (e := self.wrong(asks)):
             raise e
-        return types.AnswersResponse(answers=[self.answer(a) for a in asks])
+        return types.AnswersResponse(answers=[self.answer(a) for a in asks], seconds=self.took)
 
     def answer(self, a):
         tokens = [a.prompt[0]] * (a.sampling_params.max_tokens or 1)
@@ -263,3 +263,34 @@ def test_the_same_seed_gives_the_same_answers_however_many_are_asked(gateway):
     few = sampler.sample(PROMPT, 3, params).result().sequences
     assert [s.tokens for s in few] == [s.tokens for s in many[:3]]
     assert len({tuple(s.tokens) for s in many}) > 50
+
+
+def test_a_mac_that_gets_the_weights_too_late_writes_nothing():
+    """If it was a little too late, its share was a few less than none: all but those few."""
+
+    async def work(answers):
+        here, far = Mac(answers).writer, Mac(answers).writer
+        here.speed = far.speed = 100.0
+        done = asyncio.get_running_loop().create_future()
+        takes = []
+        for seconds in (3.0, 6.7, 60.0):  # the other one needs 6.4 for all of it
+            far.bring_s = lambda _, seconds=seconds: seconds
+            all_of_it = Asked("weights", asked(64, max_tokens=10), list(range(64)), done)
+            answers.waiting = [all_of_it]
+            takes.append(sum(count for _, _, count in answers._take(far)))
+        answers.waiting = []
+        return takes
+
+    assert run(work) == [17, 0, 0]
+
+
+def test_a_slow_way_to_a_mac_does_not_make_it_a_slow_writer():
+    """The Mac that trains sends the new weights too, so its few answers were stuck behind them."""
+
+    async def work(answers):
+        here = Mac(answers, seconds=0.2)
+        here.took = 0.01
+        await answers.ask("weights", asked(10, max_tokens=10))
+        return here.writer.speed
+
+    assert run(work) == pytest.approx(10_000)

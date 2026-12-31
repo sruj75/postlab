@@ -260,7 +260,9 @@ class Answers:
 
     def _got(self, writer: Writer, group: Group, out: types.AnswersResponse) -> None:
         tokens = sum(len(s.tokens) for r in out.answers for s in r.sequences)
-        took = now() - writer.began - writer.brings
+        took = out.seconds  # as it says: on the way here, answers may wait behind bigger things
+        if took is None:
+            took = now() - writer.began - writer.brings
         writer.saw(tokens, took)
         writer.wrote_at = now()
         most = sum(asked.most * count for asked, _, count in group)
@@ -329,7 +331,8 @@ class Answers:
         # Never more than the others would need for everything: then it's better off without.
         alone = min(rest + each / speed for speed, rest in others)
         without = max(_all_done(work, others), alone)
-        return min(math.ceil(share - 1e-6), int(rate * (without - wait) / each + 1e-6), count)
+        worth = int(rate * max(without - wait, 0.0) / each + 1e-6)
+        return min(math.ceil(share - 1e-6), worth, count)
 
     def _again(self, writer: Writer) -> Group:
         """Nothing is left to take, but somebody's group may take longer than it would here."""

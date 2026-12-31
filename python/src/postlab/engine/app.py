@@ -545,7 +545,7 @@ class EngineState:
                 )
         finally:
             self.writing = None
-        return types.AnswersResponse(answers=answers)
+        return types.AnswersResponse(answers=answers, seconds=time.monotonic() - began)
 
     def drop(self, session_id: str, name: str) -> types.NotNeededResponse:
         """Another Mac was faster. Not on the worker, which is busy writing."""

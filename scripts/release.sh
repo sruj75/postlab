@@ -70,6 +70,9 @@ grep -qF -- "$IDENTITY" <<<"$IDENTITIES" ||
   fail "signing identity $IDENTITY isn't a valid codesigning identity here"
 echo "signing identity: $(grep -F -- "$IDENTITY" <<<"$IDENTITIES" | head -1 | sed 's/^ *[0-9]*) //')"
 if (( ! DRY_RUN )); then
+  NOTES="$(awk -v version="$VERSION" '/^## /{on = ($2 == version); next} on' "$REPO/CHANGELOG.md")"
+  [[ "$NOTES" == *[![:space:]]* && "$NOTES" != *"Not released yet"* ]] ||
+    fail "CHANGELOG.md needs a few lines about $VERSION, with its date"
   [[ -n "$PROFILE" ]] || fail "no notary profile: pass --notary-profile or set POSTLAB_NOTARY_PROFILE"
   xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null ||
     fail "notary profile '$PROFILE' doesn't work (xcrun notarytool store-credentials $PROFILE)"

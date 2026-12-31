@@ -11,7 +11,7 @@ import contextlib
 import hmac
 import re
 import secrets
-import sys
+import shutil
 import traceback
 from collections.abc import Awaitable, Callable
 from math import isfinite
@@ -81,13 +81,14 @@ def in_words(e: Exception) -> str:
 
 async def _pid(port: int) -> int | None:
     """The script's process, so that we notice at once when it's over: the SDK doesn't say so."""
-    if sys.platform != "darwin":
+    lsof = shutil.which("lsof", path="/usr/sbin:/usr/bin")
+    if lsof is None:
         return None
     args = ("-nP", f"-iTCP:{port}", "-sTCP:ESTABLISHED", "-Fpn")
-    lsof = await asyncio.create_subprocess_exec(
-        "/usr/sbin/lsof", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    asked = await asyncio.create_subprocess_exec(
+        lsof, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
     )
-    out, _ = await lsof.communicate()
+    out, _ = await asked.communicate()
     pid = None
     for line in out.decode().splitlines():
         if line[0] == "p":

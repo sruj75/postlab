@@ -5,11 +5,9 @@ PostLab app: it finds a free Mac among those of their connections, trains there,
 of your own, and watch it live in the app: see [training from code](docs/training-from-code.md). Scripts written for the `tinker` SDK run unchanged.
 Two people connect once: one sends a link, the other presses it. From then on each can use the other's idle Macs, and sees at once who's online. Nobody else can.
 There's no server of ours in between: the Macs talk to each other directly.
-Training from Python and connecting by link are new in 0.6, which isn't released yet.
 
-**Status:** 0.5.0 is [released](https://github.com/sruj75/postlab/releases/latest). New in it: the PyTorch engine, Macs that find each other, and updates by
-themselves. With 0.4, jobs between two Macs worked, also on different networks, and carried on after a network drop
-([results](docs/two-mac-0.4.md)). What 0.5 still has to show on two Macs is in [this list](docs/two-mac-0.5.md).
+**Status:** what's here is 0.7, which isn't released yet. [0.5.0](https://github.com/sruj75/postlab/releases/latest) is, and it's older than this page: no connecting by link and no training from
+Python. What's [open](tasks/todo.md), and what real Macs [still have to show](docs/two-mac.md).
 
 ## What's here
 
@@ -19,8 +17,8 @@ themselves. With 0.4, jobs between two Macs worked, also on different networks, 
 | `desktop/` | The macOS app (Tauri): `crates/core` holds all the logic, `src-tauri` the window and menus, `ui` the pages (React) |
 | `page/` | The page behind an invitation: it opens PostLab, or offers the download. One file that contacts nothing |
 | `scripts/` | Build the app, and make a signed, notarized `.dmg` |
-| `spec/` | What each part does and why. Start with `capability-map.md`; each release has one of its own, the newest is `capability-map-0.6.md` |
-| `tasks/` | The plans and the task lists |
+| `spec/` | What each part does and why. Start with the [map](spec/capability-map.md) |
+| `tasks/` | [What's open](tasks/todo.md) |
 | `docs/` | [Training from code](docs/training-from-code.md), [recipes](docs/recipes.md) and [models](docs/models.md) with their results, and the tests on real Macs |
 
 ## Develop

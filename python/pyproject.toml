@@ -1,6 +1,6 @@
 [project]
 name = "postlab"
-version = "0.5.0"
+version = "0.7.0"
 description = "Train models on your friends' Macs"
 requires-python = ">=3.11"
 dependencies = [

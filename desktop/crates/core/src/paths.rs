@@ -32,14 +32,9 @@ impl AppPaths {
         self.support.join("run")
     }
 
-    /// The renter's job folders; the same place Python uses by default.
+    /// The renter's job folders. The gateway writes them.
     pub fn rent_jobs(&self) -> PathBuf {
         self.support.join("rent/jobs")
-    }
-
-    /// The recipes' own folders, one for each run.
-    pub fn rent_runs(&self) -> PathBuf {
-        self.support.join("rent/runs")
     }
 
     pub fn runtime(&self) -> PathBuf {

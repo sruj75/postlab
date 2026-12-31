@@ -23,15 +23,6 @@ pub fn act(core: Core, action: Action) -> Result<(), String> {
     core.act(action)
 }
 
-#[tauri::command(async)]
-pub fn choose_dataset(core: Core, window: WebviewWindow) {
-    let dialog = window.dialog().file().set_parent(&window).set_title("Choose examples to learn from");
-    let chosen = dialog.add_filter("Examples (.jsonl)", &["jsonl", "json", "txt"]).blocking_pick_file();
-    if let Some(file) = chosen.and_then(|file| file.into_path().ok()) {
-        core.use_dataset(file);
-    }
-}
-
 /// The name it was saved under, or None if the dialog was closed.
 #[tauri::command(async)]
 pub fn save_adapter(core: Core, window: WebviewWindow, id: String) -> Result<Option<String>, String> {

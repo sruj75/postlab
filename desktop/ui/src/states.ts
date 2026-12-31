@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { AnswersView, DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView, TeamMacView } from "./core";
+import type { AnswersView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView, TeamMacView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -61,23 +61,6 @@ const network: NetworkView = {
 const mini: HostView = { ...asha, id: "h5", name: "Srujan's Apple M4, 24 GB", mac: "Apple M4, 24 GB" };
 const alone: NetworkView = { ...network, invitations: [], people: [], waiting: [], idle: 0 };
 
-const draft: DraftView = {
-  hostId: "h1",
-  any: true,
-  whyNot: ["Ben's Mac mini: busy with a job"],
-  baseModel: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit",
-  models: [
-    { id: "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 0.5B", aboutGb: 1, fits: true, tested: true, licence: "Apache 2.0" },
-    { id: "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit", name: "Qwen 2.5 · 1.5B", aboutGb: 2, fits: true, tested: false, licence: "Apache 2.0" },
-    { id: "unsloth/Qwen2.5-7B-Instruct-bnb-4bit", name: "Qwen 2.5 · 7B", aboutGb: 8, fits: false, tested: false, licence: "Apache 2.0" },
-  ],
-  dataset: { name: "Pirate sample", checking: false, ok: true, result: "118 examples, all usable" },
-  settings: { steps: 100, batchSize: 4, learningRate: 1e-4, rank: 32 },
-  custom: false,
-  missing: null,
-  problem: null,
-};
-
 const running: JobView = {
   id: "j1",
   model: "Qwen 2.5 · 0.5B",
@@ -115,7 +98,6 @@ const running: JobView = {
   tokensPerSecond: 412.4,
   secondsLeft: 54,
   seconds: 88,
-  downloaded: null,
   notes: [],
   failure: null,
   answers: [],
@@ -124,8 +106,6 @@ const running: JobView = {
   hasAdapter: false,
   isCode: false,
   name: null,
-  recipeRun: null,
-  carryOn: null,
   seed: null,
   download: null,
   result: null,
@@ -175,10 +155,9 @@ const code: JobView = {
     { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: NOW + 864e5, here: false },
   ],
 };
-const recipe: JobView = {
+const known: JobView = {
   ...code,
   name: "Chat",
-  recipeRun: "calm-lark-103a6e767016",
   totalSteps: 100,
   examples: 400,
   secondsLeft: 54,
@@ -188,7 +167,7 @@ const recipe: JobView = {
 const teamMac = (name: string, share: number, seconds: number): TeamMacView => ({ name, share, seconds, layers: null, memoryGb: null, bytesPerSecond: 31_400_000 });
 const grows = (steps: number): [number, number][] => curve(steps).map(([step]) => [step, 0.62 - 0.5 * Math.exp(-step / 30) + (step % 7) / 90]);
 const rewards: JobView = {
-  ...recipe,
+  ...known,
   name: "RightAnswers",
   heldOut: [],
   writing: {
@@ -216,7 +195,7 @@ export const learnedFrom: AnswersView = {
     { question: "What is half of 90?", answers: [{ text: "45", strength: 0.25 }] },
   ],
 };
-const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "warn", secondsLeft: null, cutAt: 62, failure: { code: "on_battery", text: "The host Mac was unplugged." }, carryOn: { text: "It can carry on from step 50, with everything it had learned until then.", can: true } };
+const cutOff: JobView = { ...known, running: false, status: "Cut off", tone: "warn", secondsLeft: null, cutAt: 62, failure: { code: "on_battery", text: "The host Mac was unplugged." }, };
 
 const share: ShareView = {
   title: "Ready for a job",
@@ -244,7 +223,6 @@ export const home: View = {
   app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
   network,
   hosts: [asha, busy],
-  draft,
   jobs: [],
   job: null,
   chat: null,
@@ -254,7 +232,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, reward: null, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null, running: false } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, reward: null, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, name: null, running: false } as const;
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -265,27 +243,19 @@ export const states: Record<string, View> = {
   "welcome failed": on("start", { hosts: [], network: alone }, { screen: "welcome", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   setup: on("jobs", {}, { screen: "setup", setup }),
   "setup failed": on("jobs", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
-  updating: on("newJob", {}, { updating: true }),
-  "update ready": on("newJob", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
+  updating: on("start", {}, { updating: true }),
+  "update ready": on("start", {}, { update: { version: "0.5.1", text: "It installs by itself once you close this window.", can: true } }),
   "update waiting": on("share", { share: { ...share, job: friendsJob } }, { update: { version: "0.5.1", text: "It installs when your friend's job on this Mac is over.", can: false } }),
-  broken: on("newJob", {}, { broken: "it's missing its Python files" }),
+  broken: on("start", {}, { broken: "it's missing its Python files" }),
 
   start: home,
   "start, scripts can't connect": on("start", {}, { scripts: { ...home.app.scripts, ready: false, problem: "Another program uses the address PostLab needs for scripts." } }),
-
-  "new job": on("newJob", {}),
-  "new job, nothing yet": on("newJob", { hosts: [], draft: { ...draft, hostId: null, whyNot: [], dataset: null, missing: "You're not connected with anyone yet." } }),
-  "new job, picked by hand": on("newJob", { draft: { ...draft, any: false, custom: true } }),
-  "new job, no host free": on("newJob", { hosts: [busy, offline], draft: { ...draft, hostId: null, whyNot: ["Ben's Mac mini: busy with a job", "Studio: offline"], missing: "No Mac can take this job right now." } }),
-  "new job, bad dataset": on("newJob", { draft: { ...draft, dataset: { name: `${HTML}.jsonl`, checking: false, ok: false, result: `Line 3: ${HTML}` }, missing: "The dataset has a problem.", problem: "No Mac can take this job right now. See Network for why." } }),
-  "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
   jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", running: true, tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
   "job starting": on("jobs", { job: { ...running, status: "Starting…", tone: "plain", progress: "Starting…", step: 0, totalSteps: null, examples: null, points: [], checkpoints: [], firstLoss: null, loss: null, trend: "Too early to tell", trendTone: "plain", tokensPerSecond: null, secondsLeft: null, seconds: null } }, { jobRunning: true }),
   "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
-  "job downloading": on("jobs", { hosts: [{ ...asha, path: { relay: true, rttMs: 96 } }], job: { ...running, status: "Downloading", progress: "Downloading the adapter: 40%", downloaded: 0.4, notes: ["This goes through a relay, because the two Macs couldn't connect directly. It can take 20 minutes or more.", "The host restarted; resumed from step 25."] } }, { jobRunning: true }),
   "job waiting": on("jobs", { hosts: [{ ...asha, status: "On battery: not taking jobs", tone: "warn", canTakeJobs: false, specs: { ...asha.specs!, onBattery: true } }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["The host Mac was unplugged. Once it's plugged in again, this carries on from step 50 by itself. Keep PostLab open."] } }, { jobRunning: true }),
   "job cut off": on("jobs", { hosts: [{ ...asha, status: "Offline", tone: "bad", advice: null, canTakeJobs: false, specs: null, path: null }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["Can't reach Asha's MacBook right now. This carries on by itself once the connection is back. If that takes more than a minute, the job stops."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
@@ -303,9 +273,8 @@ export const states: Record<string, View> = {
   "run that learns from its answers": on("jobs", { job: rewards }, { jobRunning: true }),
   "run that learns from its answers, done": on("jobs", { job: { ...rewards, running: false, done: true, status: "Done", hasAdapter: true, secondsLeft: null, writing: { ...rewards.writing!, step: 62 } } }),
   "run that says no reward": on("jobs", { job: { ...rewards, rewards: null, numbers: numbers(62) } }, { jobRunning: true }),
-  "run from a recipe": on("jobs", { job: { ...recipe, resumedFrom: 25 } }, { jobRunning: true }),
+  "run that says how many steps": on("jobs", { job: { ...known, resumedFrom: 25 } }, { jobRunning: true }),
   "run cut off": on("jobs", { job: cutOff }),
-  "run that can't carry on": on("jobs", { job: { ...cutOff, carryOn: { text: "It can't carry on: its saved state is gone. The Mac deletes it after 24 hours.", can: false } } }),
   "run stopped": on("jobs", { job: { ...cutOff, status: "Stopped by you", tone: "plain", failure: null } }),
   "run done": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", hasAdapter: true, result: { ...done.result!, text: "Asha's MacBook is free again. It keeps what this run saved for 24 hours, or until you finish." } } }),
   "run done, nothing saved": on("jobs", { hosts: [asha], job: { ...code, running: false, done: true, status: "Done", heldOut: [], saved: [], result: { ...done.result!, canTry: false } } }),

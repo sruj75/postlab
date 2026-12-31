@@ -6,22 +6,20 @@ import { Icon } from "./icons";
 import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
 import { AskToConnect, Network } from "./pages/Network";
-import { NewJob } from "./pages/NewJob";
 import { SelfTest } from "./pages/SelfTest";
 import { Broken, Setup, Updating } from "./pages/Setup";
 import { Share } from "./pages/Share";
 import { Start } from "./pages/Start";
 import { Confirm, Note } from "./ui";
 
-const PAGES: { page: Exclude<Page, "newJob">; name: string; title: string }[] = [
+const PAGES: { page: Page; name: string; title: string }[] = [
   { page: "start", name: "Start", title: "Start training" },
   { page: "jobs", name: "Jobs", title: "Jobs" },
   { page: "network", name: "Network", title: "Network" },
   { page: "share", name: "Share", title: "Share this Mac" },
   { page: "selfTest", name: "Self-test", title: "Self-test" },
 ];
-// The form has no place of its own: Start leads there.
-const titleOf = (page: Page) => (page === "newJob" ? "New fine-tune" : PAGES.find((p) => p.page === page)?.title);
+const titleOf = (page: Page) => PAGES.find((p) => p.page === page)?.title;
 
 const show = (page: Page) => void act({ do: "showPage", page });
 
@@ -54,11 +52,6 @@ function Home({ view }: { view: View }) {
       <Rail app={app} tone={view.share.tone} />
       <main>
         <header data-tauri-drag-region>
-          {app.page === "newJob" && (
-            <button type="button" onClick={() => show("start")}>
-              Back
-            </button>
-          )}
           {open && (
             <button type="button" onClick={() => act({ do: "openJob", id: null })}>
               All jobs
@@ -66,7 +59,7 @@ function Home({ view }: { view: View }) {
           )}
           <h1 data-tauri-drag-region>
             {open ? nameOf(open) : titleOf(app.page)}
-            {open?.isCode && <span className="cap"> {open.recipeRun ? "From a recipe" : "From your code"}</span>}
+            {open?.isCode && <span className="cap"> From your code</span>}
           </h1>
           <div className="seg" role="group" aria-label="Detail">
             {[false, true].map((on) => (
@@ -97,13 +90,11 @@ function Home({ view }: { view: View }) {
 }
 
 function Current({ view }: { view: View }) {
-  const { app, network, hosts, draft, jobs, job, chat, share, selfTest } = view;
+  const { app, network, hosts, jobs, job, chat, share, selfTest } = view;
   const { advanced } = app;
   switch (app.page) {
     case "start":
-      return <Start draft={draft} app={app} />;
-    case "newJob":
-      return <NewJob draft={draft} hosts={hosts} app={app} />;
+      return <Start app={app} />;
     case "jobs":
       return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
     case "network":
@@ -124,7 +115,7 @@ function Rail({ app, tone }: { app: AppView; tone: Tone }) {
   return (
     <nav aria-label="Pages" data-tauri-drag-region>
       {PAGES.map(({ page, name }) => (
-        <button type="button" key={page} aria-current={app.page === page || (page === "start" && app.page === "newJob") ? "page" : undefined} onClick={() => show(page)}>
+        <button type="button" key={page} aria-current={app.page === page ? "page" : undefined} onClick={() => show(page)}>
           <Icon name={page} />
           {name}
           {badges[page] && <span className={`tag ${page === "share" && tone !== "plain" ? tone : ""}`}>{badges[page]}</span>}

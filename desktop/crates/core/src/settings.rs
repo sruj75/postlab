@@ -15,11 +15,10 @@ use crate::sync::LockExt;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
-    /// Training from code: a recipe, or your own.
+    /// Training from code. The form that 0.5 had was here too.
     #[default]
+    #[serde(alias = "newJob")]
     Start,
-    /// The form, for training without code.
-    NewJob,
     Jobs,
     #[serde(alias = "hosts")]
     Network,

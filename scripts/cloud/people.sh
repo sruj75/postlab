@@ -45,7 +45,7 @@ case "${1:-}" in
     start="$(now)"
     launch
     ui wait "Welcome to PostLab" 60
-    ui wait "Use a recipe" 900 || { ui read; fail "PostLab didn't get through its setup"; }
+    ui wait "Start from a script" 900 || { ui read; fail "PostLab didn't get through its setup"; }
     say "set up in $(since "$start")"
     # Every change in the window from now on, with its time.
     nohup "$BIN/ui" watch "$SEEN/window-story.txt" >/dev/null 2>&1 &

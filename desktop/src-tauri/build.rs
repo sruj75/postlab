@@ -3,7 +3,6 @@ fn main() {
     let commands = &[
         "view",
         "act",
-        "choose_dataset",
         "save_adapter",
         "show_job",
         "show_log",

@@ -94,7 +94,7 @@ fn engine_lines() {
 }
 
 #[test]
-fn the_pirate_rule_matches_the_recipes() {
+fn the_pirate_rule_matches_pythons() {
     let cases: Value = serde_json::from_str(&shared_fixture("pirate_cases.json")).unwrap();
     let cases = cases.as_array().unwrap();
     assert!(cases.len() >= 15);
@@ -128,7 +128,7 @@ fn models_on_offer_and_whether_they_fit() {
 
 #[test]
 fn every_error_code_has_a_plain_message() {
-    // Every engine code in SPEC-engine (`409 busy`), plus the ones the recipe and client add.
+    // Every engine code in SPEC-engine (`409 busy`), plus the ones that Python adds on this Mac.
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../spec/SPEC-engine.md");
     let spec = std::fs::read_to_string(path).unwrap();
     let errors = &spec[spec.find("**Errors**").unwrap()..spec.find("## Behavior").unwrap()];

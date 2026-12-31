@@ -47,7 +47,6 @@ export function act(action: Action): Promise<void> {
   return next;
 }
 
-export const chooseDataset = () => invoke<void>("choose_dataset");
 export const saveAdapter = (id: string) => invoke<string | null>("save_adapter", { id });
 export const showJob = (id: string) => invoke<void>("show_job", { id });
 export const showLog = () => invoke<void>("show_log");

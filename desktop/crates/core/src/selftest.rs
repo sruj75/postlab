@@ -281,7 +281,7 @@ impl SelfTest {
     }
 
     /// Once a run has ended it stays as it ended: whatever its children still say comes too late.
-    /// The report is saved right then, while the recipe may still be shutting down. Cancelling and
+    /// The report is saved right then, while the training may still be shutting down. Cancelling and
     /// quitting say nothing about this Mac, so they leave the last report as the newest.
     fn change(&self, number: u32, change: impl FnOnce(&mut Run)) {
         let ended = {
@@ -356,13 +356,13 @@ impl SelfTest {
         };
         // Its output is read for its whole life, or it would block on a full pipe.
         let engine = thread::spawn(move || engine.finish());
-        let result = self.run_recipe(number, steps, port, &job_dir, key_file);
+        let result = self.run_training(number, steps, port, &job_dir, key_file);
         helpers.runner.stop(engine_pid, None);
         let _ = engine.join();
         result
     }
 
-    fn run_recipe(
+    fn run_training(
         &self,
         number: u32,
         steps: u32,
@@ -378,14 +378,14 @@ impl SelfTest {
         args.push("--close-at-end".into()); // leaves nothing behind on the host
         let mut command = (helpers.command)("postlab.app.selftest", args);
         command.delete_after_exit.push(key_file);
-        let mut recipe =
+        let mut training =
             helpers.runner.start(command).map_err(|e| format!("the job couldn't start: {}", e.reason()))?;
-        self.started(recipe.pid);
-        // Other lines are in the recipe's log, and never fatal.
-        for event in recipe.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
+        self.started(training.pid);
+        // Other lines are in the training's log, and never fatal.
+        for event in training.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
             self.change(number, |run| run.apply(event));
         }
-        match recipe.finish() {
+        match training.finish() {
             Ok(()) => Err("the job ended without a result".into()), // unless it had one: see `change`
             Err(e @ ProcessFailure::Exited { code, .. }) => {
                 Err(format!("the job stopped (exit code {code}): {}", e.reason()))

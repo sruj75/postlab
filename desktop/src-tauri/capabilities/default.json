@@ -10,7 +10,6 @@
     "core:window:allow-internal-toggle-maximize",
     "allow-view",
     "allow-act",
-    "allow-choose-dataset",
     "allow-save-adapter",
     "allow-show-job",
     "allow-show-log",

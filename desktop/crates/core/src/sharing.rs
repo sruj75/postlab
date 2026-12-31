@@ -204,12 +204,9 @@ impl Status {
         match self {
             Self::Available | Self::Trained => Icon::Online,
             Self::Training | Self::Helping => Icon::Training,
-            Self::Off
-            | Self::Starting
-            | Self::WhileAway
-            | Self::Paused
-            | Self::LowBattery
-            | Self::NoInternet => Icon::Away,
+            Self::Off | Self::Starting | Self::WhileAway | Self::Paused | Self::LowBattery | Self::NoInternet => {
+                Icon::Away
+            }
             Self::Error(_) => Icon::Error,
         }
     }

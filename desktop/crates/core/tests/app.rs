@@ -12,10 +12,9 @@ use std::time::{Duration, Instant};
 use common::*;
 use people::wire::Wire;
 use people::{Person, World};
-use postlab_core::app::{App, Ask, Config, DraftChange, LogName, SetupConfig};
+use postlab_core::app::{App, Ask, Config, LogName, SetupConfig};
 use postlab_core::hosts::HostInfo;
 use postlab_core::identity::Key;
-use postlab_core::jobs::TrainSettings;
 use postlab_core::login::LoginItem;
 use postlab_core::paths::AppPaths;
 use postlab_core::power::PowerState;
@@ -121,7 +120,7 @@ impl Window {
             log.lock().unwrap().push_str(&serde_json::to_string(&part).unwrap());
             page.lock().unwrap().insert(discriminant(&part), part);
         });
-        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 10);
+        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
         if let Some(name) = name {
             app.set_name(name).unwrap();
         }
@@ -156,8 +155,7 @@ impl Window {
     /// Started, and connected with these people, whose Macs are free.
     fn with_friends(env: &[(&str, &str)], letters: &[char]) -> Self {
         let page = Self::new(env);
-        page.begin(Page::NewJob, false);
-        page.app.show_page(Page::NewJob);
+        page.begin(Page::Start, false);
         for (at, letter) in letters.iter().enumerate() {
             page.meets(*letter); // one after another, so their ports are in this order too
             wait_until("their Mac is free", || {
@@ -172,21 +170,48 @@ impl Window {
         Self::with_friends(env, &['a'])
     }
 
-    /// And its job is done.
+    /// With a job of the form that 0.5 had, done an hour ago on Asha's Mac, and open.
     fn done(env: &[(&str, &str)]) -> (Self, String) {
-        let page = Self::with_friend(&[env, &[("FAKE_SESSION", "1")]].concat());
-        page.app.show_page(Page::NewJob);
-        page.app.use_sample();
-        wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-        page.app.train();
-        wait_until("the job is done", || page.job().is_some_and(|job| job.done));
-        let id = page.job().unwrap().id;
-        (page, id)
+        let page = Self::with_friend(env);
+        let folder = AppPaths::new(&page.dir.join("home")).rent_jobs().join("j_old");
+        std::fs::create_dir_all(folder.join("adapter")).unwrap();
+        std::fs::write(folder.join("adapter/adapter_model.safetensors"), "x").unwrap();
+        let about = serde_json::json!({
+            "job_id": "j_old", "base_model": MODELS[0].id, "host_name": "Studio", "host_id": page.mac('a'),
+            "dataset_name": "pirate_toy.jsonl", "steps": 3, "created_at": hours_ago(1), "batch_size": 4,
+            "learning_rate": 0.0001, "rank": 32,
+        });
+        std::fs::write(folder.join("job.json"), about.to_string()).unwrap();
+        let step = |step: u32, loss: f64| serde_json::json!({"event": "step", "step": step, "loss": loss, "tokens": 200, "lr": 1e-4, "elapsed_s": step});
+        let lines = [
+            serde_json::json!({"event": "started", "job_id": "j_old", "steps": 3, "examples": 118}),
+            serde_json::json!({"event": "session", "session_id": "s_abc123"}),
+            step(1, 3.0),
+            step(2, 2.0),
+            step(3, 1.0),
+            serde_json::json!({"event": "adapter", "dir": folder.join("adapter")}),
+            serde_json::json!({"event": "compare", "prompt": "Who?", "base": "Me.", "finetuned": "Arr, me!"}),
+            serde_json::json!({
+                "event": "done", "first_loss": 3.0, "final_loss": 1.0, "session_id": "s_abc123",
+                "sampler_path": "postlab://s_abc123/sampler_weights/final",
+            }),
+        ];
+        let lines: Vec<_> = lines.iter().map(ToString::to_string).collect();
+        std::fs::write(folder.join("progress.jsonl"), lines.join("\n")).unwrap();
+        page.app.open_job(Some("j_old".into()));
+        wait_until("the job is open", || page.job().is_some_and(|job| job.done));
+        (page, "j_old".into())
     }
 
     fn job(&self) -> Option<JobView> {
         shown!(self, Job).map(|job| *job)
     }
+}
+
+/// As the gateway writes it.
+fn hours_ago(hours: i64) -> String {
+    let then = time::OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - time::Duration::hours(hours);
+    then.format(&time::format_description::well_known::Rfc3339).unwrap()
 }
 
 impl Drop for Window {
@@ -318,14 +343,12 @@ fn nothing_starts_before_the_first_look_for_an_update() {
 
 #[test]
 fn an_update_waits_for_the_window_and_for_jobs() {
-    let page = Window::with_friend(&[("FAKE_HANG", "1")]);
+    let page = Window::with_friend(&[]);
     page.app.show_update(ready());
     wait_until("it shows", || shown!(page, App).update.is_some_and(|u| u.can && u.text.contains("close this window")));
     page.app.set_visible(false);
     assert_eq!(page.app.in_the_way(), None);
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    page.app.train();
+    page.trains();
     assert_eq!(page.app.in_the_way(), Some(InTheWay::OwnJob));
     assert!(!page.app.stop_for_update());
     wait_until("it can't be pressed", || shown!(page, App).update.is_some_and(|u| !u.can));
@@ -356,32 +379,21 @@ fn sharing_stops_for_an_update_and_returns_if_it_fails() {
 
 // Fine-tuning
 
+/// Nobody can start one any more, but what 0.5 trained is still there.
 #[test]
-fn from_a_friends_mac_to_a_done_job() {
-    let page = Window::with_friend(&[("FAKE_SESSION", "1")]);
+fn a_job_of_the_old_form_still_opens() {
+    let (page, _) = Window::done(&[]);
     let host = shown!(page, Hosts)[0].clone();
     assert_eq!((host.name.as_str(), host.status, host.tone), ("Asha's Apple M2, 8 GB", "Idle", Tone::Good));
     assert_eq!(host.path, Some(PathView { relay: true, rtt_ms: Some(40.0) }));
-    // SPEC-design: 4 clicks or fewer. New fine-tune, Use sample, Train.
-    page.app.show_page(Page::NewJob);
-    wait_until("it asks for a dataset", || shown!(page, Draft).missing == Some("Choose a dataset."));
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    let draft = shown!(page, Draft);
-    assert_eq!(draft.host_id.as_ref(), Some(&host.id)); // picked by itself
-    let dataset = draft.dataset.unwrap();
-    assert!(dataset.ok && dataset.name == "Pirate sample");
-    assert_eq!(dataset.result.as_deref(), Some("120 examples · 31k tokens · 2 truncated"));
-    page.app.train();
-    wait_until("the job is open and done", || page.job().is_some_and(|job| job.done));
     assert_eq!(shown!(page, App).page, Page::Jobs);
     let job = page.job().unwrap();
     assert_eq!((job.model.as_str(), job.dataset.as_str()), ("Qwen 2.5 · 0.5B", "Pirate sample"));
-    assert_eq!((job.status, job.progress.as_str()), ("Done", "Step 3 of 3"));
+    assert_eq!((job.status, job.tone, job.progress.as_str(), job.is_code), ("Done", Tone::Good, "Step 3 of 3", false));
     assert_eq!(job.points, [(1, 3.0), (2, 2.0), (3, 1.0)]);
     assert_eq!((job.first_loss, job.loss, job.trend), (Some(3.0), Some(1.0), "Too early to tell"));
     assert_eq!(job.settings.rank, Some(32));
-    assert_eq!(job.answers.len(), 5);
+    assert_eq!(job.answers.len(), 1);
     assert!(job.has_adapter);
     let result = job.result.unwrap();
     assert!(result.reachable && result.text.starts_with("Asha's Apple M2, 8 GB keeps this job's data"));
@@ -499,46 +511,24 @@ fn whatever_happens_on_a_friends_mac_shows_at_once() {
     assert_eq!(shown!(page, Hosts)[1].status, "Idle");
 }
 
-/// The recipe itself only hears of a dead connection half a minute later.
+/// The gateway itself only hears of a dead connection half a minute later.
 #[test]
-fn a_running_job_says_when_its_host_is_out_of_reach() {
-    let page = Window::with_friend(&[("FAKE_HANG", "1")]);
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    page.app.train();
+fn a_running_run_says_when_its_host_is_out_of_reach() {
+    let page = Window::with_friend(&[]);
+    page.trains();
     let shows = |status: &str| {
-        wait_until(status, || page.job().is_some_and(|job| job.status == status && job.step == 2));
+        wait_until(status, || page.job().is_some_and(|job| job.status == status && job.step == 1));
         page.job().unwrap()
     };
     assert!(shows("Training").notes.is_empty());
     page.is_gone('a');
-    let job = shows("Waiting");
-    assert_eq!((job.progress.as_str(), job.tone, job.running), ("Waiting at step 2 of 3", Tone::Warn, true));
+    wait_until("it says so", || page.job().is_some_and(|job| !job.notes.is_empty()));
+    let job = page.job().unwrap();
+    assert_eq!((job.progress.as_str(), job.tone, job.running), ("Waiting at step 1", Tone::Warn, true));
     assert_eq!((job.seconds_left, job.tokens_per_second), (None, None));
-    assert!(job.notes[0].starts_with("Can't reach Asha's Apple M2, 8 GB right now. This carries on by itself"));
+    assert!(job.notes[0].starts_with("Can't reach Asha's Apple M2, 8 GB right now."));
     page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
     assert!(shows("Training").notes.is_empty());
-}
-
-#[test]
-fn a_draft_keeps_sensible_values_and_says_when_theyre_custom() {
-    let page = Window::with_friend(&[("FAKE_VALIDATE_FAIL", "1")]);
-    let change = |settings| page.app.change_draft(DraftChange { settings: Some(settings), ..Default::default() });
-    let usual = TrainSettings::default();
-    change(TrainSettings { steps: 300, ..usual });
-    wait_until("300 steps", || shown!(page, Draft).settings.steps == 300);
-    assert!(!shown!(page, Draft).custom); // Basic has that one
-    change(TrainSettings { steps: 0, batch_size: 1000, learning_rate: f64::NAN, rank: 8 });
-    wait_until("it's custom", || shown!(page, Draft).custom);
-    assert_eq!(shown!(page, Draft).settings, TrainSettings { steps: 1, batch_size: 64, rank: 8, ..usual });
-    page.app.use_dataset("/data/mine.jsonl".into());
-    wait_until("the problem shows", || shown!(page, Draft).missing == Some("The dataset has a problem."));
-    let dataset = shown!(page, Draft).dataset.unwrap();
-    assert_eq!((dataset.name.as_str(), dataset.ok), ("mine.jsonl", false));
-    assert_eq!(dataset.result.as_deref(), Some("line 3: not valid JSON"));
-    // A model too big for the host is offered, but marked.
-    page.says('a', |mac| mac.max_model_gb = 1.5);
-    wait_until("only the small ones fit", || shown!(page, Draft).models.iter().filter(|m| m.fits).count() == 2);
 }
 
 #[test]
@@ -582,40 +572,16 @@ fn finishing_needs_the_host() {
     });
 }
 
-#[test]
-fn a_cancelled_job_says_so_and_can_be_deleted() {
-    let page = Window::with_friend(&[("FAKE_HANG", "1")]);
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    page.app.train();
-    wait_until("it trains", || page.job().is_some_and(|job| job.step == 2));
-    assert!(shown!(page, App).job_running && page.app.quit_warning().is_some());
-    page.app.show_page(Page::NewJob);
-    wait_until("one at a time", || shown!(page, Draft).missing == Some("Your other fine-tune is still running."));
-    page.app.show_page(Page::Jobs); // opens the running one
-    wait_until("it's open again", || page.job().is_some_and(|job| job.running));
-    page.app.cancel_job(&page.job().unwrap().id);
-    wait_until("it's cancelled", || page.job().is_some_and(|job| job.status == "Cancelled"));
-    let id = page.job().unwrap().id;
-    page.app.open_job(None);
-    // It's "Cancelled" as soon as the recipe says so; the list waits for the process to be gone.
-    wait_until("it can be deleted", || shown!(page, Jobs)[0].status == "Cancelled");
-    page.app.delete_job(&id).unwrap();
-    wait_until("it's gone", || shown!(page, Jobs).is_empty());
-    assert_eq!(page.app.quit_warning(), None);
-}
-
 /// What the page sends is JSON, and only these actions exist.
 #[test]
 fn the_page_asks_in_json() {
     let page = Window::new(&[]);
     let act = |json: &str| serde_json::from_str(json).map(|action| page.app.act(action));
-    act(r#"{"do":"changeDraft","change":{"baseModel":" me/tiny "}}"#).unwrap().unwrap();
-    wait_until("the model changed", || shown!(page, Draft).base_model == "me/tiny");
+    act(r#"{"do":"setAdvanced","on":true}"#).unwrap().unwrap();
+    wait_until("it changed", || shown!(page, App).advanced);
     let nobody = act(r#"{"do":"disconnect","person":"x"}"#).unwrap();
     assert_eq!(nobody.unwrap_err(), "PostLab doesn't know that person.");
-    for json in
-        [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"changeDraft","change":{"dataset":"/etc/passwd"}}"#]
+    for json in [r#"{"do":"openFile","path":"/etc/passwd"}"#, r#"{"do":"setAdvanced","on":true,"path":"/etc/passwd"}"#]
     {
         assert!(act(json).is_err(), "{json}");
     }
@@ -627,13 +593,13 @@ fn the_page_asks_in_json() {
 #[test]
 fn sharing_is_as_it_was_left() {
     let page = Window::new(&[]);
-    page.begin(Page::NewJob, true);
+    page.begin(Page::Start, true);
     wait_until("it shares by itself", || shown!(page, Share).endpoint_id.is_some());
     let again = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
     wait_until("it shares again", || shown!(again, Share).endpoint_id.is_some());
     assert!(again.app.set_sharing(false, false));
     let off = Window::open(&[], SetupConfig::NotNeeded, page.settings.clone());
-    off.begin(Page::NewJob, false);
+    off.begin(Page::Start, false);
     wait_until("it's home", || shown!(off, App).screen == Screen::Home);
     std::thread::sleep(Duration::from_millis(100));
     assert!(!shown!(off, Share).on);
@@ -698,15 +664,13 @@ fn stopping_during_a_friends_job_asks_first() {
 /// SPEC-desktop: a key is never sent to the page.
 #[test]
 fn the_menu_bar_says_whats_going_on() {
-    let page = Window::with_friend(&[("FAKE_HANG", "1"), ("FAKE_ENGINE_JOB", "1")]);
+    let page = Window::with_friend(&[("FAKE_ENGINE_JOB", "1")]);
     let menu = shown!(page, Menu);
     assert_eq!((menu.state.as_str(), menu.own_job, menu.icon), ("Not lending", None, Icon::Away));
     assert!(menu.can_share && !menu.sharing && !menu.friends_job);
 
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    page.app.train();
-    wait_until("the menu shows the job", || {
+    page.trains();
+    wait_until("the menu shows the run", || {
         shown!(page, Menu).own_job.is_some_and(|job| job.starts_with("Your fine-tune: step "))
     });
 
@@ -770,43 +734,14 @@ fn only_what_changed_is_sent() {
     assert!(sent.contains(r#""part":"app""#));
 }
 
-// Which Mac gets it
-
-impl Window {
-    fn train_on_the_sample(&self) {
-        self.app.use_sample();
-        wait_until("Train is on", || shown!(self, Draft).missing.is_none());
-        self.app.train();
-    }
-
-    fn end(&self) -> JobView {
-        wait_until("the job is over", || self.job().is_some_and(|job| !job.running));
-        self.job().unwrap()
-    }
-}
-
-#[test]
-fn a_job_runs_on_a_mac_nobody_picked() {
-    let page = Window::with_friends(&[("FAKE_SESSION", "1")], &['a']);
-    let host = shown!(page, Hosts)[0].id.clone();
-    wait_until("it's picked", || shown!(page, Draft).host_id.as_ref() == Some(&host));
-    let draft = shown!(page, Draft);
-    assert!(draft.any && draft.why_not.is_empty());
-    page.train_on_the_sample();
-    assert!(page.end().done);
-}
-
 /// From the clean VM: a job that ended badly kept the only host "Busy" for 30 minutes.
 #[test]
-fn a_job_that_failed_frees_its_host_by_itself() {
-    let page = Window::with_friend(&[("FAKE_SESSION", "1"), ("FAKE_RECIPE_FAIL", "1")]);
-    page.app.show_page(Page::NewJob);
-    page.app.use_sample();
-    wait_until("Train is on", || shown!(page, Draft).missing.is_none());
-    page.app.train();
-    let job = page.end();
-    assert!(!job.done);
-    wait_until("it's closed on the host", || recorded(&page.dir, ".close").contains("--session s_abc123"));
+fn a_run_that_failed_frees_its_host_by_itself() {
+    let page = Window::with_friend(&[]);
+    page.trains();
+    page.run_goes('a', &[r#"{"event":"error","code":"not_finite","message":"x"}"#]);
+    wait_until("it's over", || page.job().is_some_and(|job| job.status == "Failed" && !job.running));
+    wait_until("it's closed on the host", || recorded(&page.dir, ".close").contains("--session s_1"));
 }
 
 #[test]
@@ -818,57 +753,6 @@ fn while_this_mac_sleeps_nobody_is_there_and_then_they_are_again() {
     wait_until("nobody is there", || online() == 0);
     page.power.sleeps(false);
     wait_until("both are back", || online() == 2);
-}
-
-#[test]
-fn the_biggest_free_mac_gets_it_and_a_refusal_sends_it_to_the_next() {
-    let page = Window::with_friends(&[("FAKE_REFUSE", "45002:busy")], &['a', 'b']);
-    page.has_more_room('b');
-    let biggest = |page: &Window| {
-        let hosts = shown!(page, Hosts);
-        hosts.iter().find(|h| h.specs.as_ref().is_some_and(|s| s.max_model_gb == 12.0)).map(|h| h.id.clone())
-    };
-    wait_until("the big one is next", || {
-        let first = shown!(page, Draft).host_id;
-        first.is_some() && first == biggest(&page)
-    });
-    page.train_on_the_sample();
-    let job = page.end();
-    assert!(job.done);
-    assert_eq!(job.notes, ["Ben's Apple M2, 8 GB: busy with a job. Trying the next Mac."]);
-    assert_eq!(job.host_name, "Asha's Apple M2, 8 GB");
-    assert_eq!(shown!(page, Jobs).len(), 1);
-}
-
-#[test]
-fn when_every_mac_refuses_it_says_why_for_each() {
-    let page = Window::with_friends(&[("FAKE_REFUSE", "45001:busy")], &['a', 'b']);
-    page.says('b', |info| info.on_battery = true);
-    wait_until("it says so", || shown!(page, Draft).why_not == ["Ben's Apple M2, 8 GB: on battery"]);
-    page.train_on_the_sample();
-    let failure = page.end().failure.unwrap();
-    assert_eq!(
-        (failure.code.as_str(), failure.text.as_str()),
-        (
-            "no_mac",
-            "No Mac could take this job. Asha's Apple M2, 8 GB: busy with a job. Ben's Apple M2, 8 GB: on battery."
-        )
-    );
-}
-
-#[test]
-fn a_mac_picked_by_hand_is_the_only_one_tried() {
-    let page = Window::with_friends(&[("FAKE_REFUSE", "45001:busy")], &['a', 'b']);
-    let ids: Vec<_> = shown!(page, Hosts).iter().map(|host| host.id.clone()).collect();
-    let pick = |id: &str| page.app.change_draft(DraftChange { host_id: Some(id.into()), ..Default::default() });
-    pick(&ids[0]);
-    wait_until("it's picked", || !shown!(page, Draft).any && shown!(page, Draft).custom);
-    page.train_on_the_sample();
-    assert_eq!(page.end().failure.unwrap().code, "busy");
-    page.says('a', |info| info.busy = true);
-    wait_until("it can't", || shown!(page, Draft).missing == Some("The Mac you picked can't take a job right now."));
-    pick("");
-    wait_until("any will do", || shown!(page, Draft).host_id.as_ref() == Some(&ids[1]));
 }
 
 // Scripts
@@ -902,11 +786,9 @@ impl Window {
     fn run_goes(&self, letter: char, lines: &[&str]) {
         let folder = AppPaths::new(&self.dir.join("home")).rent_jobs().join("j_run");
         std::fs::create_dir_all(&folder).unwrap();
-        // Now: a host forgets a run after a day, and then there's nothing to free or try.
-        let now = time::OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
-        let now = now.format(&time::format_description::well_known::Rfc3339).unwrap();
+        // A host forgets a run after a day, and then there's nothing to free or try.
         let about = serde_json::json!({
-            "job_id": "j_run", "source": "code", "created_at": now, "name": "my first",
+            "job_id": "j_run", "source": "code", "created_at": hours_ago(0), "name": "my first",
             "base_model": "Qwen/Qwen3-0.6B", "rank": 32, "host_name": "Studio", "host_id": self.mac(letter),
         });
         std::fs::write(folder.join("job.json"), about.to_string()).unwrap();
@@ -918,6 +800,13 @@ impl Window {
             writeln!(progress, "{line}").unwrap();
             self.gateway_says(&format!(r#"{{"event":"progress","id":"j_run","progress":{line}}}"#));
         }
+    }
+
+    /// The run is at its first step, on Asha's Mac.
+    fn trains(&self) {
+        self.script_asks(1, None, None);
+        self.run_goes('a', &[STARTED, SESSION, STEP]);
+        wait_until("it's on screen", || self.job().is_some_and(|job| job.step == 1));
     }
 }
 
@@ -1073,8 +962,14 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
         (job.name.as_deref(), job.loss, job.held_out.as_slice()),
         (Some("my first"), Some(2.5), &[(0, 2.33)][..])
     );
-    assert!(page.app.quit_warning().unwrap().contains("script"));
+    assert!(shown!(page, App).job_running && page.app.quit_warning().unwrap().contains("script"));
+    page.app.show_page(Page::Start);
+    wait_until("it's not open", || page.job().is_none());
+    page.app.show_page(Page::Jobs); // opens the running one
+    wait_until("it's open again", || page.job().is_some_and(|job| job.running));
+    assert!(page.app.delete_job("j_run").is_err());
     page.app.cancel_job("j_run");
+    wait_until("it says so at once", || page.job().is_some_and(|job| job.status == "Stopping…"));
     wait_until("the gateway was told", || {
         page.gateway_heard().last() == Some(&serde_json::json!({"cmd": "stop", "id": "j_run"}))
     });
@@ -1083,6 +978,12 @@ fn a_run_from_code_opens_itself_and_can_be_stopped() {
     wait_until("it says so", || page.job().is_some_and(|job| job.status == "Stopped by you"));
     assert_eq!(page.app.quit_warning(), None);
     wait_until("the list too", || shown!(page, Jobs)[0].status == "Stopped by you");
+    let log = AppPaths::new(&page.dir.join("home")).log("postlab.gateway");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(log, "what the gateway said\n").unwrap();
+    assert_eq!(page.app.log_tail(LogName::Job), "what the gateway said");
+    page.app.delete_job("j_run").unwrap();
+    wait_until("it's gone", || shown!(page, Jobs).is_empty());
 }
 
 /// It's getting ready, and then every Mac says no: it has a name and a time all along.
@@ -1136,51 +1037,6 @@ fn a_run_goes_with_its_gateway_and_frees_its_mac() {
     });
     wait_until("scripts can connect again", || shown!(page, App).scripts.ready);
     assert_eq!(shown!(page, Jobs)[0].status, "Stopped");
-}
-
-#[test]
-fn a_cut_off_recipe_is_continued_with_the_python_it_ran_with() {
-    let page = Window::new(&[]);
-    let rent = page.dir.join("home/Library/Application Support/PostLab/rent");
-    let (job, run) = (rent.join("jobs/j_run"), rent.join("runs/calm-lark-1"));
-    std::fs::create_dir_all(&job).unwrap();
-    std::fs::create_dir_all(&run).unwrap();
-    let about = r#"{"job_id":"j_run","source":"code","created_at":"2026-12-29T10:00:00Z","name":"Chat","base_model":"m","host_name":"Studio","training_run_id":"calm-lark-1","seed":7}"#;
-    std::fs::write(job.join("job.json"), about).unwrap();
-    std::fs::write(
-        job.join("progress.jsonl"),
-        "{\"event\":\"error\",\"code\":\"on_battery\",\"message\":\"Unplugged.\"}\n",
-    )
-    .unwrap();
-    std::fs::write(run.join("run.json"), r#"{"status":"failed","state":null}"#).unwrap();
-    std::fs::write(run.join("run.log"), "step 3/9 loss=1.2\n").unwrap();
-    let python = page.dir.join("python");
-    std::fs::write(
-        &python,
-        format!(
-            "#!/bin/sh\necho \"$@\" > '{}'\necho 'PostLab isn'\\''t open.' >&2\nexit $(cat '{}')\n",
-            page.dir.join("asked").display(),
-            page.dir.join("code").display()
-        ),
-    )
-    .unwrap();
-    std::process::Command::new("chmod").arg("+x").arg(&python).status().unwrap();
-    std::fs::write(run.join("python"), python.display().to_string()).unwrap();
-
-    page.app.open_job(Some("j_run".into()));
-    wait_until("the page has it", || page.job().is_some());
-    let shown = page.job().unwrap();
-    assert_eq!((shown.status, shown.seed, shown.recipe_run.as_deref()), ("Cut off", Some(7.0), Some("calm-lark-1")));
-    assert!(shown.carry_on.unwrap().can);
-    assert_eq!(page.app.log_tail(LogName::Job), "step 3/9 loss=1.2");
-
-    std::fs::write(page.dir.join("code"), "1").unwrap();
-    assert_eq!(page.app.continue_job("j_run"), Err("PostLab isn't open.".into()));
-    std::fs::write(page.dir.join("code"), "0").unwrap();
-    assert_eq!(page.app.continue_job("j_run"), Ok(()));
-    let asked = std::fs::read_to_string(page.dir.join("asked")).unwrap();
-    assert_eq!(asked.trim(), "-m postlab.training.cli run resume calm-lark-1");
-    assert!(page.app.continue_job("j_other").is_err());
 }
 
 // Connections

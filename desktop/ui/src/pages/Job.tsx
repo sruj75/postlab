@@ -97,7 +97,7 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
       <div className="corner">
         {job.running && (
           <button type="button" className="danger" disabled={job.cancelling} onClick={() => act({ do: "cancelJob", id: job.id })}>
-            {job.isCode ? "Stop" : "Cancel"}
+            Stop
           </button>
         )}
         <div className="state">
@@ -121,7 +121,7 @@ function whatItMeans(job: JobView, advanced: boolean): string {
 
 function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
   const { settings } = job;
-  // Only the script knows how many steps there will be. A recipe and the form say it.
+  // Only the script knows how many steps there will be. Jobs from the form of before say it.
   const known = job.totalSteps != null || !job.isCode;
   const left = job.running && job.secondsLeft != null ? `about ${roughly(job.secondsLeft)}` : "–";
   return (
@@ -132,7 +132,6 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
           {advanced && <p className="cap">Error code: {job.failure.code}</p>}
         </div>
       )}
-      {job.carryOn && <CarryOn id={job.id} text={job.carryOn.text} can={job.carryOn.can} />}
       <Readings>
         <Reading name="Progress" value={job.progress} />
         {known && job.running && <Reading name="Time left" value={left} />}
@@ -154,7 +153,6 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
           </>
         )}
       </Readings>
-      {job.downloaded != null && <progress value={job.downloaded} aria-label="Adapter download" />}
       {job.notes.map((note) => (
         <Note
           key={note}
@@ -172,7 +170,7 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
       <hr />
       <div className="row">
         <p className="cap">
-          {job.running ? whatItNeeds(job) : `Started ${dateTime(job.createdAt)}`}
+          {job.running ? "You can close this window. Training carries on while PostLab and your script are open." : `Started ${dateTime(job.createdAt)}`}
         </p>
         {!job.running && (
           <button type="button" onClick={() => act({ do: "showPage", page: "start" })}>
@@ -181,40 +179,6 @@ function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
         )}
       </div>
     </Panel>
-  );
-}
-
-/** What has to stay open. A recipe trains in a process of its own; a script is the user's. */
-function whatItNeeds(job: JobView): string {
-  if (job.recipeRun)
-    return "This run needs this Mac: your data and the training loop stay here. You can close this window and the terminal, but keep PostLab open. If this Mac sleeps, the run carries on after.";
-  return `You can close this window. Training carries on while PostLab ${job.isCode ? "and your script are" : "is"} open.`;
-}
-
-/** What happens to a recipe's run that was cut off or stopped. A script's own run is the script's. */
-function CarryOn({ id, text, can }: { id: string; text: string; can: boolean }) {
-  const [starting, setStarting] = useState(false);
-  const [problem, attempt] = useProblem();
-  const go = async () => {
-    setStarting(true);
-    await attempt(act({ do: "continueJob", id }));
-    setStarting(false);
-  };
-  return (
-    <>
-      <Note
-        action={
-          can && (
-            <button type="button" className="primary" disabled={starting} onClick={go}>
-              {starting ? "Continuing…" : "Continue"}
-            </button>
-          )
-        }
-      >
-        {text}
-      </Note>
-      <Problem>{problem}</Problem>
-    </>
   );
 }
 
@@ -369,7 +333,6 @@ function Details({ job }: { job: JobView }) {
       <Readings>
         {job.isCode ? (
           <>
-            {job.recipeRun && <Reading name="Run" value={job.recipeRun} />}
             <Reading name="LoRA rank" value={settings.rank ?? "–"} />
             <Reading name="Seed" value={job.seed ?? "–"} />
           </>

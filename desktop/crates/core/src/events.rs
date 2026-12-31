@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-/// One line of the recipes' progress protocol (SPEC-recipes; fixture: spec/fixtures/progress.jsonl).
+/// One line of the progress protocol (SPEC-recipes; fixture: spec/fixtures/progress.jsonl).
 /// Unknown fields are ignored, so Python can add some without breaking the app.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -84,7 +84,7 @@ pub enum ProgressEvent {
         code: String,
         message: String,
     },
-    /// Stopped by the renter's Cancel; the recipe closed its host session first.
+    /// Stopped by whoever started it. Its host session was closed first.
     Cancelled {
         step: u32,
     },

@@ -1,15 +1,14 @@
-//! What a job's page shows beyond the curve: every number it has, where the time went, what it
-//! saved, and whether it can carry on (SPEC-dashboard).
+//! What a job's page shows beyond the curve: every number it has, where the time went and
+//! what it saved (SPEC-dashboard).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
-use time::{Duration, OffsetDateTime};
+use time::Duration;
 
 use crate::events::{MacTrained, MacWrote, Trained, Wrote};
-use crate::jobs::{Job, JobMeta, Move, Phase, Point, Saved, StepTime};
-use crate::process::Command;
+use crate::jobs::{Job, Move, Phase, Point, Saved, StepTime};
 use crate::view::{
     AnswersView, MoveView, NumberView, QuestionView, RewardsView, SavedView, TeamMacView, TeamView, TimeStep, TimeView,
     Tone, WriterView, WritingView,
@@ -340,7 +339,6 @@ pub fn status(job: &Job, asks: bool) -> (&'static str, Tone) {
     match &job.phase {
         _ if job.cancelling && job.phase.is_running() => ("Stopping…", Tone::Plain),
         Phase::Starting | Phase::Running if job.is_waiting() => waiting(job.waiting.as_deref().unwrap_or_default()),
-        Phase::Starting | Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
         Phase::Starting | Phase::Running if asks => ("Answering", Tone::Good),
         Phase::Starting | Phase::Running if job.points.is_empty() && job.wrote.is_empty() => {
             ("Waiting for its first step", Tone::Plain)
@@ -356,64 +354,5 @@ pub fn status(job: &Job, asks: bool) -> (&'static str, Tone) {
             }
             _ => ("Failed", Tone::Bad),
         },
-    }
-}
-
-/// A recipe's run, as `postlab.training.run` keeps it.
-pub struct Recipe {
-    id: String,
-    python: PathBuf,
-    state: Option<State>,
-}
-
-#[derive(Deserialize)]
-struct RunFile {
-    state: Option<State>,
-}
-
-#[derive(Deserialize)]
-struct State {
-    step: u32,
-    /// Seconds since 1970.
-    time: f64,
-}
-
-impl Recipe {
-    /// None for a script's own run: only the script can go on with it.
-    pub fn of(meta: &JobMeta, runs: &Path) -> Option<Self> {
-        let id = meta.recipe_run()?;
-        let folder = runs.join(id);
-        let run: RunFile = serde_json::from_slice(&std::fs::read(folder.join("run.json")).ok()?).ok()?;
-        let python = PathBuf::from(std::fs::read_to_string(folder.join("python")).ok()?);
-        Some(Self { id: id.into(), python, state: run.state })
-    }
-
-    pub fn can_carry_on(&self) -> bool {
-        self.python.is_file() && !self.is_too_old()
-    }
-
-    fn is_too_old(&self) -> bool {
-        let since = |time: f64| OffsetDateTime::now_utc().unix_timestamp() as f64 - time;
-        self.state.as_ref().is_some_and(|state| since(state.time) > KEPT_FOR.as_seconds_f64())
-    }
-
-    /// What **Continue** will do, or why it isn't there.
-    pub fn words(&self) -> String {
-        match &self.state {
-            _ if self.is_too_old() => {
-                "It can't carry on: its saved state is gone. The Mac deletes it after 24 hours.".into()
-            }
-            _ if !self.python.is_file() => "It can't carry on from here: the Python it ran with is gone.".into(),
-            Some(state) => {
-                format!("It can carry on from step {}, with everything it had learned until then.", state.step)
-            }
-            None => "It hadn't saved anything yet, so it would start over.".into(),
-        }
-    }
-
-    /// The same as the user's `postlab run resume`, in the Python it was started with.
-    pub fn carry_on(&self, env: std::collections::BTreeMap<String, String>) -> Command {
-        let args = ["-m", "postlab.training.cli", "run", "resume", &self.id];
-        Command { program: self.python.clone(), args: args.map(String::from).to_vec(), env, ..Command::default() }
     }
 }

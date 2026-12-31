@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,6 +31,8 @@ pub struct PostLab {
     pub python: PathBuf,
     /// What a terminal on this Mac would have, with this PostLab's home.
     pub env: Env,
+    /// Where its scripts connect, if it isn't the one where they look by themselves.
+    port: Option<u16>,
 }
 
 /// The real engine, on battery exactly while a file says so.
@@ -42,7 +45,7 @@ fn engine(unplugged: &Path) -> String {
     )
 }
 
-/// `scripts`: whether it listens where scripts look. Only one on a Mac can.
+/// `scripts`: whether it listens where scripts look by themselves. Only one on a Mac can.
 pub fn open(scripts: bool) -> PostLab {
     open_as(scripts, false)
 }
@@ -72,12 +75,19 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
     } else {
         ["-c".into(), engine(&unplugged)]
     };
+    let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = (!scripts).then(free);
     let logs = dir.0.clone();
     let command = move |module: &str, args: Vec<String>| {
         let mut command = launcher.command(module, &args, Some(logs.join(format!("{module}.log"))));
-        if module == "postlab.engine" || (module == "postlab.gateway" && !scripts) {
-            let port = command.args.iter().position(|arg| arg == "--port").unwrap() + 1;
-            command.args[port] = "0".into(); // the installed PostLab may have 8790
+        let its = match module {
+            "postlab.engine" => Some(0), // the installed PostLab may have 8790
+            "postlab.gateway" => port,
+            _ => None,
+        };
+        if let Some(its) = its {
+            let at = command.args.iter().position(|arg| arg == "--port").unwrap() + 1;
+            command.args[at] = its.to_string();
         }
         if module == "postlab.engine" {
             let run = command.args.iter().position(|arg| arg == "-m").unwrap();
@@ -115,7 +125,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         seen.retain(|old| std::mem::discriminant(old) != std::mem::discriminant(&part));
         seen.push(part);
     });
-    PostLab { app, seen, power, spare, runner, dir, python, env }
+    PostLab { app, seen, power, spare, runner, dir, python, env, port }
 }
 
 macro_rules! shown {
@@ -158,6 +168,84 @@ impl PostLab {
         }
         self.power.set(if unplugged { PowerState::Battery } else { PowerState::Ac }, 80);
     }
+}
+
+/// What the user does in a terminal.
+pub fn terminal(who: &PostLab, folder: &Path, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(&who.python);
+    command.args(args).current_dir(folder).env_clear().envs(&who.env);
+    if let Some(port) = who.port {
+        let about = std::fs::read(AppPaths::new(&who.dir.0).support.join("scripts.json")).unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&about).unwrap();
+        command.env("TINKER_BASE_URL", format!("http://127.0.0.1:{port}"));
+        command.env("TINKER_API_KEY", about["key"].as_str().unwrap());
+    }
+    command
+}
+
+/// Questions with answers, one per line.
+pub fn chats() -> Vec<String> {
+    let chats = include_str!("../../../../../python/src/postlab/app/data/pirate_toy.jsonl");
+    let row = |line: &str| {
+        let chat: serde_json::Value = serde_json::from_str(line).unwrap();
+        let says = |i: usize| chat["messages"][i]["content"].clone();
+        serde_json::json!({"prompt": says(0), "completion": says(1)}).to_string()
+    };
+    chats.lines().filter(|line| line.matches("\"role\"").count() == 2).map(row).collect()
+}
+
+/// A folder with chats and the scripts to begin with, once scripts can use PostLab.
+pub fn mine(who: &PostLab) -> PathBuf {
+    within(120, "scripts can connect", || shown!(who, App).is_some_and(|app| app.scripts.ready));
+    let folder = who.dir.join("mine");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("my-chats.jsonl"), chats().join("\n")).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
+    for script in ["chat.py", "maths.py"] {
+        std::fs::copy(examples.join(script), folder.join(script)).unwrap();
+    }
+    folder
+}
+
+/// `postlab start` with this script. What it says goes to `said.txt`, and it's back once the run is open.
+pub fn start(who: &PostLab, folder: &Path, script: &[&str]) -> Child {
+    let open = || shown!(who, Job).flatten().map(|job| job.id);
+    let before = open();
+    let said = std::fs::File::create(folder.join("said.txt")).unwrap();
+    let args = [&["-m", "postlab.training.cli", "start"], script].concat();
+    let mut command = terminal(who, folder, &args);
+    command.env("PYTHONUNBUFFERED", "1").stdout(said.try_clone().unwrap()).stderr(said).stdin(Stdio::null());
+    let mut child = command.spawn().unwrap();
+    within(200, "the script's run is open", || {
+        open().is_some_and(|id| Some(id) != before) || child.try_wait().unwrap().is_some_and(|code| !code.success())
+    });
+    child
+}
+
+/// The last lines a script said.
+pub fn said(folder: &Path) -> String {
+    let text = std::fs::read_to_string(folder.join("said.txt")).unwrap_or_default();
+    text.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n")
+}
+
+/// Until the script and its run are through, and both went well.
+pub fn ends_well(who: &PostLab, folder: &Path, mut script: Child, seconds: u64) -> JobView {
+    let mut code = None;
+    within(seconds, "the script is through", || {
+        code = script.try_wait().unwrap();
+        code.is_some()
+    });
+    assert!(code.unwrap().success(), "{}", said(folder));
+    within(120, "its run is over", || !who.job().running);
+    let job = who.job();
+    assert!(job.done && job.is_code, "{} {:?} {:?}\n{}", job.status, job.failure, job.notes, said(folder));
+    job
+}
+
+/// `chat.py`, with a small adapter: the free relay, if there's no direct way, brings about 0.1 MB a second.
+pub fn learn_chats(who: &PostLab, folder: &Path, steps: u32) -> Child {
+    let steps = steps.to_string();
+    start(who, folder, &["chat.py", "my-chats.jsonl", "--steps", &steps, "--save-every", "4", "--rank", "2"])
 }
 
 pub fn within(seconds: u64, what: &str, condition: impl FnMut() -> bool) {

@@ -26,7 +26,7 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
             <button type="button" className="open" onClick={() => act({ do: "openJob", id: job.id })}>
               <b>{nameOf(job)}</b>
               <span className="cap">
-                {job.isCode && `${job.isRecipe ? "From a recipe" : "From your code"} · `}
+                {job.isCode && "From your code · "}
                 {job.model}
                 {job.host && ` on ${job.host}`} · {dateTime(job.createdAt)}
               </span>

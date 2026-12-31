@@ -44,7 +44,6 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::view,
             commands::act,
-            commands::choose_dataset,
             commands::save_adapter,
             commands::show_job,
             commands::show_log,

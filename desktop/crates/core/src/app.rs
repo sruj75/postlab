@@ -21,9 +21,7 @@ use crate::habits::Habits;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
-use crate::jobs::{
-    DatasetCheck, Finished, HOST_KEEPS_FOR, Job, JobRequest, Jobs, NextHost, OtherHost, Phase, TrainSettings, Trend,
-};
+use crate::jobs::{Finished, HOST_KEEPS_FOR, Job, Jobs, Phase, Trend};
 use crate::keyfile;
 use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
@@ -35,8 +33,8 @@ use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
-use crate::process::{Command, ProcessRunner};
-use crate::run_page::{self, Recipe, thinned};
+use crate::process::ProcessRunner;
+use crate::run_page::{self, thinned};
 use crate::secrets::{Keychain, Secrets};
 use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
@@ -49,7 +47,7 @@ use crate::tryit::{TryIt, TryItTarget};
 use crate::update::{InTheWay, Now, Update};
 use crate::view::*;
 use crate::window::{Screen, quit_warning};
-use crate::words::{MODELS, model_name};
+use crate::words::model_name;
 
 /// How long until a host is asked again to forget a job, when it couldn't.
 const AGAIN_AFTER: Duration = Duration::from_secs(15);
@@ -59,7 +57,7 @@ const SEND_EVERY: Duration = Duration::from_millis(33);
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 /// And for a Mac to say that our last run there is over.
 const FREE_WITHIN: Duration = Duration::from_secs(3);
-/// Enough for any screen, and a job can have 10,000 steps.
+/// Enough for any screen, and a run can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
 /// `page/`, on GitHub Pages.
@@ -179,17 +177,6 @@ fn setup_config(layout: &Layout, bundle: Option<Bundle>, paths: &AppPaths, versi
     }
 }
 
-/// What the page changes on New fine-tune.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts", optional_fields))]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-pub struct DraftChange {
-    /// Picked by hand; an empty one is any free Mac.
-    pub host_id: Option<String>,
-    pub base_model: Option<String>,
-    pub settings: Option<TrainSettings>,
-}
-
 /// A question the menu bar can bring up in the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
@@ -214,7 +201,6 @@ struct Inner {
     helpers: Helpers,
     paths: AppPaths,
     settings: Settings,
-    sample: PathBuf,
     package: PathBuf,
     version: String,
     chip: String,
@@ -244,7 +230,7 @@ struct Inner {
     tidy: SyncSender<()>,
 }
 
-/// What only the window needs: what's open, filled in and in progress.
+/// What only the window needs: what's open and in progress.
 #[derive(Default)]
 struct Ui {
     visible: bool,
@@ -253,7 +239,6 @@ struct Ui {
     update: Update,
     ask: Option<Ask>,
     asking: Option<Asking>,
-    draft: Draft,
     open_job: Option<String>,
     /// The open job as read from its files, unless it's the running one.
     replay: Option<Job>,
@@ -270,32 +255,6 @@ struct Asking {
     adds_mac: bool,
     /// The link, or what's wrong with it.
     link: Result<String, String>,
-}
-
-struct Draft {
-    /// None: any free Mac.
-    host_id: Option<String>,
-    base_model: String,
-    dataset: Option<PathBuf>,
-    check: Option<DatasetCheck>,
-    /// Counts checks, so the answer of one that was replaced is dropped.
-    check_number: u32,
-    settings: TrainSettings,
-    problem: Option<String>,
-}
-
-impl Default for Draft {
-    fn default() -> Self {
-        Self {
-            host_id: None,
-            base_model: MODELS[0].id.into(),
-            dataset: None,
-            check: None,
-            check_number: 0,
-            settings: TrainSettings::default(),
-            problem: None,
-        }
-    }
 }
 
 impl App {
@@ -352,16 +311,9 @@ impl App {
             hugging_face: on_disk::hugging_face(&paths.home),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             own_mac_for: Mutex::default(),
-            self_test: SelfTest::new(
-                helpers.clone(),
-                config.sample.clone(),
-                paths.support.clone(),
-                &version,
-                changed.clone(),
-            ),
+            self_test: SelfTest::new(helpers.clone(), config.sample, paths.support.clone(), &version, changed.clone()),
             login: config.login,
             ui: Mutex::new(Ui { visible: true, held: config.held, last_test, ..Ui::default() }),
-            sample: config.sample,
             package: config.package,
             chip: config.chip,
             macos: config.macos,
@@ -510,7 +462,7 @@ impl App {
     pub fn quit_warning(&self) -> Option<&'static str> {
         let sharing = self.0.sharing.snapshot();
         let own = self.0.jobs.current().is_some();
-        quit_warning(sharing.has_run(), own, !self.0.jobs.form_is_running())
+        quit_warning(sharing.has_run(), own)
     }
 
     // The window
@@ -628,9 +580,6 @@ impl App {
             ui.finish_problem = None;
             (ui.open_job, ui.replay) = (job, replay);
         });
-        if page == Page::NewJob {
-            self.check_dataset(); // a problem may be fixed by now
-        }
     }
 
     pub fn set_advanced(&self, advanced: bool) {
@@ -651,18 +600,12 @@ impl App {
     /// The end of today's log, as the helpers wrote it.
     pub fn log_tail(&self, name: LogName) -> String {
         const LINES: usize = 40;
-        let recipe = self.ui().open_job.clone().and_then(|id| self.0.jobs.meta(&id)?.recipe_run().map(String::from));
         let module = match name {
-            LogName::Job if self.open_run_is_code() => "postlab.gateway",
-            LogName::Job => "postlab.app.selftest",
+            LogName::Job => "postlab.gateway",
             LogName::Engine => "postlab.engine",
         };
         let mut end = Vec::new();
-        let log = match recipe {
-            Some(run) if name == LogName::Job => self.0.paths.rent_runs().join(run).join("run.log"),
-            _ => self.0.paths.log(module),
-        };
-        let read = File::open(log).and_then(|mut file| {
+        let read = File::open(self.0.paths.log(module)).and_then(|mut file| {
             let size = file.metadata()?.len();
             file.seek(SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
             file.read_to_end(&mut end)
@@ -675,11 +618,6 @@ impl App {
     /// Some of the answers that a run learned from at one step, or the newest.
     pub fn answers(&self, id: &str, step: Option<u32>) -> AnswersView {
         run_page::answers(&self.0.jobs.folder(id).unwrap_or_default(), step)
-    }
-
-    fn open_run_is_code(&self) -> bool {
-        let id = self.ui().open_job.clone();
-        id.and_then(|id| self.0.jobs.meta(&id)).is_some_and(|meta| meta.is_code())
     }
 
     // Connections
@@ -777,63 +715,7 @@ impl App {
         all.find(|(id, _)| id.to_string() == person).map(|(_, name)| name)
     }
 
-    // New fine-tune
-
-    pub fn change_draft(&self, change: DraftChange) {
-        let model_changed = self.change(|ui| {
-            let draft = &mut ui.draft;
-            draft.problem = None;
-            if let Some(host_id) = change.host_id {
-                draft.host_id = Some(host_id).filter(|id| !id.is_empty());
-            }
-            if let Some(new) = change.settings {
-                draft.settings = TrainSettings {
-                    steps: new.steps.clamp(1, 10_000),
-                    batch_size: new.batch_size.clamp(1, 64),
-                    learning_rate: Some(new.learning_rate)
-                        .filter(|rate| (1e-7..=0.1).contains(rate))
-                        .unwrap_or(draft.settings.learning_rate),
-                    rank: new.rank.clamp(1, 256),
-                };
-            }
-            let model = change.base_model.map(|model| model.trim().to_string());
-            let model = model.filter(|model| *model != draft.base_model);
-            model.map(|model| draft.base_model = model).is_some()
-        });
-        if model_changed {
-            self.check_dataset();
-        }
-    }
-
-    pub fn use_sample(&self) {
-        self.use_dataset(self.0.sample.clone());
-    }
-
-    /// A file the user chose in the system's own dialog; the page never names one.
-    pub fn use_dataset(&self, file: PathBuf) {
-        self.change(|ui| (ui.draft.dataset, ui.draft.problem) = (Some(file), None));
-        self.check_dataset();
-    }
-
-    fn check_dataset(&self) {
-        let wanted = self.change(|ui| {
-            let draft = &mut ui.draft;
-            draft.check = None;
-            draft.check_number += 1;
-            let dataset = draft.dataset.clone().filter(|_| !draft.base_model.is_empty())?;
-            Some((draft.check_number, dataset, draft.base_model.clone()))
-        });
-        let Some((number, dataset, base_model)) = wanted else { return };
-        let app = self.clone();
-        thread::spawn(move || {
-            let result = app.0.jobs.check(&dataset, &base_model);
-            app.change(|ui| {
-                if ui.draft.check_number == number {
-                    ui.draft.check = Some(result);
-                }
-            });
-        });
-    }
+    // Which Mac
 
     fn candidates(&self) -> Vec<Candidate> {
         let candidate = |host: SavedHost| Candidate {
@@ -844,73 +726,21 @@ impl App {
         self.0.hosts.all().into_iter().map(candidate).collect()
     }
 
-    /// The Mac that was picked by hand, if it can take a job, or else the best of those that can.
-    fn draft_host(&self, picked: Option<&str>, base_model: &str) -> (Option<SavedHost>, Vec<Candidate>) {
-        let candidates = self.candidates();
-        let host = match picked {
-            Some(id) => candidates.iter().find(|c| c.host.id == id && c.status.can_take_jobs()),
-            None => self.with_need(base_model, |need| pick::best(&candidates, need, &self.0.speeds)),
-        };
-        (host.map(|c| c.host.clone()), candidates)
-    }
-
     fn with_need<T>(&self, base_model: &str, then: impl FnOnce(&Need) -> T) -> T {
         let own = self.0.sharing.snapshot().endpoint_id;
         let version = &self.0.version;
         then(&Need { base_model, version, own_endpoint: own.as_deref(), taken: &[], not_on: &[], tokens: None })
     }
 
-    /// Starts the job and opens it. What went wrong shows on the page.
-    pub fn train(&self) {
-        let started = self.try_to_train();
-        match started {
-            Ok(id) => self.open_job(Some(id)),
-            Err(why) => self.change(|ui| ui.draft.problem = Some(why)),
-        }
-    }
-
-    fn try_to_train(&self) -> Result<String, String> {
-        let (picked, base_model, dataset, settings) = {
-            let draft = &self.ui().draft;
-            (draft.host_id.clone(), draft.base_model.clone(), draft.dataset.clone(), draft.settings)
-        };
-        let dataset = dataset.ok_or("Choose a dataset.")?;
-        let (host, _) = self.draft_host(picked.as_deref(), &base_model);
-        let connection = host.as_ref().and_then(|host| self.0.hosts.connection(&host.id));
-        let (Some(host), Some(connection)) = (host, connection) else {
-            return Err("No Mac can take this job right now. See Network for why.".into());
-        };
-        let host_name = host.display_name();
-        let next = picked.is_none().then(|| self.next_hosts(host.clone(), base_model.clone()));
-        let request = JobRequest { host: connection, host_name, dataset, base_model, settings };
-        let started = self.0.jobs.start_with(&request, next);
-        started.map_err(|e| format!("Couldn't start the job: {e}"))?.ok_or_else(|| "A job is already running.".into())
-    }
-
-    /// Where the job goes when `first` refuses it, and when the next one does.
-    fn next_hosts(&self, first: SavedHost, base_model: String) -> NextHost {
-        let (app, mut search) = (self.clone(), Search { now: Some(first), refused: Vec::new() });
-        Box::new(move |code| {
-            let note = search.refused(code);
-            let (host, name) = app.next_mac(&mut search, &base_model, None)?;
-            Ok(OtherHost { host, name, note })
-        })
-    }
-
     /// The best of those that haven't refused yet.
-    fn next_mac(
-        &self,
-        search: &mut Search,
-        base_model: &str,
-        run: Option<&NeedMac>,
-    ) -> Result<(HostConnection, String), String> {
-        let (taken, not_on) = run.map_or((&[][..], &[][..]), |run| (&run.taken, &run.not_on));
-        let tokens = run.and_then(|run| run.tokens);
+    fn next_mac(&self, search: &mut Search, run: &NeedMac) -> Result<(HostConnection, String), String> {
+        let NeedMac { base_model, taken, not_on, tokens, .. } = run;
         let mut left = self.candidates();
         left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
         loop {
             let best = self.with_need(base_model, |need| {
-                pick::best(&left, &Need { taken, not_on, tokens, ..*need }, &self.0.speeds).map(|c| c.host.clone())
+                pick::best(&left, &Need { taken, not_on, tokens: *tokens, ..*need }, &self.0.speeds)
+                    .map(|c| c.host.clone())
             });
             let Some(host) = best else { break };
             if let Some(connection) = self.0.hosts.connection(&host.id) {
@@ -1082,25 +912,8 @@ impl App {
     // Jobs
 
     pub fn cancel_job(&self, id: &str) {
-        if !self.0.jobs.cancel(id) {
-            self.0.gateway.stop_run(id);
-            (self.0.changed)();
-        }
-    }
-
-    /// In the Python the user started it with. The run then has a process of its own, and shows up
-    /// again by itself, on the same page.
-    pub fn continue_job(&self, id: &str) -> Result<(), String> {
-        let recipe = self.recipe(id).filter(Recipe::can_carry_on).ok_or("This run can't carry on.")?;
-        let env = (self.0.helpers.command)("postlab", Vec::new()).env;
-        let command = Command { merge_stderr: true, ..recipe.carry_on(env) };
-        let mut running = self.0.helpers.runner.start(command).map_err(|e| e.reason())?;
-        let said = running.by_ref().last();
-        running.finish().map_err(|e| said.unwrap_or_else(|| e.reason()))
-    }
-
-    fn recipe(&self, id: &str) -> Option<Recipe> {
-        Recipe::of(&self.0.jobs.meta(id)?, &self.0.paths.rent_runs())
+        self.0.jobs.stopping(id);
+        self.0.gateway.stop_run(id);
     }
 
     pub fn delete_job(&self, id: &str) -> Result<(), String> {
@@ -1251,7 +1064,6 @@ impl App {
             Part::App(self.app_view()),
             Part::Network(self.network_view()),
             Part::Hosts(self.0.hosts.all().iter().map(|host| self.host_view(host)).collect()),
-            Part::Draft(self.draft_view()),
             Part::Jobs(self.job_rows()),
             Part::Job(self.job_view().map(Box::new)),
             Part::Chat(self.chat_view()),
@@ -1430,70 +1242,6 @@ impl App {
         }
     }
 
-    fn draft_view(&self) -> DraftView {
-        let ui = self.ui();
-        let draft = &ui.draft;
-        let any = draft.host_id.is_none();
-        let (host, candidates) = self.draft_host(draft.host_id.as_deref(), &draft.base_model);
-        let why_not = self.with_need(&draft.base_model, |need| why_not(&candidates, need));
-        // Where the job could go, whatever the model: to say which models are too big for all.
-        let infos: Vec<_> = candidates
-            .iter()
-            .filter(|c| any || Some(&c.host.id) == draft.host_id.as_ref())
-            .filter_map(|c| c.status.info())
-            .collect();
-        let missing = if self.0.jobs.form_is_running() {
-            Some("Your other fine-tune is still running.")
-        } else if host.is_none() && !any {
-            Some("The Mac you picked can't take a job right now.")
-        } else if host.is_none() && candidates.is_empty() {
-            Some("No other Mac is online yet.")
-        } else if host.is_none() {
-            Some("No Mac can take this job right now.")
-        } else if draft.base_model.is_empty() {
-            Some("Choose a base model.")
-        } else if draft.dataset.is_none() {
-            Some("Choose a dataset.")
-        } else {
-            match draft.check {
-                Some(DatasetCheck::Ok { .. }) => None,
-                Some(DatasetCheck::Problem(_)) => Some("The dataset has a problem."),
-                None => Some("Checking the dataset…"),
-            }
-        };
-        let standard = TrainSettings { steps: draft.settings.steps, ..TrainSettings::default() };
-        DraftView {
-            host_id: host.map(|host| host.id),
-            any,
-            why_not,
-            base_model: draft.base_model.clone(),
-            models: MODELS
-                .iter()
-                .map(|model| ModelView {
-                    id: model.id,
-                    name: model.name,
-                    about_gb: model.approx_gb(),
-                    fits: infos.is_empty() || infos.iter().any(|info| model.fits(info)),
-                    tested: model.tested,
-                    licence: model.licence(),
-                })
-                .collect(),
-            dataset: draft.dataset.as_ref().map(|file| DatasetView {
-                name: if *file == self.0.sample { "Pirate sample".into() } else { file_name(file) },
-                checking: draft.check.is_none() && !draft.base_model.is_empty(),
-                ok: matches!(draft.check, Some(DatasetCheck::Ok { .. })),
-                result: draft.check.as_ref().map(DatasetCheck::summary),
-            }),
-            settings: draft.settings,
-            custom: !any
-                || draft.settings != standard
-                || ![50, 100, 300].contains(&draft.settings.steps)
-                || !MODELS.iter().any(|model| model.id == draft.base_model),
-            missing,
-            problem: draft.problem.clone(),
-        }
-    }
-
     fn job_rows(&self) -> Vec<JobRow> {
         let row = |job: crate::jobs::JobSummary| JobRow {
             model: model_name(&job.base_model).into(),
@@ -1518,7 +1266,6 @@ impl App {
             curve: job.glance.curve,
             unfinished: job.data_on_host,
             is_code: job.is_code,
-            is_recipe: job.is_recipe,
             name: job.name,
             id: job.id,
         };
@@ -1547,74 +1294,26 @@ impl App {
             .map(SavedHost::display_name)
             .or_else(|| meta.as_ref().map(|meta| meta.host_name.clone()))
             .unwrap_or_else(|| "the host".into());
-        // The recipe only hears that once its connection breaks, half a minute later.
+        // The gateway only hears that once its connection breaks, half a minute later.
         let gone = host.as_ref().is_some_and(|host| !self.is_online(host));
         if gone && job.phase == Phase::Running && job.waiting.is_none() {
             job.waiting = Some("unavailable".into());
         }
-        let through_relay =
-            host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
         let settings = meta.as_ref();
         let is_code = settings.is_some_and(|meta| meta.is_code());
-        let mut notes: Vec<_> = job.refusals.iter().map(|refusal| format!("{refusal}. Trying the next Mac.")).collect();
-        if let Some(step) = job.resumed_from {
-            let why = if job.waited { "is taking jobs again" } else { "restarted" };
-            notes.push(format!("The host {why}; resumed from step {step}."));
-        }
-        if is_code {
-            notes.extend(run_page::notes(&job, &host_name));
-        } else if job.is_waiting() && job.waiting.as_deref() == Some("unavailable") {
-            notes.push(format!(
-                "Can't reach {host_name} right now. This carries on by itself once the connection is back. \
-                 If that takes more than a minute, the job stops."
-            ));
-        } else if job.is_waiting() && job.waiting.as_deref() == Some("disk_full") {
-            notes.push(
-                "This Mac's disk is full, so your trained model can't be saved yet. Free some space, and \
-                 it's saved by itself. Keep PostLab open."
-                    .into(),
-            );
-        } else if job.is_waiting() {
-            let (why, once) = match job.waiting.as_deref() {
-                Some("not_available") => ("That Mac isn't available right now.", "it is again"),
-                Some("low_battery") => ("The host Mac's battery got low.", "it's plugged in again"),
-                _ => ("The host Mac was unplugged.", "it's plugged in again"),
-            };
-            let from = match job.checkpoints.last() {
-                Some(step) => format!("carries on from step {step}"),
-                None => "starts over".into(),
-            };
-            notes.push(format!("{why} Once {once}, this {from} by itself. Keep PostLab open."));
-        }
-        if job.downloaded().is_some() && through_relay {
-            notes.push(
-                "This goes through a relay, because the two Macs couldn't connect directly. \
-                 It can take 20 minutes or more."
-                    .into(),
-            );
-        }
-        let (status, tone) = match &job.phase {
-            _ if job.cancelling && job.phase.is_running() => ("Cancelling…", Tone::Plain),
-            Phase::Starting => ("Starting…", Tone::Plain),
-            Phase::Running if job.is_waiting() => ("Waiting", Tone::Warn),
-            Phase::Running if job.downloaded().is_some() => ("Downloading", Tone::Good),
-            Phase::Running => ("Training", Tone::Good),
-            Phase::Done => ("Done", Tone::Good),
-            Phase::Failed { .. } => ("Failed", Tone::Bad),
-            Phase::Cancelled => ("Cancelled", Tone::Plain),
-            Phase::Stopped => ("Stopped", Tone::Warn),
-        };
+        let notes = if is_code { run_page::notes(&job, &host_name) } else { Vec::new() };
         let trend = job.trend();
         let (status, tone) = if is_code {
             run_page::status(&job, settings.is_some_and(|meta| meta.only_asks()))
         } else {
-            (status, tone)
+            // The form's, long over.
+            let tone = match job.phase {
+                Phase::Done => Tone::Good,
+                Phase::Failed { .. } => Tone::Bad,
+                _ => Tone::Plain,
+            };
+            (job.phase.word(), tone)
         };
-        let over = !job.phase.is_running() && job.phase != Phase::Done;
-        let carry_on = self
-            .recipe(&id)
-            .filter(|_| over)
-            .map(|recipe| CarryOnView { can: recipe.can_carry_on(), text: recipe.words() });
         Some(JobView {
             model: meta.as_ref().map_or_else(|| "?".into(), |meta| model_name(&meta.base_model).into()),
             dataset: meta.as_ref().map_or_else(|| "?".into(), |meta| dataset_name(&meta.dataset_name)),
@@ -1652,7 +1351,6 @@ impl App {
             tokens_per_second: job.tokens_per_second(),
             seconds_left: job.eta().filter(|_| !job.cancelling),
             seconds: job.points.last().map(|p| p.elapsed),
-            downloaded: job.downloaded(),
             notes,
             failure: match &job.phase {
                 Phase::Failed { code, .. } => {
@@ -1670,8 +1368,6 @@ impl App {
             has_adapter: job.adapter_dir.is_some(),
             is_code,
             name: meta.as_ref().and_then(|meta| meta.name.clone()),
-            recipe_run: meta.as_ref().and_then(|meta| meta.recipe_run().map(Into::into)),
-            carry_on,
             seed: meta.as_ref().and_then(|meta| meta.more.get("seed")?.as_f64()),
             download: job.download_text(),
             result: self.held_view(&id, &job, meta.as_ref(), host.as_ref(), &host_name),
@@ -1880,7 +1576,7 @@ impl ForScripts {
         if let Some(code) = &need.refused {
             search.refused(code);
         }
-        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model, Some(need)))?;
+        let (host, name) = app.heard(|| app.next_mac(&mut search, need))?;
         self.searches.locked().insert(need.id.clone(), search);
         Ok(app.found(host, name, &need.base_model))
     }
@@ -1961,10 +1657,6 @@ fn setup_view(setup: &Setup) -> SetupView {
 
 fn millis(date: OffsetDateTime) -> f64 {
     date.unix_timestamp() as f64 * 1000.0
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// The bundled examples by their name on the page.

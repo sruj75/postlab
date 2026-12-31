@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::Ask;
 use crate::events::Compare;
-use crate::jobs::TrainSettings;
 use crate::selftest::CheckRow;
 use crate::settings::Page;
 use crate::sharing::Icon;
@@ -21,7 +20,6 @@ pub enum Part {
     Network(NetworkView),
     /// Their Macs.
     Hosts(Vec<HostView>),
-    Draft(DraftView),
     Jobs(Vec<JobRow>),
     /// The open job; None shows the list.
     Job(Option<Box<JobView>>),
@@ -262,52 +260,6 @@ pub struct PathView {
     pub rtt_ms: Option<f64>,
 }
 
-/// New fine-tune, as filled in so far.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct DraftView {
-    /// Where it would go now.
-    pub host_id: Option<String>,
-    /// PostLab picks the Mac; otherwise it was picked by hand.
-    pub any: bool,
-    /// Each Mac that can't take this job, and why.
-    pub why_not: Vec<String>,
-    pub base_model: String,
-    pub models: Vec<ModelView>,
-    pub dataset: Option<DatasetView>,
-    pub settings: TrainSettings,
-    /// Something was changed that Basic doesn't show.
-    pub custom: bool,
-    /// Why Train is off, in the order the page asks.
-    pub missing: Option<&'static str>,
-    pub problem: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct ModelView {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub about_gb: u32,
-    pub fits: bool,
-    /// By us, on a real Mac.
-    pub tested: bool,
-    pub licence: &'static str,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct DatasetView {
-    pub name: String,
-    pub checking: bool,
-    pub ok: bool,
-    /// The counts, or the first problem.
-    pub result: Option<String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
@@ -332,8 +284,6 @@ pub struct JobRow {
     pub unfinished: bool,
     /// From the user's own code, and what the script calls itself.
     pub is_code: bool,
-    /// That code is one of PostLab's recipes.
-    pub is_recipe: bool,
     pub name: Option<String>,
 }
 
@@ -354,7 +304,7 @@ pub struct JobView {
     pub done: bool,
     pub status: &'static str,
     pub tone: Tone,
-    /// "Step 12 of 100", or how much of the adapter has arrived.
+    /// "Step 12 of 100".
     pub progress: String,
     pub step: u32,
     pub total_steps: Option<u32>,
@@ -388,8 +338,6 @@ pub struct JobView {
     pub seconds_left: Option<f64>,
     /// How long training took so far, by the host's clock.
     pub seconds: Option<f64>,
-    /// 0 to 1, while the adapter downloads.
-    pub downloaded: Option<f64>,
     /// What to know while it runs, e.g. that it carried on after a restart.
     pub notes: Vec<String>,
     pub failure: Option<Failure>,
@@ -401,10 +349,6 @@ pub struct JobView {
     /// From the user's own code, and what the script calls itself.
     pub is_code: bool,
     pub name: Option<String>,
-    /// One of PostLab's recipes, and its run's ID in the command line.
-    pub recipe_run: Option<String>,
-    /// Cut off or stopped, and what Continue would do or why it can't.
-    pub carry_on: Option<CarryOnView>,
     pub seed: Option<f64>,
     /// "65 MB in 15 s".
     pub download: Option<String>,
@@ -557,14 +501,6 @@ pub struct SavedView {
 pub struct MoveView {
     pub step: u32,
     pub text: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct CarryOnView {
-    pub text: String,
-    pub can: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

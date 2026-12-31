@@ -177,10 +177,6 @@ progress {
   border-color: var(--text);
   background: #343437;
 }
-.choices span {
-  font-weight: 400;
-  color: var(--soft);
-}
 
 /* Words */
 h1 {
@@ -403,14 +399,6 @@ dl .row dd {
   display: grid;
   gap: 7px;
 }
-.form {
-  gap: 20px;
-}
-.numbers {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
 .buttons .field {
   grid-auto-flow: column;
   align-items: center;
@@ -503,39 +491,10 @@ button.open b {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.recipes {
-  container-type: inline-size;
-}
-.shelf {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-.pick {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 2px;
-}
-.pick button {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 7px 10px;
-  background: none;
-  font-weight: 500;
-  text-align: left;
-}
-.pick button:hover {
-  background: var(--raised);
-}
-.pick button[aria-pressed="true"] {
-  background: #3a3a3d;
-  font-weight: 600;
-}
-.pick .cap {
-  font-weight: 400;
+/* A whole script in a panel: it scrolls in there. */
+.script .copy pre {
+  max-height: 300px;
+  overflow: auto;
 }
 .copy {
   position: relative;
@@ -692,16 +651,6 @@ th {
   color: var(--dim);
   font-weight: 500;
 }
-@container (min-width: 600px) {
-  .shelf {
-    grid-template-columns: 210px minmax(0, 1fr);
-    gap: 22px;
-  }
-  .pick {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* Job page */
 .hero {
   position: relative;

@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use crate::app::{App, DraftChange};
+use crate::app::App;
 use crate::settings::Page;
 
 // Not Debug: a link's secret mustn't get into a log.
@@ -50,21 +50,11 @@ pub enum Action {
     /// This Mac is on its own again, or doesn't wait any more to be somebody's.
     LeaveMain,
 
-    ChangeDraft {
-        change: DraftChange,
-    },
-    UseSample,
-    Train,
-
     /// Null shows the list.
     OpenJob {
         id: Option<String>,
     },
     CancelJob {
-        id: String,
-    },
-    /// Goes on with a recipe's run that was cut off or stopped.
-    ContinueJob {
         id: String,
     },
     /// The model is too big for the others alone, and the run asked.
@@ -131,14 +121,9 @@ impl App {
             Action::RemoveMac { person } => return self.remove_mac(&person),
             Action::LeaveMain => return self.leave_main(),
 
-            Action::ChangeDraft { change } => self.change_draft(change),
-            Action::UseSample => self.use_sample(),
-            Action::Train => self.train(),
-
             Action::OpenJob { id } => self.open_job(id),
             Action::CancelJob { id } => self.cancel_job(&id),
             Action::UseThisMac { id } => self.use_this_mac(&id),
-            Action::ContinueJob { id } => return self.continue_job(&id),
             Action::DeleteJob { id } => return self.delete_job(&id),
             Action::FinishJob { id } => self.finish_job(&id),
             Action::OpenChat { id } => return self.open_chat(&id),

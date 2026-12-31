@@ -1,18 +1,15 @@
-//! Fine-tune jobs: running `postlab.app.selftest`, one at a time, and the list of past ones from their
-//! folders (SPEC-app-rent: Job view, Jobs).
+//! Runs from code as the gateway tells of them, and the list of past ones from their folders. Jobs of
+//! the form, which 0.5 had, are still read (SPEC-app-rent: Job view, Jobs).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use time::macros::format_description;
 
 use crate::args;
 use crate::events::{Compare, Done, JobHost, ProgressEvent, Trained, Wrote};
@@ -20,47 +17,9 @@ use crate::files::write_atomic;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
 use crate::keyfile;
-use crate::pick::Cant;
-use crate::process::{Command, ProcessFailure, Running};
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
-use crate::words::{NO_MAC, error_text};
-
-/// What New fine-tune asks for.
-#[derive(Clone, Debug, PartialEq)]
-pub struct JobRequest {
-    pub host: HostConnection,
-    pub host_name: String,
-    pub dataset: PathBuf,
-    pub base_model: String,
-    pub settings: TrainSettings,
-}
-
-/// Another Mac for a job that one refused with this error code, or why there's none.
-pub type NextHost = Box<dyn FnMut(&str) -> Result<OtherHost, String> + Send>;
-
-pub struct OtherHost {
-    pub host: HostConnection,
-    pub name: String,
-    /// What happened to the last one, in words.
-    pub note: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct TrainSettings {
-    pub steps: u32,
-    pub batch_size: u32,
-    pub learning_rate: f64,
-    pub rank: u32,
-}
-
-impl Default for TrainSettings {
-    fn default() -> Self {
-        Self { steps: 100, batch_size: 4, learning_rate: 1e-4, rank: 32 }
-    }
-}
+use crate::words::error_text;
 
 /// `<job>/job.json`: what progress events don't say. No key, no dataset contents. 0.2 wrote
 /// the same file.
@@ -84,7 +43,7 @@ pub struct JobMeta {
     /// When Finish deleted this job's data on the host (None: still there, or expired).
     #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<OffsetDateTime>,
-    /// Only the form's jobs say these three.
+    /// Only jobs of 0.5's form say the first two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_size: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,14 +87,6 @@ impl JobMeta {
     /// Nothing is trained in it: a model is only asked.
     pub fn only_asks(&self) -> bool {
         self.more.get("only_asks").is_some_and(|asks| asks == true)
-    }
-
-    /// The ID of the recipe's run in `rent/runs`. None for a script's own run, and for the form's.
-    pub fn recipe_run(&self) -> Option<&str> {
-        let id = self.more.get("training_run_id")?.as_str()?;
-        let id = id.strip_suffix(":answers").unwrap_or(id); // it asked a teacher first
-        let plain = !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\']);
-        plain.then_some(id)
     }
 
     pub fn read(folder: &Path) -> Option<Self> {
@@ -245,7 +196,7 @@ impl Trend {
 pub struct Job {
     pub id: String,
     pub phase: Phase,
-    /// Cancel was pressed; the recipe is closing its host session.
+    /// Stop was pressed; the gateway is closing its host session.
     pub cancelling: bool,
     pub total_steps: Option<u32>,
     pub examples: Option<u64>,
@@ -261,9 +212,8 @@ pub struct Job {
     pub checkpoints: Vec<u32>,
     pub saved: Vec<Saved>,
     pub resumed_from: Option<u32>,
-    /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
-    /// reach (`unavailable`), or this Mac's disk is full (`disk_full`): it carries on by itself later.
-    /// A run from code also without a Mac: `no_mac`, `moving` or `lent`.
+    /// The host is out of reach (`unavailable`, only in the job's view), or there's none: `no_mac`,
+    /// `moving`, `lent` or `own_mac`. It goes on by itself later.
     pub waiting: Option<String>,
     /// More about it, in words.
     pub why_waiting: Option<String>,
@@ -271,19 +221,14 @@ pub struct Job {
     pub moves: Vec<Move>,
     /// The connection is too slow to keep a copy of it here.
     pub cant_move: bool,
-    /// The last resume came after such a wait.
-    pub waited: bool,
     pub adapter_dir: Option<PathBuf>,
     pub compares: Vec<Compare>,
     pub done: Option<Done>,
     /// The latest one it opened on the host.
     pub session: Option<String>,
     pub host: Option<JobHost>,
-    /// The Macs that refused it before this one, in words.
-    pub refusals: Vec<String>,
     /// Not only lent it.
     lost_its_mac: bool,
-    download: Option<(u64, u64)>,
     /// Bytes and seconds, once the adapter is here.
     arrived: Option<(u64, f64)>,
     /// Points before this index are from before the last resume: not used for the pace.
@@ -323,15 +268,12 @@ impl Job {
             why_waiting: None,
             moves: Vec::new(),
             cant_move: false,
-            waited: false,
             adapter_dir: None,
             compares: Vec::new(),
             done: None,
             session: None,
             host: None,
-            refusals: Vec::new(),
             lost_its_mac: false,
-            download: None,
             arrived: None,
             pace_from: 0,
         }
@@ -339,12 +281,6 @@ impl Job {
 
     pub fn current_step(&self) -> u32 {
         self.points.last().map_or(0, |p| p.step)
-    }
-
-    /// How much of the adapter has arrived, 0 to 1, while it's downloading.
-    pub fn downloaded(&self) -> Option<f64> {
-        let (done, total) = self.download.filter(|(_, total)| *total > 0 && self.phase.is_running())?;
-        Some(done as f64 / total as f64)
     }
 
     fn glance(&self) -> Glance {
@@ -368,12 +304,6 @@ impl Job {
     }
 
     pub fn progress_text(&self) -> String {
-        if let (Some(_), Some((done, total))) = (self.downloaded(), self.download) {
-            let digits = usize::from(total < 10_000_000);
-            let mb = |bytes: u64| format!("{:.digits$}", bytes as f64 / 1e6);
-            let done = if done == 0 { "0".into() } else { mb(done) };
-            return format!("Downloading the adapter: {done} of {} MB", mb(total));
-        }
         let step = self.current_step();
         let step = self.total_steps.map_or_else(|| format!("step {step}"), |total| format!("step {step} of {total}"));
         if self.is_waiting() { format!("Waiting at {step}") } else { step.replacen('s', "S", 1) }
@@ -414,7 +344,7 @@ impl Job {
 
     /// Seconds left, while training.
     pub fn eta(&self) -> Option<f64> {
-        if !self.phase.is_running() || self.is_waiting() || self.downloaded().is_some() {
+        if !self.phase.is_running() || self.is_waiting() {
             return None;
         }
         let left = self.total_steps?.saturating_sub(self.current_step());
@@ -458,7 +388,8 @@ impl Job {
 
     pub fn apply(&mut self, event: ProgressEvent) {
         match event {
-            ProgressEvent::Validated { .. } => {}
+            // The self-test says these.
+            ProgressEvent::Validated { .. } | ProgressEvent::Download { .. } => {}
             ProgressEvent::Started { steps, examples, host, .. } => {
                 (self.total_steps, self.examples) = (steps, examples);
                 (self.host, self.waiting) = (host, None);
@@ -515,17 +446,16 @@ impl Job {
                 self.wrote.retain(|wrote| wrote.step <= from_step);
                 self.trained.retain(|trained| trained.step <= from_step);
                 self.resumed_from = Some(from_step);
-                self.waited = self.waiting.take().is_some();
+                self.waiting = None;
                 self.pace_from = self.points.len();
             }
-            ProgressEvent::Download { done_bytes, total_bytes } => self.download = Some((done_bytes, total_bytes)),
             ProgressEvent::Waiting { reason, why } => {
                 match reason.as_str() {
                     "moving" => self.lost_its_mac = true,
                     "lent" => self.lost_its_mac = false,
                     _ => {} // `no_mac` may follow either
                 }
-                (self.waiting, self.why_waiting, self.download) = (Some(reason), why, None);
+                (self.waiting, self.why_waiting) = (Some(reason), why);
             }
             ProgressEvent::Moved { step, again, host } => {
                 let other_chip = self.host.as_ref().is_some_and(|before| before.chip != host.chip);
@@ -537,7 +467,7 @@ impl Job {
             }
             ProgressEvent::CantMove {} => self.cant_move = true,
             ProgressEvent::Adapter { dir, bytes, seconds } => {
-                (self.download, self.waiting) = (None, None);
+                self.waiting = None;
                 self.arrived = bytes.zip(seconds);
                 self.adapter_dir = Some(dir);
             }
@@ -562,18 +492,6 @@ impl Job {
             job.phase = Phase::Stopped;
         }
         Some(job)
-    }
-
-    /// The process is over: settles a job that didn't say how it ended.
-    fn ended(&mut self, result: Result<(), ProcessFailure>) {
-        if !self.phase.is_running() {
-            return;
-        }
-        self.phase = match result {
-            _ if self.cancelling => Phase::Cancelled,
-            Ok(()) => Phase::Failed { code: "ended".into(), message: "The job ended without a result".into() },
-            Err(e) => Phase::Failed { code: "crashed".into(), message: e.reason() },
-        };
     }
 }
 
@@ -607,51 +525,10 @@ pub struct JobSummary {
     /// nothing. `App` closes it once the host can be reached.
     pub left_session: Option<String>,
     pub is_code: bool,
-    pub is_recipe: bool,
     pub name: Option<String>,
     pub glance: Glance,
     /// Why it isn't training now, while it runs.
     pub waiting: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum DatasetCheck {
-    Ok { examples: u64, tokens: u64, truncated: u64 },
-    Problem(String),
-}
-
-impl DatasetCheck {
-    pub fn summary(&self) -> String {
-        match self {
-            Self::Ok { examples, tokens, truncated } => {
-                let tokens =
-                    if *tokens >= 1000 { format!("{:.0}k", *tokens as f64 / 1000.0) } else { tokens.to_string() };
-                format!("{examples} examples · {tokens} tokens · {truncated} truncated")
-            }
-            Self::Problem(message) => message.clone(),
-        }
-    }
-}
-
-/// A dataset file as it is now, and the model it's for: a passed check holds until either changes.
-#[derive(Clone, Debug, PartialEq)]
-struct DatasetVersion {
-    path: PathBuf,
-    base_model: String,
-    modified: Option<SystemTime>,
-    size: Option<u64>,
-}
-
-impl DatasetVersion {
-    fn of(path: &Path, base_model: &str) -> Self {
-        let facts = fs::metadata(path).ok();
-        Self {
-            path: path.into(),
-            base_model: base_model.into(),
-            modified: facts.as_ref().and_then(|f| f.modified().ok()),
-            size: facts.map(|f| f.len()),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -668,9 +545,6 @@ pub struct Jobs(Arc<Inner>);
 struct Inner {
     helpers: Helpers,
     jobs_dir: PathBuf,
-    /// How long Cancel lets the recipe close its host session (it waits behind the step the host
-    /// is running) before it's killed.
-    cancel_grace: Duration,
     changed: Changed,
     state: Mutex<State>,
     /// Held while the list is read and replaced, so an older reading can't replace a newer one.
@@ -679,18 +553,14 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
-    current: Option<Job>,
     /// Runs from code, by ID: each with a Mac, waiting for one, or with its result on the way here.
     code: BTreeMap<String, Job>,
-    pid: Option<u32>,
     past: Vec<JobSummary>,
-    /// Jobs that ended while PostLab was open: they know why, which a crashed one's file doesn't.
+    /// Runs that ended while PostLab was open, as they ended.
     ended: HashMap<String, Job>,
     /// The details read so far, so an open job can still be finished if its folder is moved
     /// (Show in Finder, then a drag to the Desktop, moves it).
     known: HashMap<String, JobMeta>,
-    /// The last dataset check that passed.
-    passed: Option<(DatasetVersion, DatasetCheck)>,
 }
 
 /// A host deletes a job's data by itself after 24 hours (SPEC-engine).
@@ -698,40 +568,23 @@ pub(crate) const HOST_KEEPS_FOR: time::Duration = time::Duration::hours(24);
 
 impl Jobs {
     pub fn new(helpers: Helpers, jobs_dir: PathBuf, changed: Changed) -> Self {
-        Self::with_grace(helpers, jobs_dir, changed, Duration::from_secs(30))
-    }
-
-    pub fn with_grace(helpers: Helpers, jobs_dir: PathBuf, changed: Changed, cancel_grace: Duration) -> Self {
-        let jobs = Self(Arc::new(Inner {
-            helpers,
-            jobs_dir,
-            cancel_grace,
-            changed,
-            state: Mutex::default(),
-            reading: Mutex::default(),
-        }));
+        let jobs =
+            Self(Arc::new(Inner { helpers, jobs_dir, changed, state: Mutex::default(), reading: Mutex::default() }));
         jobs.reload();
         jobs
     }
 
     pub fn running_count(&self) -> usize {
-        let state = self.0.state.locked();
-        usize::from(state.current.is_some()) + state.code.len()
+        self.0.state.locked().code.len()
     }
 
-    /// One that's running: the form's, or the newest one from code.
+    /// The newest one that's running.
     pub fn current(&self) -> Option<Job> {
-        let state = self.0.state.locked();
-        state.current.as_ref().or_else(|| state.code.values().next_back()).cloned()
-    }
-
-    pub fn form_is_running(&self) -> bool {
-        self.0.state.locked().current.is_some()
+        self.0.state.locked().code.values().next_back().cloned()
     }
 
     pub fn running(&self) -> Vec<Job> {
-        let state = self.0.state.locked();
-        state.current.iter().chain(state.code.values()).cloned().collect()
+        self.0.state.locked().code.values().cloned().collect()
     }
 
     // Runs from code. The gateway writes their folders.
@@ -742,7 +595,7 @@ impl Jobs {
             let mut state = self.0.state.locked();
             let new = !state.code.contains_key(id);
             state.code.entry(id.into()).or_insert_with(|| {
-                // A recipe's run that's carried on keeps its folder, and its steps so far.
+                // The gateway opened it again: it keeps its folder, and its steps so far.
                 let before = self.folder(id).and_then(|folder| Job::replay(&folder));
                 Job { phase: Phase::Starting, ..before.unwrap_or_else(|| Job::new(id)) }
             });
@@ -778,7 +631,7 @@ impl Jobs {
     pub fn past(&self) -> Vec<JobSummary> {
         let state = self.0.state.locked();
         let mut past = state.past.clone();
-        for job in state.current.iter().chain(state.code.values()) {
+        for job in state.code.values() {
             if let Some(summary) = past.iter_mut().find(|summary| summary.id == job.id) {
                 summary.glance = job.glance();
                 summary.waiting = job.waiting.clone().filter(|_| job.is_waiting());
@@ -791,9 +644,7 @@ impl Jobs {
     pub fn job(&self, id: &str) -> Option<Job> {
         {
             let state = self.0.state.locked();
-            let live = state.current.iter().find(|job| job.id == id);
-            let live = live.or_else(|| state.code.get(id)).or_else(|| state.ended.get(id));
-            if let Some(job) = live {
+            if let Some(job) = state.code.get(id).or_else(|| state.ended.get(id)) {
                 return Some(job.clone());
             }
         }
@@ -806,249 +657,12 @@ impl Jobs {
         plain.then(|| self.0.jobs_dir.join(id))
     }
 
-    /// Starts the job and returns its ID, or None while another one is running.
-    pub fn start(&self, request: &JobRequest) -> io::Result<Option<String>> {
-        self.start_with(request, None)
-    }
-
-    /// The same, but a Mac that refuses the job before the first step isn't the end of it: `next`
-    /// says where to try then. The job keeps its ID and its folder.
-    pub fn start_with(&self, request: &JobRequest, mut next: Option<NextHost>) -> io::Result<Option<String>> {
-        let id = new_job_id();
-        {
-            let mut state = self.0.state.locked();
-            if state.current.is_some() {
-                return Ok(None);
-            }
-            state.current = Some(Job::new(&id));
-        }
-        let mut started = match self.launch(request, &id) {
-            Ok(started) => started,
-            Err(e) => {
-                self.0.state.locked().current = None;
-                let _ = fs::remove_dir_all(self.0.jobs_dir.join(&id));
-                return Err(e);
-            }
-        };
-        self.reload();
-        let (jobs, their_id, mut request) = (self.clone(), id.clone(), request.clone());
-        thread::spawn(move || {
-            let result = loop {
-                let (refusal, result) = match started {
-                    Ok(child) => jobs.follow(child, next.is_some()),
-                    Err(e) => (None, Err(e)),
-                };
-                let Some((code, _)) = refusal else { break result };
-                let Some(next) = next.as_mut().filter(|_| !jobs.is_cancelling()) else { break result };
-                match next(&code) {
-                    Ok(OtherHost { host, name, note }) => {
-                        (request.host, request.host_name) = (host, name);
-                        jobs.change_current(|job| {
-                            let refusals = [std::mem::take(&mut job.refusals), vec![note]].concat();
-                            *job = Job { refusals, cancelling: job.cancelling, ..Job::new(&job.id) };
-                        });
-                    }
-                    Err(why) => {
-                        jobs.nowhere_to_go(&their_id, why);
-                        break Ok(());
-                    }
-                }
-                if jobs.is_cancelling() {
-                    break Ok(());
-                }
-                match jobs.launch(&request, &their_id) {
-                    Ok(again) => started = again,
-                    Err(e) => {
-                        jobs.nowhere_to_go(&their_id, format!("Couldn't start the job again: {e}"));
-                        break Ok(());
-                    }
-                }
-            };
-            jobs.over(&their_id, result);
-        });
-        Ok(Some(id))
-    }
-
-    fn launch(&self, request: &JobRequest, id: &str) -> io::Result<Result<Running, ProcessFailure>> {
-        let Inner { helpers, jobs_dir, cancel_grace, .. } = &*self.0;
-        let started = helpers.runner.start(self.prepare(request, id, &jobs_dir.join(id))?);
-        let pid = started.as_ref().ok().map(|child| child.pid);
-        let cancelled = {
-            let mut state = self.0.state.locked();
-            state.pid = pid;
-            state.current.as_ref().is_some_and(|job| job.cancelling)
-        };
-        if let Some(pid) = pid.filter(|_| cancelled) {
-            helpers.runner.stop(pid, Some(*cancel_grace)); // Cancel came before the child was there
-        }
-        Ok(started)
-    }
-
-    /// Until it exits. A refusal before the first step is returned instead of shown, if there may be
-    /// another Mac.
-    fn follow(&self, mut child: Running, may_move: bool) -> (Option<(String, String)>, Result<(), ProcessFailure>) {
-        let mut refusal = None;
-        for event in child.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
-            let mut refused = false;
-            if let ProgressEvent::Error { code, message } = &event
-                && may_move
-                && Cant::refusal(code).is_some()
-                && self.current().is_some_and(|job| job.points.is_empty())
-            {
-                (refusal, refused) = (Some((code.clone(), message.clone())), true);
-            }
-            if !refused {
-                self.change_current(|job| job.apply(event));
-            }
-        }
-        let result = child.finish();
-        self.0.state.locked().pid = None;
-        (refusal, result)
-    }
-
-    fn is_cancelling(&self) -> bool {
-        self.0.state.locked().current.as_ref().is_some_and(|job| job.cancelling)
-    }
-
-    /// The job ends with this, here and in its folder.
-    fn nowhere_to_go(&self, id: &str, why: String) {
-        let line = serde_json::json!({"event": "error", "code": NO_MAC, "message": why});
-        let file = self.0.jobs_dir.join(id).join("progress.jsonl");
-        let written = fs::OpenOptions::new().append(true).create(true).open(file);
-        let _ = written.and_then(|mut file| writeln!(file, "{line}"));
-        self.change_current(|job| job.apply(ProgressEvent::Error { code: NO_MAC.into(), message: why }));
-    }
-
-    fn prepare(&self, request: &JobRequest, id: &str, folder: &Path) -> io::Result<Command> {
-        let Inner { helpers, .. } = &*self.0;
-        let TrainSettings { steps, batch_size, learning_rate, rank } = request.settings;
-        fs::create_dir_all(folder)?;
-        let dataset_name = request.dataset.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        JobMeta {
-            job_id: id.into(),
-            base_model: request.base_model.clone(),
-            host_name: request.host_name.clone(),
-            host_id: Some(request.host.endpoint_id.clone()),
-            dataset_name,
-            steps,
-            created_at: whole_second(),
-            finished_at: None,
-            batch_size: Some(batch_size),
-            learning_rate: Some(learning_rate),
-            rank: Some(rank),
-            source: None,
-            name: None,
-            freed_at: None,
-            more: serde_json::Map::new(),
-        }
-        .write(folder)?;
-        let (mut args, key_file) = host_args(helpers, &request.host)?;
-        args.extend(args![
-            "--data",
-            request.dataset.display(),
-            "--base-model",
-            request.base_model,
-            "--steps",
-            steps,
-            "--batch-size",
-            batch_size,
-            "--lr",
-            learning_rate,
-            "--rank",
-            rank,
-            "--out",
-            folder.display(),
-            "--job-id",
-            id,
-        ]);
-        let mut command = (helpers.command)("postlab.app.selftest", args);
-        command.delete_after_exit.push(key_file);
-        Ok(command)
-    }
-
-    fn change_current(&self, change: impl FnOnce(&mut Job)) {
-        if let Some(job) = &mut self.0.state.locked().current {
-            change(job);
-        }
-        (self.0.changed)();
-    }
-
-    fn over(&self, id: &str, result: Result<(), ProcessFailure>) {
-        let reading = self.0.reading.locked();
-        {
-            let mut state = self.0.state.locked();
-            state.pid = None;
-            if let Some(mut job) = state.current.clone() {
-                job.ended(result);
-                state.ended.insert(id.into(), job);
-            }
-        }
-        let from_code: Vec<Job> = self.0.state.locked().code.values().cloned().collect();
-        let past = self.list(&from_code); // takes the lock itself
-        {
-            // Together: nobody sees it ended here but still running in the list.
-            let mut state = self.0.state.locked();
-            (state.current, state.past) = (None, past);
-        }
-        drop(reading);
-        (self.0.changed)();
-    }
-
-    /// SIGTERM the recipe and keep reading: it closes its host session (so the host is free for
-    /// the next job) and says `cancelled` before it exits.
-    ///
-    /// False for a run from code: only the gateway can stop it.
-    pub fn cancel(&self, id: &str) -> bool {
-        let pid = {
-            let mut state = self.0.state.locked();
-            if let Some(job) = state.code.get_mut(id) {
-                job.cancelling = true;
-                return false;
-            }
-            let Some(job) = state.current.as_mut().filter(|job| job.id == id && !job.cancelling) else { return true };
+    /// Stop was pressed. Only the gateway can do it, so this says that it's on its way.
+    pub fn stopping(&self, id: &str) {
+        if let Some(job) = self.0.state.locked().code.get_mut(id) {
             job.cancelling = true;
-            state.pid
-        };
-        if let Some(pid) = pid {
-            self.0.helpers.runner.stop(pid, Some(self.0.cancel_grace));
         }
         (self.0.changed)();
-        true
-    }
-
-    /// `--validate-only`: the counts, or the first problem (with its line number). A
-    /// passed check isn't run again until the file or the model changes. A problem always is: it
-    /// may have been the network, or be fixed by now.
-    pub fn check(&self, dataset: &Path, base_model: &str) -> DatasetCheck {
-        let version = DatasetVersion::of(dataset, base_model);
-        if let Some((known, result)) = &self.0.state.locked().passed
-            && *known == version
-        {
-            return result.clone();
-        }
-        let args = args!["--validate-only", "--data", dataset.display(), "--base-model", base_model];
-        let command = (self.0.helpers.command)("postlab.app.selftest", args);
-        let mut result = None;
-        let ended = self.0.helpers.runner.start(command).and_then(|mut child| {
-            for event in child.by_ref().filter_map(|line| ProgressEvent::parse(&line)) {
-                match event {
-                    ProgressEvent::Validated { examples, tokens, truncated } => {
-                        result = Some(DatasetCheck::Ok { examples, tokens, truncated });
-                    }
-                    ProgressEvent::Error { message, .. } => result = Some(DatasetCheck::Problem(message)),
-                    _ => {}
-                }
-            }
-            child.finish()
-        });
-        let result = result.unwrap_or_else(|| {
-            let why = ended.err().map_or_else(|| "it ended without a result".into(), |e| e.reason());
-            DatasetCheck::Problem(format!("Couldn't check the dataset: {why}"))
-        });
-        if matches!(result, DatasetCheck::Ok { .. }) {
-            self.0.state.locked().passed = Some((version, result.clone()));
-        }
-        result
     }
 
     /// Reads the list again from the job folders.
@@ -1111,7 +725,6 @@ impl Jobs {
             saved_states: is_code && may_be_there && job.session.is_some(),
             left_session: job.session.filter(|_| cut_off && may_be_there && !freed),
             is_code,
-            is_recipe: meta.as_ref().is_some_and(|m| m.recipe_run().is_some()),
             name: meta.as_ref().and_then(|m| m.name.clone()),
             glance,
             waiting: job.waiting.filter(|_| running.is_some()),
@@ -1251,7 +864,7 @@ impl Jobs {
     }
 }
 
-/// `--host` and `--key-file` for a recipe, and the key file to delete afterwards.
+/// `--host` and `--key-file` for what the app starts, and the key file to delete afterwards.
 pub(crate) fn host_args(helpers: &Helpers, host: &HostConnection) -> io::Result<(Vec<String>, PathBuf)> {
     let key_file = keyfile::write(&host.key, &helpers.run_dir)?;
     Ok((args!["--host", host.base_url(), "--key-file", key_file.display()], key_file))
@@ -1269,10 +882,4 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-fn new_job_id() -> String {
-    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-    let when = now.format(format_description!("[year][month][day]-[hour][minute][second]")).unwrap_or_default();
-    format!("j_{when}_{}", keyfile::uuid()[..4].to_lowercase())
 }

@@ -12,10 +12,8 @@ mod two;
 use std::path::Path;
 use std::time::Instant;
 
-use postlab_core::app::DraftChange;
 use postlab_core::connections::{Connections, Taken};
 use postlab_core::identity::Id;
-use postlab_core::jobs::TrainSettings;
 use postlab_core::paths::AppPaths;
 use postlab_core::settings::Page;
 use postlab_core::view::HostView;
@@ -52,19 +50,12 @@ fn files_with(folder: &Path, text: &str) -> Vec<String> {
 /// A short run, wherever PostLab sends it. Gives whose Mac it was.
 fn train(who: &PostLab, meanwhile: impl FnOnce()) -> String {
     let start = Instant::now();
-    let before = shown!(who, Job).flatten().map(|job| job.id);
-    who.app.show_page(Page::NewJob);
-    who.app.use_sample();
-    let settings = TrainSettings { steps: STEPS, ..TrainSettings::default() };
-    who.app.change_draft(DraftChange { settings: Some(settings), ..DraftChange::default() });
-    within(60, "Train is on", || shown!(who, Draft).is_some_and(|draft| draft.missing.is_none()));
-    who.app.train();
-    within(60, "the run is open", || shown!(who, Job).flatten().is_some_and(|job| Some(job.id) != before));
+    let folder = mine(who);
+    let script = learn_chats(who, &folder, STEPS);
     within(200, "it trains", || who.job().step >= 1 || !who.job().running);
     meanwhile();
-    within(200, "the run is over", || !who.job().running);
-    let job = who.job();
-    assert!(job.done && job.has_adapter, "{:?} {:?}", job.failure, job.notes);
+    let job = ends_well(who, &folder, script, 200);
+    assert!(job.has_adapter, "{:?}", job.notes);
     who.app.finish_job(&job.id);
     within(30, "it's finished", || who.job().result.is_some_and(|result| result.finished));
     println!("  {:5.1} s  {} steps on {}", start.elapsed().as_secs_f64(), job.step, job.host_name);

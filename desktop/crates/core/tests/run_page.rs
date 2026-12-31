@@ -7,7 +7,7 @@ use std::fs;
 use common::TempDir;
 use postlab_core::events::ProgressEvent;
 use postlab_core::jobs::{Job, JobMeta, Phase, Trend};
-use postlab_core::run_page::{self, Recipe};
+use postlab_core::run_page;
 use postlab_core::view::AnswersView;
 
 fn job(lines: &[String]) -> Job {
@@ -303,35 +303,4 @@ fn a_run_from_code_has_its_own_words() {
     run.waiting = Some("unavailable".into());
     run.phase = Phase::Running;
     assert_eq!(run_page::status(&run, false).0, "No connection");
-}
-
-#[test]
-fn a_recipes_run_can_carry_on_while_its_state_is_there() {
-    let dir = TempDir::new();
-    let meta = |run: &str| -> JobMeta {
-        serde_json::from_value(serde_json::json!({
-            "job_id": "j", "source": "code", "base_model": "m", "host_name": "Studio",
-            "created_at": "2026-12-29T10:00:00Z", "training_run_id": run,
-        }))
-        .unwrap()
-    };
-    let folder = dir.join("calm-lark-1");
-    fs::create_dir_all(&folder).unwrap();
-    let write = |state: serde_json::Value| {
-        fs::write(folder.join("run.json"), serde_json::json!({"status": "failed", "state": state}).to_string())
-            .unwrap();
-        Recipe::of(&meta("calm-lark-1"), &dir.0)
-    };
-    assert!(write(serde_json::Value::Null).is_none()); // from before PostLab wrote down its Python
-    fs::write(folder.join("python"), "/bin/sh").unwrap();
-    let asking = Recipe::of(&meta("calm-lark-1:answers"), &dir.0); // a teacher's answers are part of it
-    assert!(asking.unwrap().can_carry_on());
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let fresh = write(serde_json::json!({"path": "p", "step": 40, "time": now - 60})).unwrap();
-    assert!(fresh.can_carry_on() && fresh.words().contains("from step 40"));
-    let old = write(serde_json::json!({"path": "p", "step": 40, "time": now - 25 * 3600})).unwrap();
-    assert!(!old.can_carry_on() && old.words().contains("its saved state is gone"));
-    assert!(write(serde_json::Value::Null).unwrap().words().contains("start over"));
-    // An ID can't lead out of the folder.
-    assert!(Recipe::of(&meta("../calm-lark-1"), &dir.0).is_none());
 }

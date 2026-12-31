@@ -5,7 +5,7 @@ import type { View } from "./api";
 import { ticks } from "./Curve";
 import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
-import { copyCommands, FIRST_MODEL, isReady, MODELS, proofOf, RECIPES, script } from "./recipes";
+import { EXAMPLES } from "./examples";
 import { LearnedFrom } from "./pages/Written";
 import { HTML, learnedFrom, states } from "./states";
 
@@ -81,7 +81,7 @@ describe("Basic never hides", () => {
   test("a failure", () => expect(read("job failed")).toContain("The host Mac was unplugged."));
   test("that the job waits for the host", () => {
     expect(read("job waiting")).toContain("Once it's plugged in again, this carries on from step 50 by itself.");
-    expect(buttons("job waiting")).toContain("Cancel");
+    expect(buttons("job waiting")).toContain("Stop");
   });
   test("that the job waits for the connection", () => {
     expect(read("job cut off")).toContain("Can't reach Asha's MacBook right now. This carries on by itself");
@@ -92,7 +92,7 @@ describe("Basic never hides", () => {
     expect(read("share trained")).not.toContain("No new steps for a while?");
   });
   test("a way to stop", () => {
-    expect(buttons("job running")).toContain("Cancel");
+    expect(buttons("job running")).toContain("Stop");
     expect(buttons("share working")).toContain("Stop job…");
     expect(buttons("self-test running")).toContain("Cancel");
   });
@@ -100,13 +100,6 @@ describe("Basic never hides", () => {
     expect(read("job done")).toContain("takes no other job, until you finish");
     expect(read("jobs")).toContain("Its data is still on Asha's MacBook");
     expect(buttons("network")).toContain("Open job");
-  });
-  test("that settings from Advanced are in use", () => {
-    expect(read("new job, custom")).toContain("unsloth/Other-bnb-4bit, 120 steps, batch 2, rate 5e-5, rank 16");
-    expect(buttons("new job, custom")).toContain("Reset");
-  });
-  test("the memory slider's effect: bigger models are marked", () => {
-    expect(read("new job")).toContain("Qwen 2.5 · 7B (needs about 8 GB: too big for every Mac online)");
   });
 });
 
@@ -121,7 +114,6 @@ describe("Advanced adds", () => {
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
     ["share on", "home relay"],
-    ["new job", "Only Asha's MacBook"],
   ])("%s: %s", (name, text) => {
     expect(read(name, true)).toContain(text);
     expect(read(name)).not.toContain(text);
@@ -129,10 +121,6 @@ describe("Advanced adds", () => {
 });
 
 describe("what can be pressed", () => {
-  test("Train only when nothing is missing", () => {
-    expect(buttons("new job")).toContain("Train");
-    expect(buttons("new job, bad dataset")).not.toContain("Train");
-  });
   test("Try it and Finish only while the host has the job", () => {
     expect(buttons("job done")).toEqual(expect.arrayContaining(["Try it", "Finish and free the host…", "Save adapter…"]));
     expect(buttons("job can't finish")).not.toContain("Try it");
@@ -154,42 +142,29 @@ describe("what can be pressed", () => {
 });
 
 describe("the start page", () => {
-  const code = (name: string) => RECIPES.find((r) => r.name === name)!;
-
-  test("a recipe is ready only with a proof, and everything else says later", () => {
-    const list = [...draw(states.start).matchAll(/<li><button[^>]*>(.*?)<\/button><\/li>/gs)].map(([, inside]) => words(inside).trim());
-    expect(list).toEqual(RECIPES.map((r) => (isReady(r) ? r.title : `${r.title} later`)));
-    expect(isReady(code("Chat"))).toBe(true);
-    expect(isReady(code("Tools"))).toBe(false);
+  test("each script is there whole, with how it's started and what its data looks like", () => {
+    expect(EXAMPLES[0].code).toContain("def examples(messages)");
+    for (const { file, code, start, line } of EXAMPLES) {
+      expect(start).toContain(`postlab start ${file} `);
+      expect(code).toContain(start);
+      for (const key of Object.keys(JSON.parse(line))) expect(code).toContain(`"${key}": "`);
+    }
+    for (const text of [EXAMPLES[0].code, EXAMPLES[0].start]) expect(read("start")).toContain(text.replace(/\s+/g, " "));
+    expect(buttons("start")).toEqual(expect.arrayContaining(EXAMPLES.map((e) => e.title)));
   });
-  test("it says what a recipe is proven on, and with which model it isn't", () => {
-    expect(read("start")).toContain("Proven on this model: 3 of 3 test runs");
-    expect(proofOf(code("Chat"), "Qwen/Qwen3-32B")).toBe(0);
-  });
-  test("a recipe is described as in its own file", () => {
-    for (const r of RECIPES) if (r.code) for (const text of [`class ${r.name}(Recipe)`, r.does, r.brings, r.code.needs]) expect(r.code.source).toContain(text);
-  });
-  test("your own data is the default, and the code can be opened in Basic too", () => {
-    expect(read("start")).toContain('dataset="my-chats.jsonl",');
-    expect(buttons("start")).toEqual(expect.arrayContaining(["Copy", "Try a sample", "Open the code", "No code: use the form…"]));
-  });
-  test("the code has the chosen model", () => {
-    const other = "Qwen/Qwen3-1.7B";
-    expect(script(code("Chat"), other, false)).toContain(`model="${other}"`);
-    expect(copyCommands(code("Chat"), other)).toBe(`postlab recipes copy chat my_chat.py --model ${other}\npostlab start my_chat.py`);
-    expect(copyCommands(code("Chat"), FIRST_MODEL)).not.toContain("--model");
-    expect(MODELS.map((m) => m.name)).toContain(FIRST_MODEL);
+  test("how to install it, and what to say to an agent", () => {
+    for (const text of ["postlab-0.6.0-py3-none-any.whl[training]", "postlab skills install", "postlab start my_script.py"]) expect(read("start")).toContain(text);
   });
   test("why scripts can't connect", () => expect(read("start, scripts can't connect")).toContain("Another program uses the address"));
 });
 
 test("no outside brands", () => {
   for (const name of Object.keys(states)) for (const advanced of [false, true]) expect(read(name, advanced)).not.toMatch(/tinker|thinking machines|modal|dojo|cookbook|spindle/i);
-  for (const r of RECIPES) expect(`${JSON.stringify(r)} ${script(r, FIRST_MODEL, true)}`).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
+  for (const e of EXAMPLES) expect(JSON.stringify(e)).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
 });
 
-test("the start page's own code keeps what it trained", () => {
-  expect(draw(states["start"])).toContain("save_weights_for_sampler");
+test("the scripts to begin with keep what they trained", () => {
+  for (const e of EXAMPLES) expect(e.code).toContain("save_weights_for_sampler");
 });
 
 describe("a run's page", () => {
@@ -197,8 +172,8 @@ describe("a run's page", () => {
     for (const advanced of [false, true]) expect(read("run from code", advanced).replace(/\d+%<\/b>/g, "")).not.toMatch(/Time left|of \d+ Loss|Step 62 of/);
     expect(draw(states["run from code"])).not.toContain("%</span>");
     expect(read("run from code")).toContain("Only your script knows how many are left.");
-    expect(read("run from a recipe")).toContain("Step 62 of 100");
-    expect(read("run from a recipe")).toContain("about 54 s");
+    expect(read("run that says how many steps")).toContain("Step 62 of 100");
+    expect(read("run that says how many steps")).toContain("about 54 s");
   });
   test("held-out loss is a line of its own, in words too", () => {
     expect(read("run from code")).toContain("Held-out examples are never trained on.");
@@ -206,13 +181,10 @@ describe("a run's page", () => {
     expect(read("run done")).toContain("Your model is ready: held-out loss 4.60 → 1.39");
   });
   test("what has to stay open", () => {
-    expect(read("run from a recipe")).toContain("This run needs this Mac");
     expect(read("run from code")).toContain("while PostLab and your script are open");
-    expect(read("run cut off")).not.toContain("This run needs this Mac");
   });
   test("where it came from", () => {
     expect(read("run from code")).toContain("first run From your code");
-    expect(read("run from a recipe")).toContain("Chat From a recipe");
   });
   test("where the time went, or that nobody knows", () => {
     expect(read("run from code", true)).toContain("Most of each step is waiting for your script.");
@@ -223,14 +195,7 @@ describe("a run's page", () => {
   test("every number it has, the script's own too", () => {
     const text = read("run from code", true);
     for (const name of ["Learning rate", "Tokens per second", "Time per step", "Your script's own reward"]) expect(text).toContain(name);
-    expect(read("run from a recipe", true)).toContain("Better answer likelier of the held-back pairs 75%");
-  });
-  test("Continue only for a recipe whose state is still there", () => {
-    expect(buttons("run cut off")).toContain("Continue");
-    expect(read("run cut off")).toContain("It can carry on from step 50");
-    expect(buttons("run stopped")).toContain("Continue");
-    expect(buttons("run that can't carry on")).not.toContain("Continue");
-    expect(read("run that can't carry on")).toContain("its saved state is gone");
+    expect(read("run that says how many steps", true)).toContain("Better answer likelier of the held-back pairs 75%");
   });
   test("a run that saved nothing has no model to show", () => {
     expect(read("run done, nothing saved")).toContain("The run is over");
@@ -311,12 +276,12 @@ describe("a run that learns from its answers", () => {
 
 describe("the network", () => {
   test("no codes, keys or numbers to compare, and it's said who can see what", () => {
-    for (const name of Object.keys(states).filter((name) => states[name].app.page === "network" || /^(welcome|new job|share)/.test(name))) {
+    for (const name of Object.keys(states).filter((name) => states[name].app.page === "network" || /^(welcome|share)/.test(name))) {
       if (name === "welcome failed") continue; // "exit code 2"
       expect(read(name)).not.toMatch(/\bpair|\bcode\b|\bkey\b|the number|accept/i);
       expect(draw(states[name])).not.toContain("<input");
     }
-    expect(read("new job")).toContain("that Mac's owner could read them");
+    expect(read("start")).toContain("who could read your examples");
     expect(read("network")).toContain("The owner of a Mac that works on your run could read your examples.");
     expect(read("share on")).toContain("Your 2 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
   });
@@ -357,10 +322,6 @@ describe("the network", () => {
     expect(read("welcome, connecting")).toContain("You're connected with Farid once this is done and both your Macs are on.");
   });
   test("why nobody can be reached, if it's this Mac", () => expect(read("nobody yet, no internet")).toContain("This Mac isn't connected to the internet."));
-  test("a new job without connections leads there", () => {
-    expect(buttons("new job, nothing yet")).toContain("Open Network");
-    expect(buttons("new job")).not.toContain("Open Network");
-  });
   test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
 });
 
@@ -387,19 +348,13 @@ describe("your other Macs", () => {
 });
 
 describe("which Mac", () => {
-  test("any free one, and which that is now", () => expect(read("new job")).toContain("Any free Mac Right now that's Asha's MacBook."));
   test("why a Mac can't take the job", () => {
-    expect(read("new job, no host free")).toContain("Studio: offline");
     expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
   });
   test("a run that has no Mac yet, or never got one, isn't somebody's", () => {
     expect(read("run getting ready")).toContain("No Mac yet");
     expect(read("job nobody took")).toContain("This run ended before a Mac took it.");
     for (const name of ["run getting ready", "job nobody took"]) expect(read(name)).not.toMatch(/its owner|Does the work/);
-  });
-  test("a pick from Advanced is said in Basic, where Reset undoes it", () => {
-    expect(read("new job, picked by hand")).toContain("only on Asha's MacBook");
-    expect(buttons("new job, picked by hand")).toContain("Reset");
   });
 });
 

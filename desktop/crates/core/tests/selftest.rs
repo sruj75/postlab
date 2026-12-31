@@ -79,14 +79,14 @@ fn a_run_collects_the_losses_and_cleans_up() {
 }
 
 #[test]
-fn the_engine_and_the_recipe_each_get_their_own_key_file() {
+fn the_engine_and_the_training_each_get_their_own_key_file() {
     let (f, _) = Fixture::run(&[]);
-    let (engine, recipe) = (recorded(&f.dir, ".engine"), recorded(&f.dir, ""));
+    let (engine, training) = (recorded(&f.dir, ".engine"), recorded(&f.dir, ""));
     let key_file = |args: &str| args.split(' ').skip_while(|a| *a != "--key-file").nth(1).unwrap().to_string();
-    assert_ne!(key_file(&engine), key_file(&recipe));
+    assert_ne!(key_file(&engine), key_file(&training));
     let key = recorded(&f.dir, ".engine-key");
-    assert!(key.len() >= 43 && key == recorded(&f.dir, ".recipe-key"));
-    assert!(!engine.contains(&key) && !recipe.contains(&key)); // never on a command line
+    assert!(key.len() >= 43 && key == recorded(&f.dir, ".training-key"));
+    assert!(!engine.contains(&key) && !training.contains(&key)); // never on a command line
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn a_new_run_waits_until_the_last_ones_children_are_gone() {
     let f = Fixture::new(&[("FAKE_LINGER", "0.4")]);
     f.test.start(3);
     wait_until("it finished", || f.test.run().phase == Phase::Finished);
-    // The report is there the moment it's done, though the recipe is still shutting down.
+    // The report is there the moment it's done, though the training is still shutting down.
     wait_until("the report was saved", || f.test.run().report.is_some());
     assert!(!f.runner.pids().is_empty());
     let report = f.report(&f.test.run());

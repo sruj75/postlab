@@ -13,18 +13,17 @@ fn the_first_screen_follows_setup() {
 
 #[test]
 fn quitting_asks_only_when_a_job_would_be_lost() {
-    assert_eq!(quit_warning(false, false, false), None);
-    assert!(quit_warning(true, false, false).unwrap().contains("friend's job"));
-    let mine = quit_warning(false, true, false).unwrap();
-    // Not that its host stays busy: PostLab closes what it left there (SPEC-app-rent).
-    assert!(mine.contains("Your fine-tune") && !mine.contains("30 minutes"));
-    assert!(quit_warning(false, true, true).unwrap().contains("start again from the last state"));
-    assert!(quit_warning(true, true, false).unwrap().contains("friend's job"));
+    assert_eq!(quit_warning(false, false), None);
+    assert!(quit_warning(true, false).unwrap().contains("friend's job"));
+    assert!(quit_warning(false, true).unwrap().contains("start again from the last state"));
+    let both = quit_warning(true, true).unwrap();
+    assert!(both.contains("friend's job") && both.contains("your own script's run"));
 }
 
 #[test]
 fn the_last_page_is_remembered() {
     assert_eq!(serde_json::from_str::<Page>(r#""hosts""#).unwrap(), Page::Network); // as 0.5 called it
+    assert_eq!(serde_json::from_str::<Page>(r#""newJob""#).unwrap(), Page::Start); // 0.5 had a form
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"));
     assert!(!open().get().started && open().get().page == Page::Start);

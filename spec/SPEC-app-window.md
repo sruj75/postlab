@@ -28,8 +28,7 @@ job was never finished because nothing said it was still holding the host.
 and sharing running. **Quit** asks first if a job would be lost: one running on this Mac for a
 friend, or one of yours.
 
-**Sidebar** (the last page is remembered): Start · Jobs (badge while one runs) · Network · Share (badge: On, Training or Paused). New fine-tune
-is reached from Start. An update that's ready is one line above the page.
+**Sidebar** (the last page is remembered): Start · Jobs (badge while one runs) · Network · Share (badge: On, Training or Paused). An update that's ready is one line above the page.
 
 **First launch** (0.6): the welcome page installs by itself and asks nothing. It says that people you connect with can use this Mac, and where to turn that off.
 Then Start, or Network after an invitation. There's no "done" screen.
@@ -54,16 +53,14 @@ is turned on again. With Reduce Motion on, nothing moves. The words are in the m
 
 **Settings… (⌘,)** opens Share this Mac.
 
-**Fine-tune side:**
-- New fine-tune keeps what you filled in until PostLab quits, offers **Use sample** for the bundled
-  dataset, says what's missing while Train is off, and lists the Macs that can't take the job with the reason.
-  **Train on** is "Any free Mac"; one can be picked.
-- A done job still holding its host says so in Jobs, in Network and in New fine-tune, with a way to it.
+**Help menu:** *If something goes wrong* opens [the help page](../docs/help.md) in the browser. *Copy report…* shows what it copies first ([SPEC-app-shell](SPEC-app-shell.md));
+the same button is on a run that failed and on a setup that failed. *Licences* opens the texts of everything inside the app.
+
+**Jobs:**
+- A done job still holding its host says so in Jobs and in Network, with a way to it.
   The button is **Finish and free the host…**.
 - **Save adapter…** copies the adapter where you like, so nobody drags it out of PostLab's storage.
   It can replace an earlier copy, but never a folder with anything else in it.
-- A dataset that passed its check isn't checked again until the file or model changes; one with a
-  problem is checked again when you choose it again or come back to the page.
 
 ## Success criteria
 

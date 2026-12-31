@@ -54,7 +54,9 @@ job, setup, or an open window, which somebody may be using.
 - `scripts/release.sh` also makes `PostLab.app.tar.gz` from the **stapled** app, and signs it with PostLab's
   update key, bound to its version. It publishes nothing.
 - `scripts/publish.sh <version>` is new and separate, because it reaches every Mac within about an hour. It
-  uploads the `.dmg`, the archive and `latest.json` as a GitHub release of this repository.
+  uploads the `.dmg`, the archive and `latest.json` as a GitHub release of this repository. It refuses a commit whose **Checks** aren't green, and a version that
+  `CHANGELOG.md` says nothing about; those lines are the release's notes. Once the user has typed the version, it puts the page behind invite links online if that changed, waits until it's
+  there, and only then publishes.
 - **Updates work from the day the repository is public.** Until then installed apps can't reach its releases; they
   carry on as they are, and say nothing about it.
 - A bad version is fixed by publishing a higher one. There's no going back to a lower one.

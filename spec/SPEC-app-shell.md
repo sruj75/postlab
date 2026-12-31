@@ -65,7 +65,8 @@ main developer experience.
   only `HOME`, `PATH` and `HF_HOME`, plus `TRANSFORMERS_NO_ADVISORY_WARNINGS=1` (advice that would only be noise in the log).
 - Stdout is parsed line by line into an enum matching the
   [progress protocol](SPEC-progress.md). A line that doesn't parse is logged, not dropped silently.
-- Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`.
+- Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`. The app has such a log too: which version ran, on what, and crashes. At each start, PostLab
+  deletes its own dated logs older than 14 days. `setup.log`, and any file it doesn't know, stay.
 - Blocking reads and `waitUntilExit()` run on one dedicated thread per child, and pipe fds are close-on-exec. Both were needed: T7 caught one child's
   stream waiting 10 s behind another child's blocked read.
 - On stop it sends SIGTERM, then SIGKILL after 5 seconds. Every child gets
@@ -82,6 +83,13 @@ main developer experience.
   has exited, however it ended (exit, failure, stop
   or failed launch). At launch the app sweeps any `*.key` left by a crash.
 - Keys never appear on the command line or in logs.
+
+**Copy report** (`report.rs`), for whoever helps with a problem:
+- It has the version, macOS, chip and memory, sharing and connections, what's wrong now, the open run or else the newest one, and the last 40 lines of each
+  log. Setup's log only if setup failed.
+- Taken out: this user's folder and name, the names of all Macs, anything of 32 characters or more without a break (keys, links, IDs of Macs), IP and email
+  addresses, and what a failed check quotes of somebody's data. A run's examples and answers are never looked at.
+- PostLab sends it nowhere. People see the whole text, and copy it themselves.
 
 ## Testing strategy
 

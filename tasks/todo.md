@@ -27,9 +27,8 @@ Needs the friend's Mac and a 0.7 build. Every step is in [two-mac.md](../docs/tw
 
 ## Needs a yes first
 
-- [ ] Put the invite page online (`page/`), before any release
-- [ ] Build and publish 0.7
-- [ ] Choose a licence
+- [ ] Turn on GitHub Pages (Settings > Pages > Source: GitHub Actions), before any release. `publish.sh` then puts the invite page online itself
+- [ ] Build and publish 0.7, with its date in `CHANGELOG.md`
 - [ ] Delete the old list in Cloudflare (`postlab-list`). Nobody uses it
 
 Decided for later: [backlog](../docs/backlog.md).

@@ -57,7 +57,21 @@ one it used. The Keychain has 3 identical identities.
      `source=Notarized Developer ID`;
    - `xcrun stapler validate` passes for the app and the `.dmg`;
    - `syspolicy_check distribution` passes for the app inside the `.dmg`.
+   For a real release, step 1 also looks for a few lines about this version in `CHANGELOG.md`, with a date.
 10. Output: `dist/PostLab-<version>.dmg` plus `dist/PostLab-<version>.sha256`.
+
+## Before anything is merged or published
+
+`.github/workflows/checks.yml` runs for every pull request, and for `main` after it. `main` takes a change only if **Checks** is green: the Python tests (on Linux, in parts), the
+pages' tests, the code's style, and the links in the documents. A Mac of GitHub's also runs the Rust tests, builds the app and starts it. GitHub has few Macs, so that one doesn't
+hold anything up: look at it all the same.
+
+Signing stays on the user's Mac, so the certificates and the update key never leave it.
+
+## Licences
+
+PostLab is under Apache 2.0. `scripts/licences.py` collects the licences of everything inside the app into `Resources/licences.txt`. The build stops if one doesn't go with ours, or if a
+package says nothing.
 
 ## What isn't in the notarized bundle
 
@@ -95,7 +109,7 @@ The Python runtime and the packages that `uv` downloads on first launch, with Py
 
 ## Out of scope (deferred)
 
-- CI-driven releases (GitHub Actions with signing secrets).
+- Releases made by GitHub, with the signing secrets there.
 - Delta updates. Whole ones are in [SPEC-auto-update](SPEC-auto-update.md).
 
 ## Resolved questions

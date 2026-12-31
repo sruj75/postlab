@@ -1,7 +1,7 @@
 # Spec: design — the cockpit (0.4)
 
-Status: **approved** 2026-12-22 as the direction; the look will be iterated on. Module id: `design`. Mockup: [design/mockup.html](design/mockup.html)
-(clickable, made-up data). It replaces the visual rules of SPEC-app-window, including its "no cards or
+Status: **approved** 2026-12-22 as the direction; the look will be iterated on. Module id: `design`. The pages themselves show it
+(`desktop/ui`). It replaces the visual rules of SPEC-app-window, including its "no cards or
 hero panels". That spec's wording and behavior rules still hold.
 
 ## Source
@@ -28,7 +28,7 @@ text as faint and small as the reference's.
   yellow `#FFD84D`, blue `#5AA9DC`, green `#4CC38A`, red `#FF5A4F`. Dark only in 0.4.
 - **Shape:** panels 22 px round, controls 10 px, 16 px gaps.
 - **Type:** Archivo Expanded (open license), bundled, with fixed-width digits for numbers. No fonts from
-  the network (the mockup is the exception). Nothing under 12 px.
+  the network. Nothing under 12 px.
 - **Color is never the only signal.** Every state is also in words.
 - **Accessible:** WCAG 2.2 AA contrast, everything works by keyboard with visible focus, charts have
   a text equivalent, and `prefers-reduced-motion` stops animation.
@@ -44,18 +44,11 @@ Every page shows everything it has, to everybody. There's no switch, and nothing
 - "Learning well" comes from a fixed rule on the loss, with the numbers one click away. If the rule
   can't tell, it says "Too early to tell". It never claims the model is good.
 
-## Not in the mockup
-
-The jobs list (Jobs opens the running job, otherwise the list), first launch and runtime setup, the menu
-bar item, dialogs, and error states. They use the same panels. The mockup still has a switch for how much
-is shown; the app doesn't.
-
 ## Success criteria
 
 1. Someone new to fine-tuning finds on the start page what to copy, and in which order.
 2. Every number and option is on its page without turning anything on.
 3. An automated accessibility check finds no serious problems on any page.
-4. The user has approved the mockup.
 
 ## Out of scope (deferred)
 

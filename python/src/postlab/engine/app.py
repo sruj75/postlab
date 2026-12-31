@@ -1044,7 +1044,7 @@ def create_app(
             return await asyncio.shield(doing[key])
         except asyncio.CancelledError:
             if doing[key].cancelled():
-                state.check_not_stopped(team.session.session_id)
+                state.get(team.session.session_id)  # says why, if the run is gone from here
                 raise CalledOff from None
             raise
 

@@ -208,6 +208,19 @@ async def test_asked_twice_it_is_done_once(macs, batch4):
 
 
 @in_a_loop
+async def test_called_off_because_the_run_is_gone_from_here_says_that(macs, batch4):
+    """Then it moves. "Called off" would end it."""
+    a, b = macs((0, 3), (3, 6))
+    await a.begin("a"), await b.begin("b")
+    ask = types.PartRequest(group="1", layers=(3, 6), data=batch4, before=a.me)
+    waits = asyncio.create_task(b("part", ask))
+    await asyncio.sleep(0.2)
+    await b.http.delete(f"/v1/sessions/{b.me.session_id}")
+    with pytest.raises(RuntimeError, match="session_not_found"):
+        await waits
+
+
+@in_a_loop
 async def test_a_run_that_is_stopped_leaves_nobody_waiting(macs, batch4):
     a, b = macs((0, 3), (3, 6))
     await a.begin("a"), await b.begin("b")

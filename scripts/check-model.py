@@ -24,10 +24,10 @@ from transformers import AutoConfig, AutoModelForCausalLM
 from postlab import _types as types
 from postlab import models
 from postlab._client import load_tokenizer
+from postlab.chats import load_examples, to_datum
 from postlab.engine import device, sampling
 from postlab.engine.checkpoints import Store
 from postlab.engine.session import Session, load_model
-from postlab.chats import load_examples, to_datum
 
 GB = 2**30
 STEPS, BATCH, HELD_OUT = 50, 4, 16

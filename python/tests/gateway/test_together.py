@@ -14,6 +14,7 @@ from postlab.gateway.plan import Plan
 from postlab.gateway.sharing import Candidate, could_hold, split
 from postlab.gateway.team import Hand, Team
 
+from ..conftest import SLOW
 from .conftest import BASE, until
 from .test_helpers import Many, ask
 from .test_saving import trainer
@@ -211,7 +212,7 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
     tmp_path, quickly, slow, gateway, monkeypatch
 ):
     """The first Mac is fast, so a helper takes the last layers too. Then the first gets slow."""
-    forward, macs, more_s = Relay.forward, Small(tmp_path, 3), [0.0, 0.015, 0.015]
+    forward, macs, more_s = Relay.forward, Small(tmp_path, 3), [0.0, 0.015 * SLOW, 0.015 * SLOW]
 
     def slower(self, group, layers, data, *how):
         for engine, more in zip(macs.engines, more_s, strict=True):
@@ -234,15 +235,15 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
 
     macs.runs.find_helper = one_layer
 
-    def helps_with(layers):
-        return {h.id: h.layers for h in macs.runs.active.team.hands}.get("mac-2") == layers
+    def helps_with(layers, *who):
+        return any(h.layers == layers and h.id in who for h in macs.runs.active.team.hands)
 
     try:
         client = trainer(macs)
-        losses = train_until(client, lambda: helps_with((1, 2)))
-        more_s[0] = 0.06
-        losses += train_until(client, lambda: helps_with((0, 1)))
-        assert not macs.progress("moved")  # the run went on meanwhile
+        losses = train_until(client, lambda: helps_with((1, 2), "mac-2"))
+        more_s[0] = 0.06 * SLOW
+        losses += train_until(client, lambda: helps_with((0, 1), "mac-1", "mac-2"))
+        assert not any(e["again"] for e in macs.progress("moved"))  # the run went on meanwhile
         losses += train(client, 2)
         assert losses == pytest.approx(train(trainer(gateway), len(losses)), abs=1e-4)
     finally:

@@ -10,6 +10,7 @@ import tinker
 import torch
 
 from postlab.engine import sampling
+from postlab.engine.guards import IS_MAC
 from postlab.engine.part import Relay
 from postlab.gateway.ways import FORWARD
 
@@ -19,8 +20,8 @@ from .test_training import ROWS, theirs
 
 ADAM = tinker.AdamParams(learning_rate=1e-3)
 # Seconds that each needs for an example. Nearly all that they do has to be that: they share one
-# computer.
-PACE = [0.10, 0.12, 0.20, 0.08, 0.15, 0.10, 0.25, 0.12]
+# computer, and GitHub's are slower.
+PACE = [s * (1 if IS_MAC else 2) for s in (0.10, 0.12, 0.20, 0.08, 0.15, 0.10, 0.25, 0.12)]
 CHATS = [theirs(*row) for row in ROWS * 16]
 STEPS = 8
 
@@ -138,6 +139,8 @@ def test_the_same_on_one_mac_and_on_eight(eight, gateway, kind):
         return
     # SPEC-planner: 10 points, on Macs of their own. Here all eight and the test are one process.
     busy = [mac["seconds"] / last["seconds"] for mac in last["macs"]]
-    assert max(busy) - min(busy) < 0.4 and min(busy) > 0.4
+    # GitHub's computers do other people's work too, so they're less even.
+    even, half = (0.4, 0.4) if IS_MAC else (0.5, 0.3)
+    assert max(busy) - min(busy) < even and min(busy) > half
     off = [abs(t["seconds"] / t["expected_s"] - 1) for t in steps[-2:]]
-    assert min(off) < 0.25
+    assert min(off) < (0.25 if IS_MAC else 0.5)

@@ -2,6 +2,7 @@
 name = "postlab"
 version = "0.7.0"
 description = "Train models on your friends' Macs"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27,<1",
@@ -53,6 +54,7 @@ packages = ["src/postlab"]
 testpaths = ["tests"]
 markers = [
     "slow: needs a real model download (run with -m slow)",
+    "mac: needs macOS itself (.github/workflows/checks.yml runs the others on Linux)",
     "relay: uses iroh's public relay over the internet (run with -m relay)",
 ]
 addopts = "-m 'not slow and not relay'"

@@ -1,7 +1,8 @@
 """Host-side guards (SPEC-engine: Loading, Limits, Listening address) and facts about this Mac.
 
 macOS facts come from system calls through ctypes (sysctl, getifaddrs, IOKit), so asking
-for them is cheap and never runs another program.
+for them is cheap and never runs another program. PostLab lends only Macs so far; other systems get
+plain answers, so that the engine and its tests run there.
 """
 
 from __future__ import annotations
@@ -10,8 +11,10 @@ import ctypes
 import ctypes.util
 import functools
 import math
+import os
 import platform
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +34,7 @@ START_FROM_PERCENT = 40
 # --- facts about this Mac ---
 
 
+IS_MAC = sys.platform == "darwin"
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 
 
@@ -45,6 +49,9 @@ def _sysctl(name: str) -> bytes:
 
 
 def host_info() -> dict:
+    if not IS_MAC:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return {"chip": platform.machine(), "memory_gb": memory / _GIB, "macos": ""}
     return {
         "chip": _sysctl("machdep.cpu.brand_string").rstrip(b"\0").decode(),
         "memory_gb": int.from_bytes(_sysctl("hw.memsize"), "little") / _GIB,
@@ -114,6 +121,8 @@ def _cf_int(cf: ctypes.CDLL, ref: int | None) -> int | None:
 
 def on_battery() -> bool:
     """True when the Mac runs on battery (IOKit's providing power source)."""
+    if not IS_MAC:
+        return False
     iokit, cf = _power_libs()
     blob = iokit.IOPSCopyPowerSourcesInfo()
     if not blob:
@@ -127,6 +136,8 @@ def on_battery() -> bool:
 
 def battery_percent() -> int | None:
     """The internal battery's charge in percent; None on a Mac without one."""
+    if not IS_MAC:
+        return None
     iokit, cf = _power_libs()
     blob = iokit.IOPSCopyPowerSourcesInfo()
     if not blob:

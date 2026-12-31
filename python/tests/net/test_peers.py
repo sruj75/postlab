@@ -144,7 +144,7 @@ def test_what_one_says_the_other_hears(two):
     a, b = two
     a.do("say", b.id, {"busy": False})
     a.do("say", b.id, {"busy": True})
-    assert eventually(lambda: len(b.heard("state", id=a.id)) >= 2)
+    assert eventually(lambda: b.heard("state", id=a.id, state={"busy": True}))
     assert [e["state"] for e in b.heard("state", id=a.id)][-2:] == [{"busy": False}, {"busy": True}]
 
 

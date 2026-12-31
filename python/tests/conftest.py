@@ -3,6 +3,7 @@
 import contextlib
 import os
 import socket
+import sys
 import threading
 import time
 
@@ -12,10 +13,12 @@ import uvicorn
 from postlab import _types as types
 from postlab._client import Engine
 from postlab.engine.app import create_app
+from postlab.engine.guards import IS_MAC
 
 from .engine.conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
+SLOW = 1 if IS_MAC else 4  # GitHub's computers do other people's work too: they get more time
 BASE = "unsloth/tiny-bnb-4bit"
 SMALL_MODEL = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"  # a real one, for the slow tests
 
@@ -44,12 +47,40 @@ def write_key(tmp_path):
     return key_file
 
 
+def pytest_addoption(parser):
+    parser.addoption("--shard", default="1/1", help="2/6: the second of six parts")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Every sixth test, beginning with the second. All parts together are all tests."""
+    part, parts = map(int, config.getoption("--shard").split("/"))
+    config.hook.pytest_deselected(items=[t for i, t in enumerate(items) if i % parts != part - 1])
+    items[:] = items[part - 1 :: parts]
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """Clients and engines of earlier tests may still write to the log in threads of their own. If
+    one does while Python ends, Python crashes, after all tests have passed."""
+    if (session := config.pluginmanager.get_plugin("session")) is not None:
+        sys.stdout.flush()
+        os._exit(session.exitstatus)
+
+
 @pytest.fixture(autouse=True)
 def private_home(tmp_path_factory, monkeypatch):
     """Tests (and engines they spawn) never write to the real ~/Library. HF cache stays shared."""
     real_hf = os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
     monkeypatch.setenv("HF_HOME", real_hf)
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
+def hang_up(*sockets):
+    """On Linux, closing one isn't enough while another thread waits for something from it."""
+    for s in sockets:
+        with contextlib.suppress(OSError):
+            s.shutdown(socket.SHUT_RDWR)
+        s.close()
 
 
 class EngineServer:

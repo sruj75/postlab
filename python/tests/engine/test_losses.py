@@ -285,7 +285,8 @@ def test_an_answer_with_an_advantage_gets_likelier(loss):
 
 def test_several_targets_per_token_learn_towards_a_whole_distribution():
     """For distillation: (N, K) targets, with the teacher's probabilities as weights."""
-    s = new_session()
+    # With one table for both ends, how far it gets depends on the random numbers it begins with.
+    s = new_session(tie_word_embeddings=False)
     d = types.Datum(
         model_input=types.ModelInput.from_ints([1, 2, 3]),
         loss_fn_inputs={
@@ -300,7 +301,7 @@ def test_several_targets_per_token_learn_towards_a_whole_distribution():
     assert out.metrics["loss:sum"] == pytest.approx(-(found.to_numpy() * weights).sum(), rel=1e-5)
     at_best = -sum(w * math.log(w) for w in weights.flatten().tolist() if w)
     before = out.metrics["loss:sum"] - at_best
-    for _ in range(60):
+    for _ in range(200):
         s.forward_backward([d])
         s.optim_step(types.AdamParams(learning_rate=2e-2))
     assert s.forward([d]).metrics["loss:sum"] - at_best < 0.25 * before

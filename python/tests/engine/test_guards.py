@@ -398,10 +398,11 @@ def test_info(tmp_path):
         "helping",
         "available",
     }
-    assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
+    assert info["chip"].startswith("Apple") or not guards.IS_MAC
+    assert info["memory_gb"] >= 8
     assert info["engine"] == f"torch {torch.__version__}"
     assert info["max_model_gb"] == 6.0 and info["busy"] is False
-    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", info["macos"])
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", info["macos"]) or not guards.IS_MAC
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert c.get("/v1/info", headers=AUTH).json()["busy"] is True
     assert c.get("/v1/info").status_code == 401

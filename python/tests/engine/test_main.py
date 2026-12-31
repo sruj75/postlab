@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -146,7 +147,16 @@ def test_flags_reach_the_engine_and_binding_is_local(tmp_path):
         ready = read_ready(proc)
         assert ready["addresses"] == ["127.0.0.1"]
         # Nothing else on this port: only the tunnel reaches it from outside.
-        lsof = ["/usr/sbin/lsof", "-nP", "-a", "-p", str(ready["pid"]), "-iTCP", "-sTCP:LISTEN"]
+        path = f"{os.environ['PATH']}:/usr/sbin"
+        lsof = [
+            shutil.which("lsof", path=path),
+            "-nP",
+            "-a",
+            "-p",
+            str(ready["pid"]),
+            "-iTCP",
+            "-sTCP:LISTEN",
+        ]
         found = subprocess.run([*lsof, "-Fn"], capture_output=True, text=True).stdout
         listening = [line[1:] for line in found.splitlines() if line.startswith("n")]
         assert listening == [f"127.0.0.1:{ready['port']}"]

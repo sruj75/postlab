@@ -1,6 +1,5 @@
 """Retries: dropped connections and 5xx are retried with the same Idempotency-Key."""
 
-import contextlib
 import socket
 import threading
 import time
@@ -12,7 +11,7 @@ from postlab import _client
 from postlab import _types as types
 from postlab.engine.app import create_app
 
-from ..conftest import KEY, begin, gradients, serve_engine, step
+from ..conftest import KEY, begin, gradients, hang_up, serve_engine, step
 from ..engine.conftest import datum, tiny_factory
 
 
@@ -48,17 +47,14 @@ class DroppingProxy:
         except OSError:
             pass
         finally:
-            for s in (src, dst):
-                with contextlib.suppress(OSError):
-                    s.shutdown(socket.SHUT_RDWR)
+            hang_up(src, dst)
 
     def _handle(self, client, drop):
         upstream = socket.create_connection(("127.0.0.1", self.upstream_port))
         threading.Thread(target=self._pump, args=(client, upstream), daemon=True).start()
         if drop:
             upstream.recv(1)  # the engine has finished the call and is answering
-            client.close()
-            upstream.close()
+            hang_up(client, upstream)
         else:
             self._pump(upstream, client)
 

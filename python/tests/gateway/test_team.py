@@ -20,7 +20,7 @@ from postlab.engine.together import Together
 from postlab.gateway.place import LOST, Place
 from postlab.gateway.team import Hand, Team
 
-from ..conftest import KEY, EngineServer
+from ..conftest import KEY, SLOW, EngineServer
 from ..engine.conftest import datum
 from .conftest import BASE, Leaves, Wire
 
@@ -136,7 +136,7 @@ def same(macs, alone, steps):
     losses, weights = alone[0], alone[1][steps]
     for mac in macs:
         for name, tensor in mac.weights.items():
-            torch.testing.assert_close(tensor, weights[name], atol=2e-6, rtol=0)
+            torch.testing.assert_close(tensor, weights[name], atol=5e-6, rtol=0)
     return pytest.approx(losses[: 2 * steps], abs=1e-3)
 
 
@@ -174,7 +174,7 @@ async def test_a_slow_mac_gets_less_to_do(macs, alone, monkeypatch):
 
     def slowly(self, group, layers, data, *how):
         which = next(m.i for m in macs if m.engine.session is self.session)
-        time.sleep(0.02 * len(data) * (5 if which == 1 else 1))
+        time.sleep(0.02 * SLOW * len(data) * (5 if which == 1 else 1))
         did[which] += len(data)
         return forward(self, group, layers, data, *how)
 

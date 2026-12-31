@@ -18,7 +18,7 @@ from postlab.gateway.api import create_app
 from postlab.gateway.place import Place
 from postlab.gateway.runs import NoMacNow, Runs
 
-from ..conftest import KEY, EngineServer
+from ..conftest import KEY, SLOW, EngineServer, hang_up
 from ..engine.conftest import tiny_factory
 
 Place.in_a_test = True
@@ -71,6 +71,8 @@ class Wire:
             except OSError:
                 return
             b = socket.create_connection(("127.0.0.1", self.to))
+            for s in (a, b):
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.open += [a, b]
             for x, y in ((a, b), (b, a)):
                 threading.Thread(target=self._copy, args=(x, y), daemon=True).start()
@@ -80,14 +82,10 @@ class Wire:
         with contextlib.suppress(OSError):
             while data := x.recv(65536):
                 y.sendall(data)
-        x.close()
-        y.close()
+        hang_up(x, y)
 
     def cut(self):
-        self.server.close()
-        for s in self.open:
-            with contextlib.suppress(OSError):
-                s.shutdown(socket.SHUT_RDWR)
+        hang_up(self.server, *self.open)
         self.open = []
 
     def mend(self):
@@ -207,7 +205,7 @@ class Macs(Gateway):
 
 
 def until(what, seconds=10):
-    end = time.monotonic() + seconds
+    end = time.monotonic() + seconds * SLOW
     while not what():
         assert time.monotonic() < end, "it never happened"
         time.sleep(0.02)

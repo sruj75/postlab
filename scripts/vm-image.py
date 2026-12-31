@@ -22,7 +22,8 @@ BLOBS = f"https://ghcr.io/v2/{REPO}/blobs/"
 
 
 def token() -> str:
-    with urllib.request.urlopen(f"https://ghcr.io/token?scope=repository:{REPO}:pull", timeout=30) as answer:
+    url = f"https://ghcr.io/token?scope=repository:{REPO}:pull"
+    with urllib.request.urlopen(url, timeout=30) as answer:
         return json.load(answer)["token"]
 
 
@@ -38,11 +39,12 @@ def fetch(blob: dict) -> None:
             # Under 150 KB/s for 20 s: a new connection is faster. It carries on from where it was.
             slow = ["--speed-limit", "150000", "--speed-time", "20", "--connect-timeout", "20"]
             try:
-                auth = f"header = \"Authorization: Bearer {token()}\"\n"
+                auth = f'header = "Authorization: Bearer {token()}"\n'
             except OSError:
                 time.sleep(15)
                 continue
-            curl = ["curl", "-sfL", "-C", "-", *slow, "-K", "-", "-o", str(part), BLOBS + blob["digest"]]
+            url = BLOBS + blob["digest"]
+            curl = ["curl", "-sfL", "-C", "-", *slow, "-K", "-", "-o", str(part), url]
             if subprocess.run(curl, input=auth, text=True).returncode:
                 time.sleep(2)
         if part.exists() and part.stat().st_size >= blob["size"]:
@@ -57,7 +59,8 @@ def show(blobs: list[dict]) -> None:
     while True:
         have = sum(f.stat().st_size for f in list(FOLDER.glob("sha256:*")) if f.exists())
         speed = f", {(have - before) / 30e6:.1f} MB/s" if before is not None else ""
-        print(f"{time.strftime('%H:%M:%S')} {have / 1e9:.2f} of {total / 1e9:.1f} GB{speed}", flush=True)
+        now = time.strftime("%H:%M:%S")
+        print(f"{now} {have / 1e9:.2f} of {total / 1e9:.1f} GB{speed}", flush=True)
         before = have
         time.sleep(30)
 
@@ -76,7 +79,8 @@ class Registry(http.server.BaseHTTPRequestHandler):
             if (asked := self.headers.get("Range", "")).startswith("bytes="):
                 start = int(asked[6:].split("-")[0])
             self.send_response(206 if start else 200)
-            self.send_header("Content-Type", KIND if path.name == "manifest.json" else "application/octet-stream")
+            is_list = path.name == "manifest.json"
+            self.send_header("Content-Type", KIND if is_list else "application/octet-stream")
             self.send_header("Content-Length", str(size - start))
             if start:
                 self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")

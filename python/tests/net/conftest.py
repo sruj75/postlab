@@ -12,6 +12,8 @@ from postlab.net import endpoint
 from postlab.net.accept import Acceptor
 from postlab.net.dial import Dialer
 
+from ..conftest import SLOW
+
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -124,7 +126,7 @@ def tunnel(make_host, dialer):
 
 
 def eventually(check, timeout=5.0):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout * SLOW
     while time.monotonic() < deadline:
         if check():
             return True

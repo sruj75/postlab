@@ -12,6 +12,8 @@ from postlab import models
 from postlab.gateway.plan import Mac, Work, _at_best_s, _covers, _ring_s, plan, step_s
 from postlab.gateway.sharing import Trust
 
+from ..conftest import SLOW
+
 MB = 1e6
 
 
@@ -190,7 +192,7 @@ def test_it_is_quick_and_right_with_twenty_different_macs():
     for job in (work(), big(64 * 512, 64)):
         began = time.perf_counter()
         p = plan(macs, job)
-        assert time.perf_counter() - began < 1.0
+        assert time.perf_counter() - began < 1.0 * SLOW
         assert covers(p, job.layers)
         by_id = {m.id: m for m in macs}
         assert all(job.fits(by_id[i], layers) for i, layers in p.holds.items())

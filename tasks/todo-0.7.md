@@ -39,4 +39,4 @@
 - [x] E4 Choosing by the earliest finish: measured speeds and links, what's on disk, the chance to stay, fair among lenders
 - [x] E5 During a run: one Mac moves to other layers; the estimate is corrected by what happened
 - [x] E6 Every kind of training on 1 and on 8 engines; the run's page says in one line why these Macs; free Macs get work while a faster one is busy
-- [ ] E7 The last try on cloud Macs, all six parts
+- [x] E7 The last try on cloud Macs, all six parts (2026-12-31). Each has passed on two of GitHub's Macs, not all in one run: `shares` needs a direct way between the two, which GitHub gives only sometimes. On this Mac all six pass in one go

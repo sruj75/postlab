@@ -30,6 +30,7 @@ THROUGH_RELAY = "POSTLAB_THROUGH_RELAY"
 class Ways:
     def __init__(self) -> None:
         self._dialer: Dialer | None = None
+        self._never_direct: set[str] = set()
 
     def begin(self, ep: iroh.Endpoint) -> None:
         """Once this Mac can be reached itself. It's the one the others know."""
@@ -60,8 +61,13 @@ class Ways:
             raise ConnectionError("no network yet")
         port = await self._dialer.open(to.mac, addresses=to.addresses)
         conn = await self._dialer.connection(to.mac)
-        if not os.environ.get(THROUGH_RELAY):
-            await _direct(conn)
+        if to.mac not in self._never_direct:
+            try:
+                await _direct(conn)
+            except NoWay:
+                if not os.environ.get(THROUGH_RELAY):
+                    raise
+                self._never_direct.add(to.mac)  # it isn't waited for again
         return port
 
     async def _keep(self, macs: set[str]) -> None:

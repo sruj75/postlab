@@ -7,7 +7,7 @@
 #   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a run of $MOVES starts on crashes in
 #                          the middle, comes back, and later leaves. From the crash on it's a run of $MOVED: the Mac that
 #                          has it then does the first steps again, and mustn't take it for the beginning
-#   people.sh show         a picture, the window's words, and the logs
+#   people.sh show         a picture, the window's words, what uses the memory, and the logs
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -103,6 +103,7 @@ case "${1:-}" in
   show)
     screencapture -x "$SEEN/screen.png" || true
     ui read >"$SEEN/window.txt" || true
+    top -l 1 -o mem -n 25 -stats pid,command,mem >"$SEEN/memory.txt" || true
     cp -R ~/Library/Logs/PostLab "$SEEN/logs" 2>/dev/null || true
     cp -R ~/Library/Logs/DiagnosticReports "$SEEN/crashes" 2>/dev/null || true
     cat "$SEEN/window.txt" "$SEEN/story.txt" ;;

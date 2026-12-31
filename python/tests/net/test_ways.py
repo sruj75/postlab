@@ -10,6 +10,7 @@ import torch
 from postlab import _types as types
 from postlab._client import APIError
 from postlab.engine.app import create_app
+from postlab.engine.mail import NoWay
 from postlab.gateway.place import Place
 from postlab.gateway.team import Hand, Team
 from postlab.net import endpoint
@@ -175,3 +176,24 @@ def test_without_a_direct_way_they_dont_train_together(owner, lent, monkeypatch)
         assert e.value.code == "no_way" and "http" not in e.value.message
 
     asyncio.run(go())
+
+
+def test_a_relay_only_for_tests_and_only_once_no_direct_way_was_found(owner, lent, monkeypatch):
+    a, b, _ = lent
+    looked = []
+
+    async def never(conn):
+        looked.append(conn)
+        raise NoWay
+
+    monkeypatch.setattr("postlab.net.ways._direct", never)
+    to = types.Member(session_id="s", mac=b.id, addresses=b.heard["addresses"])
+
+    async def reach():
+        return [await a.engine.ways.url(to) for _ in range(3)]
+
+    with pytest.raises(NoWay):
+        asyncio.run(reach())
+    monkeypatch.setenv("POSTLAB_THROUGH_RELAY", "1")
+    looked.clear()
+    assert len(asyncio.run(reach())) == 3 and len(looked) == 1

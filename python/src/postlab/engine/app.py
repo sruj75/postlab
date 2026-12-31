@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import hashlib
 import hmac
 import json
@@ -288,11 +289,18 @@ class EngineState:
         if self.session is not None and (helping or not self.session.request.helping):
             raise APIError(409, "busy", "This host is already running a session.")
 
+    def _unload(self) -> None:
+        """All of it at once: a model's parts know each other, so Python would keep them for a
+        while, and others would be offered half a GB less."""
+        self.session = None
+        gc.collect()
+        device.free_unused()
+
     def _give_way(self) -> None:
         """Only a helper is left here by now."""
         if self.session is not None:
-            session_id, self.session = self.session.session_id, None
-            device.free_unused()
+            session_id = self.session.session_id
+            self._unload()
             self._remember_stopped(session_id, "gave_way")
             log(event="session_unloaded", session=session_id, reason="gave_way")
 
@@ -419,8 +427,7 @@ class EngineState:
             self._check_free()
         else:
             log(event="session_unloaded", session=ref.session_id, reason="from_state")
-            self.session = None  # its files stay: the checkpoint is about to be read
-            device.free_unused()
+            self._unload()  # its files stay: the checkpoint is about to be read
         self.store.touch(ref.session_id)  # so the sweep in _start can't delete it under us
         if req.layers is not None:
             saved = {**saved, "layers": req.layers}
@@ -449,8 +456,7 @@ class EngineState:
             self.check_not_stopped(session_id)
         active = self.session is not None and self.session.session_id == session_id
         if active:
-            self.session = None
-            device.free_unused()
+            self._unload()
         if reason in _PAUSES and (active or paused):
             self._remember_stopped(session_id, reason)
             log(event="session_unloaded", session=session_id, reason=reason)
@@ -470,8 +476,7 @@ class EngineState:
         for from_state and downloads, until they're deleted or 24 hours old."""
         self.check_not_stopped(session_id)
         if self.session is not None and self.session.session_id == session_id:
-            self.session = None
-            device.free_unused()
+            self._unload()
             log(event="session_unloaded", session=session_id, reason="ended")
         elif not self.store.session_dir(session_id).is_dir():
             raise APIError(404, "session_not_found", f"No session {session_id} on this host.")
@@ -587,8 +592,7 @@ class EngineState:
         if self.session is None or now - self.session.last_used <= IDLE_UNLOAD_S:
             return False
         log(event="session_unloaded", session=self.session.session_id, reason="idle")
-        self.session = None
-        device.free_unused()
+        self._unload()
         return True
 
     def cleanup(self) -> None:

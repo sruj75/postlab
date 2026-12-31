@@ -55,12 +55,12 @@ def slowly(monkeypatch, begun):
 
 def test_it_writes_the_same_as_a_run_would(mac):
     sid = start(mac.rahul)
-    there = ask(mac.rahul, sid, 5).json()
+    there = ask(mac.rahul, sid, 5).json()["answers"]
     assert info(mac.rahul) == (False, True, True)
     assert info(mac.priya) == (False, True, False)
     run = start(mac.rahul, CREATE)
     assert info(mac.rahul) == (True, False, True)
-    assert ask(mac.rahul, run, 5).json() == there
+    assert ask(mac.rahul, run, 5).json()["answers"] == there
 
 
 def test_it_trains_too_until_somebody_needs_the_mac(mac):

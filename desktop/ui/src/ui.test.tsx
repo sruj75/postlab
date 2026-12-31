@@ -2,11 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { App } from "./App";
 import type { View } from "./api";
+import type { InvitationView, PersonView } from "./core";
 import { ticks } from "./Curve";
 import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
 import { EXAMPLES } from "./examples";
-import { Leave, NewLink } from "./pages/Network";
+import { InviteDialog, Settings } from "./pages/Invite";
+import { Leave } from "./pages/Network";
 import { LearnedFrom } from "./pages/Written";
 import { HTML, learnedFrom, states } from "./states";
 
@@ -110,7 +112,7 @@ describe("Advanced adds", () => {
     ["job done", "s_1a2b3c"],
     ["start", "New key…"],
     ["network", "endpoint 7f3a…c91e"],
-    ["network", "goes through a relay · 96 ms"],
+    ["network", "which is slower · 96 ms"],
     ["share working", "s_9f8e7d"],
     ["share on", "Memory for jobs: 75%"],
     ["share on", "home relay"],
@@ -285,51 +287,69 @@ describe("the network", () => {
     expect(read("network")).toContain("The owner of a Mac that works on your run could read your examples.");
     expect(read("share on")).toContain("Your 2 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
   });
-  test("before anybody is there it's how to invite somebody, and under which name", () => {
+  test("before anybody is there it's the link itself, and under which name", () => {
     const page = read("nobody yet");
-    expect(page).toContain("They press your link and you're connected.");
-    expect(page).not.toContain("Whoever gets a link");
-    expect(page).toContain("They see you as Srujan .");
-    expect(page).not.toContain("0 connections");
-    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy invite link", "New link…", "Change"]));
+    expect(page).toContain("Train on your friends' Macs Send this link to people you know.");
+    expect(page).toContain("example.test/connect/#1.");
+    expect(page).toContain("Ends in 7 days, for any number of people");
+    expect(page).toContain("They see you as Srujan · Change name");
+    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy", "Change", "Change name", "All links (1)"]));
+    expect(buttons("nobody yet")).not.toContain("Invite people");
+    expect(read("nobody yet, no link")).toContain("Making your link…");
+    expect(buttons("nobody yet, no link")).not.toContain("Copy");
   });
-  test("the open links: who joined, how many still can, and for how long", () => {
+  test("with people it's about them, and inviting is one button", () => {
+    expect(buttons("network").filter((b) => /link|Copy|Cancel/.test(b))).toEqual([]);
+    expect(buttons("network")).toContain("Invite people");
+    expect(read("network")).not.toMatch(/Ends in|example\.test/);
+  });
+  const invite = (first: "link" | "settings" | "all", network = states.network.network) => renderToStaticMarkup(<InviteDialog network={network} first={first} close={() => {}} />);
+  test("the invite window: the newest link, how long it works and for how many", () => {
+    const { invitations } = states.network.network;
+    expect(words(invite("link"))).toContain("Whoever presses this link is connected with you.");
+    expect(words(invite("link"))).toContain("Ends in 7 days, for any number of people Change");
+    const terms = (n: number) => words(invite("link", { ...states.network.network, invitations: [invitations[n]] }));
+    expect(terms(1)).toContain("Ends in 12 hours, for 10 people, 4 joined");
+    expect(terms(2)).toContain("Never ends, for any number of people");
+  });
+  test("every link says who joined by it, and can be cancelled", () => {
+    const all = words(invite("all"));
+    expect(all).toMatch(/Nobody joined yet Made \d+:\d+.*? · ends in 7 days Cancel link/);
+    expect(all).toMatch(/Asha, Ben and 2 more joined Made .*? · ends in 12 hours · for 10 people Cancel link/);
+    expect(all).toContain("Cancelling a link disconnects nobody.");
+  });
+  test("a changed link starts as it is, and one for everybody for ever says what that means", () => {
+    const { invitations } = states.network.network;
+    const settings = (now?: InvitationView) => renderToStaticMarkup(<Settings now={now} done={() => {}} />);
+    const chosen = (html: string) => [...html.matchAll(/<input[^>]* checked=""[^>]*\/><span>(.*?)<\/span>/g)].map(([, words]) => words);
+    expect(chosen(settings())).toEqual(["7 days", "No limit"]);
+    expect(chosen(settings(invitations[1]))).toEqual(["7 days", "10"]);
+    expect(chosen(settings(invitations[2]))).toEqual(["Never", "No limit"]);
+    const warns = "Anyone who ever gets this link can connect with you, until you cancel it.";
+    expect(words(settings(invitations[2]))).toContain(warns);
+    expect(words(settings(invitations[0]))).toContain("The one you sent before keeps working.");
+  });
+  test("disconnecting says that the links stop working for them, and what ends", () => {
+    const [asha, ben] = states.network.network.people;
+    const dialog = (person: PersonView) => words(renderToStaticMarkup(<Leave person={person} attempt={() => {}} close={() => {}} />));
+    expect(dialog(ben)).toContain("the links you've sent stop working for Ben");
+    expect(dialog(ben)).not.toContain("and ends");
+    expect(dialog(asha)).toContain("Your run “Qwen 2.5 · 0.5B” is on Asha's Mac and ends.");
+  });
+  test("everybody's Macs, and only in Advanced how they're reached", () => {
     const page = read("network");
-    expect(page).toMatch(/Link from \d+:\d+.*? 0 joined · 7 days left/);
-    expect(page).toContain("3 of 10 joined · 12 hours left Asha, Ben Copy");
-    expect(page).toContain("0 joined · never ends");
-    expect(page).toContain("Whoever gets a link can connect with you, and only with you.");
-    expect(buttons("network").filter((b) => b === "Copy")).toHaveLength(3);
-  });
-  test("a new link starts as the button makes one, and one for everybody for ever says what it is", () => {
-    const dialog = (chosen: { days?: string; places?: string }) => renderToStaticMarkup(<NewLink made={() => {}} close={() => {}} {...chosen} />);
-    const chosen = (html: string) => [...html.matchAll(/<option[^>]* selected=""[^>]*>(.*?)</g)].map(([, words]) => words);
-    expect(chosen(dialog({}))).toEqual(["7 days", "No limit"]);
-    expect(words(dialog({}))).toContain("Ends after 1 day 7 days 30 days Never How many people 1 person 5 people 10 people 25 people No limit Your other links go on working.");
-    const warns = "Anyone who gets this link can connect with you until you cancel it.";
-    expect(words(dialog({ days: "", places: "" }))).toContain(warns);
-    for (const some of [{}, { days: "", places: "5" }]) expect(words(dialog(some))).not.toContain(warns);
-  });
-  test("disconnecting offers to cancel the link they joined with, if it's still open", () => {
-    const { people, invitations } = states.network.network;
-    const dialog = (links: typeof invitations) => renderToStaticMarkup(<Leave person={people[0]} links={links} attempt={() => {}} close={() => {}} />);
-    expect(words(dialog([invitations[1]]))).toContain("Also cancel the link they joined with");
-    expect(dialog([invitations[1]])).not.toContain("checked");
-    expect(words(dialog([]))).not.toContain("Also cancel");
-    expect(words(dialog([]))).toContain("Your open links don't work for Asha any more.");
-  });
-  test("everybody's Macs, how they're reached and when they were there", () => {
-    const page = read("network");
-    expect(page).toContain("2 connections · 1 idle Mac for your runs right now");
-    expect(page).toContain("Apple M1 Pro, 16 GB Direct · 18 ms");
-    expect(page).toContain("Apple M4, 24 GB Slower: it goes through a relay");
-    expect(page).toMatch(/Apple M2 Max, 64 GB Last seen/);
-    expect(read("network, all busy")).toContain("1 connection · no idle Mac right now");
+    expect(page).toContain("1 Mac idle for your runs right now");
+    expect(page).toContain("Asha Apple M1 Pro, 16 GB Waiting for you to finish Open job");
+    expect(page).toMatch(/Apple M2 Max, 64 GB Offline · last seen/);
+    expect(page).not.toMatch(/18 ms|relay/);
+    expect(read("network", true)).toContain("Direct · 18 ms · models up to 12 GB");
+    expect(read("network", true)).toContain("Through a relay, which is slower · 96 ms");
+    expect(read("network, all busy")).toContain("No Mac is idle right now");
   });
   test("whose link I pressed is there at once: offline, or why it came to nothing", () => {
-    expect(read("network")).toContain("Dina You're connected once both your Macs are on. Offline Cancel");
-    expect(read("network")).toContain("for a new one. Not connected Remove");
-    expect(read("only waiting")).not.toContain("0 connections");
+    expect(read("network")).toContain("Dina You're connected as soon as both your Macs are on.");
+    expect(read("network")).toContain("for a new one. Remove");
+    expect(read("only waiting")).toContain("No Mac is idle right now");
   });
   test("a link opened anywhere asks once, with one button", () => {
     expect(read("link opened")).toContain("Connect with Farid? You can then use each other's Macs while they're idle. You can disconnect at any time.");
@@ -357,10 +377,12 @@ describe("your other Macs", () => {
     expect(buttons("Mac link opened")).toContain("Add this Mac");
   });
   test("they're removed on the main Mac, and take themselves out elsewhere", () => {
-    expect(buttons("several Macs")).toEqual(expect.arrayContaining(["Add another Mac…", "Remove…"]));
+    expect(buttons("several Macs")).toContain("Add another Mac…");
+    expect(draw(states["several Macs"])).toContain('aria-label="More for Apple M4, 24 GB"');
     const other = buttons("on another Mac");
-    expect(other).toContain("Take this Mac out…");
-    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy invite link", "New link…", "Change"]) expect(other).not.toContain(only);
+    expect(draw(states["on another Mac"])).toContain('aria-label="More for This Mac"');
+    expect(draw(states["on another Mac"])).not.toContain("More for Asha");
+    for (const only of ["Add another Mac…", "Invite people", "Copy", "Change"]) expect(other).not.toContain(only);
     expect(read("on another Mac, nobody yet")).toContain("Invite people on your main Mac");
   });
 });
@@ -388,7 +410,7 @@ test("the numbers beside the curve are round", () => {
 
 test("until when a link works", () => {
   const now = new Date(2026, 11, 22, 14, 40).getTime();
-  expect([left(now + 7 * 864e5, now), left(now + 864e5 + 1, now), left(now + 864e5, now), left(now + 1, now)]).toEqual(["7 days left", "2 days left", "24 hours left", "1 hour left"]);
+  expect([left(now + 7 * 864e5, now), left(now + 864e5 + 1, now), left(now + 864e5, now), left(now + 1, now)]).toEqual(["7 days", "2 days", "24 hours", "1 hour"]);
   expect(since(now, now + 864e5)).toBe(date(now));
   expect(since(now, now)).toMatch(/40/);
 });

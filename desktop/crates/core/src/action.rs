@@ -25,6 +25,13 @@ pub enum Action {
     SetName {
         name: String,
     },
+    /// Makes sure that there's a link to send.
+    Invite,
+    /// One more, for so many days and people. Null: without an end, and for as many as press it.
+    NewLink {
+        days: Option<u32>,
+        places: Option<u32>,
+    },
     /// Nobody can use that link any more. Those who have stay connected.
     CancelInvitation {
         id: String,
@@ -106,6 +113,8 @@ impl App {
             Action::StopAsking => self.stop_asking(),
 
             Action::SetName { name } => return self.set_name(&name),
+            Action::Invite => return self.invite().map(drop),
+            Action::NewLink { days, places } => return self.new_link(days, places).map(drop),
             Action::CancelInvitation { id } => return self.cancel_invitation(&id),
             Action::Connect => return self.connect(),
             Action::CloseLink => self.close_link(),

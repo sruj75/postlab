@@ -1108,8 +1108,10 @@ fn two_people_connect_from_the_page() {
     let link = you.app.invite().unwrap();
     assert!(link.starts_with("https://example.test/connect/#1."), "{link}");
     assert_eq!(you.app.invite().unwrap(), link); // it's for everybody
-    let cancelled = you.app.new_link(None, Some(5)).unwrap();
+    act(you, says("invite")).unwrap(); // there's one already
+    act(you, serde_json::json!({ "do": "newLink", "days": null, "places": 5 })).unwrap();
     wait_until("both links are there", || shown!(you, Network).invitations.len() == 2);
+    let cancelled = shown!(you, Network).invitations[0].link.clone();
     let view = shown!(you, Network);
     assert_eq!((view.name.as_str(), view.problem, view.idle), ("Srujan", None, 0));
     let (newest, first) = (&view.invitations[0], &view.invitations[1]);

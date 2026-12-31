@@ -54,18 +54,6 @@ pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| format!("Couldn't copy it: {e}"))
 }
 
-/// The newest that still works, or a new one.
-#[tauri::command(async)]
-pub fn copy_invite_link(core: Core, app: AppHandle) -> Result<(), String> {
-    copy_text(app, core.invite()?)
-}
-
-/// Makes one for so many days and people, and copies it. Null: without an end, and for everybody.
-#[tauri::command(async)]
-pub fn new_invite_link(core: Core, app: AppHandle, days: Option<u32>, places: Option<u32>) -> Result<(), String> {
-    copy_text(app, core.new_link(days, places)?)
-}
-
 /// Although the window is open. Never during a job.
 #[tauri::command(async)]
 pub fn update_now(updates: State<Updates>) {

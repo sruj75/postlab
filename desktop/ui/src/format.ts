@@ -35,7 +35,7 @@ export const since = (at: number, now: number) => (new Date(at).toDateString() =
 export function left(until: number, now: number) {
   const hours = Math.max(1, Math.ceil((until - now) / 36e5));
   const [n, unit] = hours > 24 ? [Math.ceil(hours / 24), "day"] : [hours, "hour"];
-  return `${n} ${unit}${n === 1 ? "" : "s"} left`;
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 export const date = (ms: number) => day.format(ms);
 export const dateTime = (ms: number) => dayAndTime.format(ms);

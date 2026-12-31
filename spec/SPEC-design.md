@@ -43,7 +43,7 @@ One switch at the top of every page, remembered. Basic is the default.
 |---|---|---|
 | New fine-tune | Model, dataset, length (Quick 50, Standard 100, Thorough 300 steps), which Mac gets it and why others can't | Picking the Mac, exact steps, batch size, learning rate, LoRA rank, the same job as SDK code |
 | Job | Curve, step, time left, "Learning well" in words, result, Try it, Finish | Tokens/s, checkpoints on the curve, raw loss, settings used, log, session ID |
-| Network | People, their Macs, idle or why not, direct or relay, invite links, your own Macs | Memory limit, versions, round-trip time through a relay, endpoint ID |
+| Network | People, their Macs, idle or why not, inviting, your own Macs | Direct or relay, round-trip time, memory limit, versions, endpoint ID |
 | Share this Mac | Switch, who can use it, current job, plugged-in only, open at login | Memory limit slider, loss, relay, session ID, log |
 
 - **The switch changes what you see, never what runs.** Values set in Advanced stay in force in Basic,

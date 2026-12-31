@@ -5,7 +5,8 @@ import { nameOf } from "./format";
 import { Icon } from "./icons";
 import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
-import { AskToConnect, Network } from "./pages/Network";
+import { AskToConnect } from "./pages/Connect";
+import { Network } from "./pages/Network";
 import { Broken, Setup, Updating } from "./pages/Setup";
 import { Share } from "./pages/Share";
 import { Start } from "./pages/Start";
@@ -96,7 +97,7 @@ function Current({ view }: { view: View }) {
     case "jobs":
       return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
     case "network":
-      return <Network network={network} hosts={hosts} advanced={advanced} />;
+      return <Network network={network} hosts={hosts} share={share} advanced={advanced} />;
     case "share":
       return <Share share={share} network={network} advanced={advanced} />;
   }

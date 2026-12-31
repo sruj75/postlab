@@ -48,8 +48,6 @@ fn main() {
             commands::show_job,
             commands::show_log,
             commands::copy_text,
-            commands::copy_invite_link,
-            commands::new_invite_link,
             commands::log_tail,
             commands::answers,
             commands::update_now,

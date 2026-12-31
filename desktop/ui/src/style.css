@@ -399,21 +399,6 @@ dl .row dd {
   display: grid;
   gap: 7px;
 }
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.check input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 2px 0 0;
-  accent-color: var(--text);
-}
-.check .cap {
-  display: block;
-}
 .readings {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -518,10 +503,6 @@ button.open b {
   border-radius: 8px;
   background: #48484c;
 }
-.lonely {
-  width: min(560px, 100%);
-  margin: 4vh auto 0;
-}
 /* On one line, but selecting it selects all of it. */
 .link {
   flex: none;
@@ -530,22 +511,9 @@ button.open b {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mac {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-.mac .end {
-  flex: none;
-  text-align: right;
-}
 .quiet {
   background: none;
   padding: 4px 8px;
-}
-/* Quiet buttons in line with the text above them. */
-.flush {
-  margin: 4px 0 0 -8px;
-  gap: 4px;
 }
 .tag.warn {
   background: var(--yellow);
@@ -919,8 +887,272 @@ dialog {
   color: var(--text);
   padding: 22px;
 }
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: -5px 0;
+  padding-right: 36px;
+}
+.title .round {
+  margin-left: -8px;
+}
+.round {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  display: grid;
+  place-items: center;
+}
+.round:hover:enabled,
+.round[aria-expanded="true"] {
+  color: var(--text);
+}
+.cross {
+  position: absolute;
+  top: 17px;
+  right: 16px;
+}
 dialog::backdrop {
   background: #000000b3;
+}
+
+/* The Network page */
+.network {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.dim {
+  color: var(--dim);
+}
+/* A button that reads as a part of the line it's in. */
+.plain-link {
+  flex: none;
+  background: none;
+  border-radius: 4px;
+  padding: 3px 0;
+}
+.plain-link:hover:enabled {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.people {
+  list-style: none;
+  padding: 0;
+  background: var(--panel);
+  border-radius: 22px;
+}
+.people > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 0 12px 0 18px;
+}
+.face {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 14px 0;
+  border-radius: 50%;
+  background: #3a3a3d;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding: 14px 0;
+}
+.people > li > :last-child:not(.who) {
+  margin-top: 12px;
+}
+/* As if it had the three dots, so what it says stands under the others'. */
+.who:last-child {
+  padding-right: 46px;
+}
+.menu .icon {
+  stroke-width: 3.2;
+}
+/* From the names on, so the faces stand in a column of their own. */
+.people > li + li {
+  background: linear-gradient(var(--line), var(--line)) 68px 0 / 100% 1px no-repeat;
+}
+.who h3 {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mac-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  color: var(--dim);
+}
+.mac-line > :first-child {
+  flex: 1;
+  min-width: 150px;
+}
+.mac-line .plain-link {
+  color: var(--text);
+  padding: 0;
+}
+.mac-line .details {
+  flex-basis: 100%;
+}
+.state {
+  color: var(--soft);
+}
+.state::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--edge);
+}
+.state.good::before {
+  background: var(--green);
+}
+.state.warn::before {
+  background: var(--yellow);
+}
+.state.off {
+  color: var(--dim);
+}
+.state.off::before {
+  background: none;
+  border: 1.5px solid var(--edge);
+}
+.menu {
+  position: relative;
+  flex: none;
+}
+.menu [role="menu"] {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  padding: 5px;
+  background: var(--raised);
+  border: 1px solid #48484c;
+  border-radius: 12px;
+}
+.menu [role="menuitem"] {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  text-align: left;
+}
+.menu [role="menuitem"]:is(:hover, :focus) {
+  background: #48484c;
+}
+.hello {
+  width: min(460px, 100%);
+  margin: 5vh auto 3vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.hello h2 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+.hello > .stack {
+  margin-top: 8px;
+}
+.linkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--sunk);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 4px 4px 4px 14px;
+}
+.linkbox output {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--soft);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.linkbox button {
+  min-width: 88px;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+legend {
+  padding: 0 0 7px;
+  font-weight: 600;
+}
+.pills {
+  display: flex;
+  background: var(--sunk);
+  border-radius: 12px;
+  padding: 3px;
+}
+.pills label {
+  flex: 1 1 auto;
+  position: relative;
+}
+.pills span {
+  display: block;
+  padding: 8px 6px;
+  border-radius: 9px;
+  color: var(--dim);
+  font-weight: 600;
+  text-align: center;
+}
+.pills label:hover span {
+  color: var(--text);
+}
+.pills :checked + span {
+  background: #48484c;
+  color: var(--text);
+}
+.pills :focus-visible + span {
+  outline: 2px solid var(--blue);
+}
+.lines {
+  list-style: none;
+  padding: 0;
+}
+.lines li {
+  padding: 12px 0;
+}
+.lines li + li {
+  border-top: 1px solid var(--line);
+}
+.who-sees {
+  max-width: 70ch;
+  display: grid;
+  gap: 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.who-sees summary {
+  color: var(--soft);
+}
+.who-sees details p + p {
+  margin-top: 6px;
 }
 
 @media (max-width: 1000px) {

@@ -67,7 +67,7 @@ is turned on again. With Reduce Motion on, nothing moves. The words are in the m
 
 ## Success criteria
 
-1. Fresh setup to a shared Mac: no click. To a friend who can use it: **Copy invite link**, and their **Connect** (0.6).
+1. Fresh setup to a shared Mac: no click. To a friend who can use it: **Copy** beside your link, and their **Connect** (0.6).
 2. No control needs both the menu bar and the window.
 3. Every state of sharing (off, starting, ready, training, paused, battery low, error) reads in words
    in the window and the menu.

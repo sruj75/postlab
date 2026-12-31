@@ -2,6 +2,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { copyText } from "./api";
 import type { Tone } from "./core";
+import { Icon } from "./icons";
 
 export function Panel(props: { title?: string; className?: string; children: ReactNode }) {
   const { title, className = "", children } = props;
@@ -68,8 +69,8 @@ export function Note({ children, action }: { children: ReactNode; action?: React
 }
 
 /** `what` goes on after the words on it, for screen readers. */
-export function CopyButton(props: { what: string; text: string; className?: string; children?: string }) {
-  const { what, text, className, children = "Copy" } = props;
+export function CopyButton(props: { what: string; text: string; className?: string; children?: string; first?: boolean }) {
+  const { what, text, className, children = "Copy", first } = props;
   const [copied, setCopied] = useState(false);
   const [problem, attempt] = useProblem();
   useEffect(() => {
@@ -79,7 +80,7 @@ export function CopyButton(props: { what: string; text: string; className?: stri
   }, [copied]);
   return (
     <>
-      <button type="button" className={className} aria-label={`${children} ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
+      <button type="button" className={className} data-first={first ? "" : undefined} aria-label={`${children} ${what}`} onClick={() => attempt(copyText(text).then(() => setCopied(true)))}>
         {copied ? "Copied" : children}
       </button>
       <span className="unseen" role="status">
@@ -138,15 +139,21 @@ export function AsTable(props: { name: string; head: string[]; rows: () => React
   );
 }
 
-/** A modal dialog. The browser keeps the focus inside, and Escape closes it. */
-export function Dialog(props: { title: string; close: () => void; children: ReactNode }) {
-  const { title, close, children } = props;
+/** A modal dialog. The browser keeps the focus inside, and Escape closes it. `cross`: it has no
+ *  button of its own that does. */
+export function Dialog(props: { title: string; close: () => void; back?: () => void; cross?: boolean; children: ReactNode }) {
+  const { title, close, back, cross, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
     const element = dialog.current;
+    const before = document.activeElement;
     element?.showModal();
-    return () => element?.close();
+    return () => {
+      element?.close();
+      // The browser gives it back only while the dialog is still on the page.
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -158,9 +165,21 @@ export function Dialog(props: { title: string; close: () => void; children: Reac
       }}
     >
       <div className="stack">
-        <h2 id={id}>{title}</h2>
+        <div className="title">
+          {back && (
+            <button type="button" className="round" aria-label="Back" onClick={back}>
+              <Icon name="back" />
+            </button>
+          )}
+          <h2 id={id}>{title}</h2>
+        </div>
         {children}
       </div>
+      {cross && (
+        <button type="button" className="round cross" aria-label="Close" onClick={close}>
+          <Icon name="close" />
+        </button>
+      )}
     </dialog>
   );
 }
@@ -192,6 +211,81 @@ export function Confirm(props: {
         </button>
       </div>
     </Dialog>
+  );
+}
+
+/** What can be done with somebody or something, behind three dots. As in the WAI-ARIA menu button
+ *  pattern: arrows move, Escape and Tab close. */
+export function Menu({ name, items }: { name: string; items: [string, () => void][] }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const entries = () => [...(list.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  useEffect(() => {
+    if (open) entries()[0]?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const move = (key: string) => {
+    const all = entries();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[key];
+    if (to != null) all.at(to % all.length)?.focus();
+    return to != null;
+  };
+  return (
+    // In a WebView on macOS a press takes the focus away before it's a click, and the menu would be gone.
+    <div className="menu" onMouseDown={(e) => e.preventDefault()} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
+      <button
+        type="button"
+        ref={button}
+        className="round"
+        aria-label={`More for ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown") return;
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <Icon name="more" />
+      </button>
+      {open && (
+        <div
+          id={id}
+          ref={list}
+          role="menu"
+          aria-label={name}
+          onKeyDown={(e) => {
+            if (e.key === "Tab") return setOpen(false);
+            if (e.key === "Escape") close();
+            else if (!move(e.key)) return;
+            e.preventDefault();
+          }}
+        >
+          {items.map(([words, choose]) => (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              key={words}
+              onClick={() => {
+                close();
+                choose();
+              }}
+            >
+              {words}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

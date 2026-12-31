@@ -3,6 +3,10 @@ const PATHS = {
   jobs: "M4 5v15h16M7 9c3 0 3 7 6 7s3-2 6-2",
   network: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.3a3 3 0 0 1 0 5.4M18 14.5c1.8.7 3 2.3 3 4.5",
   share: "M12 15V4M8 8l4-4 4 4M5 13v6h14v-6",
+  mac: "M5 5h14v10H5zM2.5 18.5h19",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  back: "M19 12H5M11 6l-6 6 6 6",
+  close: "M6 6l12 12M18 6 6 18",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

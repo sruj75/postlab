@@ -49,7 +49,7 @@ case "${1:-}" in
     # Every change in the window from now on, with its time.
     nohup "$BIN/ui" watch "$SEEN/window-story.txt" >/dev/null 2>&1 &
     page Network
-    ui press "Change your name"
+    ui press "Change name"
     ui set "Your name" "$WHO"
     ui press Save
     ui wait "They see you as $WHO" 10

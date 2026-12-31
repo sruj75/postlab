@@ -42,26 +42,20 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 ### Inviting
 
 ```
-Network
-┌──────────────────────────────────────────────────────────┐
-│ Invite people                                            │
-│ They press your link and you're connected. You can then  │
-│ use each other's Macs while they're idle.                │
-│ They see you as Srujan Rao.  Change                      │
-│ [ Copy invite link ]  [ New link… ]                      │
-│ Copied. Anyone can use it · 7 days left                  │
-│                                                          │
-│ Link from 14:40                                          │
-│ 2 joined · 7 days left                                   │
-│ Rahul, Priya                            [Copy] [Cancel]  │
+┌─ Invite people ──────────────────────────────────────  ✕ ┐
+│ Whoever presses this link is connected with you.         │
+│ [ sruj75.github.io/postlab/connect/#1.3qv0…    [ Copy ] ]│
+│ Ends in 7 days, for any number of people          Change │
+│ ──────────────────────────────────────────────────────── │
+│ They see you as Srujan Rao · Change name   All links (2) │
 └──────────────────────────────────────────────────────────┘
 ```
 
-- **Copy invite link** copies the newest link that still works. If there's none, it makes one for 7 days and no limit.
-- **New link…** asks how long it works and for how many people, then makes and copies it. The others go on working. For "Never" with "No limit" it says: "Anyone who gets this link can connect with you
-  until you cancel it."
-- Each open link shows how many joined, who of them is still connected, and how long it works. The row goes when it's full, has run out or is cancelled.
-- **Cancelling** a link disconnects nobody.
+- **Invite people** on the Network page opens this. While nobody is connected, the same is on the page itself, so the link is there at once.
+- **The link** is the newest that still works. If there's none, one is made, for 7 days and no limit.
+- **Change** asks for how long and for how many people, and **Get new link** makes one. The others go on working. For "Never" with "No limit" it says: "Anyone who ever gets this link can connect with
+  you, until you cancel it."
+- **All links** says of each who joined, when it was made and how long it works, with **Cancel link**. That disconnects nobody. A link goes from there when it's full, has run out or is cancelled.
 - When somebody has used it, macOS says "Rahul is connected", and they're on the page.
 - Your name is in the link. Change it, and your open links have the new one; those you sent already go on working, and show the old one.
 
@@ -107,8 +101,8 @@ Mac**: people are invited and Macs added or removed there. What a Mac was connec
 - Two people who invite each other are connected once. There's no limit to connections. What there is: macOS lets a program open about 10,000 files, and a Mac you're connected with takes two.
 - **Disconnecting:** either side can, at any time, without the other's agreement. Your Macs refuse them at once, stop their run and delete its data. Their Macs do the same with yours as
   soon as they hear of it. If a run of yours is on one, PostLab says so before you disconnect.
-- **Whoever you disconnect can't come back by a link that was open then.** One you make later lets them in. If the link they joined with is still open, the question offers to cancel it too: after
-  installing PostLab afresh they'd be somebody new, and it would work for them.
+- **Whoever you disconnect can't come back by a link that was open then.** One you make later lets them in. After installing PostLab afresh they'd be
+  somebody new, and an open link would work for them: only **Cancel link** keeps them out for sure.
 - **Whoever leaves by themselves can come back** by the same link, and doesn't take a second place.
 
 ## The welcome page
@@ -132,7 +126,9 @@ A one-time download of about 200 MB. PostLab then opens when you log in and keep
 
 ## The Network page
 
-Replaces Hosts. **Invite people**, then people, each with their Macs:
+Replaces Hosts. It's about people: one list of them, each with their Macs, and **Invite people** above it. Below are your own Macs. What can be done with somebody is behind three dots.
+(Mock: `network-invite`, approved 2026-12-31.)
+
 
 | Shown as | Means |
 |---|---|
@@ -142,9 +138,9 @@ Replaces Hosts. **Invite people**, then people, each with their Macs:
 | Offline | Off, asleep, without internet, or its owner has sharing off. It doesn't say which. It stays on the page |
 
 - **It's live.** What changes on their Mac shows here at once, with no button to refresh.
-- Each Mac shows its chip and memory, and whether the connection is direct.
+- Each Mac shows its chip and memory. How it's reached, versions and IDs are in Advanced.
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
-- With no connections, the page shows **Invite people** and your Macs. This Mac then lends to nobody.
+- With no connections, the page shows your link and your Macs. This Mac then lends to nobody.
 - **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.
 
 ## Which Mac a run gets
@@ -382,7 +378,7 @@ page/index.html                          the page behind a link
 
 | Idea | When |
 |---|---|
-| A Share button with WhatsApp, Messages and AirDrop beside **Copy invite link** | After this works; copying is enough to try it |
+| A Share button with WhatsApp, Messages and AirDrop beside **Copy** | After this works; copying is enough to try it |
 | Signing in with X or LinkedIn, as a "verified" badge | When names people can't check become a problem |
 | Stars and standing: who lends more goes first | Module `standing`, once people wait for Macs. Knowing whose run it is, built here, is what it needs |
 | Lending to some connections and not others | When somebody asks |

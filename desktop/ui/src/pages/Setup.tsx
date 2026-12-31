@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { act, showLog } from "../api";
 import type { NetworkView, SetupView } from "../core";
 import { Problem } from "../ui";
-import { AskToConnect } from "./Network";
+import { AskToConnect } from "./Connect";
 
 /** Before the pages: the one-time download, and a copy that can't work. */
 function Alone({ title, children }: { title: string; children: ReactNode }) {

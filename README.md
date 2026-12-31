@@ -33,6 +33,8 @@ trainer.save_weights_for_sampler("mine").result()                           # ba
 
 Scripts written for the `tinker` SDK run unchanged.
 
+It works on Macs with Apple Silicon today. **Windows and Linux are [next](spec/capability-map.md#not-specified-yet).**
+
 > [!NOTE]
 > This page describes 0.7, which isn't released yet. The [latest release](https://github.com/sruj75/postlab/releases/latest) is 0.5.0, which can't connect by link or train from Python. Until 0.7 is out, [run it from source](#develop).
 

@@ -10,10 +10,13 @@ the same command: it goes on after the last state it saved.
 
 import argparse
 import json
+import os
 import random
 import re
 from pathlib import Path
 from statistics import mean
+
+import tinker
 
 import postlab
 
@@ -62,8 +65,8 @@ def write(rows, tries, seed, **kw):
     """Its answers to each question, with their rewards. Every idle Mac writes some of them."""
     sampler = trainer.save_weights_and_get_sampling_client().result()
     asked = [ask(row) for row in rows]
-    params = postlab.SamplingParams(max_tokens=args.tokens, seed=seed, **kw)
-    writing = [sampler.sample(postlab.ModelInput.from_ints(q), tries, params) for q in asked]
+    params = tinker.SamplingParams(max_tokens=args.tokens, seed=seed, **kw)
+    writing = [sampler.sample(tinker.ModelInput.from_ints(q), tries, params) for q in asked]
     for row, question, answers in zip(rows, asked, writing, strict=True):
         answers = answers.result().sequences
         texts = [tokenizer.decode(a.tokens, skip_special_tokens=True) for a in answers]
@@ -73,8 +76,8 @@ def write(rows, tries, seed, **kw):
 def learn_from(question, answer, push):
     """``push``: more than 0 makes this answer likelier, less than 0 the opposite."""
     tokens, before = question + list(answer.tokens), len(question) - 1
-    return postlab.Datum(
-        model_input=postlab.ModelInput.from_ints(tokens[:-1]),
+    return tinker.Datum(
+        model_input=tinker.ModelInput.from_ints(tokens[:-1]),
         loss_fn_inputs={
             "target_tokens": tokens[1:],
             "logprobs": [0.0] * before + list(answer.logprobs),
@@ -91,7 +94,7 @@ def check():
         print(f"held back: {mean(right):.1%} of {len(held_back)} right", flush=True)
 
 
-service = postlab.ServiceClient()
+service = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])  # from postlab start
 saved = json.loads(args.state.read_text()) if args.state.exists() else {"step": 0}
 shown = {"step": str(saved["step"]), "steps": str(args.steps)}  # on the run's page
 if saved["step"]:
@@ -127,7 +130,7 @@ for step in range(saved["step"] + 1, args.steps + 1):
                 learn.append(learn_from(question, answer, push / len(answer.tokens)))
     if learn:  # if all tries were equally good, there's nothing to learn from
         learned = trainer.forward_backward(learn, "importance_sampling")
-        trainer.optim_step(postlab.AdamParams(learning_rate=args.learning_rate)).result()
+        trainer.optim_step(tinker.AdamParams(learning_rate=args.learning_rate)).result()
         learned.result()
     postlab.log(reward=mean(all_rewards))  # on the run's page
     print(f"step {step} of {args.steps}: {mean(all_rewards):.1%} right", flush=True)

@@ -167,8 +167,10 @@ describe("the start page", () => {
 });
 
 test("no outside brands", () => {
-  for (const name of Object.keys(states)) expect(read(name)).not.toMatch(/tinker|thinking machines|modal|cookbook|spindle/i);
-  for (const e of EXAMPLES) expect(JSON.stringify(e)).not.toMatch(/tinker|modal|cookbook|spindle/i);
+  // The package that scripts import has its name, only as code.
+  const said = (text: string) => text.replace(/\bimport tinker\b|\btinker\.(?=[A-Z])|\bTINKER_BASE_URL\b/g, "");
+  for (const name of Object.keys(states)) expect(said(read(name))).not.toMatch(/tinker|thinking machines|modal|cookbook|spindle/i);
+  for (const e of EXAMPLES) expect(said(e.code + e.title + e.needs + e.line + e.start)).not.toMatch(/tinker|modal|cookbook|spindle/i);
 });
 
 test("the scripts to begin with keep what they trained", () => {

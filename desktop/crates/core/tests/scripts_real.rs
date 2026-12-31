@@ -118,12 +118,11 @@ fn try_it(renter: &PostLab, host: &PostLab) {
     within(60, "the host is free again", || host.share_title() == "Ready for a job");
 }
 
-/// An unchanged script.
+/// The script on the page for users.
 fn script(renter: &PostLab, folder: &Path) {
     let data = std::fs::read(folder.join("my-chats.jsonl")).unwrap();
     std::fs::write(folder.join("my-chats.jsonl"), chats()[..4 * SCRIPT_STEPS as usize].join("\n")).unwrap();
-    std::fs::write(folder.join("script.py"), from_the_docs().replace("from postlab import", "from tinker import"))
-        .unwrap();
+    std::fs::write(folder.join("script.py"), from_the_docs()).unwrap();
     let running = start(renter, folder, &["script.py"]);
     let job = ends_well(renter, folder, running, 600);
     std::fs::write(folder.join("my-chats.jsonl"), data).unwrap();

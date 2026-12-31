@@ -17,8 +17,8 @@ One map for all versions. What each release added is in git, and in the date on 
 7. **One engine for every machine:** PyTorch, with 4-bit models and LoRA. Mac first; Windows and Linux are the next project.
 8. **Python is installed by the app** on first launch, with a signed `uv` that ships inside it.
 9. **Outside the App Store:** Developer ID, hardened runtime, notarized. The App Sandbox would block starting Python. macOS 15 or later, Apple Silicon.
-10. **No outside brand in the product** (app, commands, package, messages, what coding agents are taught). Exceptions: licence notices, and names people need to find their things, such as models and
-    Hugging Face. These specs do name others, to say exactly what we're compatible with.
+10. **No outside brand in the product** (app, commands, package, messages, what coding agents are taught). Exceptions: licence notices, the `tinker` package that
+    scripts import, and names people need to find their things, such as models and Hugging Face. These specs do name others, to say exactly what we're compatible with.
 11. **Others' code keeps its licence notice,** and code without a licence is never copied.
 
 ## Modules

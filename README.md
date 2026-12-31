@@ -21,9 +21,12 @@
 **PostLab is an open-source, Tinker-compatible training stack that runs on your friends' Macs.** You write the training loop with the `tinker` SDK and start it on your own Mac. PostLab finds idle Macs among the people you're connected with, trains there, and brings the LoRA adapter back.
 
 ```python
+import os
+
 import tinker
 
-trainer = tinker.ServiceClient().create_lora_training_client("Qwen/Qwen3-0.6B", rank=32).result()
+client = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])     # from postlab start
+trainer = client.create_lora_training_client("Qwen/Qwen3-0.6B", rank=32).result()
 
 for batch in batches:
     trainer.forward_backward(batch, "cross_entropy")                       # on your friends' Macs

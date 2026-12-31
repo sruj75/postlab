@@ -4,12 +4,12 @@ Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md))
 everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md)
 and [SPEC-desktop](SPEC-desktop.md).
 
-**Changed, approved 2026-12-29:** "Connecting code", so that own code needs no outside name and no settings to copy. The rest of this spec is built and stays.
+**Changed, approved 2026-12-31:** "Connecting code": every script says `import tinker`.
 
 ## Objective
 
-A researcher runs their own training script. It trains on a friend's Mac, and PostLab shows it live. A new script says `import postlab`;
-one written for Tinker 0.43.0 runs without a change:
+A researcher runs their own training script. It trains on a friend's Mac, and PostLab shows it live. It's written
+for Tinker 0.43.0, and nothing in it changes:
 
 ```sh
 postlab start my_sft.py                    # address and key are filled in
@@ -51,12 +51,13 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 ## Behavior
 
 ### Connecting code
-- **New code** says `import postlab`: the same classes and functions, under our name. They come from the `tinker` package (Apache-2.0), which is installed with ours.
+- **Every script says `import tinker`:** the official package (Apache-2.0), which is installed with ours. `postlab` adds only what the SDK doesn't have: `postlab.log`.
 - The SDK insists on `tinker://` at the front of a saved state's path, so own code sees that name there. The app's pages write `postlab://`, and the gateway takes both.
-- **Existing scripts** run unchanged with `postlab start my_script.py`, `import tinker` included.
-- **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
-  script. `TINKER_BASE_URL` with `TINKER_API_KEY` still works and comes first. A key without an address is ignored, so a key for
+- **`postlab start my_script.py`** sets the address and the key, `TINKER_BASE_URL` and `TINKER_API_KEY`, and nobody copies them. The app writes them to a file in PostLab's folder
+  that only this user can read, instead of the Keychain, which would ask for permission for every script. If both are set already, they come first. A key without an address is ignored, so a key for
   another service never comes here, nor ours to another address. The file opens only the gateway on this Mac, and nobody else's. **New key…** replaces it.
+- **Our scripts name the address,** `base_url=os.environ["TINKER_BASE_URL"]`. Without `postlab start` they stop at once. Without an address, the SDK would go to Tinker's own service, with the user's
+  examples, if they have an account there.
 - **Our older client,** straight to one engine, is inside: only Try it and Finish use it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.

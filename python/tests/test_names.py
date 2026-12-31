@@ -23,6 +23,8 @@ FORMAT = {
     "tinker checkpoint download",  # what their tools call a download
     "tinker_cookbook.weights.download",
 }
+# The package that scripts import, only as code.
+PACKAGE = re.compile(r"^ *import tinker$|\btinker\.(?=[A-Z])|\bTINKER_BASE_URL\b", re.M)
 SEEN = ["__init__.py", "_connect.py", "_log.py", "cli.py", "models.py", "app/*.py", "gateway/*.py"]
 
 
@@ -64,5 +66,5 @@ def test_the_command(capsys):
 
 def test_the_skill_and_the_scripts():
     said = "".join(f.read_text() for f in cli.SKILL.iterdir() if f.is_file())
-    said = said.replace("tinker://", "")  # how a saved state's address begins
+    said = re.sub(PACKAGE, "", said).replace("tinker://", "")  # how a saved state's address begins
     assert not [w for w in BRANDS.findall(said)]

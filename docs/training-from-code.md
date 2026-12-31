@@ -11,7 +11,7 @@ Scripts written for the `tinker` SDK run unchanged.
    and send it to a friend: they press it, and you're connected.
 2. Install PostLab for your Python (3.11 or later): copy the command from **Start** in the app.
 
-Scripts find PostLab by themselves. There's no key to copy. If one doesn't, or a run doesn't start: [if something goes wrong](help.md).
+`postlab start` tells your script where PostLab is. There's no key to copy. If they don't find each other, or a run doesn't start: [if something goes wrong](help.md).
 
 ## Start from a script
 
@@ -55,10 +55,12 @@ The whole of it, as short as it gets:
 
 ```python
 import json
+import os
 
-from postlab import ServiceClient, types
+import tinker
+from tinker import types
 
-client = ServiceClient()
+client = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])  # from postlab start
 trainer = client.create_lora_training_client(base_model="Qwen/Qwen3-0.6B", rank=16).result()
 tokenizer = trainer.get_tokenizer()
 
@@ -86,7 +88,9 @@ for start in range(0, len(examples), 4):
 trainer.save_weights_for_sampler("mine").result()
 ```
 
-`postlab start my_script.py` runs a script that says `import tinker`. One that says `import postlab` also runs with plain `python`.
+Start it with `postlab start my_script.py`. With plain `python` it stops with `KeyError: 'TINKER_BASE_URL'`, and sends nothing.
+
+A script that says only `tinker.ServiceClient()` works too, but always start it with `postlab start`: with plain `python` it goes to Tinker's own service if you have an account there, and your examples with it.
 
 A run lives as long as its script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with `save_state` and start from that path:
 

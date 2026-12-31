@@ -53,6 +53,7 @@ It only gets more Macs when that makes it faster, and its page says why not:
 
 | It says | What to do |
 |---|---|
+| `KeyError: 'TINKER_BASE_URL'` | Start the script with `postlab start my_script.py` instead of `python` |
 | "PostLab isn't set up on this Mac yet" | Open the app once |
 | "PostLab isn't answering at …" | Open the app, and leave it open |
 | "No module named 'postlab'" or "'tinker'" | Copy the command from **Start** again, and run it for the same Python as your script |

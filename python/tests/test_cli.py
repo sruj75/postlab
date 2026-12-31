@@ -4,8 +4,8 @@ import re
 from pathlib import Path
 
 import pytest
+import tinker
 
-import postlab
 from postlab import cli
 
 from .gateway.conftest import TOKEN, gateway  # noqa: F401
@@ -52,8 +52,8 @@ def test_its_scripts_are_the_examples():
 def test_the_skill_only_names_what_exists():
     code = "\n".join(re.findall(r"```python\n(.*?)```", SKILL.replace("\n   ", "\n"), re.S))
     compile(code, "SKILL.md", "exec")
-    imported = re.findall(r"^from postlab import (.*)$", code, re.M)
-    assert imported and all(hasattr(postlab, n) for line in imported for n in line.split(", "))
+    named = re.findall(r"tinker\.(\w+)", code)
+    assert "ServiceClient" in named and all(hasattr(tinker, name) for name in named)
     for option in re.findall(r"`--(\w[\w-]*)`", SKILL.replace("--help", "")):
         assert f'"--{option}"' in (cli.SKILL / "chat.py").read_text()
 

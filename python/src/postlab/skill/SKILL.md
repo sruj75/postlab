@@ -17,14 +17,18 @@ looks private, say so before the first run.
 
 ## Before the first run
 
-1. PostLab (the app) must be open. `postlab open` opens it. Scripts find it by themselves; there's no
-   key to copy.
-2. See which models fit a Mac that's online now:
+1. PostLab (the app) must be open. `postlab open` opens it.
+2. Start every script with `postlab start my_script.py`, also the short ones on this page. It tells the
+   script where PostLab is; there's no key to copy. Plain `python` could send the user's data elsewhere.
+3. See which models fit a Mac that's online now:
 
    ```python
-   from postlab import RestClient
+   import os
 
-   for m in RestClient().get_server_capabilities().result().supported_models:
+   import tinker
+
+   client = tinker.RestClient(base_url=os.environ["TINKER_BASE_URL"])
+   for m in client.get_server_capabilities().result().supported_models:
        print(m.model_name, m.max_context_length)
    ```
 
@@ -80,9 +84,11 @@ file. The app shows the same run live, under Jobs.
 The script ends with `Done:` and the model's path. Ask it, and the untrained model the same:
 
 ```python
-from postlab import ServiceClient, types
+import os
 
-client = ServiceClient()
+import tinker
+
+client = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])
 for sampler in (
     client.create_sampling_client(model_path="tinker://…").result(),
     client.create_sampling_client(base_model="Qwen/Qwen3-0.6B").result(),
@@ -90,8 +96,8 @@ for sampler in (
     tokenizer = sampler.get_tokenizer()
     chat = [{"role": "user", "content": "Hello"}]
     asked = tokenizer.apply_chat_template(chat, add_generation_prompt=True, return_dict=False)
-    params = types.SamplingParams(max_tokens=200)
-    answer = sampler.sample(types.ModelInput.from_ints(asked), 1, params).result().sequences[0]
+    params = tinker.SamplingParams(max_tokens=200)
+    answer = sampler.sample(tinker.ModelInput.from_ints(asked), 1, params).result().sequences[0]
     print(tokenizer.decode(answer.tokens, skip_special_tokens=True))
 ```
 

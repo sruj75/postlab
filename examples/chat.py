@@ -13,10 +13,11 @@ command: it goes on after the last state it saved.
 
 import argparse
 import json
+import os
 import random
 from pathlib import Path
 
-import postlab
+import tinker
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
 p.add_argument("data", type=Path)
@@ -53,8 +54,8 @@ def examples(messages):
         tokens = as_tokens(messages[: i + 1])
         if tokens[: len(asked)] != asked:
             raise SystemExit(f"{args.model} writes chats in a way that this script can't split.")
-        yield postlab.Datum(
-            model_input=postlab.ModelInput.from_ints(tokens[:-1]),
+        yield tinker.Datum(
+            model_input=tinker.ModelInput.from_ints(tokens[:-1]),
             loss_fn_inputs={
                 "target_tokens": tokens[1:],
                 "weights": [0.0] * (len(asked) - 1) + [1.0] * (len(tokens) - len(asked)),
@@ -81,7 +82,7 @@ steps = args.steps or max(1, args.passes * answers // args.batch)
 passes = steps * args.batch // answers + 1
 order = [i for n in range(passes) for i in random.Random(n).sample(range(answers), answers)]
 
-service = postlab.ServiceClient()
+service = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])  # from postlab start
 saved = json.loads(state_file.read_text()) if state_file.exists() else {"step": 0}
 shown = {"step": str(saved["step"]), "steps": str(steps)}  # on the run's page
 if saved["step"]:
@@ -102,7 +103,7 @@ if not saved["step"]:
 for step in range(saved["step"] + 1, steps + 1):
     batch = [data[i] for i in order[(step - 1) * args.batch : step * args.batch]]
     learned = trainer.forward_backward(batch, "cross_entropy")
-    trainer.optim_step(postlab.AdamParams(learning_rate=args.learning_rate)).result()
+    trainer.optim_step(tinker.AdamParams(learning_rate=args.learning_rate)).result()
     print(f"step {step} of {steps}: loss {loss_per_token(learned.result(), batch):.3f}", flush=True)
     if step % args.save_every == 0 or step == steps:
         path = trainer.save_state(f"step-{step}").result().path

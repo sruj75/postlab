@@ -235,6 +235,24 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
   localhost, using the same pipeline the app's Self-test uses.
 - **Coverage expectation:** every route and every error code is hit by at least one test.
 
+## Measured on a Mac (2026-12-24)
+
+An M2 with 8 GB in normal use, 118 examples, batch 4, rank 32. It's why the engine is what it is; MLX is what it replaced.
+
+| | MLX, cache capped | PyTorch, float16 |
+|---|---|---|
+| 0.5B: median s/step | 0.43–0.56 | 0.82 |
+| 0.5B: whole-process peak | 2.4 GB | 3.9 GB |
+| 1.5B: median s/step | 1.33 | 1.99 |
+| 1.5B: whole-process peak | 3.7 GB | 4.1 GB |
+
+- **float16, not the bfloat16 the model files ask for:** 1.5B went from 2.8 to 2.0 s/step. Gradients of a 4-bit layer match a plain
+  one's to 4e-4.
+- **Without the Metal kernels** (as before macOS 26) the losses are identical. A step takes 0.80 s instead of 0.76 on 0.5B and 3.2 s
+  instead of 2.0 on 1.5B, and answers come 2 to 4 times slower.
+- **Accumulated gradients match one combined batch** to about 2e-5 in float32, and 2% in float16. That's rounding, so exact checks run in float32.
+- 50 steps in the engine itself: 45 s, loss 4.54 → 0.83.
+
 ## Boundaries
 
 - **Always:** validate every request with pydantic; run the full fast test suite before a

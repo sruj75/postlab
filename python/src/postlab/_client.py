@@ -145,8 +145,6 @@ class ServiceClient:
         api_key = api_key or os.environ.get("POSTLAB_API_KEY")
         if not base_url:
             raise ValueError("No host: pass base_url= or set POSTLAB_BASE_URL")
-        if base_url.startswith("postlab:"):
-            raise ValueError("Pairing codes are gone: connect with that person in PostLab instead")
         if not api_key:
             raise ValueError("No key: pass api_key= or set POSTLAB_API_KEY")
         self.base_url = base_url

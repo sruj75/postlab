@@ -91,20 +91,18 @@ PostLab 0.2.1 says it runs on macOS 14, but its pinned `mlx==0.33.0` has no buil
 setup can't succeed there (resolving for macOS 14 fails, for 15 works). **0.3 requires macOS 15**:
 `LSMinimumSystemVersion` and the docs.
 
-## Spike first (go or no-go)
+## Measured on one Mac (2026-12-22)
 
-Items 1–3 were run on one Mac: see [results](../spikes/iroh-tunnel/RESULTS.md). The two-network part
-and item 4 moved to tasks N11 and N9, because they need the real app.
+Both ends on an M2 with 8 GB, in separate processes, `iroh==2.0.0`. This is why iroh stays in Python, and why downloads resume.
 
-Two processes on this Mac, then this Mac and the friend's on different networks:
-1. A 50-step pirate job runs through the tunnel, and the engine still answers `/info` during a step.
-2. Killing the connection mid-step: the job carries on, with no step applied twice.
-3. Measured: time to connect, added time per step, download speed direct and through a relay.
-4. The macOS "find devices on your local network" prompt: does it appear, and does everything still
-   work if it's denied?
-
-If the Python package fails 1 or 2, the same `postlab.link` contract is built as a small Rust helper
-instead. Nothing above it changes.
+| Check | Result |
+|---|---|
+| A 50-step job, connection killed at step 20 | Every step applied once; first and final loss the same, to the last digit, as without iroh |
+| Connection killed mid-job | Back in 5 ms, each step applied once |
+| One side frozen for 35 s | The job waited, then carried on |
+| Connecting by ID, the first time | 0.7–1.7 s; the host is online 3–4 s after start |
+| Direct | Under 1 ms added per request, 15–18 MB/s |
+| Through a public relay | About 100 ms per request, **61 KB/s both ways**. The connection itself managed 71 Mbps, so that's the relay's limit |
 
 ## Commands (new)
 

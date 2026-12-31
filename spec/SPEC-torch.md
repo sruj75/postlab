@@ -9,7 +9,7 @@ Windows and Linux laptops should be able to join, and PostLab should be able to 
 ecosystem. One engine for every machine also means they all train the same 4-bit weights: MLX and
 bitsandbytes round them differently, so a mixed pool would train slightly different models.
 
-The spike ([results](../spikes/torch-step/RESULTS.md)) shows 4-bit training works on a Mac, at 1.5 to
+[Measurements](SPEC-engine.md#measured-on-a-mac-2026-12-24) show 4-bit training works on a Mac, at 1.5 to
 1.9 times MLX's step time.
 
 ## Decisions

@@ -439,8 +439,8 @@ fn three_macs_moves() {
 /// A script that trains `model` for so many steps of so many examples of so many tokens. Who trained the last step.
 fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u32)) -> Option<TeamView> {
     let (steps, examples, tokens) = size;
-    // Two Macs' losses are compared with one's then. With more, rounding alone changes them.
-    let rate = if examples == 128 { 1e-4 } else { 1e-3 };
+    // The real 0.6B: with more, its loss jumps, and rounding alone changes it. The tiny one needs more.
+    let rate = if matches!(examples, 24 | 128) { 1e-4 } else { 1e-3 };
     let too_big = if model.ends_with("-8B") { "True" } else { "False" };
     let code = format!(
         r#"
@@ -506,6 +506,12 @@ fn learns_from_answers(you: &PostLab, folder: &Path, macs: usize) {
             .to_string()
     });
     std::fs::write(folder.join("sums.jsonl"), sums.collect::<Vec<_>>().join("\n")).unwrap();
+    // Its own reward, as the script's first lines suggest: longer is better. The tiny model never does a sum, the real one
+    // never fails these, and from tries that are all as good there's nothing to learn.
+    let (reward, code) = ("def reward(answer, right):\n", std::fs::read_to_string(folder.join("maths.py")).unwrap());
+    assert!(code.contains(reward));
+    let code = code.replace(reward, &format!("{reward}    return len(answer) / 1000\n"));
+    std::fs::write(folder.join("maths.py"), code).unwrap();
     let settings = "--steps 4 --questions 8 --tries 8 --tokens 200 --held-back 8 --rank 2";
     let args: Vec<_> = ["maths.py", "sums.jsonl"].into_iter().chain(settings.split(' ')).collect();
     let mut script = start(you, folder, &args);

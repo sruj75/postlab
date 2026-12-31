@@ -58,7 +58,8 @@ fn run(host: &PostLab, renter: &PostLab, folder: &std::path::Path, disturb: bool
     within(5, "the host is free", || host.share_title() == "Ready for a job");
     let sessions = AppPaths::new(&host.dir.0).support.join("host/sessions");
     let left: Vec<_> = std::fs::read_dir(&sessions).unwrap().flatten().map(|entry| entry.file_name()).collect();
-    assert!(left.is_empty(), "left on the host: {left:?}");
+    // Finish deletes the session it ended with. An earlier one is deleted after a day (SPEC-gateway).
+    assert_eq!(left.len(), usize::from(disturb), "left on the host: {left:?}");
     job.points
 }
 

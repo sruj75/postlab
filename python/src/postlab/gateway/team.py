@@ -445,9 +445,12 @@ class Team:
         async def one(hand: Hand) -> Any:
             try:
                 return await ask(hand)
+            except HandLost:
+                raise
             except APIError as e:
                 if e.code in LOST:
-                    raise HandLost(hand, e) from e
+                    lost = await self._cut_off(hand) if e.code == "no_way" else hand
+                    raise HandLost(lost, e) from e
                 raise
 
         tasks = [asyncio.create_task(one(hand)) for hand in hands]
@@ -462,6 +465,19 @@ class Team:
             raise
         finally:
             await _stopped(tasks)
+
+    async def _cut_off(self, hand: Hand) -> Hand:
+        """It says that it can't reach another one, though both are there. The one to go on without:
+        not the first, unless it's the one that reaches nobody."""
+        first, others = self.hands[0], [h for h in self.hands if h is not hand]
+        try:
+            rates = await hand.place.reach(hand.session_id, [h.me for h in others])
+        except APIError:
+            return hand
+        lost = [h for h, rate in zip(others, rates, strict=True) if rate is None]
+        if len(lost) > 1 or (hand is not first and lost in ([], [first])):
+            return hand
+        return (lost or others)[-1]
 
     # Who does what
 

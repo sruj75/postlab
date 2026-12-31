@@ -14,6 +14,7 @@ import torch
 from postlab import _types as types
 from postlab._client import APIError
 from postlab.engine.errors import APIError as EngineError
+from postlab.engine.mail import NoWay, Post
 from postlab.engine.part import Relay
 from postlab.engine.together import Together
 from postlab.gateway.place import LOST, Place
@@ -259,6 +260,49 @@ async def test_the_first_mac_leaves(macs, alone):
     macs[0].wire.cut()  # while nothing is asked of it
     await train(team, range(2, 6))
     same(macs[1:], alone, 6)
+
+
+def cut_off(macs, pairs, monkeypatch):
+    """Those can't reach each other from now on, though the gateway still reaches both."""
+    put, monkey = Post._put, monkeypatch
+    monkey.setattr("postlab.engine.mail.CUT_OFF_S", 0.3)
+
+    async def no_way(self, to, name, data):
+        me = next(m for m in macs if m.engine.together and m.engine.together.post is self)
+        if {me.i, int(to.mac.removeprefix("mac-"))} in pairs:
+            raise NoWay
+        return await put(self, to, name, data)
+
+    monkey.setattr(Post, "_put", no_way)
+
+
+@pytest.mark.parametrize(
+    "count, pairs, leaves",
+    [(2, [{0, 1}], 1), (3, [{0, 1}], 1), (3, [{1, 2}], 2), (3, [{0, 1}, {0, 2}], 0)],
+)
+@in_a_loop
+async def test_two_macs_lose_their_way_to_each_other(
+    macs, alone, count, pairs, leaves, monkeypatch
+):
+    """It stood still forever: both are there, so nobody was missing."""
+    macs = macs(count)
+    team = await begin(macs)
+    await train(team, range(2))
+    cut_off(macs, pairs, monkeypatch)
+    await train(team, range(2, 6))
+    assert [h.id for h in team.went] in ([f"mac-{leaves}"], [f"mac-{3 - leaves}"])
+    same([m for m in macs if m.hand().id not in {h.id for h in team.went}], alone, 6)
+
+
+@in_a_loop
+async def test_a_split_model_whose_macs_lose_their_way_has_to_move(macs, monkeypatch):
+    macs = macs(2)
+    team = await begin(macs, [(0, 3), (3, 6)])
+    await train(team, range(1))
+    cut_off(macs, [{0, 1}], monkeypatch)
+    with pytest.raises(APIError) as e:
+        await train(team, range(1, 2))
+    assert e.value.code == "no_way" and e.value.code in LOST and team.to_blame == ["mac-1"]
 
 
 @pytest.mark.parametrize("layers", [[(0, 3), (3, 6)], [WHOLE]], ids=["split", "alone"])

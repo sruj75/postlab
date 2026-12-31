@@ -159,7 +159,7 @@ Rahul and Priya are both connected with you, but not with each other. When a run
 - A Mac lets a stranger in only if the owner of the run that's on it right now, one of its own connections, named that Mac.
 - **It allows handing over pieces of that run, and nothing else.** The engine refuses every other request.
 - It ends with the run, or as soon as either of them disconnects from you.
-- **Only by a direct way.** If two Macs can't reach each other without a relay in between, they don't train together: a run's pieces are gigabytes, and iroh's relays aren't there for that. Your PostLab says so and goes on without.
+- **Only by a direct way.** If two Macs can't reach each other without a relay in between, they don't train together: a run's pieces are gigabytes, and iroh's relays aren't there for that. Your PostLab says so and goes on without. The same if they lose their direct way in the middle of a run, though you still reach both: they look for one for 2½ minutes, then the run goes on without one of the two.
 - A Mac never calls an address because a request says so, only a Mac by its ID.
 - They see each other's Mac ID and internet address, not names. **Share this Mac** says this can happen.
 

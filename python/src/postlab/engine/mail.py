@@ -28,6 +28,9 @@ RATE_FROM = 256 * 1024  # with less, it's mostly the wait for the answer
 MOST_BYTES = 512 * 2**20  # that nobody here has asked for yet
 REACH = "reach"  # the name of mail that's only sent to see how fast it is
 TRY_BYTES = 2**20
+# Longer than the gateway waits for a Mac that's gone (``SAME_MAC_S``). So then both are there, and
+# only the way between them isn't.
+CUT_OFF_S = 150.0
 SLOW_S = 5.0  # worth a line in the log
 WAITS = (0.05, 0.2, 0.5, 1.0)  # between tries, the last one again and again
 _COUNT = 4  # bytes that say in how many pieces something comes
@@ -164,7 +167,7 @@ class Post:
 
     async def send(self, to: types.Member, name: str, data: bytes) -> None:
         """Tried until it's there. The gateway notices a Mac that's gone, and calls this off."""
-        waits = itertools.chain(WAITS, itertools.repeat(WAITS[-1]))
+        waits, first_try = itertools.chain(WAITS, itertools.repeat(WAITS[-1])), time.monotonic()
         while True:
             began = time.monotonic()
             try:
@@ -181,6 +184,8 @@ class Post:
             except NO_WAY as e:  # there was a way, so there may be again
                 went = type(e).__name__
             self._note(to, name, data, time.monotonic() - began, went)
+            if time.monotonic() - first_try > CUT_OFF_S:
+                raise APIError(409, "no_way", "Two Macs can't reach each other directly any more.")
             await asyncio.sleep(next(waits))
 
     def _note(self, to: types.Member, name: str, data: bytes, took: float, went: str) -> None:

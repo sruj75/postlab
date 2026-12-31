@@ -44,6 +44,7 @@ LORA_ALPHA = 32  # Tinker's, at every rank
 # After any of these the run can't go on there.
 LOST = {
     "gave_way",
+    "no_way",
     "stopped_by_host",
     "not_connected",
     "on_battery",

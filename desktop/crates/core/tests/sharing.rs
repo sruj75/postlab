@@ -16,7 +16,7 @@ use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::Settings;
 use postlab_core::sharing::{
-    EngineClient, ForConnections, LocalEngine, Offer, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
+    EngineClient, ForConnections, Icon, LocalEngine, Offer, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
 };
 
 /// A Mac with 16 GB that shares itself through a fake engine.
@@ -533,13 +533,12 @@ fn every_state_reads_in_words() {
     assert_eq!(titles.len(), all.len());
     assert!(all.iter().all(|s| !s.title().is_empty() && !s.detail().is_empty()));
     assert_eq!(all[7].detail(), "Port in use");
-    // Beside the menu bar icon, only what the owner should notice.
     let (on, paused, busy, done) = (Some("On"), Some("Paused"), Some("Training"), Some("Done"));
     assert_eq!(all.each_ref().map(Status::badge), [None, on, on, busy, done, paused, paused, Some("Error")]);
-    assert_eq!(
-        all.each_ref().map(Status::menu_bar_text),
-        [None, None, None, busy, done, paused, paused, Some("Error")]
-    );
+    // The menu bar icon is bright only while this Mac takes jobs. A finished job needs no sign.
+    let (online, away) = (Icon::Online, Icon::Away);
+    assert_eq!(all.each_ref().map(Status::icon), [away, away, online, Icon::Training, online, away, away, Icon::Error]);
+    assert_eq!([WhileAway, NoInternet, Helping].each_ref().map(Status::icon), [away, away, Icon::Training]);
 }
 
 // Its owner

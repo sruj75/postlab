@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use serde_json::json;
 
 use crate::applog;
@@ -198,10 +199,29 @@ impl Status {
         }
     }
 
-    /// Beside the menu bar icon: only what the owner should notice at a glance.
-    pub fn menu_bar_text(&self) -> Option<&'static str> {
-        self.badge().filter(|_| !matches!(self, Self::Starting | Self::Available | Self::WhileAway | Self::NoInternet))
+    /// The menu bar's, for a glance: bright while this Mac takes jobs, grey while it doesn't.
+    pub fn icon(&self) -> Icon {
+        match self {
+            Self::Available | Self::Trained => Icon::Online,
+            Self::Training | Self::Helping => Icon::Training,
+            Self::Off
+            | Self::Starting
+            | Self::WhileAway
+            | Self::Paused
+            | Self::LowBattery
+            | Self::NoInternet => Icon::Away,
+            Self::Error(_) => Icon::Error,
+        }
     }
+}
+
+/// What the menu bar icon can show. The menu says more, in words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Icon {
+    Online,
+    Training,
+    Away,
+    Error,
 }
 
 /// Whether a friend can reach this Mac, while it's shared.

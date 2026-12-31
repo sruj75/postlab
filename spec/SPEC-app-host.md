@@ -12,7 +12,8 @@ mode", "the toggle" and "the menu" below mean sharing, its switch, and that page
 
 ## Behavior
 
-**Menu bar icon states:** Off, Available, Training (animated), Done (0.5), Paused (on battery, or
+**Menu bar icon states:** the current ones are in [SPEC-app-window](SPEC-app-window.md). Before them:
+Off, Available, Training (animated), Done (0.5), Paused (on battery, or
 battery low), and Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
 `exclamationmark.triangle` (Error), and Training alternates `bolt.horizontal.circle.fill`
 and `bolt.horizontal.circle` once a second. Not `TimelineView`: inside a status item it

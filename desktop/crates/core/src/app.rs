@@ -1278,7 +1278,7 @@ impl App {
             sharing: sharing.on,
             friends_job: sharing.run().is_some(),
             network: self.network_news(),
-            beside_icon: sharing.status.menu_bar_text(),
+            icon: sharing.status.icon(),
         }
     }
 

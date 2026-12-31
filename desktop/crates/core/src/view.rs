@@ -8,6 +8,7 @@ use crate::events::Compare;
 use crate::jobs::TrainSettings;
 use crate::selftest::CheckRow;
 use crate::settings::Page;
+use crate::sharing::Icon;
 use crate::tryit::Exchange;
 use crate::window::Screen;
 
@@ -50,8 +51,7 @@ pub struct MenuView {
     pub friends_job: bool,
     /// Everybody I'm connected with, and my other Macs. Empty on a Mac that follows the main one.
     pub network: Vec<News>,
-    /// The one word worth seeing without opening the menu.
-    pub beside_icon: Option<&'static str>,
+    pub icon: Icon,
 }
 
 /// Good, worth a look, or wrong. Always next to words that say the same.

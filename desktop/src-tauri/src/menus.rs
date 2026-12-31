@@ -6,9 +6,9 @@ use postlab_core::app::{App, Ask};
 use postlab_core::settings::Page;
 use postlab_core::view::MenuView;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 
+use crate::icon::MenuBarIcon;
 use crate::{open_window, quit};
 
 /// The first five are the pages, in the order of the window.
@@ -72,7 +72,7 @@ pub fn show(app: &AppHandle, page: Page) {
 
 /// The menu bar item.
 pub struct Status {
-    icon: TrayIcon,
+    icon: MenuBarIcon,
     shown: Mutex<Option<(MenuView, Items)>>,
 }
 
@@ -84,8 +84,7 @@ struct Items {
 
 impl Status {
     pub fn new(app: &AppHandle) -> tauri::Result<Self> {
-        let icon = TrayIconBuilder::with_id("status").icon_templated(tauri::include_image!("icons/tray.png"));
-        Ok(Self { icon: icon.build(app)?, shown: Mutex::default() })
+        Ok(Self { icon: MenuBarIcon::new(app)?, shown: Mutex::default() })
     }
 
     /// On the main thread.
@@ -100,8 +99,8 @@ impl Status {
             }
             _ => self.build(app, &view)?,
         };
-        self.icon.set_title(view.beside_icon)?;
-        self.icon.set_tooltip(Some(format!("PostLab: {}", view.state)))?;
+        self.icon.show(app, view.icon)?;
+        self.icon.describe(format!("PostLab: {}", view.state))?;
         *shown = Some((view, items));
         Ok(())
     }
@@ -130,7 +129,7 @@ impl Status {
         all.extend([&first as &dyn IsMenuItem<_>, &items.share]);
         all.extend(stop.iter().map(|item| item as &dyn IsMenuItem<_>));
         all.extend([&second as &dyn IsMenuItem<_>, &open, &quit]);
-        self.icon.set_menu(Some(Menu::with_items(app, &all)?))?;
+        self.icon.set_menu(Menu::with_items(app, &all)?)?;
         Ok(items)
     }
 }

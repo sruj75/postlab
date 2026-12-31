@@ -23,6 +23,7 @@ use postlab_core::process::{Command, ProcessRunner};
 use postlab_core::secrets::{Keychain, MemorySecrets, Secrets};
 use postlab_core::settings::{Page, Settings, SettingsData};
 use postlab_core::setup::{Layout, Stamp, Step};
+use postlab_core::sharing::Icon;
 use postlab_core::update::{InTheWay, Update};
 use postlab_core::view::*;
 use postlab_core::window::Screen;
@@ -699,7 +700,7 @@ fn stopping_during_a_friends_job_asks_first() {
 fn the_menu_bar_says_whats_going_on() {
     let page = Window::with_friend(&[("FAKE_HANG", "1"), ("FAKE_ENGINE_JOB", "1")]);
     let menu = shown!(page, Menu);
-    assert_eq!((menu.state.as_str(), menu.own_job, menu.beside_icon), ("Not lending", None, None));
+    assert_eq!((menu.state.as_str(), menu.own_job, menu.icon), ("Not lending", None, Icon::Away));
     assert!(menu.can_share && !menu.sharing && !menu.friends_job);
 
     page.app.use_sample();
@@ -713,7 +714,7 @@ fn the_menu_bar_says_whats_going_on() {
     wait_until("the menu shows the friend's job", || shown!(page, Menu).friends_job);
     let menu = shown!(page, Menu);
     assert!(menu.state.starts_with("In use: step ") && menu.sharing);
-    assert_eq!(menu.beside_icon, Some("Training"));
+    assert_eq!(menu.icon, Icon::Training);
     assert!(!page.app.set_sharing(false, false), "it asks first");
 }
 

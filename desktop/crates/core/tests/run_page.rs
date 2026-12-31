@@ -31,13 +31,13 @@ fn number(job: &Job, name: &str) -> Vec<(u32, f64)> {
 
 #[test]
 fn every_number_a_run_has() {
-    let own = r#"{"event":"numbers","step":2,"numbers":{"eval/better":0.75}}"#;
+    let own = r#"{"event":"numbers","step":2,"numbers":{"politeness":0.75}}"#;
     let run = job(&[step(1, 9.0, Some([1.0, 0.5, 0.5])), step(2, 13.0, Some([2.0, 1.0, 1.0])), own.into()]);
     assert_eq!(number(&run, "secondsPerStep"), [(1, 2.0), (2, 4.0)]);
     assert_eq!(number(&run, "tokensPerSecond"), [(1, 100.0), (2, 50.0)]); // while the Mac computes
-    assert_eq!(number(&run, "eval/better"), [(2, 0.75)]);
+    assert_eq!(number(&run, "politeness"), [(2, 0.75)]);
     let names: Vec<_> = run_page::numbers(&run).into_iter().map(|n| n.name).collect();
-    assert_eq!(names, ["loss", "lr", "tokens", "examples", "secondsPerStep", "tokensPerSecond", "eval/better"]);
+    assert_eq!(names, ["loss", "lr", "tokens", "examples", "secondsPerStep", "tokensPerSecond", "politeness"]);
     // An older job doesn't say how long its first step took.
     let old = job(&[step(1, 9.0, None), step(2, 13.0, None)]);
     assert_eq!(number(&old, "secondsPerStep"), [(2, 4.0)]);

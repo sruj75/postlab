@@ -11,7 +11,7 @@ One Mac reaches another from any network. Nobody installs anything else, picks a
 
 ```
 renter's Mac                                                       host's Mac
-recipe / app ──HTTP──▶ 127.0.0.1:p  link ══iroh, encrypted══▶ engine's iroh endpoint ──▶ 127.0.0.1:8790
+gateway / app ─HTTP─▶ 127.0.0.1:p  link ══iroh, encrypted══▶ engine's iroh endpoint ──▶ 127.0.0.1:8790
                        (postlab.link)   direct, or via a relay    (same process)          (same HTTP API)
 ```
 
@@ -37,7 +37,7 @@ internet (it sends nothing for that). Without one it says so, whatever iroh says
 any change it tells iroh, which then reconnects at once.
 
 **Renter side (`postlab.link`)**, one long-lived helper that runs as long as PostLab does (0.6). For runs:
-- Reads JSON lines on stdin, like `recipes.chat`: `{"cmd":"open","id":"<endpoint id>","port":0}` and
+- Reads JSON lines on stdin, like `postlab.app.tryit`: `{"cmd":"open","id":"<endpoint id>","port":0}` and
   `{"cmd":"close","id":…}`. Answers on stdout: `{"event":"link_open","id":…,"port":p}`. All its commands and events are in `link.py`.
 - These ports are on `127.0.0.1` only.
 - If a connection dies it closes that host's local sockets at once, so the SDK's existing 60 s retry

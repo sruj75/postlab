@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::files::write_atomic;
 use crate::hosts::SavedHost;
@@ -15,9 +15,7 @@ use crate::sync::LockExt;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
-    /// Training from code. The form that 0.5 had was here too.
     #[default]
-    #[serde(alias = "newJob")]
     Start,
     Jobs,
     #[serde(alias = "hosts")]
@@ -31,6 +29,7 @@ pub enum Page {
 pub struct SettingsData {
     /// It was installed completely once.
     pub started: bool,
+    #[serde(deserialize_with = "known_page")]
     pub page: Page,
     /// Basic or Advanced (SPEC-design). It changes what's shown, never what runs.
     pub advanced: bool,
@@ -45,6 +44,11 @@ pub struct SettingsData {
     pub login_offered: bool,
     pub lid_notice_shown: bool,
     pub hosts: Vec<SavedHost>,
+}
+
+/// A page this version doesn't have opens Start, and the other settings stay as they are.
+fn known_page<'de, D: Deserializer<'de>>(saved: D) -> Result<Page, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(saved)?).unwrap_or_default())
 }
 
 impl Default for SettingsData {

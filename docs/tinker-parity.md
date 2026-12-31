@@ -98,12 +98,12 @@ Each also has its `_async` form.
 | `stable_reinforce` | An open version: Tinker's own isn't published | `gateway/test_stable_reinforce.py::test_it_trains_with_the_engines_numbers` |
 | `custom` | Yes, worked out on your Mac | `gateway/test_big_batches.py::test_a_custom_loss_gives_the_gradients_of_plain_autograd` |
 
-## Tinker's own recipes
+## Tinker's cookbook
 
-`scripts/cookbook.sh` starts recipes of Tinker's cookbook (0.9.0) as they are, for three steps with Qwen 3 0.6B on one Mac. Only
+`scripts/cookbook.sh` starts scripts of Tinker's cookbook (0.9.0) as they are, for three steps with Qwen 3 0.6B on one Mac. Only
 arguments are given. All of these work (2026-12-31, on an M2 with 8 GB):
 
-| Recipe | What it uses |
+| Script | What it uses |
 |---|---|
 | `chat_sl` | Supervised training |
 | `math_rl`, sums and GSM8K | Answers, rewards and `importance_sampling` or `stable_reinforce` |

@@ -10,7 +10,7 @@ over HTTP. The weights never leave the host, except the LoRA adapter when the re
 asks to download it.
 
 The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
-PyTorch. The renter side (`sdk`, `recipes`) talks to it only through the HTTP API below.
+PyTorch. The renter side (`gateway`, `sdk`) talks to it only through the HTTP API below.
 
 **Parity reference:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
 `ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
@@ -195,7 +195,9 @@ python/
       guards.py               → allowlist, memory estimate, battery, host facts, addresses
       sampling.py             → generation with adapter on or off
       device.py               → which GPU, its memory: the only file that knows Mac from NVIDIA
-    recipes/                  → see SPEC-recipes
+    gateway/                  → see SPEC-gateway
+    app/                      → what the app starts itself: see SPEC-progress
+    cli.py, skill/            → the `postlab` command, and what it teaches coding agents
   tests/
     engine/                   → unit and API tests (tiny random model, no download)
     e2e/                      → @pytest.mark.slow, real model, localhost
@@ -232,7 +234,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
   files; `DELETE` removes the session directory.
 - **Parity:** on the tiny model, `loss:sum / Σweights` equals transformers' own loss for
   the same batch within 1e-5.
-- **E2E (slow)**, shared with the recipes spec: the real Qwen 0.5B 4-bit model over
+- **E2E (slow)**, shared with [SPEC-progress](SPEC-progress.md): the real Qwen 0.5B 4-bit model over
   localhost, using the same pipeline the app's Self-test uses.
 - **Coverage expectation:** every route and every error code is hit by at least one test.
 

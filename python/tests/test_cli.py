@@ -98,10 +98,3 @@ def test_without_postlab_nothing_starts(
     (tmp_path / "mine.py").touch()
     assert cli.main(["start", str(tmp_path / "mine.py")]) == 1
     assert why in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("name", ["TrainConfig", "recipes", "Endpoint", "HuggingFaceDataset"])
-def test_what_is_gone_says_where_to_begin(name):
-    with pytest.raises(ImportError, match=f"{name} isn't in PostLab any more. Begin with a script"):
-        getattr(postlab, name)
-    assert name not in dir(postlab)

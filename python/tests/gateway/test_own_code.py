@@ -81,8 +81,6 @@ def test_our_names_are_the_sdks():
     assert postlab.types is tinker.types and postlab.AdamParams is tinker.AdamParams
     assert postlab.TrainingClient is tinker.TrainingClient
     assert postlab.TrainingRun is tinker.TrainingRun
-    hidden = {n for n in tinker.__all__ if not n.startswith("__")} & postlab._GONE
-    assert not hidden
 
 
 def test_a_key_only_goes_where_it_belongs(written, monkeypatch):

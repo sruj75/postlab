@@ -13,78 +13,45 @@ Scripts written for the `tinker` SDK run unchanged.
 
 Scripts find PostLab by themselves. There's no key to copy.
 
-## With a recipe
+## Start from a script
 
-A recipe is a proven way to train. You bring the data.
+There are two, on **Start** in the app and in [examples/](../examples). Copy one, keep it, and change anything: the loop, the loss and the order of the data are all in it.
 
-```python
-from postlab import TrainConfig, recipes
-
-run = TrainConfig(
-    model="Qwen/Qwen3-0.6B",
-    dataset="my-chats.jsonl",
-    recipe=recipes.Chat(),
-).launch()
-```
-
-One example per line in `my-chats.jsonl`:
+**`chat.py` learns to answer like your examples.** One example per line in `my-chats.jsonl`:
 
 ```json
 {"prompt": "Where is my order?", "completion": "Let me look that up for you."}
 ```
 
-A tenth of the examples, at most 100, is held back to check the model on data it hasn't seen.
-
-`launch()` returns at once and the run goes on by itself: you can close the terminal, but PostLab must stay open. If the run is
-cut off, press **Continue** on its page, or use the command below.
+or a whole chat: `{"messages": [{"role": "user", "content": "…"}, {"role": "assistant", "content": "…"}]}`.
 
 ```sh
-postlab recipes list               # what there is, and on which models it's proven
-postlab run list                   # every run on this Mac
-postlab run logs -f calm-lark-…    # what a run prints, live
-postlab run resume calm-lark-…     # carry on with one that was cut off
-postlab run stop calm-lark-…
+postlab start chat.py my-chats.jsonl
 ```
 
-How recipes are proven, and with what results: [recipes](recipes.md).
-
-## Learning from its own answers
-
-With `RightAnswers` the model tries each question several times, and learns from the tries that were right. With `Reward` your own function says how good a try was. It
-runs on your Mac, like everything else of yours.
-
-```python
-from postlab import TrainConfig, recipes
-
-
-def my_reward(args, sample, **kwargs):
-    return -len(sample.response)  # any number: more is better
-
-
-run = TrainConfig(
-    model="Qwen/Qwen3-0.6B",
-    dataset="my-questions.jsonl",
-    recipe=recipes.Reward(reward=my_reward),
-).launch()
-```
-
-A line of the file is `{"question": "…", "answer": "84"}`. `Reward` also takes questions without an answer; if there's one, your function finds it as `sample.label`.
-
-Writing answers takes most of the time, so every idle Mac that has room for the model writes some of them. The run's page shows who wrote how many, and what they
-wrote. For more than 512 tokens an answer, set `rollout_max_response_len`.
-
-## When you need more control
-
-Take the recipe's own code and change anything in it:
+**`maths.py` learns from its own answers.** The model tries each question several times, and learns from the tries that were right. Without a file it takes public maths questions (GSM8K).
 
 ```sh
-postlab recipes copy chat my_chat.py
-postlab start my_chat.py
+postlab start maths.py my-questions.jsonl     # {"question": "…", "answer": "84"}
 ```
 
-Unchanged, it trains to the same weights as the recipe.
+To reward something else, change `reward` in the file. It gets the answer's text and gives a number, more is better. It runs on your Mac, like everything else of yours.
+Writing answers takes most of the time, so every idle Mac that has room for the model writes some of them. The run's page shows who wrote how many, and what they wrote.
+
+**Both:**
+
+- Hold back a tenth of the examples, at most 100, and say how good the model is on them before and after.
+- Save as they go. If one is cut off, start it again with the same command: it goes on after its last state, with the same numbers as if nothing had happened.
+- `--help` lists the settings, such as `--model`, `--passes`, `--steps` and `--learning-rate`.
+
+**Tried** with Qwen 3 0.6B (M2, 8 GB, 2026-12-31): `chat.py` on 160 short chats from `HuggingFaceH4/no_robots`, 40 steps: the held-back loss went from 3.50 to 2.31, and to the same 2.31 when it was killed on the
+way and started again.
+
+A coding agent can do all of this. Once per project: `postlab skills install`. Then ask it: "Use PostLab to train Qwen 3 0.6B on support-chats.jsonl so it answers like our support team."
 
 ## Your own script
+
+The whole of it, as short as it gets:
 
 ```python
 import json
@@ -121,8 +88,14 @@ trainer.save_weights_for_sampler("mine").result()
 
 `postlab start my_script.py` runs a script that says `import tinker`. One that says `import postlab` also runs with plain `python`.
 
-A script's own run lives as long as the script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with
-`save_state` and start from that path with `create_training_client_from_state_with_optimizer`.
+A run lives as long as its script: when it ends or crashes, the run ends within 2 seconds. To go on later, save with `save_state` and start from that path:
+
+| | Weights | Optimizer's memory |
+|---|---|---|
+| `create_training_client_from_state_with_optimizer`: the same training goes on | Kept | Kept |
+| `create_training_client_from_state`: a second stage, such as harder data | Kept | Fresh |
+
+Two things put more on the run's page: `postlab.log(reward=0.4)` shows any number of your own, and `user_metadata={"steps": "40"}` when you create the training client gives it "Step 5 of 40" and the time left.
 
 ## Asking a saved model
 
@@ -149,8 +122,7 @@ answer = client.chat.completions.create(
 ## Long examples
 
 Every Mac takes examples of 2,048 tokens. How much longer they can be depends on the memory of the Macs online now, since a run may go on at any of them:
-`get_server_capabilities()` says it per model, as `max_context_length`. A longer example is refused with its number and its length, and never cut short. Recipes leave it out, and the log
-says how many. On Qwen 3 0.6B an example of 4,096 tokens took 0.94 GB beside the model, and one of 2,048 took 0.47 GB (M2, 2026-12-30).
+`get_server_capabilities()` says it per model, as `max_context_length`. A longer example is refused with its number and its length, and never cut short. On Qwen 3 0.6B an example of 4,096 tokens took 0.94 GB beside the model, and one of 2,048 took 0.47 GB (M2, 2026-12-30).
 
 ## Several runs, and Macs that leave
 

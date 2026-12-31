@@ -157,18 +157,18 @@ const code: JobView = {
 };
 const known: JobView = {
   ...code,
-  name: "Chat",
+  name: "chat.py",
   totalSteps: 100,
   examples: 400,
   secondsLeft: 54,
   progress: "Step 62 of 100",
-  numbers: [...numbers(62), { name: "eval/better", points: [[0, 0.4], [60, 0.75]] }],
+  numbers: [...numbers(62), { name: "politeness", points: [[0, 0.4], [60, 0.75]] }],
 };
 const teamMac = (name: string, share: number, seconds: number): TeamMacView => ({ name, share, seconds, layers: null, memoryGb: null, bytesPerSecond: 31_400_000 });
 const grows = (steps: number): [number, number][] => curve(steps).map(([step]) => [step, 0.62 - 0.5 * Math.exp(-step / 30) + (step % 7) / 90]);
 const rewards: JobView = {
   ...known,
-  name: "RightAnswers",
+  name: "maths.py",
   heldOut: [],
   writing: {
     step: 63,

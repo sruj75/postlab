@@ -1,6 +1,6 @@
 # Spec: app-shell — V1
 
-Status: **approved** 2026-12-20. Module id: `app-shell`. Launches `engine` and `recipes` as child
+Status: **approved** 2026-12-20. Module id: `app-shell`. Launches the `engine`, the `gateway` and the programs of [`progress`](SPEC-progress.md) as child
 processes. How it's built (Rust, Tauri, structure, tests) is in [SPEC-desktop](SPEC-desktop.md); this is what it does.
 
 ## Objective
@@ -66,7 +66,7 @@ main developer experience.
 - It launches `<venv>/bin/python -I -m <module> …`. It starts from a clean environment and keeps
   only `HOME`, `PATH` and `HF_HOME`, plus `TRANSFORMERS_NO_ADVISORY_WARNINGS=1` (advice that would only be noise in the log).
 - Stdout is parsed line by line into an enum matching the
-  recipes progress protocol. A line that doesn't parse is logged, not dropped silently.
+  [progress protocol](SPEC-progress.md). A line that doesn't parse is logged, not dropped silently.
 - Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`.
 - Blocking reads and `waitUntilExit()` run on one dedicated thread per child, and pipe fds are close-on-exec. Both were needed: T7 caught one child's
   stream waiting 10 s behind another child's blocked read.
@@ -88,12 +88,12 @@ main developer experience.
 **Self-test** (its own page, also linked from Share this Mac):
 1. Generate a throwaway key.
 2. Start the engine on `127.0.0.1` with a free port.
-3. Run `sl_basic --close-at-end` with the bundled pirate dataset, 50 steps.
-4. Show a live loss chart and a checklist of the recipes success criteria 1–3:
+3. Run `postlab.app.selftest --close-at-end` with the bundled pirate dataset, 50 steps.
+4. Show a live loss chart and a checklist of the self-test's [three criteria](SPEC-progress.md):
    - ✅/❌ Loss dropped by at least 40% (`final_loss < first_loss × 0.6`)
-   - ✅/❌ Adapter saved (`adapters.safetensors` and `adapter_config.json`, both regular files)
+   - ✅/❌ Adapter saved (`adapter_model.safetensors` and `adapter_config.json`, both regular files)
    - ✅/❌ Learned the behavior (4 or more of 5): exactly 5 answers, at least 4 fine-tuned and at
-     most 1 base answers are pirate. The pirate rule is the recipes one (2 distinct markers on
+     most 1 base answers are pirate. The pirate rule is that spec's (2 distinct markers on
      word boundaries); Rust and Python both pass `spec/fixtures/pirate_cases.json`.
 5. Show the 5 base-vs-fine-tuned answers below the checklist, flagging pirate answers.
 6. Stop the engine and save `~/Library/Application Support/PostLab/selftest-<date>.json`:

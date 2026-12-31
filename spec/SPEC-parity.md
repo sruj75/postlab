@@ -32,7 +32,7 @@ What's on the left works exactly as on Tinker. What's on the right is shown on t
 | List, find, label, copy, delete and expire saved states | Yes | here |
 | Download, or bring in, an adapter | Yes, from and to the user's Mac | here |
 | Sessions, projects, run names, `user_metadata`, traces | Yes, kept on the user's Mac | here |
-| The cookbook's recipes | They run as own code, with models that fit. Not shown in the app: our own [recipes](SPEC-ready-runs.md) take their place | tested here |
+| The cookbook's own scripts | They run as own code, with models that fit. Not shown in the app: its two [examples](../examples) are ours | tested here |
 | The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac | tested here |
 | The cookbook's `weights`: download, join with the model, publish | Yes, if our adapter files read the same as Tinker's; tested here | here |
 | Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
@@ -54,7 +54,6 @@ rate is 10–100 times higher.
 
 | Modal | On PostLab |
 |---|---|
-| Dojo: pick a model, data and a recipe | The same shape, with recipes named by what they do: [SPEC-ready-runs](SPEC-ready-runs.md) |
 | Spindle: your own code with the Tinker interface | The table above |
 | Spindle: a saved model over the OpenAI interface | The table above |
 | Spindle: several runs share one loaded model | `shared-models`, to be specified |
@@ -95,7 +94,7 @@ The user, 2026-12-30: parity as in https://github.com/modal-labs/spindle, agains
 ## Success criteria
 
 1. No SDK call hangs, or seems to work when it didn't.
-2. The cookbook's recipes for chat, maths RL, preferences, distillation, prompt distillation and rubric run on a small model without code changes.
+2. The cookbook's scripts for chat, maths RL, preferences, distillation, prompt distillation and rubric run on a small model without code changes.
 3. Everything marked "Yes" behaves the same whether a run uses one Mac or many.
 4. The OpenAI Python package chats with a saved model by changing its address, key and model name.
 

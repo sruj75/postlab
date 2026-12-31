@@ -135,9 +135,8 @@ Replaces Hosts. **Invite someone**, then people, each with their Macs:
 
 ## Which Mac a run gets
 
-- **Your script:** the planner decides ([SPEC-planner](SPEC-planner.md)), and a run that has started can move ([SPEC-movable-runs](SPEC-movable-runs.md)).
-- **A job from the form** goes to one Mac: of those that can take it, the one with the most memory for jobs, never your own. If it refuses before the first step, the next
-  one is tried and it stays the same job. If none is left, the page says why for each.
+The planner decides ([SPEC-planner](SPEC-planner.md)), and a run that has started can move ([SPEC-movable-runs](SPEC-movable-runs.md)). If a Mac refuses, the next one is tried. If none is left, the
+page says why for each.
 
 ## Who sees what
 

@@ -70,7 +70,7 @@ Each laptop works out its own offer, and only it can. It answers with what it ca
 
 In this order:
 1. **The model has to fit** in what the laptops offer.
-2. **The batch size is given.** The script or recipe sets it, because it affects how well the model learns. PostLab never changes it.
+2. **The batch size is given.** The script sets it, because it affects how well the model learns. PostLab never changes it.
 3. **Then speed.**
 
 For every way to share out the layers, PostLab estimates when the run would be **finished**:
@@ -105,7 +105,7 @@ whether to change it.
 
 ## 3. Every kind of training, not only fine-tuning
 
-The scope is what Modal calls Spindle (your own code with the Tinker interface) and Dojo (recipes). All of it is made of **four kinds of work**, so PostLab plans the work and
+The scope is what Modal calls Spindle: your own code with the Tinker interface. All of it is made of **four kinds of work**, so PostLab plans the work and
 never needs to know the method. A new method needs no new planner.
 
 | Work | How it spreads | What limits it |
@@ -129,11 +129,11 @@ never needs to know the method. A new method needs no new planner.
 **PostLab learns what a run is made of by watching its first steps:** how many answers, how long, how many tokens are learned from, how long your code takes. It plans again when that changes, as
 in RL, where answers get longer or shorter as the model learns.
 
-**What Spindle and Dojo have, and where it stands (2026-12-30):**
+**What Spindle has, and where it stands (2026-12-30):**
 
 | | Where |
 |---|---|
-| RL: its losses, many answers at once, rewards | `rl`: built, with two recipes. The larger tests are open ([to do](../tasks/todo.md)) |
+| RL: its losses, many answers at once, rewards | `rl`: built, with `examples/maths.py`. The larger tests are open ([to do](../tasks/todo.md)) |
 | Writing with a model that's split, and so RL on one | Not yet, see SPEC-split-model |
 | Several runs on one loaded model | `shared-models` |
 | All weights | `full-training`, small models only |
@@ -198,7 +198,7 @@ Modal has a control plane of its own that's always on. We have three small ones,
 
 Numbers between layers and gradients go directly from laptop to laptop, never through the one in charge.
 
-**The weak spot:** your own laptop is in charge of your runs. While it sleeps, they wait. On Modal you can close yours. For recipes this could change, since they need none of your code; see the open questions.
+**The weak spot:** your own laptop is in charge of your runs. While it sleeps, they wait. On Modal you can close yours.
 
 ## Tried so far (2026-12-29, calculated and simulated, not on real Macs)
 
@@ -273,4 +273,4 @@ Windows and Linux: offers for NVIDIA GPUs, and the same result across kinds. The
 ## Open questions, answered as suggested when the spec was approved
 
 1. **When the owner is back at their laptop: stop, or go on slowly?** Suggested: stop. Going on could be a setting later.
-2. **May a recipe go on while your own laptop sleeps?** Another laptop would then be in charge and hold your whole dataset for that time. Suggested: not in the first version; later, as a choice for each run.
+2. **May a run go on while your own laptop sleeps?** No: the script is yours and runs only there.

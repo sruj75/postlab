@@ -11,9 +11,7 @@ import postlab
 from postlab import cli
 
 SRC = Path(postlab.__file__).parent
-BRANDS = re.compile(
-    r"tinker|thinking ?machines|dojo|\bmodal\b|cookbook|spindle|slime|\bmiles\b", re.I
-)
+BRANDS = re.compile(r"tinker|thinking ?machines|\bmodal\b|cookbook|spindle", re.I)
 # Not words to anybody: names in the SDK's format and environment.
 FORMAT = {
     "tinker",

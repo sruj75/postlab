@@ -1,4 +1,4 @@
-"""The job's pass/fail (SPEC-progress: Success criteria) on the real model, as the Self-test runs it.
+"""The job's pass/fail (SPEC-progress: Success criteria) on the real model, as the Self-test does.
 
 Engine and job are separate processes, like in the app: on localhost (the Self-test), and over
 iroh, with the engine found by its ID alone and ``postlab.link`` in between. Prints the runtime

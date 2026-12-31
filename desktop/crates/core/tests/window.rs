@@ -23,10 +23,12 @@ fn quitting_asks_only_when_a_job_would_be_lost() {
 #[test]
 fn the_last_page_is_remembered() {
     assert_eq!(serde_json::from_str::<Page>(r#""hosts""#).unwrap(), Page::Network); // as 0.5 called it
-    assert_eq!(serde_json::from_str::<Page>(r#""newJob""#).unwrap(), Page::Start); // 0.5 had a form
     let dir = TempDir::new();
     let open = || Settings::open(dir.join("settings.json"));
     assert!(!open().get().started && open().get().page == Page::Start);
     open().update(|s| (s.started, s.page) = (true, Page::Share));
     assert!(open().get().started && open().get().page == Page::Share);
+    // A page this version doesn't know doesn't cost the other settings.
+    std::fs::write(dir.join("settings.json"), r#"{"started": true, "page": "somethingElse"}"#).unwrap();
+    assert!(open().get().started && open().get().page == Page::Start);
 }

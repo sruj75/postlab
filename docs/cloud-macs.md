@@ -1,7 +1,7 @@
 # Your Mac and two cloud Macs
 
 What takes more than one Mac is tested with two clean ones of GitHub's, instead of asking friends ([macs.yml](../.github/workflows/macs.yml)). They're free, because the repository is public. **What one Mac can test
-runs on your own**: the tests, the real engine, the recipes and the models.
+runs on your own**: the tests, the real engine, the example scripts and the models.
 
 ```sh
 scripts/cloud/ask.sh here                 # first all of it on your Mac, with tiny models: about 7 minutes

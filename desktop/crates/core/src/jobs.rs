@@ -1,5 +1,5 @@
-//! Runs from code as the gateway tells of them, and the list of past ones from their folders. Jobs of
-//! the form, which 0.5 had, are still read (SPEC-app-rent: Job view, Jobs).
+//! Runs from code as the gateway tells of them, and the list of past ones from their folders,
+//! older versions' too (SPEC-app-rent: Job view, Jobs).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;

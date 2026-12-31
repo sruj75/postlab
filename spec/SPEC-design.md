@@ -59,10 +59,9 @@ bar item, dialogs, and error states. They use the same panels.
 
 ## Success criteria
 
-1. In Basic, someone new to fine-tuning goes from a connected Mac to a running job with the sample data
-   in 4 clicks or fewer.
+1. In Basic, someone new to fine-tuning finds on the start page what to copy, and in which order.
 2. In Advanced, every option is there.
-3. Switching mid-job or mid-form loses nothing.
+3. Switching mid-job loses nothing.
 4. An automated accessibility check finds no serious problems on any page.
 5. The user has approved the mockup.
 

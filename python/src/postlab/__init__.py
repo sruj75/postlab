@@ -28,11 +28,6 @@ _OWN_CODE = [
     "TrainingClient",
     "types",
 ]
-_GONE = {
-    *("ConfigError", "DashboardMetricConfig", "DatasetConfig", "Endpoint", "HFModelConfiguration"),
-    *("HuggingFaceDataset", "MetricConfig", "ModelConfig", "OnlineRollout", "ParsedResponse"),
-    *("ToolCall", "TrainConfig", "WandbConfig", "recipes"),
-}
 __all__ = sorted(["PostLabError", "log", *_OWN_CODE, "__version__"])
 
 
@@ -41,11 +36,6 @@ def __getattr__(name: str) -> _Any:
         raise AttributeError(f"module 'postlab' has no attribute {name!r}")
     if name == "log":
         return _import_module("postlab._log").log
-    if name in _GONE:
-        raise ImportError(
-            f"{name} isn't in PostLab any more. Begin with a script from its start page instead: "
-            "it has the whole loop, and it's yours to change."
-        )
     try:
         if name in ("ServiceClient", "RestClient"):
             return getattr(_import_module("postlab._own_code"), name)

@@ -68,7 +68,7 @@ def test_every_loss_is_on_the_page():
 
 
 def test_each_line_names_a_test_that_exists():
-    tables = PAGE.split("## Tinker's own recipes")[0]  # scripts/cookbook.sh shows those
+    tables = PAGE.split("## Tinker's cookbook")[0]  # scripts/cookbook.sh shows those
     lines = [x for x in tables.splitlines() if x.startswith("| ") and "Shown by" not in x]
     assert len(lines) > 40
     for line in lines:

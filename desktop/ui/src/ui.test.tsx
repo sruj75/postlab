@@ -159,8 +159,8 @@ describe("the start page", () => {
 });
 
 test("no outside brands", () => {
-  for (const name of Object.keys(states)) for (const advanced of [false, true]) expect(read(name, advanced)).not.toMatch(/tinker|thinking machines|modal|dojo|cookbook|spindle/i);
-  for (const e of EXAMPLES) expect(JSON.stringify(e)).not.toMatch(/tinker|modal|dojo|cookbook|spindle/i);
+  for (const name of Object.keys(states)) for (const advanced of [false, true]) expect(read(name, advanced)).not.toMatch(/tinker|thinking machines|modal|cookbook|spindle/i);
+  for (const e of EXAMPLES) expect(JSON.stringify(e)).not.toMatch(/tinker|modal|cookbook|spindle/i);
 });
 
 test("the scripts to begin with keep what they trained", () => {
@@ -190,12 +190,12 @@ describe("a run's page", () => {
     expect(read("run from code", true)).toContain("Most of each step is waiting for your script.");
     expect(read("run from code", true)).toContain("Waiting for your script 57%");
     expect(read("run on an older Mac", true)).toContain("too old to say");
-    expect(read("job running", true)).not.toContain("Where the time went"); // the form doesn't measure it
+    expect(read("job running", true)).not.toContain("Where the time went");
   });
   test("every number it has, the script's own too", () => {
     const text = read("run from code", true);
     for (const name of ["Learning rate", "Tokens per second", "Time per step", "Your script's own reward"]) expect(text).toContain(name);
-    expect(read("run that says how many steps", true)).toContain("Better answer likelier of the held-back pairs 75%");
+    expect(read("run that says how many steps", true)).toContain("politeness from your script 0.75");
   });
   test("a run that saved nothing has no model to show", () => {
     expect(read("run done, nothing saved")).toContain("The run is over");

@@ -52,12 +52,12 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 
 ### Connecting code
 - **New code** says `import postlab`: the same classes and functions, under our name. They come from the `tinker` package (Apache-2.0), which is installed with ours.
-- The SDK insists on `tinker://` at the front of a saved state's path, so own code sees that name there. Recipes and the `postlab` command write `postlab://`, and the gateway takes both.
+- The SDK insists on `tinker://` at the front of a saved state's path, so own code sees that name there. The app's pages write `postlab://`, and the gateway takes both.
 - **Existing scripts** run unchanged with `postlab start my_script.py`, `import tinker` included.
 - **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
   script. `TINKER_BASE_URL` with `TINKER_API_KEY` still works and comes first. A key without an address is ignored, so a key for
   another service never comes here, nor ours to another address. The file opens only the gateway on this Mac, and nobody else's. **New key…** replaces it.
-- **Our older client,** `postlab.ServiceClient(base_url=…, api_key=…)` straight to one engine, moves inside: only the app's form uses it.
+- **Our older client,** straight to one engine, is inside: only the self-test, Try it and Finish use it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.
 
@@ -95,7 +95,7 @@ the RL losses, Dimuon, images and top-k logprobs. Most of these come later: [SPE
 | What happens | What the script and the app see |
 |---|---|
 | No Mac can take it | An error with the reason for each Mac. No queue |
-| A second run, or a form job is running | "One run at a time for now", with the name of the other one. A script that goes on from its own saved state replaces its own run |
+| A second run | "One run at a time for now", with the name of the other one. A script that goes on from its own saved state replaces its own run |
 | The connection drops for under 60 s | Nothing: calls are retried, and none counts twice |
 | Longer, or the host unplugs or stops it | The run ends with the reason. The script can start again from its last saved state |
 | The script ends or crashes | The run ends within 2 seconds: the gateway knows the script's process |
@@ -110,10 +110,7 @@ stay there for 24 hours; **Finish** deletes them sooner.
 ### In the app
 - A run from code is on the **Jobs** page like any job, and opens itself when it starts. What its page shows is in [SPEC-dashboard](SPEC-dashboard.md).
 - `forward` calls are drawn as held-out loss. Checks made with `compute_logprobs` can't be: the gateway can't tell which tokens count.
-- A recipe with a loss of its own (Preferences) says what it was, and its held-out loss, with one call that isn't in the SDK: `POST /api/v1/postlab/report`. Otherwise the chart would show a number without meaning.
-- A recipe's run is announced as soon as `launch()` has checked it, with another such call: `POST /api/v1/postlab/coming`. Its process still loads its libraries and your examples for
-  some seconds, and the app shows it meanwhile. If it ends before it asks for a Mac, the same call says why. Not while another run is going, and not for Teacher, whose answers come
-  first as a run of their own.
+- **Numbers of your own,** such as a reward: `postlab.log(reward=0.4)` puts them on the page, at the last step. It uses one call that isn't in the SDK, `POST /api/v1/postlab/report`.
 - **Stop** ends the run, and the script gets an error saying so.
 
 ## How it's built
@@ -135,12 +132,9 @@ desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac,
 - **Engine, six additions:** `lora_alpha`; starting weights by layer name; the logprobs of a given text for a saved adapter; ending a session but
   keeping its saved states; how long it computed; training long examples in little memory, and saying how many tokens fit at once.
 - **`states-<run>.json`** in the job folder says where a run's saved states are, so a script can go on from them after PostLab was restarted.
-- **A name for the whole run:** a script that gives `training_run_id` in its `user_metadata` goes on in the same job folder when it comes back with that name, and its
-  charts continue. `steps`, `examples` and `step` (the ones done so far) there are shown too. Our own recipes do this ([SPEC-ready-runs](SPEC-ready-runs.md)).
-  They also give an `attempt`, the same for as long as their process runs. After a failed call they start a new session, and by those two names the gateway knows that it's still the same run:
-  nothing is shown as ended, and **Stop** counts between two tries too.
+- **How far it is:** a script can give `steps`, `examples` and `step` (the ones done before) in its `user_metadata`, with the run or with its client. Then its page has "Step 5 of 12", the time left and a count that
+  goes on, and PostLab knows whether another Mac is still worth it. A script that comes back from a saved state is a new run on the page, which begins at `step`.
 - **New dependency:** `protobuf`, in the app's runtime. In the tests only: `tinker-cookbook`.
-- The form keeps working.
 
 ## Commands
 
@@ -162,13 +156,12 @@ npm --prefix desktop test
 
 ## Success criteria
 
-1. tinker-cookbook's supervised recipe with a Qwen 3 model runs on the friend's Mac, started from the user's Mac. Only the two
+1. tinker-cookbook's supervised script with a Qwen 3 model runs on the friend's Mac, started from the user's Mac. Only the two
    settings, the model and the dataset are chosen; no code changes.
 2. It's in the app within 2 seconds of starting, and each step within 1 second of the script knowing it.
 3. With the cookbook's advised learning rate, held-out loss after 50 steps is lower than before training.
 4. A 30-second network cut mid-run changes no loss.
 5. The downloaded adapter loads in stock `peft` and gives the same tokens as the run's own `sample` at temperature 0.
-6. The app's own fine-tune jobs train as before: same LoRA scale, and a held-out loss within what three different seeds gave before the change.
 
 ## Boundaries
 

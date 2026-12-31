@@ -132,7 +132,11 @@ def test_maths_learns_what_is_rewarded(start, tmp_path, gateway):
     )
     before, after = (float(x.split()[2][:-1]) for x in said if x.startswith("held back"))
     assert after > before + 20
-    shown = [e["numbers"]["reward"] for e in gateway.progress("numbers")]
+    numbers = [(e["step"], e["numbers"]) for e in gateway.progress("numbers")]
+    checked = [(step, n["eval/reward"]) for step, n in numbers if "eval/reward" in n]
+    assert [step for step, _ in checked] == [0, 12]
+    assert [100 * x for _, x in checked] == pytest.approx([before, after], abs=0.1)
+    shown = [n["reward"] for _, n in numbers if "reward" in n]
     assert len(shown) == 12 and sum(shown[-3:]) > 2 * sum(shown[:3])
     assert len(gateway.progress("wrote")) >= 12
 

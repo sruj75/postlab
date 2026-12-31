@@ -87,6 +87,7 @@ def check():
     """How many of the questions it never learns from it gets right."""
     if held_back:
         right = [r for *_, rewards in write(held_back, 1, seed=0, temperature=0.0) for r in rewards]
+        postlab.log({"eval/reward": mean(right)})  # beside the reward, on the run's page
         print(f"held back: {mean(right):.1%} of {len(held_back)} right", flush=True)
 
 

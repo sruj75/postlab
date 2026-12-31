@@ -2,31 +2,33 @@
 
 Status: **approved** 2026-12-28. Module id: `dashboard` ([map](capability-map.md)). Changes the pages of
 [SPEC-desktop](SPEC-desktop.md); its look, technology and Basic/Advanced switch stay.
-**Changed, approved 2026-12-29:** the start page, for [recipes as templates](SPEC-ready-runs.md).
 
 ## Objective
 
 You start training from code. The app shows it live, the way race engineers watch a car they aren't driving: what's happening, on which Mac,
 and what's wrong. Nothing here is needed to train.
 
-**References:** Dojo's dashboard and Tinker's console for what's shown, today's cockpit pages for how it looks. Neither name appears in the app.
+**References:** Tinker's console for what's shown, today's cockpit pages for how it looks. Its name doesn't appear in the app.
 
 ## Four rules
 
 1. **No extra code.** Everything comes from the calls a script makes anyway.
-2. **No invented numbers.** Only the script knows how many steps there will be. Without that there's no "time left" and no percentage; a recipe does know.
+2. **No invented numbers.** Only the script knows how many steps there will be. Without that there's no "time left" and no percentage. A script that passes `steps` along does know,
+   and so do the two examples.
 3. **No method is special.** A run shows the numbers it has. Loss, reward or anything else are the same kind of line.
 4. **Within a second** of the script knowing it.
 
 ## Pages in the first release
 
-**Start.** Two panels:
+**Start.**
 
-- **Use a recipe:** one list of templates. For the chosen one: what it does, what you bring, the models it was proven on, the code to copy, and **Open the code**, in Basic too. Your own
-  data is the default; **Try a sample** is there for a first look. Recipes that aren't ready say "later".
-- **Use your own code:** a short script to copy, and `postlab start my_script.py` for one you already have. **New key…** is in Advanced.
+- **Start from a script:** the two in [examples/](../examples), whole, with **Copy**: one learns from chats, one from right answers. For each: what your file looks like, and the command that starts
+  it. What's shown is what's tested.
+- **First time:** the install command.
+- **Ask your coding agent:** a sentence to copy, and `postlab skills install`, which teaches it PostLab and gives it both scripts.
+- **Your own script:** `postlab start my_script.py`. **New key…** is in Advanced.
 
-The sentence for a coding agent and the install command are below both. Today's form stays, one click away.
+It also says that the Macs belong to other people, who could read your examples.
 
 **Jobs.** Every run, newest first: state, name, model, Mac, step, loss, a small curve, when. The running one is on top.
 
@@ -34,7 +36,7 @@ The sentence for a coding agent and the install command are below both. Today's 
 
 | Part | Shows | Basic |
 |---|---|---|
-| Heading | The run's name, model ("4-bit version"), "From your code" or the recipe, state, time, **Stop** or **Continue** | Yes |
+| Heading | The run's name, model ("4-bit version"), "From your code", state, time, **Stop** | Yes |
 | Curve | Loss per trained token; held-out loss as a second line; marks where it saved, was cut off, or carried on | Yes |
 | Now | Step, loss, tokens per second, time per step, learning rate, examples per step | Step, loss |
 | Where the time went | For each step: training on the Mac, sending, waiting for your script | — |
@@ -69,11 +71,6 @@ The parts above are made to take these: a chart takes any number of lines, and "
 - **Not in the file or on the page:** the text of examples, and keys. What a model writes while it learns from its own answers is on the page, a few questions per step, and
   only in a file of its own on your Mac (`answers.jsonl`).
 
-## Before building
-
-**A clickable mockup with recorded numbers, for the user to see first:** the start page and a run's page, in Basic and Advanced, running, cut off and done. The newest is
-`one-recipe-list`, version 2. It still needs: a file as data, **Open the code** in Basic, `postlab start`, and what each recipe was proven on.
-
 ## Testing
 
 - Every state in Basic and Advanced from recorded data, as today; a job from 0.4 and 0.5.
@@ -91,7 +88,7 @@ The parts above are made to take these: a chart takes any number of lines, and "
 ## Boundaries
 
 - **Always:** say what a number means in Basic's words.
-- **Ask first:** removing today's form; sending any of this off this Mac.
+- **Ask first:** sending any of this off this Mac.
 - **Never:** guess a total; show a number as live when the connection is gone.
 
 ## Out of scope (deferred)

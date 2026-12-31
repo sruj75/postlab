@@ -15,8 +15,6 @@ const KINDS: Record<string, Kind> = {
   "eval/reward": { title: "Held-out reward", about: "on questions it never trains on", group: "Learning", show: loss },
   loss: { title: "Loss", about: "per trained token", group: "Learning", show: loss },
   heldOut: { title: "Held-out loss", about: "on examples it never trains on", group: "Learning", show: loss },
-  "eval/better": { title: "Better answer likelier", about: "of the held-back pairs", group: "Learning", show: percent },
-  "eval/gained": { title: "Better answer gained", about: "of the held-back pairs, since the start", group: "Learning", show: percent },
   lr: { title: "Learning rate", about: "how big each change is", group: "Learning", show: (v) => rate(Number(v.toPrecision(3))) },
   answers: { title: "Answers", about: "written per step", group: "Answers", show: whole },
   answerLength: { title: "Length", about: "tokens per answer", group: "Answers", show: whole },

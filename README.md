@@ -1,8 +1,8 @@
 # PostLab
 
-LoRA fine-tuning on a friend's Mac. One person shares an idle Apple Silicon Mac, another presses Train in the
-PostLab app: it finds a free Mac among those of their connections, trains there, and brings the adapter back. Or train from Python, with a proven recipe or a loop
-of your own, and watch it live in the app: see [training from code](docs/training-from-code.md). Scripts written for the `tinker` SDK run unchanged.
+LoRA fine-tuning on your friends' Macs. You start a Python script on your own Mac: PostLab finds idle Macs among those of your connections, trains there, shows the run live in its app, and brings the
+adapter back. Begin with [chat.py](examples/chat.py), which learns from a file of chats, or [maths.py](examples/maths.py), which learns from right answers: see
+[training from code](docs/training-from-code.md). Scripts written for the `tinker` SDK run unchanged.
 Two people connect once: one sends a link, the other presses it. From then on each can use the other's idle Macs, and sees at once who's online. Nobody else can.
 There's no server of ours in between: the Macs talk to each other directly.
 
@@ -13,13 +13,14 @@ Python. What's [open](tasks/todo.md), and what real Macs [still have to show](do
 
 | Folder | What it is |
 |---|---|
-| `python/` | The engine that trains on the host (PyTorch), the gateway that scripts talk to, the recipes, the `postlab` command, and the network link (iroh) |
+| `python/` | The engine that trains on the host (PyTorch), the gateway that scripts talk to, the `postlab` command, and the network link (iroh) |
+| `examples/` | Two whole scripts to begin with. The app shows them, and coding agents get them |
 | `desktop/` | The macOS app (Tauri): `crates/core` holds all the logic, `src-tauri` the window and menus, `ui` the pages (React) |
 | `page/` | The page behind an invitation: it opens PostLab, or offers the download. One file that contacts nothing |
 | `scripts/` | Build the app, and make a signed, notarized `.dmg` |
 | `spec/` | What each part does and why. Start with the [map](spec/capability-map.md) |
 | `tasks/` | [What's open](tasks/todo.md) |
-| `docs/` | [Training from code](docs/training-from-code.md), [recipes](docs/recipes.md) and [models](docs/models.md) with their results, and the tests on real Macs |
+| `docs/` | [Training from code](docs/training-from-code.md), [models](docs/models.md) with their results, and the tests on real Macs |
 
 ## Develop
 

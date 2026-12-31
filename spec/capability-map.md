@@ -7,18 +7,19 @@ One map for all versions. What each release added is in git, and in the date on 
 
 ## Decisions that hold
 
-1. **One way to train: your own script,** against Tinker's training interface. The no-code form and the recipes were dropped on 2026-12-30 and are being taken out (the user: "lets remove recepies and just
-   keep" Tinker's training interface, "not serving"). They had become a second product inside this one. Until they're gone: [SPEC-ready-runs](SPEC-ready-runs.md).
+1. **You train with your own script,** against Tinker's training interface. Two are there to begin with: [chat.py](../examples/chat.py) and [maths.py](../examples/maths.py).
 2. **Not serving.** Asking and chatting with a saved model stay, because they test a checkpoint. Public inference is off until training is finished.
 3. **PostLab may change where and when the work runs, never the maths the script asked for.** Two exceptions, and the app says so: rounding between different chips, and the loss
    `stable_reinforce`, whose whole formula Tinker hasn't published, so we use an open version and name it.
 4. **A number is Tinker's or it's refused.** What we can't do gives an error with the reason, never a guess ([the table](../docs/tinker-parity.md)).
-5. **Nobody's code runs on a friend's Mac.** Only data and settings go there.
+5. **Nobody's code runs on a friend's Mac.** Only data and settings go there. Your script, your files, and any function that scores answers stay on your Mac.
 6. **No server of ours.** Macs talk to each other over iroh, directly or through its public relays. Whoever lends could read the examples; PostLab never writes them to a file there.
 7. **One engine for every machine:** PyTorch, with 4-bit models and LoRA. Mac first; Windows and Linux are the next project.
 8. **Python is installed by the app** on first launch, with a signed `uv` that ships inside it.
 9. **Outside the App Store:** Developer ID, hardened runtime, notarized. The App Sandbox would block starting Python. macOS 15 or later, Apple Silicon.
-10. **No outside brand in the product** (app, commands, package, messages). These specs do name others, to say exactly what we're compatible with.
+10. **No outside brand in the product** (app, commands, package, messages, what coding agents are taught). Exceptions: licence notices, and names people need to find their things, such as models and
+    Hugging Face. These specs do name others, to say exactly what we're compatible with.
+11. **Others' code keeps its licence notice,** and code without a licence is never copied.
 
 ## Modules
 
@@ -38,7 +39,7 @@ One map for all versions. What each release added is in git, and in the date on 
 | `desktop` | How the app is built: a Rust core and a web interface | [SPEC-desktop](SPEC-desktop.md) |
 | `app-shell`, `app-window`, `app-host`, `app-rent` | What the app does: setup and self-test, the window, lending this Mac, your jobs | [shell](SPEC-app-shell.md) · [window](SPEC-app-window.md) · [host](SPEC-app-host.md) · [rent](SPEC-app-rent.md) |
 | `dashboard`, `design` | The run's page as live telemetry, and the look | [SPEC-dashboard](SPEC-dashboard.md) · [SPEC-design](SPEC-design.md) |
-| `progress` | The lines a run writes and the app reads; the self-test, Try it and Finish | [SPEC-recipes](SPEC-recipes.md) |
+| `progress` | The lines a run writes and the app reads; the self-test, Try it and Finish | [SPEC-progress](SPEC-progress.md) |
 | `sdk` | Our older client, inside: for the self-test, Try it and Finish | [SPEC-sdk](SPEC-sdk.md) |
 | `release`, `auto-update` | A signed build, and Macs that update by themselves | [SPEC-release](SPEC-release.md) · [SPEC-auto-update](SPEC-auto-update.md) |
 

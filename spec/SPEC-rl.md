@@ -5,7 +5,7 @@ Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module
 
 ## Objective
 
-PostLab's RL [recipes](SPEC-ready-runs.md), and RL scripts people write themselves, run with **both halves of RL spread over your connections' Macs**: writing answers, and
+RL scripts, such as [maths.py](../examples/maths.py) or your own, run with **both halves of RL spread over your connections' Macs**: writing answers, and
 learning from them. However many Macs are idle, the script is the same. tinker-cookbook's RL scripts, unchanged, are how we test that.
 
 ## Why this suits many Macs
@@ -106,8 +106,8 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 - **Per step, without any extra code:** answers written, their length, how many ended by themselves, tokens per second for each Mac,
   and time spent writing, sending and training.
 - **The answers themselves:** question, answer, and how strongly it was rewarded or discouraged, read from what the script sends to train on.
-- **The reward** is only known to the script. One line, `postlab.log(reward=…)`, puts it (or any number) on the page. [Recipes](SPEC-ready-runs.md) do
-  this by themselves.
+- **The reward** is only known to the script. One line, `postlab.log(reward=…)`, puts it (or any number) on the page.
+  `maths.py` does this.
 - All of it stays on the user's Mac.
 
 ## How it's built

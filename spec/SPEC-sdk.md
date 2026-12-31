@@ -2,7 +2,7 @@
 
 Status: **approved** 2026-12-20. Module id: `sdk`. Depends on the `engine` HTTP API (`SPEC-engine.md`).
 **Since 0.6 `import postlab` gives own code the official client under our name** ([SPEC-gateway](SPEC-gateway.md)); this
-older one is inside, for the app's form. Inherits Tech Stack, Commands, Project Structure, Code Style and Boundaries from
+older one is inside, for the self-test, Try it and Finish. Inherits Tech Stack, Commands, Project Structure, Code Style and Boundaries from
 `SPEC-engine.md`. Only differences are listed here.
 
 ## Objective

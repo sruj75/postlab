@@ -138,7 +138,7 @@ Replaces Hosts. It's about people: one list of them, each with their Macs, and *
 | Offline | Off, asleep, without internet, or its owner has sharing off. It doesn't say which. It stays on the page |
 
 - **It's live.** What changes on their Mac shows here at once, with no button to refresh.
-- Each Mac shows its chip and memory. How it's reached, versions and IDs are in Advanced.
+- Each Mac shows its chip and memory, and in small print how it's reached, versions and IDs.
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
 - With no connections, the page shows your link and your Macs. This Mac then lends to nobody.
 - **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.

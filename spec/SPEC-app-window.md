@@ -40,7 +40,7 @@ Then Start, or Network after an invitation. There's no "done" screen.
 2. **Current job**, only while there is one: model, step, how long ago the last step was, memory,
    **Stop job…** (asks first). It says what to do if the job looks finished.
 3. **Who can use this Mac** (0.6): the people you're connected with, what they can't do, whether others can reach this Mac, and a way to Network.
-4. **Limits:** only on power adapter (with the 30%/40% rule when off), open at login, and in Advanced the memory for jobs.
+4. **Limits:** only on power adapter (with the 30%/40% rule when off), open at login, and the memory for jobs.
 5. **This Mac:** chip, memory and power.
 
 Turning sharing off during a job asks first.
@@ -57,7 +57,7 @@ is turned on again. With Reduce Motion on, nothing moves. The words are in the m
 **Fine-tune side:**
 - New fine-tune keeps what you filled in until PostLab quits, offers **Use sample** for the bundled
   dataset, says what's missing while Train is off, and lists the Macs that can't take the job with the reason.
-  **Train on** is "Any free Mac"; one can be picked in Advanced.
+  **Train on** is "Any free Mac"; one can be picked.
 - A done job still holding its host says so in Jobs, in Network and in New fine-tune, with a way to it.
   The button is **Finish and free the host…**.
 - **Save adapter…** copies the adapter where you like, so nobody drags it out of PostLab's storage.

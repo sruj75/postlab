@@ -34,7 +34,7 @@ macOS may ask whether PostLab can find devices on the local network. Either answ
 **Your script**
 
 12. `postlab start chat.py` with the script from **Start**, and `postlab start` with one of your own that says `import tinker`. It's in the app within 2 seconds. **Note** anything PostLab refused.
-13. Turn Advanced on. **Note** what "Where the time went" says is the biggest part, and whether the Mac is **Direct** or **Through a relay**.
+13. On the run's page, **note** what "Where the time went" says is the biggest part, and whether the Mac is **Direct** or **Through a relay**.
 14. Around step 10, turn your Wi-Fi off for 30 seconds. The curve goes on by itself, without a gap.
 15. Close your Mac's lid for 3 minutes, then open it. The run carries on by itself.
 16. Press **Stop** during a run. The script ends with an error that says it was stopped in PostLab.

@@ -15,7 +15,6 @@ Three images from the user, all versions of one drone-controller screen. What we
 | Big live camera view | The live loss curve, the biggest thing on screen |
 | Recording pill with a timer | Job state and elapsed time, with Cancel beside it |
 | Drone card: name, battery, slider | The host Mac: chip, power, memory, connection |
-| Video / Photo switch | **Basic / Advanced** |
 | Small caps labels over bold numbers | Speed, time left, memory, batch, rank |
 | Compass dial | Step progress |
 | Yellow for one key number, red only for recording | Yellow for the number to watch, red only for danger |
@@ -35,35 +34,28 @@ text as faint and small as the reference's.
   a text equivalent, and `prefers-reduced-motion` stops animation.
 - **Window:** 1120 × 720 by default, usable at 900 × 600, where the right column moves below.
 
-## Basic and Advanced
+## One view for everybody
 
-One switch at the top of every page, remembered. Basic is the default.
+Every page shows everything it has, to everybody. There's no switch, and nothing to turn on first.
 
-| Page | Basic | Advanced adds |
-|---|---|---|
-| New fine-tune | Model, dataset, length (Quick 50, Standard 100, Thorough 300 steps), which Mac gets it and why others can't | Picking the Mac, exact steps, batch size, learning rate, LoRA rank, the same job as SDK code |
-| Job | Curve, step, time left, "Learning well" in words, result, Try it, Finish | Tokens/s, checkpoints on the curve, raw loss, settings used, log, session ID |
-| Network | People, their Macs, idle or why not, inviting, your own Macs | Direct or relay, round-trip time, memory limit, versions, endpoint ID |
-| Share this Mac | Switch, who can use it, current job, plugged-in only, open at login | Memory limit slider, loss, relay, session ID, log |
-
-- **The switch changes what you see, never what runs.** Values set in Advanced stay in force in Basic,
-  which then shows "Custom settings" with a **Reset**.
-- **Basic never hides** an error, a warning, a stop button, or that a host is still being held.
+- **What matters comes first:** the curve and its state on top, then the numbers, then IDs and the log.
+- **Always in sight:** an error, a warning, a stop button, and that a host is still being held.
+- **A number is explained in plain words** where it's shown.
 - "Learning well" comes from a fixed rule on the loss, with the numbers one click away. If the rule
   can't tell, it says "Too early to tell". It never claims the model is good.
 
 ## Not in the mockup
 
 The jobs list (Jobs opens the running job, otherwise the list), first launch and runtime setup, the menu
-bar item, dialogs, and error states. They use the same panels.
+bar item, dialogs, and error states. They use the same panels. The mockup still has a switch for how much
+is shown; the app doesn't.
 
 ## Success criteria
 
-1. In Basic, someone new to fine-tuning finds on the start page what to copy, and in which order.
-2. In Advanced, every option is there.
-3. Switching mid-job loses nothing.
-4. An automated accessibility check finds no serious problems on any page.
-5. The user has approved the mockup.
+1. Someone new to fine-tuning finds on the start page what to copy, and in which order.
+2. Every number and option is on its page without turning anything on.
+3. An automated accessibility check finds no serious problems on any page.
+4. The user has approved the mockup.
 
 ## Out of scope (deferred)
 

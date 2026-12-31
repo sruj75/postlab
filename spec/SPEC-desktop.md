@@ -74,7 +74,7 @@ scripts/build-app.sh && scripts/release.sh
 ## Testing
 
 - **Core:** most tests live here; Python and other Macs are played by fakes, and the slow ones use the real ones.
-- **Interface:** each page in Basic and Advanced, for every state, from recorded data; plus the
+- **Interface:** each page, for every state, from recorded data; plus the
   accessibility check.
 - **Real app:** `chat.py` trains on this Mac, and quitting mid-job leaves no processes.
 - **Real Macs:** [two-mac.md](../docs/two-mac.md).

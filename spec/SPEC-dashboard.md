@@ -1,7 +1,7 @@
 # Spec: dashboard — V1
 
 Status: **approved** 2026-12-28. Module id: `dashboard` ([map](capability-map.md)). Changes the pages of
-[SPEC-desktop](SPEC-desktop.md); its look, technology and Basic/Advanced switch stay.
+[SPEC-desktop](SPEC-desktop.md); its look and technology stay.
 
 ## Objective
 
@@ -26,7 +26,7 @@ and what's wrong. Nothing here is needed to train.
   it. What's shown is what's tested.
 - **First time:** the install command.
 - **Ask your coding agent:** a sentence to copy, and `postlab skills install`, which teaches it PostLab and gives it both scripts.
-- **Your own script:** `postlab start my_script.py`. **New key…** is in Advanced.
+- **Your own script:** `postlab start my_script.py`. **New key…** is beside it.
 
 It also says that the Macs belong to other people, who could read your examples.
 
@@ -34,17 +34,17 @@ It also says that the Macs belong to other people, who could read your examples.
 
 **A run's page,** from top to bottom:
 
-| Part | Shows | Basic |
-|---|---|---|
-| Heading | The run's name, model ("4-bit version"), "From your code", state, time, **Stop** | Yes |
-| Curve | Loss per trained token; held-out loss as a second line; marks where it saved, was cut off, or carried on | Yes |
-| Now | Step, loss, tokens per second, time per step, learning rate, examples per step | Step, loss |
-| Where the time went | For each step: training on the Mac, sending, waiting for your script | — |
-| All numbers | Every number the run has, one small chart each, grouped, with a search | — |
-| The Mac | Today's card: chip, memory, connection, whose it is | Yes |
-| Saved states | Name, step, size, when it's deleted, **Copy path** | — |
-| Result | Today's: **Try it**, **Save adapter…**, **Finish** | Yes |
-| Details | Settings, the run's ID, notes from the script, the log | — |
+| Part | Shows |
+|---|---|
+| Heading | The run's name, model ("4-bit version"), "From your code", state, time, **Stop** |
+| Curve | Loss per trained token; held-out loss as a second line; marks where it saved, was cut off, or carried on |
+| Now | Step, loss, tokens per second, time per step, learning rate, examples per step |
+| Where the time went | For each step: training on the Mac, sending, waiting for your script |
+| All numbers | Every number the run has, one small chart each, grouped, with a search |
+| The Mac | Today's card: chip, memory, connection, whose it is |
+| Saved states | Name, step, size, when it's deleted, **Copy path** |
+| Result | Today's: **Try it**, **Save adapter…**, **Finish** |
+| Details | Settings, the run's ID, notes from the script, the log |
 
 **"Where the time went" answers the first question of anyone whose run is slow:** is it the Mac, the network, or my own code? It says so in one sentence too,
 such as "Half of each step is waiting for your script".
@@ -73,7 +73,7 @@ The parts above are made to take these: a chart takes any number of lines, and "
 
 ## Testing
 
-- Every state in Basic and Advanced from recorded data, as today; a job from 0.4 and 0.5.
+- Every state from recorded data, as today; a job from 0.4 and 0.5.
 - With no total: no percentage and no time left anywhere.
 - The three parts of a step's time add up to its length.
 - Keyboard and VoiceOver reach everything; every chart has its numbers as a table.
@@ -87,7 +87,7 @@ The parts above are made to take these: a chart takes any number of lines, and "
 
 ## Boundaries
 
-- **Always:** say what a number means in Basic's words.
+- **Always:** say what a number means in plain words.
 - **Ask first:** sending any of this off this Mac.
 - **Never:** guess a total; show a number as live when the connection is gone.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+import time
 
 import torch
 
@@ -10,6 +11,9 @@ import torch
 # and bitsandbytes asks for the branch "v1", which can change. This is the commit we tested.
 METAL_KERNELS = "kernels-community/bitsandbytes-mps"
 METAL_KERNELS_COMMIT = "df29c19e0a8d673e32006fbdb0528a85ebec35db"
+
+
+MEASURED_S = 0.4
 
 
 def pick() -> torch.device:
@@ -31,6 +35,31 @@ def free_unused() -> None:
         torch.mps.empty_cache()
     elif torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def speed() -> float:
+    """Tokens a second through one layer like those of a big model, forward and back. It takes half
+    a second, and says how fast this machine is now, whatever else it does."""
+    device, width, tokens = pick(), 2048, 256
+    if device.type == "cpu":
+        layer = torch.nn.Linear(width, width, bias=False)
+    else:
+        from bitsandbytes.nn import Linear4bit
+
+        prepare_4bit()
+        layer = Linear4bit(width, width, bias=False, compute_dtype=torch.float16)
+    layer = layer.to(device).requires_grad_(False)
+    x = torch.ones(1, tokens, width, device=device, dtype=torch.float32, requires_grad=True)
+
+    def once() -> float:
+        return torch.autograd.grad(layer(x).float().sum(), x)[0].sum().item()  # waits for the GPU
+
+    once()
+    began, times = time.perf_counter(), 0
+    while time.perf_counter() - began < MEASURED_S:
+        once()
+        times += 1
+    return times * tokens / (time.perf_counter() - began)
 
 
 def prepare_4bit() -> str | None:

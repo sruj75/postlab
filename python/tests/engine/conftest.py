@@ -5,16 +5,17 @@ import torch
 from transformers import AutoModelForCausalLM, LlamaConfig
 
 from postlab import _types as types
+from postlab.engine.part import Layers, cut
 
 VOCAB = 64
 
 
-def tiny_factory(tie_word_embeddings: bool = True):
-    def factory(base_model: str):
+def tiny_factory(tie_word_embeddings: bool = True, count: int = 2):
+    def factory(base_model: str, layers: Layers | None = None):
         torch.manual_seed(0)
         config = LlamaConfig(
             hidden_size=32,
-            num_hidden_layers=2,
+            num_hidden_layers=count,
             intermediate_size=64,
             num_attention_heads=4,
             num_key_value_heads=2,
@@ -24,7 +25,8 @@ def tiny_factory(tie_word_embeddings: bool = True):
             bos_token_id=None,
             eos_token_id=None,
         )
-        return AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval(), None
+        model = AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval()
+        return model if layers is None else cut(model, layers), None
 
     return factory
 

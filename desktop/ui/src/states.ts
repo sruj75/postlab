@@ -1,6 +1,6 @@
 // Made-up states of every page, for the tests and for looking at them without the app.
 import type { View } from "./api";
-import type { DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView } from "./core";
+import type { AnswersView, DraftView, HostView, JobView, NetworkView, NumberView, PersonView, ShareView, TeamMacView } from "./core";
 
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
@@ -98,9 +98,15 @@ const running: JobView = {
   heldOut: [],
   checkpoints: [25, 50],
   resumedFrom: null,
+  moves: [],
   cutAt: null,
   numbers: numbers(62),
   time: null,
+  writing: null,
+  team: null,
+  asksForThisMac: false,
+  rewards: null,
+  learnsWith: null,
   saved: [],
   firstLoss: 4.52,
   loss: 1.27,
@@ -163,10 +169,10 @@ const code: JobView = {
   settings: { steps: null, batchSize: null, learningRate: null, rank: 32 },
   seed: 7281,
   numbers: [...numbers(62), { name: "examples", points: curve(62).map(([step]) => [step, 4]) }, { name: `reward ${HTML}`, points: curve(62) }],
-  time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
+  time: { text: "Most of each step is waiting for your script. What it does between the calls is what slows this run down.", writing: 0, mac: 31, sending: 12, script: 57, steps: curve(60).map(([step]) => ({ step: step + 2, writing: 0, mac: 0.7 + (step % 5) / 10, sending: 0.2 + (step % 3) / 20, script: step % 10 ? 1.2 : 3.4 })) },
   saved: [
-    { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5 },
-    { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: null },
+    { name: "step-50", path: "postlab://run:train:0/weights/step-50", step: 50, toAsk: false, keptUntil: NOW + 864e5, here: true },
+    { name: "final", path: "postlab://run:train:0/sampler_weights/final", step: 25, toAsk: true, keptUntil: NOW + 864e5, here: false },
   ],
 };
 const recipe: JobView = {
@@ -179,11 +185,42 @@ const recipe: JobView = {
   progress: "Step 62 of 100",
   numbers: [...numbers(62), { name: "eval/better", points: [[0, 0.4], [60, 0.75]] }],
 };
+const teamMac = (name: string, share: number, seconds: number): TeamMacView => ({ name, share, seconds, layers: null, memoryGb: null, bytesPerSecond: 31_400_000 });
+const grows = (steps: number): [number, number][] => curve(steps).map(([step]) => [step, 0.62 - 0.5 * Math.exp(-step / 30) + (step % 7) / 90]);
+const rewards: JobView = {
+  ...recipe,
+  name: "RightAnswers",
+  heldOut: [],
+  writing: {
+    step: 63,
+    answers: 96,
+    length: 214.4,
+    ended: 91,
+    macs: [
+      { name: "Studio", answers: 58, tokensPerSecond: 612.4, weightsSeconds: 3.2 },
+      { name: "Asha's MacBook", answers: 26, tokensPerSecond: 244.1, weightsSeconds: null },
+      { name: "Farid's Air", answers: 12, tokensPerSecond: 121.7, weightsSeconds: 4.25 },
+    ],
+  },
+  rewards: { points: grows(62), heldOut: [[0, 0.18], [30, 0.41], [60, 0.57]] },
+  learnsWith: "PostLab's version of StableReinforce",
+  numbers: [...numbers(62), { name: "reward", points: grows(62) }, { name: "eval/reward", points: [[0, 0.18], [60, 0.57]] }, { name: "endedThemselves", points: grows(62) }, { name: "answers", points: curve(62).map(([step]) => [step, 128]) }],
+  time: { text: "Most of each step is writing answers. Every other Mac that's idle and has the memory helps with that.", writing: 66, mac: 25, sending: 5, script: 4, steps: curve(60).map(([step]) => ({ step: step + 2, writing: 20 + (step % 5), mac: 8, sending: 1.5, script: 1 })) },
+};
+export const learnedFrom: AnswersView = {
+  steps: [60, 61, 62],
+  step: 62,
+  leftOut: 120,
+  questions: [
+    { question: `A baker has 12 trays with 8 rolls each. How many rolls? ${HTML}`, answers: [{ text: "12 × 8 = 96, so **96**.", strength: 0.375 }, { text: `${HTML} 20`, strength: -0.625 }, { text: "", strength: 0 }] },
+    { question: "What is half of 90?", answers: [{ text: "45", strength: 0.25 }] },
+  ],
+};
 const cutOff: JobView = { ...recipe, running: false, status: "Cut off", tone: "warn", secondsLeft: null, cutAt: 62, failure: { code: "on_battery", text: "The host Mac was unplugged." }, carryOn: { text: "It can carry on from step 50, with everything it had learned until then.", can: true } };
 
 const share: ShareView = {
   title: "Ready for a job",
-  detail: "Your connections can start a job here at any time.",
+  detail: "Your connections can use it. Once you're back, it's all yours within seconds.",
   tone: "good",
   on: true,
   job: null,
@@ -217,7 +254,7 @@ export const home: View = {
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
-const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null } as const;
+const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, reward: null, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, isRecipe: false, name: null, running: false } as const;
 const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
@@ -244,7 +281,7 @@ export const states: Record<string, View> = {
   "new job, custom": on("newJob", { draft: { ...draft, baseModel: "unsloth/Other-bnb-4bit", settings: { steps: 120, batchSize: 2, learningRate: 5e-5, rank: 16 }, custom: true } }),
 
   "no jobs": on("jobs", {}),
-  jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
+  jobs: on("jobs", { jobs: [{ ...row, id: "j3", dataset: "from a script", name: "first run", isCode: true, status: "Running", running: true, tone: "plain", step: 12, loss: 1.94, curve: curve(12).map(([, value]) => value), unfinished: false }, row, { ...row, id: "j2", dataset: `${HTML}`, status: "Failed", tone: "bad", step: 0, loss: null, curve: [], unfinished: false }] }),
   "job starting": on("jobs", { job: { ...running, status: "Starting…", tone: "plain", progress: "Starting…", step: 0, totalSteps: null, examples: null, points: [], checkpoints: [], firstLoss: null, loss: null, trend: "Too early to tell", trendTone: "plain", tokensPerSecond: null, secondsLeft: null, seconds: null } }, { jobRunning: true }),
   "job running": on("jobs", { job: running }, { jobRunning: true, shareBadge: "On" }),
   "job cancelling": on("jobs", { job: { ...running, cancelling: true, status: "Cancelling…", secondsLeft: null } }, { jobRunning: true }),
@@ -252,10 +289,20 @@ export const states: Record<string, View> = {
   "job waiting": on("jobs", { hosts: [{ ...asha, status: "On battery: not taking jobs", tone: "warn", canTakeJobs: false, specs: { ...asha.specs!, onBattery: true } }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["The host Mac was unplugged. Once it's plugged in again, this carries on from step 50 by itself. Keep PostLab open."] } }, { jobRunning: true }),
   "job cut off": on("jobs", { hosts: [{ ...asha, status: "Offline", tone: "bad", advice: null, canTakeJobs: false, specs: null, path: null }], job: { ...running, status: "Waiting", tone: "warn", progress: "Waiting at step 62 of 100", tokensPerSecond: null, secondsLeft: null, notes: ["Can't reach Asha's MacBook right now. This carries on by itself once the connection is back. If that takes more than a minute, the job stops."] } }, { jobRunning: true }),
   "job failed": on("jobs", { hosts: [], job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", trend: "Going up", trendTone: "warn", failure: { code: "on_battery", text: "The host Mac was unplugged." } } }),
-  "job nobody took": on("jobs", { job: { ...running, hostId: null, running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: offline." } } }),
+  "job nobody took": on("jobs", { job: { ...running, hostId: null, hostName: "", running: false, status: "Failed", tone: "bad", points: [], failure: { code: "no_mac", text: "No Mac could take this job. Asha's MacBook: busy with a job. Studio: offline." } } }),
   "run waiting for its first step": on("jobs", { job: { ...code, status: "Waiting for its first step", tone: "plain", progress: "Step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain" } }, { jobRunning: true }),
+  "run getting ready": on("jobs", { job: { ...code, hostId: null, hostName: "", status: "Waiting for its first step", tone: "plain", progress: "Step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain" } }, { jobRunning: true }),
+  "run waiting for a Mac": on("jobs", { job: { ...code, hostId: null, hostName: "", status: "Waiting for a Mac", tone: "warn", progress: "Waiting at step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain", notes: ["No Mac could take this job. Asha's MacBook: has another run of yours. Studio: on battery. This starts by itself once one is free. Keep PostLab open."] } }, { jobRunning: true }),
+  "run that needs your Mac too": on("jobs", { job: { ...code, hostId: null, hostName: "", status: "Needs your Mac too", tone: "warn", asksForThisMac: true, progress: "Waiting at step 0", step: 0, points: [], heldOut: [], checkpoints: [], numbers: [], time: null, saved: [], firstLoss: null, loss: null, tokensPerSecond: null, trend: "Too early to tell", trendTone: "plain", notes: ["No Mac could take this job. Studio: not enough memory for this model. Together with your own Mac they have room for it. It will be slow to use meanwhile."] } }, { jobRunning: true }),
+  "run that moved": on("jobs", { job: { ...code, moves: [{ step: 40, text: "Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips." }], notes: ["Moved to Apple M1 Pro at step 40, 6 steps done again. Tiny rounding differences are normal between chips."] } }, { jobRunning: true }),
+  "several runs": on("jobs", { jobs: [{ ...row, id: "j5", name: "lr 1e-4", isCode: true, status: "Waiting for a Mac", tone: "warn", running: true, host: "", step: 0, loss: null, curve: [], unfinished: false }, { ...row, id: "j4", name: "lr 3e-4", isCode: true, status: "Running", tone: "plain", running: true, step: 31, loss: 1.4, unfinished: false }, row] }, { jobRunning: true }),
   "run from code": on("jobs", { job: code }, { jobRunning: true }),
+  "run on several Macs": on("jobs", { job: { ...code, team: { text: "2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps.", notes: ["Another Mac would make each step slower: it takes too long to pass the results on."], macs: [teamMac("Asha's MacBook", 34, 4.1), teamMac("Studio", 48, 4.3), teamMac("Farid's Air", 18, 3.9)] } } }, { jobRunning: true }),
+  "run of a model split over several Macs": on("jobs", { job: { ...code, team: { text: "Each of these Macs has a part of the model's layers. The others wait for Farid's Air most.", notes: ["Your examples are seen by Asha's MacBook and Studio, which have the first or the last layers. Farid's Air, in between, gets numbers from which a determined owner could guess at them."], macs: [{ ...teamMac("Asha's MacBook", 28, 9.2), layers: "1 to 11 of 40", memoryGb: 3.1 }, { ...teamMac("Farid's Air", 22, 14.8), layers: "12 to 20 of 40", memoryGb: 1.7 }, { ...teamMac("Studio", 50, 8.7), layers: "21 to 40 of 40", memoryGb: 4.6 }] } } }, { jobRunning: true }),
   "run on an older Mac": on("jobs", { job: { ...code, time: null } }, { jobRunning: true }),
+  "run that learns from its answers": on("jobs", { job: rewards }, { jobRunning: true }),
+  "run that learns from its answers, done": on("jobs", { job: { ...rewards, running: false, done: true, status: "Done", hasAdapter: true, secondsLeft: null, writing: { ...rewards.writing!, step: 62 } } }),
+  "run that says no reward": on("jobs", { job: { ...rewards, rewards: null, numbers: numbers(62) } }, { jobRunning: true }),
   "run from a recipe": on("jobs", { job: { ...recipe, resumedFrom: 25 } }, { jobRunning: true }),
   "run cut off": on("jobs", { job: cutOff }),
   "run that can't carry on": on("jobs", { job: { ...cutOff, carryOn: { text: "It can't carry on: its saved state is gone. The Mac deletes it after 24 hours.", can: false } } }),

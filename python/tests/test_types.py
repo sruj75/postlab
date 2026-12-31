@@ -91,9 +91,9 @@ def test_datum_rejects_unknown_loss_input_key():
         types.Datum(model_input=types.ModelInput.from_ints([1]), loss_fn_inputs={"bogus": [1]})
 
 
-def test_v1_accepts_only_cross_entropy():
+def test_a_loss_that_does_not_exist_is_refused():
     raw = json.loads((FIXTURES / "wire" / "forward_backward_request.json").read_text())
-    raw["loss_fn"] = "ppo"
+    raw["loss_fn"] = "no_such_loss"
     with pytest.raises(pydantic.ValidationError):
         types.ForwardBackwardRequest.model_validate(raw)
 

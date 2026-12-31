@@ -28,6 +28,9 @@ pub enum ProgressEvent {
         session_id: String,
     },
     Step(Step),
+    /// Answers that were written for a step. It comes again as more are written: the latest counts.
+    Wrote(Wrote),
+    Trained(Trained),
     /// The loss on examples that aren't trained on, after this many steps.
     HeldOut {
         step: u32,
@@ -50,10 +53,21 @@ pub enum ProgressEvent {
         from_step: u32,
     },
     /// The host paused the job (`on_battery`, `low_battery`): `Resumed` follows. Or the result doesn't
-    /// fit on this Mac (`disk_full`): `Adapter` follows.
+    /// fit on this Mac (`disk_full`): `Adapter` follows. Or a run from code has no Mac (`no_mac`), is
+    /// on its way to another (`moving`), or its script uses its Mac for another run (`lent`): `Started`
+    /// or `Moved` follows, and `why` says more.
     Waiting {
         reason: String,
+        why: Option<String>,
     },
+    /// A run from code goes on at another Mac. `again`: steps before `step` that were done twice.
+    Moved {
+        step: u32,
+        again: u32,
+        host: JobHost,
+    },
+    /// The connection is too slow to keep a copy of the run on this Mac.
+    CantMove {},
     /// The adapter on its way here: at most one a second, and always one at the end.
     Download {
         done_bytes: u64,
@@ -93,9 +107,68 @@ pub struct Step {
     pub elapsed_s: f64,
     /// Where the time since the last step went. Only from a run from code, and a Mac that says how
     /// long it computed.
+    /// Only where answers were written: no other part was going on.
+    pub writing_s: Option<f64>,
     pub mac_s: Option<f64>,
     pub sending_s: Option<f64>,
     pub script_s: Option<f64>,
+}
+
+/// Which Macs did a step together. Fewer than two: why it's only one.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Trained {
+    pub step: u32,
+    #[serde(default)]
+    pub macs: Vec<MacTrained>,
+    /// In this step.
+    pub tokens: Option<u64>,
+    /// The model is split: no Mac has all of them.
+    pub of_layers: Option<u32>,
+    pub seconds: Option<f64>,
+    /// The first one by itself, at the speed it had.
+    pub alone_s: Option<f64>,
+    /// So many could hold a split model by themselves.
+    pub few: Option<usize>,
+    /// How long a step of theirs would take, by the plan.
+    pub few_s: Option<f64>,
+    /// And one of all of them.
+    pub planned_s: Option<f64>,
+    pub why: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MacTrained {
+    pub name: String,
+    /// Its endpoint ID.
+    pub id: Option<String>,
+    /// All of them together are 1.
+    pub share: f64,
+    /// That it computed. None: its PostLab is too old to say.
+    pub seconds: Option<f64>,
+    /// From the first, up to but not with the second.
+    pub layers: Option<(u32, u32)>,
+    pub gb: Option<f64>,
+    pub bytes_per_s: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Wrote {
+    pub step: u32,
+    pub answers: u32,
+    pub tokens: u64,
+    /// By themselves, not because they got too long.
+    pub ended: u32,
+    pub macs: Vec<MacWrote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MacWrote {
+    pub name: String,
+    pub answers: u32,
+    pub tokens: u64,
+    pub seconds: f64,
+    /// How long the newest weights took to get there. None: it had them.
+    pub weights_s: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -136,7 +209,12 @@ pub enum EngineEvent {
         relay: Option<String>,
     },
     /// A friend's job has come in, and its model is being downloaded or loaded.
-    SessionLoading {},
+    SessionLoading {
+        #[serde(default)]
+        helping: bool,
+        /// None: this Mac's own.
+        owner: Option<String>,
+    },
     SessionLoadFailed {},
     SessionStarted {
         session: String,
@@ -144,6 +222,9 @@ pub enum EngineEvent {
         base_model: String,
         /// The person, by their ID. None: a program on this Mac.
         owner: Option<String>,
+        /// It helps with a run on another Mac: writes answers, or trains a share.
+        #[serde(default)]
+        helping: bool,
     },
     TrainStep {
         session: String,
@@ -156,8 +237,9 @@ pub enum EngineEvent {
     },
     CheckpointSaved {
         session: String,
-        /// `weights` to carry on from, or `sampler_weights`: the finished adapter.
-        kind: String,
+        /// The finished adapter: nothing more is trained.
+        #[serde(default)]
+        last: bool,
     },
     #[serde(rename = "session_deleted", alias = "session_expired", alias = "session_unloaded")]
     SessionEnded {

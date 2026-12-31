@@ -7,7 +7,7 @@ from peft import PeftModel
 
 from postlab import _types as types
 from postlab.engine.app import create_app
-from postlab.engine.sampling import _pick
+from postlab.engine.sampling import Choice
 
 from .conftest import datum, tiny_factory
 
@@ -210,9 +210,9 @@ def test_top_k_and_top_p_limit_the_choice():
     logprobs = torch.tensor([0.1, 0.5, 0.3, 0.1]).log()
 
     def picks(**kw):
-        rng = torch.Generator().manual_seed(0)
-        params = types.SamplingParams(**kw)
-        return {_pick(logprobs, params, rng) for _ in range(200)}
+        choice = Choice([types.SamplingParams(**kw)] * 201, "cpu")
+        numbers = torch.linspace(1e-6, 1, 201)[:, None]
+        return set(choice.pick(logprobs.expand(201, 4), numbers)[:, 0].tolist())
 
     assert picks() == {0, 1, 2, 3}
     assert picks(top_k=2) == {1, 2}
@@ -221,8 +221,10 @@ def test_top_k_and_top_p_limit_the_choice():
     assert picks(temperature=0.0) == {1}
 
 
-def test_prompt_logprobs_match_the_plain_model_and_the_named_adapter(tmp_path, monkeypatch):
-    monkeypatch.setattr("postlab.engine.sampling.PROMPT_CHUNK", 3)  # the prompt goes in pieces
+@pytest.mark.parametrize("piece", [2, 3, 4, 128])
+def test_prompt_logprobs_match_the_plain_model_and_the_named_adapter(tmp_path, monkeypatch, piece):
+    monkeypatch.setattr("postlab.engine.sampling.SCORED_AT_ONCE", piece)
+    monkeypatch.setattr("postlab.engine.sampling.PROMPT_CHUNK", 2 * piece)
     c, sid, _ = start(tmp_path)
     text = [1, 5, 9, 13, 17, 21, 25]
     saved = save_sampler(c, sid)
@@ -244,6 +246,25 @@ def test_prompt_logprobs_match_the_plain_model_and_the_named_adapter(tmp_path, m
         assert got["prompt_logprobs"][1:] == pytest.approx(expected(model), abs=1e-5)
         assert len(got["sequences"][0]["tokens"]) == 1
     assert ok(c.post(f"/v1/sessions/{sid}/forward", json=FB, headers=AUTH)) == before
+
+
+@pytest.mark.parametrize("prompt", [[7], [1, 5, 9, 13, 17, 21, 25]])
+def test_how_likely_a_text_is_needs_it_worked_through_once(tmp_path, monkeypatch, prompt):
+    """A script that only wants that asks for one token, which nobody looks at. It's right too."""
+    monkeypatch.setattr("postlab.engine.sampling.SCORED_AT_ONCE", 3)
+    monkeypatch.setattr("postlab.engine.sampling.PROMPT_CHUNK", 6)
+    c, _, _ = start(tmp_path, train_steps=0)
+    ask = {"prompt": prompt, "base_model": BASE, "num_samples": 5}
+    warm = {"temperature": 1.0, "seed": 4}
+    usual = ok(sample(c, **ask, params={"max_tokens": 1, **warm}))["sequences"]
+
+    def not_again(*_):
+        raise AssertionError("worked through a second time")
+
+    monkeypatch.setattr("postlab.engine.sampling._start", not_again)
+    got = ok(sample(c, **ask, prompt_logprobs=True, params={"max_tokens": 1, **warm}))["sequences"]
+    assert [s["tokens"] for s in got] == [s["tokens"] for s in usual]
+    assert [s["logprobs"][0] for s in got] == pytest.approx([s["logprobs"][0] for s in usual])
 
 
 def test_prompt_logprobs_only_when_asked_for(tmp_path):

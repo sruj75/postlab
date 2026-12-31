@@ -1,7 +1,7 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -16,7 +16,8 @@ use time::OffsetDateTime;
 use crate::applog;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
-use crate::gateway::{self, Desk, Found, Gateway, NeedMac, NotFound};
+use crate::gateway::{self, CouldShare, Desk, Facts, Found, Gateway, NeedHelper, NeedMac, NotFound};
+use crate::habits::Habits;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
 use crate::identity::Id;
@@ -28,6 +29,7 @@ use crate::launcher::{Env, Mode, PythonLauncher};
 use crate::link::Links;
 use crate::login::LoginItem;
 use crate::mail::{Carrier, Mail};
+use crate::on_disk;
 use crate::paths::AppPaths;
 use crate::pick::{self, Candidate, Cant, Need};
 use crate::pirate::is_pirate;
@@ -40,6 +42,8 @@ use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
 use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
 use crate::sharing::{EngineClient, ForConnections, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
+use crate::spare::{self, Spare};
+use crate::speeds::Speeds;
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
 use crate::update::{InTheWay, Now, Update};
@@ -79,6 +83,7 @@ pub struct Config {
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
+    pub spare: Arc<dyn Spare>,
     pub chip: String,
     pub macos: String,
     pub memory_gb: f64,
@@ -140,6 +145,7 @@ impl Config {
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
+            spare: Arc::new(platform::SystemSpare),
             chip: platform::chip(),
             macos: platform::os_number(),
             memory_gb: platform::memory_gb(),
@@ -224,9 +230,13 @@ struct Inner {
     mail: Arc<Mail>,
     link_page: String,
     jobs: Jobs,
+    speeds: Speeds,
+    hugging_face: PathBuf,
     gateway: Gateway,
     sharing: Sharing,
     self_test: SelfTest,
+    /// Runs of the user's own that may use this Mac too.
+    own_mac_for: Mutex<HashSet<String>>,
     login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
@@ -325,6 +335,9 @@ impl App {
             client: config.engine,
             power: config.power,
             sleep: config.sleep,
+            spare: config.spare,
+            habits: Habits::new(paths.support.join("habits.json")),
+            look_every: spare::LOOK_EVERY,
             offline_after: Duration::from_secs(15),
             changed: changed.clone(),
         });
@@ -335,7 +348,10 @@ impl App {
             connections,
             mail,
             link_page: config.link_page,
+            speeds: Speeds::new(paths.support.join("speeds.json")),
+            hugging_face: on_disk::hugging_face(&paths.home),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
+            own_mac_for: Mutex::default(),
             self_test: SelfTest::new(
                 helpers.clone(),
                 config.sample.clone(),
@@ -446,17 +462,24 @@ impl App {
     fn tell_about_this_mac(&self) {
         let Inner { connections, links, sharing, settings, chip, macos, memory_gb, version, .. } = &*self.0;
         let shared = sharing.snapshot();
+        let has_gb = if shared.lending { on_disk::models(&self.0.hugging_face) } else { BTreeMap::new() };
         let about = |person: Id| HostInfo {
             chip: chip.clone(),
             memory_gb: *memory_gb,
             macos: macos.clone(),
-            busy: shared.job.is_some() || shared.loading,
+            busy: shared.has_run(),
             on_battery: shared.power == PowerState::Battery,
             only_on_power: settings.get().only_on_power,
             battery_low: shared.battery_low,
             max_model_gb: sharing.memory_cap_gb(),
+            room_gb: shared.offer.room_gb,
+            available: shared.offer.available,
             version: version.clone(),
             yours: shared.job.as_ref().is_some_and(|job| job.owner == Some(person.to_string())),
+            helping: shared.job.as_ref().is_some_and(|job| job.helping),
+            stays: shared.tends.stays,
+            helped_h: shared.tends.helped_h,
+            has_gb: has_gb.clone(),
         };
         let people = connections.people().into_iter();
         links.know(people.map(|(mac, person)| (mac, shared.lending.then(|| about(person)))).collect());
@@ -487,7 +510,7 @@ impl App {
     pub fn quit_warning(&self) -> Option<&'static str> {
         let sharing = self.0.sharing.snapshot();
         let own = self.0.jobs.current().is_some();
-        quit_warning(sharing.job.is_some() || sharing.loading, own, !self.0.jobs.form_is_running())
+        quit_warning(sharing.has_run(), own, !self.0.jobs.form_is_running())
     }
 
     // The window
@@ -542,7 +565,7 @@ impl App {
     pub fn in_the_way(&self) -> Option<InTheWay> {
         let sharing = self.0.sharing.snapshot();
         Now {
-            friends_job: sharing.job.is_some() || sharing.loading,
+            friends_job: sharing.has_run(),
             own_job: self.0.jobs.current().is_some(),
             self_test: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().is_some_and(|s| matches!(s.phase(), setup::Phase::Running { .. })),
@@ -583,10 +606,10 @@ impl App {
         self.ui().visible
     }
 
-    /// Jobs opens the running job, or the list.
+    /// Jobs opens the running job, or the list if there are several or none.
     pub fn show_page(&self, page: Page) {
-        let running = self.0.jobs.current().map(|job| job.id);
-        self.open(page, running.filter(|_| page == Page::Jobs));
+        let running = self.0.jobs.current().filter(|_| self.0.jobs.running_count() == 1);
+        self.open(page, running.map(|job| job.id).filter(|_| page == Page::Jobs));
     }
 
     /// None shows the list.
@@ -647,6 +670,11 @@ impl App {
         let text = read.map(|_| String::from_utf8_lossy(&end)).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();
         lines[lines.len().saturating_sub(LINES)..].join("\n")
+    }
+
+    /// Some of the answers that a run learned from at one step, or the newest.
+    pub fn answers(&self, id: &str, step: Option<u32>) -> AnswersView {
+        run_page::answers(&self.0.jobs.folder(id).unwrap_or_default(), step)
     }
 
     fn open_run_is_code(&self) -> bool {
@@ -821,14 +849,15 @@ impl App {
         let candidates = self.candidates();
         let host = match picked {
             Some(id) => candidates.iter().find(|c| c.host.id == id && c.status.can_take_jobs()),
-            None => self.with_need(base_model, |need| pick::best(&candidates, need)),
+            None => self.with_need(base_model, |need| pick::best(&candidates, need, &self.0.speeds)),
         };
         (host.map(|c| c.host.clone()), candidates)
     }
 
     fn with_need<T>(&self, base_model: &str, then: impl FnOnce(&Need) -> T) -> T {
         let own = self.0.sharing.snapshot().endpoint_id;
-        then(&Need { base_model, version: &self.0.version, own_endpoint: own.as_deref() })
+        let version = &self.0.version;
+        then(&Need { base_model, version, own_endpoint: own.as_deref(), taken: &[], not_on: &[], tokens: None })
     }
 
     /// Starts the job and opens it. What went wrong shows on the page.
@@ -863,17 +892,26 @@ impl App {
         let (app, mut search) = (self.clone(), Search { now: Some(first), refused: Vec::new() });
         Box::new(move |code| {
             let note = search.refused(code);
-            let (host, name) = app.next_mac(&mut search, &base_model)?;
+            let (host, name) = app.next_mac(&mut search, &base_model, None)?;
             Ok(OtherHost { host, name, note })
         })
     }
 
     /// The best of those that haven't refused yet.
-    fn next_mac(&self, search: &mut Search, base_model: &str) -> Result<(HostConnection, String), String> {
+    fn next_mac(
+        &self,
+        search: &mut Search,
+        base_model: &str,
+        run: Option<&NeedMac>,
+    ) -> Result<(HostConnection, String), String> {
+        let (taken, not_on) = run.map_or((&[][..], &[][..]), |run| (&run.taken, &run.not_on));
+        let tokens = run.and_then(|run| run.tokens);
         let mut left = self.candidates();
         left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
         loop {
-            let best = self.with_need(base_model, |need| pick::best(&left, need).map(|c| c.host.clone()));
+            let best = self.with_need(base_model, |need| {
+                pick::best(&left, &Need { taken, not_on, tokens, ..*need }, &self.0.speeds).map(|c| c.host.clone())
+            });
             let Some(host) = best else { break };
             if let Some(connection) = self.0.hosts.connection(&host.id) {
                 let name = host.display_name();
@@ -882,7 +920,7 @@ impl App {
             }
             left.retain(|c| c.host.id != host.id); // its link has just gone
         }
-        let others = self.with_need(base_model, |need| why_not(&left, need));
+        let others = self.with_need(base_model, |need| why_not(&left, &Need { taken, not_on, ..*need }));
         let all: Vec<_> = search.refused.iter().map(|(_, note)| note.clone()).chain(others).collect();
         Err(match all.as_slice() {
             [] => "No other Mac is online.".into(),
@@ -913,12 +951,85 @@ impl App {
         }
     }
 
-    /// The biggest model that a Mac online now takes, even if it's busy.
-    fn room_gb(&self) -> f64 {
+    /// With what a planner has to know of it.
+    fn found(&self, host: HostConnection, name: String, base_model: &str) -> Found {
+        let candidates = self.candidates();
+        let mac = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id);
+        let info = mac.and_then(|mac| mac.status.info());
+        let facts = Facts {
+            room_gb: info.map(HostInfo::room),
+            speed: self.0.speeds.of(&host.endpoint_id, base_model),
+            link: self.0.speeds.link(&host.endpoint_id),
+            join_s: mac.map(|mac| mac.join_s(base_model)),
+            stays: info.map(|info| info.stays),
+            helped: info.map(|info| info.helped_h),
+        };
+        Found { host, name, facts }
+    }
+
+    /// An idle Mac that can help with that run, the fastest first.
+    fn helper(&self, need: &NeedHelper) -> Option<Found> {
+        let mut left = self.candidates();
+        loop {
+            let best = self.with_need(&need.base_model, |all| {
+                let idle = Need { not_on: &need.not_on, tokens: need.tokens, ..*all };
+                pick::to_help(&left, &idle, &self.0.speeds, need.part).map(|c| c.host.clone())
+            })?;
+            if let Some(host) = self.0.hosts.connection(&best.id) {
+                return Some(self.found(host, best.display_name(), &need.base_model));
+            }
+            left.retain(|c| c.host.id != best.id); // its link has just gone
+        }
+    }
+
+    /// The biggest model that each Mac online now takes, even if it's busy.
+    fn rooms_gb(&self) -> Vec<f64> {
         self.with_need("", |need| {
             let others = self.candidates().into_iter().filter(|c| c.cant(need) != Some(Cant::ThisMac));
-            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).fold(0.0, f64::max)
+            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).collect()
         })
+    }
+
+    /// A Mac that could take it is only busy, or on battery for now.
+    fn may_get_free(&self, run: &NeedMac) -> bool {
+        self.with_need(&run.base_model, |need| {
+            let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
+            self.candidates().iter().any(|c| c.cant(&need).is_none_or(Cant::passes))
+        })
+    }
+
+    /// Macs that could hold some layers of a model that fits none of them now. A model that would fit a
+    /// busy one waits for it. But one whose owner's apps need the memory may never have it free.
+    fn together(&self, run: &NeedMac) -> Vec<CouldShare> {
+        self.with_need(&run.base_model, |need| {
+            let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
+            let candidates = self.candidates();
+            let soon = |cant: Cant| cant.passes() && cant != Cant::TooFull;
+            if candidates.iter().any(|c| c.cant(&need).is_none_or(soon)) {
+                return Vec::new();
+            }
+            let part = |c: &Candidate| {
+                let cant = c.cant_take_part(&need);
+                let host = self.0.hosts.connection(&c.host.id)?;
+                let mac = self.found(host, c.host.display_name(), &run.base_model);
+                cant.is_none_or(Cant::passes).then_some(CouldShare { mac, free: cant.is_none() })
+            };
+            candidates.iter().filter_map(part).collect()
+        })
+    }
+
+    /// This Mac's room for some layers of the user's own run, and whether they said yes.
+    fn own_share(&self, run: &str) -> Option<(CouldShare, bool)> {
+        let (host, free) = self.0.sharing.for_own_runs()?;
+        let facts = Facts { room_gb: Some(self.0.sharing.memory_cap_gb()), ..Facts::default() };
+        let mac = Found { host, name: "This Mac".into(), facts };
+        let allowed = self.0.own_mac_for.locked().contains(run);
+        Some((CouldShare { mac, free }, allowed))
+    }
+
+    /// The run asked for this Mac too. It asks again by itself in a moment.
+    pub fn use_this_mac(&self, run: &str) {
+        self.0.own_mac_for.locked().insert(run.into());
     }
 
     fn is_online(&self, host: &SavedHost) -> bool {
@@ -933,7 +1044,7 @@ impl App {
             let name = host.display_name();
             let connection = self.0.hosts.connection(&host.id).filter(|_| self.is_online(&host));
             let connection = connection.ok_or(format!("This saved state is on {name}, which is offline."))?;
-            Ok(Found { host: connection, name })
+            Ok(Found { host: connection, name, facts: Facts::default() })
         })
     }
 
@@ -942,11 +1053,37 @@ impl App {
         self.0.gateway.new_key().map_err(|e| format!("Couldn't keep the new key: {e}"))
     }
 
+    /// How fast its Macs are, for choosing the next time.
+    fn measure(&self, id: &str, event: &ProgressEvent) {
+        let speeds = &self.0.speeds;
+        let Some(meta) = self.0.jobs.meta(id) else { return };
+        let step = match event {
+            ProgressEvent::Step(step) => step,
+            ProgressEvent::Trained(trained) => {
+                for mac in &trained.macs {
+                    let Some(id) = &mac.id else { continue };
+                    if let (Some(tokens), Some(seconds)) = (trained.tokens, mac.seconds) {
+                        speeds.saw(id, &meta.base_model, tokens as f64 * mac.share, seconds);
+                    }
+                    speeds.saw_link(id, mac.bytes_per_s.unwrap_or(0.0));
+                }
+                return;
+            }
+            _ => return speeds.keep(),
+        };
+        if self.0.jobs.job(id).is_some_and(|job| run_page::team(&job).is_some()) {
+            return; // the step was several Macs' work
+        }
+        if let (Some(mac), Some(seconds)) = (&meta.host_id, step.mac_s) {
+            speeds.saw(mac, &meta.base_model, step.tokens as f64, seconds);
+        }
+    }
+
     // Jobs
 
-    pub fn cancel_job(&self) {
-        if let Some(run) = self.0.jobs.cancel() {
-            self.0.gateway.stop_run(&run);
+    pub fn cancel_job(&self, id: &str) {
+        if !self.0.jobs.cancel(id) {
+            self.0.gateway.stop_run(id);
             (self.0.changed)();
         }
     }
@@ -1062,7 +1199,7 @@ impl App {
         if on && !self.is_ready() {
             return true;
         }
-        if !on && !sure && self.0.sharing.snapshot().job.is_some() {
+        if !on && !sure && self.0.sharing.snapshot().run().is_some() {
             self.ask(Ask::StopSharing);
             return false;
         }
@@ -1130,13 +1267,16 @@ impl App {
         MenuView {
             state: match &sharing.job {
                 _ if !ready => "Finish setup in PostLab".into(),
-                Some(job) if !job.trained => format!("{title}: step {}", job.step),
+                Some(job) if !job.trained && !job.helping => format!("{title}: step {}", job.step),
                 _ => title.into(),
             },
-            own_job: self.0.jobs.current().map(|job| format!("Your fine-tune: {}", job.progress_text().to_lowercase())),
+            own_job: self.0.jobs.current().map(|job| match self.0.jobs.running_count() {
+                0 | 1 => format!("Your fine-tune: {}", job.progress_text().to_lowercase()),
+                n => format!("Your fine-tunes: {n} going"),
+            }),
             can_share: ready,
             sharing: sharing.on,
-            friends_job: sharing.job.is_some(),
+            friends_job: sharing.run().is_some(),
             network: self.network_news(),
             beside_icon: sharing.status.menu_bar_text(),
         }
@@ -1198,7 +1338,7 @@ impl App {
 
     fn network_view(&self) -> NetworkView {
         let Inner { connections, hosts, jobs, links, .. } = &*self.0;
-        let running = jobs.current().and_then(|job| jobs.meta(&job.id));
+        let running: Vec<_> = jobs.running().iter().filter_map(|job| jobs.meta(&job.id)).collect();
         let person = |person: connections::Person| {
             let lends: Vec<_> = person.macs.iter().map(|mac| mac.lends.to_string()).collect();
             PersonView {
@@ -1206,8 +1346,8 @@ impl App {
                 name: person.name,
                 macs: lends.iter().filter_map(|id| Some(hosts.with_endpoint_id(id)?.id)).collect(),
                 your_run: running
-                    .as_ref()
-                    .filter(|run| run.host_id.as_ref().is_some_and(|id| lends.contains(id)))
+                    .iter()
+                    .find(|run| run.host_id.as_ref().is_some_and(|id| lends.contains(id)))
                     .map(|run| run.name.clone().unwrap_or_else(|| model_name(&run.base_model).into())),
             }
         };
@@ -1302,7 +1442,7 @@ impl App {
             .filter(|c| any || Some(&c.host.id) == draft.host_id.as_ref())
             .filter_map(|c| c.status.info())
             .collect();
-        let missing = if self.0.jobs.current().is_some() {
+        let missing = if self.0.jobs.form_is_running() {
             Some("Your other fine-tune is still running.")
         } else if host.is_none() && !any {
             Some("The Mac you picked can't take a job right now.")
@@ -1360,14 +1500,21 @@ impl App {
             dataset: dataset_name(&job.dataset_name),
             host: job.host_name,
             created_at: millis(job.created_at),
-            status: if job.is_code && job.status == "Cancelled" { "Stopped by you" } else { job.status },
+            status: match &job.waiting {
+                Some(reason) if job.is_code => run_page::waiting(reason).0,
+                _ if job.is_code && job.status == "Cancelled" => "Stopped by you",
+                _ => job.status,
+            },
+            running: job.status == "Running",
             tone: match job.status {
+                _ if job.waiting.is_some() => Tone::Warn,
                 "Done" => Tone::Good,
                 "Failed" => Tone::Bad,
                 _ => Tone::Plain,
             },
             step: job.glance.step,
             loss: job.glance.loss,
+            reward: job.glance.reward,
             curve: job.glance.curve,
             unfinished: job.data_on_host,
             is_code: job.is_code,
@@ -1380,11 +1527,11 @@ impl App {
 
     fn job_view(&self) -> Option<JobView> {
         let Inner { jobs, hosts, .. } = &*self.0;
-        let live = jobs.current();
+        let live = jobs.running();
         let (id, mut job) = {
             let mut ui = self.ui();
             let id = ui.open_job.clone()?;
-            if let Some(job) = live.filter(|job| job.id == id) {
+            if let Some(job) = live.into_iter().find(|job| job.id == id) {
                 ui.replay = Some(job);
             } else if ui.replay.as_ref().is_some_and(|job| job.phase.is_running()) {
                 ui.replay = jobs.job(&id); // it has just ended
@@ -1407,12 +1554,16 @@ impl App {
         }
         let through_relay =
             host.as_ref().and_then(|host| hosts.path(&host.id)).is_some_and(|path| path.kind == PathKind::Relay);
+        let settings = meta.as_ref();
+        let is_code = settings.is_some_and(|meta| meta.is_code());
         let mut notes: Vec<_> = job.refusals.iter().map(|refusal| format!("{refusal}. Trying the next Mac.")).collect();
         if let Some(step) = job.resumed_from {
             let why = if job.waited { "is taking jobs again" } else { "restarted" };
             notes.push(format!("The host {why}; resumed from step {step}."));
         }
-        if job.is_waiting() && job.waiting.as_deref() == Some("unavailable") {
+        if is_code {
+            notes.extend(run_page::notes(&job, &host_name));
+        } else if job.is_waiting() && job.waiting.as_deref() == Some("unavailable") {
             notes.push(format!(
                 "Can't reach {host_name} right now. This carries on by itself once the connection is back. \
                  If that takes more than a minute, the job stops."
@@ -1424,16 +1575,16 @@ impl App {
                     .into(),
             );
         } else if job.is_waiting() {
-            let why = if job.waiting.as_deref() == Some("low_battery") {
-                "The host Mac's battery got low."
-            } else {
-                "The host Mac was unplugged."
+            let (why, once) = match job.waiting.as_deref() {
+                Some("not_available") => ("That Mac isn't available right now.", "it is again"),
+                Some("low_battery") => ("The host Mac's battery got low.", "it's plugged in again"),
+                _ => ("The host Mac was unplugged.", "it's plugged in again"),
             };
             let from = match job.checkpoints.last() {
                 Some(step) => format!("carries on from step {step}"),
                 None => "starts over".into(),
             };
-            notes.push(format!("{why} Once it's plugged in again, this {from} by itself. Keep PostLab open."));
+            notes.push(format!("{why} Once {once}, this {from} by itself. Keep PostLab open."));
         }
         if job.downloaded().is_some() && through_relay {
             notes.push(
@@ -1454,9 +1605,11 @@ impl App {
             Phase::Stopped => ("Stopped", Tone::Warn),
         };
         let trend = job.trend();
-        let settings = meta.as_ref();
-        let is_code = settings.is_some_and(|meta| meta.is_code());
-        let (status, tone) = if is_code { run_page::status(&job) } else { (status, tone) };
+        let (status, tone) = if is_code {
+            run_page::status(&job, settings.is_some_and(|meta| meta.only_asks()))
+        } else {
+            (status, tone)
+        };
         let over = !job.phase.is_running() && job.phase != Phase::Done;
         let carry_on = self
             .recipe(&id)
@@ -1481,7 +1634,13 @@ impl App {
             cut_at: job.points.last().map(|p| p.step).filter(|_| !job.phase.is_running() && job.phase != Phase::Done),
             numbers: run_page::numbers(&job),
             time: run_page::time(&job),
-            saved: run_page::saved(&job),
+            writing: run_page::writing(&job),
+            team: run_page::team(&job),
+            asks_for_this_mac: job.phase.is_running() && job.waiting.as_deref() == Some("own_mac"),
+            rewards: run_page::rewards(&job),
+            learns_with: meta.as_ref().and_then(|meta| meta.learns_with().map(Into::into)),
+            saved: run_page::saved(&job, jobs.folder(&id).as_deref()),
+            moves: run_page::moves(&job),
             first_loss: job.points.iter().find_map(|p| p.loss),
             loss: job.points.iter().rev().find_map(|p| p.loss),
             trend: trend.words(),
@@ -1582,19 +1741,22 @@ impl App {
         ShareView {
             title: now.status.title(),
             detail: match (&now.status, &owner) {
+                (Status::Helping, Some(name)) => {
+                    format!("It helps with {name}'s run on another Mac. Any job can still have this Mac at once.")
+                }
                 (Status::Training, Some(name)) => {
                     format!("{name}'s run is on this Mac, which stays awake until it ends.")
                 }
                 (status, _) => status.detail().into(),
             },
             tone: match now.status {
-                Status::Off | Status::Starting => Tone::Plain,
-                Status::Available | Status::Training | Status::Trained => Tone::Good,
+                Status::Off | Status::Starting | Status::WhileAway => Tone::Plain,
+                Status::Available | Status::Training | Status::Helping | Status::Trained => Tone::Good,
                 Status::Paused | Status::LowBattery | Status::NoInternet => Tone::Warn,
                 Status::Error(_) => Tone::Bad,
             },
             on: now.on,
-            job: now.job.map(|job| FriendsJobView {
+            job: now.job.filter(|job| !job.helping).map(|job| FriendsJobView {
                 owner,
                 model: model_name(&job.base_model).into(),
                 session_id: job.session_id,
@@ -1711,9 +1873,6 @@ impl ForScripts {
 impl ForScripts {
     fn find(&self, need: &NeedMac) -> Result<Found, String> {
         let app = self.app().ok_or("PostLab was quit.")?;
-        if app.0.jobs.form_is_running() {
-            return Err("One run at a time for now, and a fine-tune from PostLab's own page is still going.".into());
-        }
         if let Some(endpoint_id) = &need.only {
             return app.this_mac(endpoint_id);
         }
@@ -1721,21 +1880,37 @@ impl ForScripts {
         if let Some(code) = &need.refused {
             search.refused(code);
         }
-        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model))?;
+        let (host, name) = app.heard(|| app.next_mac(&mut search, &need.base_model, Some(need)))?;
         self.searches.locked().insert(need.id.clone(), search);
-        Ok(Found { host, name })
+        Ok(app.found(host, name, &need.base_model))
     }
 }
 
 impl Desk for ForScripts {
     fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound> {
-        self.find(need).map_err(|why| NotFound { why, room_gb: self.app().map_or(0.0, |app| app.room_gb()) })
+        self.find(need).map_err(|why| {
+            let app = self.app();
+            let wait = need.only.is_none() && app.as_ref().is_some_and(|app| app.may_get_free(need));
+            let together = app.as_ref().filter(|_| need.only.is_none()).map(|app| app.together(need));
+            let own = app.as_ref().filter(|_| together.as_ref().is_some_and(|macs| !macs.is_empty()));
+            let own = own.and_then(|app| app.own_share(&need.id));
+            NotFound {
+                why,
+                room_gb: app.map_or(0.0, |app| app.rooms_gb().into_iter().fold(0.0, f64::max)),
+                wait,
+                together: together.unwrap_or_default(),
+                own,
+            }
+        })
     }
 
-    fn room_gb(&self) -> f64 {
-        let Some(app) = self.app() else { return 0.0 };
-        let room = app.heard(|| Some(app.room_gb()).filter(|room| *room > 0.0).ok_or_else(String::new));
-        room.unwrap_or(0.0)
+    fn find_helper(&self, need: &NeedHelper) -> Option<Found> {
+        self.app()?.helper(need)
+    }
+
+    fn rooms_gb(&self) -> Vec<f64> {
+        let Some(app) = self.app() else { return Vec::new() };
+        app.heard(|| Some(app.rooms_gb()).filter(|rooms| !rooms.is_empty()).ok_or_else(String::new)).unwrap_or_default()
     }
 
     fn run(&self, id: &str) {
@@ -1748,6 +1923,7 @@ impl Desk for ForScripts {
 
     fn progress(&self, id: &str, event: ProgressEvent) {
         if let Some(app) = self.app() {
+            app.measure(id, &event);
             app.0.jobs.run_event(id, event);
         }
         // It has its Mac, or never will.

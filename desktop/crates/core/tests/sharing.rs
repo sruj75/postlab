@@ -7,15 +7,16 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
+use postlab_core::habits::Habits;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::Settings;
 use postlab_core::sharing::{
-    EngineClient, ForConnections, LocalEngine, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
+    EngineClient, ForConnections, LocalEngine, Offer, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
 };
 
 /// A Mac with 16 GB that shares itself through a fake engine.
@@ -27,6 +28,7 @@ struct Mac {
     client: Arc<FakeEngine>,
     power: Arc<FakePower>,
     sleep: Arc<FakeSleep>,
+    spare: Arc<FakeSpare>,
     /// How often the interface was told to redraw.
     changes: Arc<AtomicU32>,
     dir: TempDir,
@@ -52,7 +54,7 @@ impl Mac {
         let settings = Settings::open(dir.join("settings.json"));
         let (client, sleep, changes) =
             (Arc::<FakeEngine>::default(), Arc::<FakeSleep>::default(), Arc::new(AtomicU32::new(0)));
-        let counted = changes.clone();
+        let (counted, spare) = (changes.clone(), Arc::<FakeSpare>::default());
         let sharing = Sharing::new(Parts {
             helpers,
             keys: keys.clone(),
@@ -61,13 +63,16 @@ impl Mac {
             client: client.clone(),
             power: power.clone(),
             sleep: sleep.clone(),
+            spare: spare.clone(),
+            habits: Habits::new(dir.join("habits.json")),
+            look_every: Duration::from_millis(50),
             offline_after,
             connections: ForConnections { people: Arc::new(People::new) },
             changed: Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),
         });
-        Self { sharing, runner, settings, keys, client, power, sleep, changes, dir }
+        Self { sharing, runner, settings, keys, client, power, sleep, spare, changes, dir }
     }
 
     fn now(&self) -> Snapshot {
@@ -535,4 +540,49 @@ fn every_state_reads_in_words() {
         all.each_ref().map(Status::menu_bar_text),
         [None, None, None, busy, done, paused, paused, Some("Error")]
     );
+}
+
+// Its owner
+
+#[test]
+fn others_have_it_only_while_its_owner_is_away() {
+    let mac = Mac::new(&[]);
+    mac.spare.quiet_for(Duration::from_secs(60));
+    mac.spare.free(5.2);
+    mac.turn_on(Status::WhileAway);
+    assert_eq!(mac.now().offer, Offer { available: false, room_gb: 5.0 });
+    // The owner's own runs can.
+    wait_until("it's free for them", || mac.sharing.for_own_runs().is_some_and(|(_, free)| free));
+    mac.spare.quiet_for(Duration::from_secs(301));
+    mac.wait_for(Status::Available);
+    mac.spare.free(3.9);
+    mac.wait("less is free", |now| now.offer == Offer { available: true, room_gb: 3.5 });
+    let told = mac.client.offers.lock().unwrap().clone();
+    assert_eq!(told, [(false, 5.0), (true, 5.0), (true, 3.5)].map(|(available, room_gb)| Offer { available, room_gb }));
+}
+
+#[test]
+fn an_engine_that_keeps_somebodys_run_is_ended_when_the_owner_is_back() {
+    let mac = Mac::new(&[JOB]);
+    std::fs::write(mac.dir.join("args.owner"), "a-friend").unwrap();
+    mac.turn_on(Status::Training);
+    let first = mac.runner.pids();
+    mac.spare.quiet_for(Duration::ZERO);
+    let start = Instant::now();
+    wait_until("it's told", || mac.client.offers.lock().unwrap().last().is_some_and(|offer| !offer.available));
+    std::thread::sleep(Duration::from_secs(6));
+    assert_eq!(mac.runner.pids(), first); // there's time for the group that it's computing
+    wait_until("it's ended", || mac.runner.pids().iter().all(|pid| !first.contains(pid)));
+    assert!((6..10).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    assert!(mac.client.reasons().is_empty()); // the engine ends their run itself, once it's told
+}
+
+#[test]
+fn the_owners_own_run_stays() {
+    let mac = Mac::new(&[JOB]);
+    mac.turn_on(Status::Training);
+    let first = mac.runner.pids();
+    mac.spare.quiet_for(Duration::ZERO);
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(mac.runner.pids(), first);
 }

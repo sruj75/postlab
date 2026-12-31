@@ -2,16 +2,25 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 import httpx
 import pytest
+import uvicorn
 
+from postlab import _types as types
 from postlab._keys import read_key
+from postlab.engine.__main__ import _Server
+from postlab.engine.app import create_app
+
+from .conftest import datum, tiny_factory
 
 KEY = "k" * 32
+BASE = "unsloth/tiny-bnb-4bit"
 
 
 def write_key(tmp_path, mode=0o600, key=KEY):
@@ -192,3 +201,32 @@ def test_exits_when_the_app_dies_and_its_stdout_pipe_is_gone():
     finally:
         app.kill()
         proc.kill()
+
+
+def test_it_ends_while_it_waits_for_another_mac(tmp_path):
+    """Whoever quits PostLab doesn't wait for a run that several Macs train."""
+    sock = socket.create_server(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
+    server = _Server(uvicorn.Config(app, log_level="warning"), port)
+    running = threading.Thread(target=server.run, args=([sock],), daemon=True)
+    running.start()
+    here = {"headers": {"Authorization": f"Bearer {KEY}"}, "timeout": 30}
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}/v1", **here) as http:
+        made = http.post("/sessions", json={"base_model": BASE, "rank": 4}).json()
+        url = f"/sessions/{made['session_id']}"
+        other = {"session_id": "s_other", "mac": "other"}
+        ask = types.PartRequest(
+            group="g1", layers=(1, 2), data=[datum([1, 2, 3], 1)], loss_fn="cross_entropy"
+        ).model_dump(mode="json") | {"before": other}
+        said = []
+        asking = threading.Thread(target=lambda: said.append(http.post(f"{url}/part", json=ask)))
+        asking.start()
+        until = time.monotonic() + 10
+        while not (team := app.state.engine.together) or not team.mailbox._wanted:
+            assert time.monotonic() < until and not said, said and said[0].text
+            time.sleep(0.02)
+        server.should_exit = True
+        running.join(10)
+        asking.join(10)
+    assert not running.is_alive() and said[0].json()["error"]["code"] == "called_off"

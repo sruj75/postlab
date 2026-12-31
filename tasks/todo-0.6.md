@@ -89,7 +89,8 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
 - [x] App, gateway, iroh and a real engine: a recipe and an unchanged `import tinker` script start, are seen live, survive a cut, end, and their adapters are here
   - `cargo test -p postlab-core --test scripts_real -- --ignored`, 2026-12-29, Qwen 3 0.6B: the recipe lost the network for 35 s, was killed and continued, and ended with the same 12 losses. The script ran calmly; only the recipe was cut
   - It found: a killed or failed recipe said "Done". Fixed
-  - Open: a recipe is in the app 3.6–4.2 s after it's started, 2.5 s after `launch()` is back. The spec says 2 s
+  - A recipe was in the app 3.6–4.2 s after it was started. Since 2026-12-30 `launch()` tells PostLab at once, so it's 1.2 s, and a run that
+    ends before it has a Mac says why
 - [ ] Looked at in the real app (it has one look, dark)
   - The start page, Jobs and a finished run's page, 2026-12-29. Open: watching a live run in the window
 
@@ -125,9 +126,13 @@ Python: `(cd python && uv run --all-extras pytest tests -q)`. App: `cargo test -
   - Done, except a look at the page with a real run (Checkpoint B)
 - Files: `dojo/{run,train_sft}.py`, tests. Needs: R2, T5. Size: M
 ### R4: Afterwards
-- [ ] `checkpoints`, `Endpoint.launch(...).chat(...)`; `postlab run list · get · recipe · logs`; `postlab skills install`, tried with a real coding agent and one sentence
-  - Done, except the try with a real coding agent
-- [ ] The fine-tuning guide's samples run with only the import changed
+- [x] `checkpoints`, `Endpoint.launch(...).chat(...)`; `postlab run list · get · recipe · logs`; `postlab skills install`, tried with a real coding agent and one sentence
+  - 2026-12-30: an agent with only the skill and the start page's sentence turned the user's file into the right form, trained Qwen 3 0.6B, compared one pass with five by held-out
+    loss, and asked the result a question that wasn't in the data. What it stumbled over is fixed: empty `<think>` tags in answers (also in **Try it**), a loss shown as `0.000`,
+    little or repeated data that nobody mentioned, and three gaps in the skill
+- [x] The fine-tuning guide's samples run with only the import changed
+  - `scripts/guide-samples.py` on Qwen 3 0.6B, 2026-12-30: a run watched for checkpoints, an endpoint asked two at a time, a run from a checkpoint. What the guide says
+    about Modal's own servers (`CustomDeployment`, volumes) isn't PostLab's
 - Files: `dojo/{endpoint,cli}.py`, tests. Needs: R3, T7. Size: M
 
 ### K1: Our names

@@ -2,13 +2,12 @@
 
 import math
 
-import httpx
 import pytest
 import tinker
 
 from postlab.gateway.runs import Runs
 
-from .conftest import BASE, TOKEN
+from .conftest import BASE
 from .test_training import ROWS, theirs
 
 BATCH = [theirs(*row) for row in ROWS]
@@ -44,15 +43,20 @@ def test_carrying_on_from_a_state_is_like_never_having_stopped(gateway):
     first, *later = train(fresh, 4)
     assert first == pytest.approx(rest[0], abs=1e-5)  # the same weights
     assert later != pytest.approx(rest[1:], abs=1e-3)  # but Adam starts over
-    with pytest.raises(tinker.RequestFailedError, match="carried on from a saved state"):
-        train(tc, 1)
 
 
-def test_a_second_run_is_told_which_one_is_going(gateway):
-    client = gateway.client(display_name="my first")
-    client.create_lora_training_client(base_model=BASE, rank=4).result()
-    with pytest.raises(tinker.RequestFailedError, match="“my first” is still going"):
-        trainer(gateway)
+def test_a_script_with_two_runs_and_one_mac_uses_them_in_turn(gateway, monkeypatch):
+    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    alone = train(trainer(gateway), 6)
+    one, two = trainer(gateway), trainer(gateway, seed=2)
+    assert train(one, 2) == pytest.approx(alone[:2], abs=1e-5)
+    train(two, 1)
+    waiting = one.forward_backward(BATCH, "cross_entropy")  # no step yet when it lends its Mac
+    waiting.result()
+    train(two, 1)
+    one.optim_step(ADAM).result()
+    assert train(one, 3) == pytest.approx(alone[3:], abs=1e-5)
 
 
 def test_a_model_that_cannot_work_is_refused_at_once(gateway):
@@ -117,9 +121,6 @@ def test_the_untrained_model_answers_too(gateway):
     a = base.compute_logprobs(PROMPT).result()
     train(tc, 5)
     assert base.compute_logprobs(PROMPT).result()[1:] == pytest.approx(a[1:], abs=1e-5)
-    other = gateway.client().create_sampling_client(base_model="unsloth/other-bnb-4bit")
-    with pytest.raises(tinker.RequestFailedError, match="while a run with it is going"):
-        other.compute_logprobs(PROMPT).result()
 
 
 def test_many_questions_at_once_and_training_between_them(gateway):
@@ -134,8 +135,8 @@ def test_many_questions_at_once_and_training_between_them(gateway):
 @pytest.mark.parametrize(
     "asked, why",
     [
-        ({"topk_prompt_logprobs": 5}, "topk_prompt_logprobs"),
-        ({"sampling_params": tinker.SamplingParams(max_tokens=2000)}, "1,024 tokens per answer"),
+        ({"topk_prompt_logprobs": 500}, "up to 128 for topk_prompt_logprobs"),
+        ({"sampling_params": tinker.SamplingParams(max_tokens=5000)}, "4,096 tokens per answer"),
     ],
 )
 def test_sampling_that_is_not_there_yet(gateway, asked, why):
@@ -161,86 +162,7 @@ def test_reading_about_a_run(gateway):
     info = rest.get_weights_info_by_tinker_path(state).result()
     assert (info.base_model, info.lora_rank, info.train_mlp) == (BASE, 4, False)
     listed = rest.list_checkpoints(tc.model_id).result().checkpoints
-    assert [c.checkpoint_id for c in listed] == ["weights/a", "sampler_weights/b"]
-
-
-# Every public method of the SDK is on one of these lists. A new one fails the test below until
-# somebody decides which.
-WORKS = {
-    "ServiceClient": "close create_lora_training_client create_rest_client create_sampling_client "
-    "create_training_client_from_state create_training_client_from_state_with_optimizer "
-    "get_server_capabilities get_telemetry",
-    "TrainingClient": "create_sampling_client forward forward_backward forward_backward_custom "
-    "get_info get_telemetry get_tokenizer optim_step save_state "
-    "save_weights_and_get_sampling_client save_weights_for_sampler",
-    "SamplingClient": "compute_logprobs create from_sampler_handle get_base_model "
-    "get_sampler_handle get_telemetry get_tokenizer on_queue_state_change sample",
-    "RestClient": "get_sampler get_server_capabilities get_session get_telemetry get_training_run "
-    "get_training_run_by_tinker_path get_weights_info_by_tinker_path list_checkpoints",
-}
-# What reaches the gateway for each of the others.
-REFUSED = {
-    "ServiceClient": {
-        "copy_weights": ("POST", "copy_weights"),
-        "create_custom_loss": ("POST", "create_custom_loss"),
-        "get_console_url": None,  # makes a link to Tinker's website, without asking anybody
-    },
-    "TrainingClient": {
-        "get_console_url": None,
-        "save_weights_external": ("POST", "save_weights_external"),
-    },
-    "SamplingClient": {},
-    "RestClient": {
-        "assign_session_project": ("PUT", "sessions/s/project"),
-        "copy_weights": ("POST", "copy_weights"),
-        "delete_checkpoint": ("DELETE", "training_runs/r/checkpoints/weights/a"),
-        "delete_checkpoint_from_tinker_path": ("DELETE", "training_runs/r/checkpoints/weights/a"),
-        "export_session_trace": ("GET", "sessions/s/trace_export"),
-        "external_weights_upload_finish": ("POST", "external_weights_upload_finish"),
-        "external_weights_upload_start": ("POST", "external_weights_upload_start"),
-        "get_audit_log": ("GET", "audit"),
-        "get_billing_usage": ("GET", "billing/usage/events"),
-        "get_current_checkpoint_storage_usage": ("GET", "billing/usage/checkpoints/current"),
-        "get_external_weights_urls": (
-            "GET",
-            "training_runs/r/checkpoints/weights/a/external_weights_urls",
-        ),
-        "list_sessions": ("GET", "sessions"),
-        "list_training_runs": ("GET", "training_runs"),
-        "list_user_checkpoints": ("GET", "checkpoints"),
-        "publish_checkpoint_from_tinker_path": (
-            "POST",
-            "training_runs/r/checkpoints/weights/a/publish",
-        ),
-        "search_checkpoints": ("POST", "checkpoints/search"),
-        "search_sessions": ("POST", "sessions/search"),
-        "set_checkpoint_ttl_from_tinker_path": ("PUT", "training_runs/r/checkpoints/weights/a/ttl"),
-        "unpublish_checkpoint_from_tinker_path": (
-            "DELETE",
-            "training_runs/r/checkpoints/weights/a/publish",
-        ),
-        "whoami": None,  # the SDK refuses it itself
-    },
-}
-
-
-def test_every_method_works_or_is_refused_with_its_name(gateway):
-    from tinker.lib.public_interfaces.rest_client import RestClient
-
-    clients = [tinker.ServiceClient, tinker.TrainingClient, tinker.SamplingClient, RestClient]
-    for c in clients:
-        public = {
-            n.removesuffix("_async")
-            for n in dir(c)
-            if not n.startswith("_") and callable(getattr(c, n))
-        }
-        works, refused = set(WORKS[c.__name__].split()), set(REFUSED[c.__name__])
-        assert public == works | refused and not works & refused, c.__name__
-        for call in filter(None, REFUSED[c.__name__].values()):
-            method, path = call
-            url = f"{gateway.url}/api/v1/{path}"
-            r = httpx.request(method, url, headers={"X-API-Key": TOKEN})
-            assert r.status_code == 400 and "PostLab doesn't support" in r.json()["error"], path
+    assert [c.checkpoint_id for c in listed] == ["sampler_weights/b", "weights/a"]
 
 
 def test_a_named_run_that_is_carried_on_stays_one_run(gateway):

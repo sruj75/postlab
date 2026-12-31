@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from postlab import _types as types
 from postlab.recipes import (
     ConfigError,
     Example,
@@ -44,8 +45,8 @@ class Teacher(Recipe):
             raise ConfigError("Teacher needs a teacher (a model), or a prompt, or both.")
         if self.teacher:
             known_model(self.teacher)
-        if not 0 < self.max_tokens <= 1024:
-            raise ConfigError("max_tokens can be from 1 to 1,024.")
+        if not 0 < self.max_tokens <= types.MOST_NEW_TOKENS:
+            raise ConfigError(f"max_tokens can be from 1 to {types.MOST_NEW_TOKENS:,}.")
 
     def rows(self, job: Job, name: str, questions: list[list[dict]]) -> list[list[dict]]:
         """Each question with the teacher's answer. It's asked once, also after a break."""

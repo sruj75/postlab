@@ -5,8 +5,9 @@ import os
 import time
 
 import pytest
+from tinker.lib.internal_client_holder import sessionless_holder_cache
 
-from postlab import DatasetConfig, HFModelConfiguration, TrainConfig, TrainingRun
+from postlab import DatasetConfig, HFModelConfiguration, TrainConfig, TrainingRun, _connect
 from postlab.training import run as run_module
 from postlab.training.job import main
 from postlab.training.settings import Recipe
@@ -52,11 +53,16 @@ def config(eval_dataset=None, resume_from_checkpoint=None, dataset=DATA, **setti
 
 
 @pytest.fixture
-def here(gateway, monkeypatch):  # noqa: F811
+def here(gateway, monkeypatch, tmp_path):  # noqa: F811
     """PostLab, and runs that go on in this process, once ``go`` is called."""
-    monkeypatch.setenv("TINKER_BASE_URL", gateway.url)
-    monkeypatch.setenv("TINKER_API_KEY", TOKEN)
+    # As the app gives them: in its file, and not in the environment.
+    monkeypatch.delenv("TINKER_BASE_URL", raising=False)
+    monkeypatch.delenv("TINKER_API_KEY", raising=False)
+    monkeypatch.setenv("CFFIXED_USER_HOME", str(tmp_path / "home"))
+    _connect.folder().mkdir(parents=True)
+    (_connect.folder() / "scripts.json").write_text(json.dumps({"url": gateway.url, "key": TOKEN}))
     monkeypatch.setattr(run_module, "start", lambda run, _env=None: run.write())
+    monkeypatch.setattr(sessionless_holder_cache, "_holders", {})  # else the last test's gateway
     return gateway
 
 

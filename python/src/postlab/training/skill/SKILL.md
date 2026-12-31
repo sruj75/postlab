@@ -19,9 +19,9 @@ never choose hardware or parallelism.
 2. See which models fit a Mac that's online now:
 
    ```python
-   from postlab import ServiceClient
+   from postlab import RestClient
 
-   for m in ServiceClient().get_server_capabilities().supported_models:
+   for m in RestClient().get_server_capabilities().result().supported_models:
        print(m.model_name)
    ```
 
@@ -52,12 +52,24 @@ print(run.training_run_id)
 - For `Teacher` each line is `{"prompt": "…"}`: only questions. `recipes.Teacher(prompt="…")` teaches
   the model to do without a long prompt, and `teacher="…"` names a stronger model that answers. It has
   to fit a Mac too. The answers come one after another first, so training starts later.
+- For `RightAnswers` each line is `{"question": "…", "answer": "…"}`: the model tries, and learns from
+  what was right. `recipes.Reward(reward=my_reward)` scores with the user's own function
+  `my_reward(args, sample, **kwargs)`, which gives a number and has `sample.response` and
+  `sample.label`. It must be at the top of the script's file. For both, `eval/reward` on held-back
+  questions says whether it learned, and `reward` jumps about from step to step. Read some of the
+  answers on the run's page too: a model finds ways to a high reward that nobody wanted.
 - For a dataset on Hugging Face use `HuggingFaceDataset("owner/name", hf_split="train[:1000]",
   input_column="messages", input_format="messages")`.
 - A tenth of the examples is held back (at most 100, none if there are fewer than 20) to check on. A
-  falling training loss alone doesn't show that the model learned; `eval/loss` does.
-- Leave settings out at first. Then `num_epoch`, `lr`, `global_batch_size`, `lora_rank`.
-- Examples longer than 2,048 tokens are left out, and the log says how many.
+  falling training loss alone doesn't show that the model learned; `eval/loss` does. Take out rows that
+  are there twice first, or it looks better than it is.
+- Leave settings out at first. They go into the recipe: `recipes.Chat(num_epoch=3)`. The usual ones are
+  `num_epoch` (1), `lr` (1e-4), `global_batch_size` (4) and `lora_rank` (32). One pass over fewer than
+  about 200 examples is rarely enough: compare more passes by `eval/loss`.
+- `eval/loss` is measured at the start and the end. `eval_interval=10` does it every 10 steps too, and
+  shows when more training stops helping.
+- Examples longer than the Macs online now can take (2,048 tokens or more: `max_context_length` above)
+  are left out, and the log says how many.
 - `launch()` returns at once and prints which settings do nothing. Tell the user about those.
 
 ## Change how it trains
@@ -102,11 +114,12 @@ print(endpoint.chat([{"role": "user", "content": "Hello"}])["content"])
 endpoint.stop()
 ```
 
-`run.model` is the model with its latest checkpoint. It only works while no run is going. Ask the
+`run.model` is the model with its latest checkpoint. The trained adapter itself comes to this Mac when the run ends and stays: **Save adapter…** on the run's page in the
+app puts it where the user wants it. `Endpoint` works while a run is going too. Ask the
 untrained model the same questions (`Endpoint.launch("Qwen/Qwen3-0.6B")`) and show both.
 
 ## When it fails
 
-Read `error` from `postlab run get <run id>` and tell the user in its words. "No Mac" and "One run at a
-time" aren't fixed by trying again at once. Don't start a second run to get around the first, and don't
-stop a run that you didn't start without asking.
+Read `error` from `postlab run get <run id>` and tell the user in its words. "No Mac" isn't fixed by
+trying again at once. A run that waits for a Mac goes on by itself when one is free, and so does one whose
+Mac left: don't start it again. Don't stop a run that you didn't start without asking.

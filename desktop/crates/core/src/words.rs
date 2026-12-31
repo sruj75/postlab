@@ -40,6 +40,11 @@ impl ModelSuggestion {
         self.need_gb.ceil() as u32
     }
 
+    /// The file's size, of which `need_gb` is worked out.
+    pub fn weights_gb(&self) -> f64 {
+        (self.need_gb - 0.5) / 1.5
+    }
+
     pub fn licence(&self) -> &'static str {
         if self.id.contains("Llama") { "Llama Community License" } else { "Apache 2.0" }
     }
@@ -72,6 +77,7 @@ pub fn error_text(code: &str, detail: &str) -> String {
     let plain = match code {
         "insufficient_memory" => "The host doesn't have enough memory for this model. Try a smaller one.",
         "on_battery" => "The host Mac was unplugged.",
+        "not_available" => "That Mac isn't available right now.",
         "low_battery" => "The host Mac's battery got low.",
         "stopped_by_host" => "The host's owner stopped this job.",
         "busy" => "The host is busy with another job. Try again when it's free.",

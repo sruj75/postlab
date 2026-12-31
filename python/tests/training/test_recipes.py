@@ -332,7 +332,7 @@ def test_preferences_carries_on_to_the_same_weights(here, pairs_file, monkeypatc
     cut_at(monkeypatch, 3, lose_the_mac)
     run = go(started(pairs_file, recipe))
     assert run.status is STATUS.COMPLETED, run.error
-    assert here.progress("resumed")
+    assert here.progress("moved")
     cut = adapter(here, run)
     assert all(np.allclose(whole[k], cut[k], atol=1e-6) for k in whole)
     assert not list(run.folder.glob("once-*"))
@@ -430,7 +430,7 @@ def test_what_a_teacher_needs(tmp_path):
     for wrong, why in [
         ({}, "needs a teacher"),
         ({"teacher": "nobody/knows"}, "nobody/knows"),
-        ({"prompt": "x", "max_tokens": 2000}, "1,024"),
+        ({"prompt": "x", "max_tokens": 5000}, "4,096"),
     ]:
         with pytest.raises(ConfigError, match=why):
             started(DATA, recipes.Teacher(**wrong))

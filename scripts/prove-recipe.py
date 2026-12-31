@@ -1,6 +1,7 @@
 """Is a recipe proven? (SPEC-ready-runs: What "proven" means)
 
     postlab start scripts/prove-recipe.py chat                      # three seeds, smallest model
+    postlab start scripts/prove-recipe.py rightanswers --try --seeds 1 --set '{"num_rollout": 30}'
     postlab start scripts/prove-recipe.py chat --model Qwen/Qwen3-1.7B --seeds 1
 
 Trains on public data and measures on data held back from it, before and after. The result goes to
@@ -24,7 +25,9 @@ SMALLEST = "Qwen/Qwen3-0.6B"
 SHORT = "Answer in one short sentence, in plain words. No lists and no headings."
 
 
-SHORT_ENOUGH = 800  # letters in a conversation: a small Mac trains on it in about a second
+SHORT_ENOUGH = (
+    800  # letters in a conversation: a small Mac trains on it in about a second
+)
 
 
 def length(chat):
@@ -72,6 +75,19 @@ class UltraFeedback(HuggingFaceDataset):
                 return
 
 
+class Gsm8k(HuggingFaceDataset):
+    """Maths for children, in words, each with its answer."""
+
+    def __init__(self, count):
+        super().__init__(
+            "openai/gsm8k",
+            hf_config="main",
+            hf_split=f"train[:{count}]",
+            input_column="question",
+            output_column="answer",
+        )
+
+
 # The recipe, its data, what's measured, and whether more of it is better.
 HOW = {
     "chat": (recipes.Chat, NoRobots, {}, "eval/loss", False),
@@ -83,6 +99,7 @@ HOW = {
         "eval/loss",
         False,
     ),
+    "rightanswers": (recipes.RightAnswers, Gsm8k, {}, "eval/reward", True),
 }
 
 
@@ -91,9 +108,15 @@ def one(name, model, seed, count, **settings):
     began = time.monotonic()
     # More held back than usual: with ten of them the answer would be luck.
     settings = {"hold_back": count // 4, **settings}
-    recipe = recipe(**needs, **settings, extra_config={"seed": seed, "rollout_seed": seed})
+    recipe = recipe(
+        **needs, **settings, extra_config={"seed": seed, "rollout_seed": seed}
+    )
     run = TrainConfig(model=model, dataset=data(count), recipe=recipe).train()
-    said = re.findall(rf"^step (\d+)/.*{measure}=(\S+)", (run.folder / "run.log").read_text(), re.M)
+    said = re.findall(
+        rf"^step (\d+)/.*{measure}=(\S+)",
+        (run.folder / "run.log").read_text(),
+        re.MULTILINE,
+    )
     found = {
         "seed": seed,
         "before": float(said[0][1]),
@@ -106,8 +129,14 @@ def one(name, model, seed, count, **settings):
 
 def table(proofs):
     """The results for docs/recipes.md."""
-    what = {"eval/loss": "Loss", "eval/better": "Better answer likelier"}
-    rows = ["| Recipe | Model | Trained on | Measured | Before → after, each run | Date |"]
+    what = {
+        "eval/loss": "Loss",
+        "eval/better": "Better answer likelier",
+        "eval/reward": "Right",
+    }
+    rows = [
+        "| Recipe | Model | Trained on | Measured | Before → after, each run | Date |"
+    ]
     rows.append("|---|---|---|---|---|---|")
     for p in proofs:
         runs = "<br>".join(f"{r['before']:g} → {r['after']:g}" for r in p["runs"])
@@ -131,7 +160,9 @@ def main():
     ap.add_argument("--model", default=SMALLEST)
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
     ap.add_argument("--examples", type=int, default=160)
-    ap.add_argument("--set", type=json.loads, default={}, help='with --try: {"lr": 3e-4}')
+    ap.add_argument(
+        "--set", type=json.loads, default={}, help='with --try: {"lr": 3e-4}'
+    )
     ap.add_argument("--try", dest="only_try", action="store_true")
     a = ap.parse_args()
     if a.set and not a.only_try:
@@ -141,7 +172,9 @@ def main():
     for seed in a.seeds:
         found, run = one(a.recipe, a.model, seed, a.examples, **a.set)
         runs.append(found)
-    better = [r["after"] > r["before"] if more else r["after"] < r["before"] for r in runs]
+    better = [
+        r["after"] > r["before"] if more else r["after"] < r["before"] for r in runs
+    ]
     print(f"{sum(better)} of {len(runs)} are better than the untrained model.")
     if a.only_try:
         return
@@ -149,7 +182,9 @@ def main():
         raise SystemExit("Not proven. Nothing was written.")
     config = run.config
     known = json.loads(PROVEN.read_text()) if PROVEN.exists() else []
-    known = [k for k in known if (k["recipe"], k["model"]) != (recipe.__name__, a.model)]
+    known = [
+        k for k in known if (k["recipe"], k["model"]) != (recipe.__name__, a.model)
+    ]
     known.append(
         {
             "recipe": recipe.__name__,
@@ -158,7 +193,7 @@ def main():
             "examples": a.examples,
             "held_back": a.examples // 4,
             "steps": run.steps,
-            "settings": {k: config["recipe"][k] for k in ("lr", "global_batch_size", "num_epoch")},
+            "settings": {k: config["recipe"][k] for k in recipe.usual[""]},
             "measure": measure,
             "runs": runs,
             "date": str(date.today()),

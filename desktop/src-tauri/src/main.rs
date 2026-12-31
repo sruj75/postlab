@@ -50,6 +50,7 @@ fn main() {
             commands::copy_text,
             commands::copy_invite_link,
             commands::log_tail,
+            commands::answers,
             commands::update_now,
         ])
         .setup(move |app| {

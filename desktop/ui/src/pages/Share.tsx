@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { act } from "../api";
 import type { NetworkView, FriendsJobView, SelfTestView, ShareView } from "../core";
 import { ago, date, gb, loss, shortId } from "../format";
+import { later } from "../later";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
@@ -137,22 +138,23 @@ function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: Sel
   );
 }
 
-/** Saved once the slider rests: a new limit restarts the engine. */
+/** Saved once the slider rests, or this is left: a new limit restarts the engine. */
 function Memory({ share, save }: { share: ShareView; save: (percent: number) => void }) {
   const [percent, setPercent] = useState(share.memoryCapPercent);
   const newest = useRef(save);
-  newest.current = save;
+  newest.current = (percent) => percent !== share.memoryCapPercent && save(percent);
+  const [limit] = useState(() => later((percent: number) => newest.current(percent), 800));
   useEffect(() => setPercent(share.memoryCapPercent), [share.memoryCapPercent]);
-  useEffect(() => {
-    if (percent === share.memoryCapPercent) return;
-    const timer = setTimeout(() => newest.current(percent), 800);
-    return () => clearTimeout(timer);
-  }, [percent, share.memoryCapPercent]);
+  useEffect(() => limit.now, [limit]); // when this goes away
+  const move = (percent: number) => {
+    setPercent(percent);
+    limit.set(percent);
+  };
   return (
     <>
       <label className="field">
         <span>Memory for jobs: {percent}%</span>
-        <input type="range" min={25} max={90} step={5} value={percent} onChange={(e) => setPercent(Number(e.target.value))} />
+        <input type="range" min={25} max={90} step={5} value={percent} onChange={(e) => move(Number(e.target.value))} />
       </label>
       <p className="cap">
         Up to {gb((share.memoryGb * percent) / 100)} of this Mac's {gb(Math.round(share.memoryGb))}. Bigger models are refused.

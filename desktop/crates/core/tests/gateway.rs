@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use common::*;
 use postlab_core::events::ProgressEvent;
-use postlab_core::gateway::{Desk, Found, Gateway, NeedMac, NotFound};
+use postlab_core::gateway::{Desk, Facts, Found, Gateway, NeedHelper, NeedMac, NotFound};
 use postlab_core::hosts::HostConnection;
 use postlab_core::paths::AppPaths;
 use postlab_core::process::ProcessRunner;
@@ -23,13 +23,24 @@ impl Desk for FakeDesk {
     fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound> {
         self.asked.lock().unwrap().push(need.clone());
         if need.refused.is_some() {
-            return Err(NotFound { why: "No Mac could take this job. Studio: busy with a job.".into(), room_gb: 6.0 });
+            return Err(NotFound {
+                why: "No Mac could take this job. Studio: busy with a job.".into(),
+                room_gb: 6.0,
+                wait: true,
+                together: Vec::new(),
+                own: None,
+            });
         }
         let host = HostConnection { endpoint_id: "a".repeat(64), port: 45_001, key: "the-macs-key".into() };
-        Ok(Found { host, name: "Studio".into() })
+        Ok(Found { host, name: "Studio".into(), facts: Facts { room_gb: Some(12.0), ..Facts::default() } })
     }
-    fn room_gb(&self) -> f64 {
-        12.0
+    fn find_helper(&self, need: &NeedHelper) -> Option<Found> {
+        let host = HostConnection { endpoint_id: "b".repeat(64), port: 45_002, key: "its-key".into() };
+        let facts = Facts { room_gb: Some(5.3), speed: Some(97.0), ..Facts::default() };
+        need.not_on.is_empty().then(|| Found { host, name: "Mini".into(), facts })
+    }
+    fn rooms_gb(&self) -> Vec<f64> {
+        vec![6.0, 12.0]
     }
     fn run(&self, id: &str) {
         self.seen.lock().unwrap().push(format!("run {id}"));
@@ -159,7 +170,20 @@ fn a_script_gets_a_mac_or_the_reasons() {
     );
     f.says("{\"event\":\"room\",\"ask\":3}\n");
     wait_until("it knows the room", || f.commands().len() == 4);
-    assert_eq!(f.commands()[3], serde_json::json!({"cmd": "room", "ask": 3, "room_gb": 12.0}));
+    assert_eq!(f.commands()[3], serde_json::json!({"cmd": "room", "ask": 3, "rooms_gb": [6.0, 12.0]}));
+}
+
+#[test]
+fn it_finds_an_idle_mac_to_help_with_a_run() {
+    let f = start(&[]);
+    f.ready();
+    let ask = r#"{"event":"need_helper","ask":1,"id":"j_1","base_model":"m","not_on":[],"part":true}"#;
+    f.says(&format!("{ask}\n{}\n", ask.replace("1,", "2,").replace("[]", "[\"b\"]")));
+    wait_until("both are answered", || f.commands().len() == 3);
+    let (found, none) = (&f.commands()[1], &f.commands()[2]);
+    assert_eq!((&found["cmd"], &found["key"], &found["name"]), (&"use".into(), &"its-key".into(), &"Mini".into()));
+    assert_eq!((&found["facts"]["room_gb"], &found["facts"]["speed"]), (&5.3.into(), &97.0.into()));
+    assert_eq!((&none["cmd"], &none["ask"]), (&"none".into(), &2.into()));
 }
 
 #[test]

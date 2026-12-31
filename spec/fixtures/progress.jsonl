@@ -2,6 +2,8 @@
 {"event":"started","job_id":"j_20261220_1","steps":50,"examples":120,"host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
 {"event":"session","session_id":"s_3f9a2c"}
 {"event":"step","step":1,"loss":2.37,"tokens":912,"lr":0.0001,"elapsed_s":0.5}
+{"event":"wrote","step":1,"answers":128,"tokens":31200,"ended":117,"macs":[{"name":"Studio","answers":90,"tokens":22000,"seconds":48.2},{"name":"Air","answers":38,"tokens":9200,"seconds":47.9,"weights_s":4.1}]}
+{"event":"trained","step":1,"macs":[{"name":"Studio","share":0.7,"seconds":8.1,"layers":[0,20],"gb":4.2,"bytes_per_s":31000000.0},{"name":"Air","share":0.3,"seconds":7.9,"layers":[20,28],"gb":1.9}],"of_layers":28,"seconds":9.0,"alone_s":14.4,"why":"Each step is too small to be shared."}
 {"event":"held_out","step":1,"loss":2.33,"tokens":604}
 {"event":"numbers","step":10,"numbers":{"eval/better":0.8}}
 {"event":"checkpoint","step":10,"path":"postlab://s_3f9a2c/weights/step-10"}

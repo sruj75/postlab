@@ -6,7 +6,8 @@ import { ticks } from "./Curve";
 import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
 import { copyCommands, FIRST_MODEL, isReady, MODELS, proofOf, RECIPES, script } from "./recipes";
-import { HTML, states } from "./states";
+import { LearnedFrom } from "./pages/Written";
+import { HTML, learnedFrom, states } from "./states";
 
 const draw = (view: View, advanced = false) => renderToStaticMarkup(<App view={{ ...view, app: { ...view.app, advanced } }} />);
 /** The words on the page, as a reader sees them. */
@@ -235,7 +236,19 @@ describe("a run's page", () => {
     expect(read("run done, nothing saved")).toContain("The run is over");
     expect(read("run done, nothing saved")).not.toContain("Your model is ready");
   });
+  test("a run without a Mac says what it waits for, and one that moved where", () => {
+    expect(read("run waiting for a Mac")).toContain("Studio: on battery. This starts by itself once one is free.");
+    expect(read("run waiting for a Mac")).toContain("It takes the first one that's free.");
+    expect(buttons("run waiting for a Mac")).toContain("Stop");
+    expect(read("run that moved")).toContain("Moved to Apple M1 Pro at step 40, 6 steps done again.");
+    expect(draw(states["run that moved"])).toContain(">moved<");
+  });
+  test("several runs at once, each with its state", () => {
+    expect(read("several runs")).toMatch(/lr 1e-4 .*Waiting for a Mac.*lr 3e-4 .*Running Step 31, loss 1\.40/);
+    expect(draw(states["several runs"]).match(/disabled=""/g)).toHaveLength(2); // Delete, of the two that go
+  });
   test("saved states have a path to copy", () => {
+    expect(read("run from code", true)).toContain("On this Mac");
     expect(buttons("run from code", true).filter((b) => b === "Copy path")).toHaveLength(2);
     expect(read("run from code", true)).toContain("to ask, not to train on from");
   });
@@ -243,6 +256,57 @@ describe("a run's page", () => {
 
 test("the list says how far each run is, and which are from your code", () => {
   expect(read("jobs")).toMatch(/first run From your code · .* Running Step 12, loss 1\.94/);
+});
+
+describe("a run that learns from its answers", () => {
+  const name = "run that learns from its answers";
+  test("the reward is the curve, and higher is better", () => {
+    const text = read(name);
+    expect(text).toContain("Reward now 0.");
+    expect(text).toContain("Higher means better answers, by your own scoring. Held-out questions are never trained on.");
+    expect(text).not.toMatch(/loss now|fewer mistakes/i);
+    expect(draw(states[name])).toMatch(/aria-label="Reward 0\.\d+ at step \d+, .* Held-out reward 0\.18 at step 0/);
+    expect(read(`${name}, done`)).toContain("Your model is ready: held-out reward 0.18 → 0.57");
+    expect(read(`${name}, done`)).toContain("it really learned something");
+  });
+  test("without one it says how to get it, and claims nothing", () => {
+    const text = read("run that says no reward");
+    expect(text).toContain("the loss doesn't say how good they are. With postlab.log(reward=…)");
+    expect(text).not.toContain("Learning well");
+  });
+  test("who writes the answers, and how many", () => {
+    expect(read(name)).toContain("Writing answers for step 63 96 answers so far, about 214 tokens each. 91% ended by themselves");
+    expect(read(`${name}, done`)).toContain("The answers of step 62 96 answers, about 214");
+    expect(read(name)).toContain("Studio 58");
+    expect(read(name)).not.toContain("612");
+    expect(read(name, true)).toContain("Studio 58 612 3.2 s Asha's MacBook 26 244 –");
+  });
+  test("several Macs: who does how much, and what it gains", () => {
+    expect(read("run on several Macs")).toContain("3 Macs train it together 2.1× as fast as Asha's MacBook alone, measured over the latest 10 steps. Mac Share of the work Asha's MacBook 34%");
+    expect(read("run on several Macs", true)).toContain("Studio 48% 4.3 s 31 MB a second");
+    const split = read("run of a model split over several Macs");
+    expect(split).toContain("Farid's Air 22% 12 to 20 of 40 about 1.7 GB");
+    expect(split).toContain("Your examples are seen by Asha's MacBook and Studio");
+    expect(read("run from code")).not.toContain("train it together");
+  });
+  test("a model that needs your own Mac asks first", () => {
+    expect(read("run that needs your Mac too")).toContain("It will be slow to use meanwhile. Use this Mac too");
+    expect(read("run waiting for a Mac")).not.toContain("Use this Mac too");
+  });
+  test("writing has its own part of the time, and only here", () => {
+    expect(read(name, true)).toContain("Writing answers 66%");
+    expect(read("run from code", true)).not.toContain("Writing answers");
+  });
+  test("the answers, each with how strongly it was rewarded", () => {
+    const html = renderToStaticMarkup(<LearnedFrom job={states[name].job!} learnsWith="PostLab's version of StableReinforce" first={learnedFrom} />);
+    const text = words(html);
+    expect(text).toContain("Some answers of step 62");
+    expect(text).toContain("120 more aren't shown.");
+    expect(text).toMatch(/\+0\.38 rewarded .*96.* -0\.63 discouraged .* 0 neither \(nothing\)/);
+    expect(text).toContain("It learns with: PostLab's version of StableReinforce. These answers are only on this Mac.");
+    expect(html).not.toMatch(/<img|<script/i);
+    expect(html).toMatch(/disabled=""[^>]*>Step after/);
+  });
 });
 
 describe("the network", () => {
@@ -327,6 +391,11 @@ describe("which Mac", () => {
   test("why a Mac can't take the job", () => {
     expect(read("new job, no host free")).toContain("Studio: offline");
     expect(read("job nobody took")).toContain("Asha's MacBook: busy with a job.");
+  });
+  test("a run that has no Mac yet, or never got one, isn't somebody's", () => {
+    expect(read("run getting ready")).toContain("No Mac yet");
+    expect(read("job nobody took")).toContain("This run ended before a Mac took it.");
+    for (const name of ["run getting ready", "job nobody took"]) expect(read(name)).not.toMatch(/its owner|Does the work/);
   });
   test("a pick from Advanced is said in Basic, where Reset undoes it", () => {
     expect(read("new job, picked by hand")).toContain("only on Asha's MacBook");

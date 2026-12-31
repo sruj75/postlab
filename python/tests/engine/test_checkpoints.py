@@ -1,10 +1,12 @@
 """Checkpoints: save, restore after a restart, archive, delete, path safety, 24-hour cleanup."""
 
+import gc
 import io
 import json
 import os
 import tarfile
 import time
+import weakref
 
 import pytest
 import torch
@@ -333,6 +335,24 @@ def test_delete_ends_the_session_and_removes_its_dir(tmp_path):
     assert not (tmp_path / sid).exists()
     assert c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH).status_code == 404
     create(c)  # the host is free again
+
+
+@pytest.mark.parametrize("keep_saved", [True, False])
+def test_nothing_of_the_model_stays_in_memory(tmp_path, keep_saved):
+    """A model's parts know each other, so without help Python keeps them until it feels like it."""
+    c = new_app(tmp_path)
+    sid = create(c)
+    train(c, sid, 1)
+    model = c.app.state.engine.session.model
+    model.__dict__["itself"] = model  # as in real ones
+    model = weakref.ref(model)
+    gc.disable()
+    try:
+        kept = {"keep_saved": keep_saved}
+        r = c.delete(f"/v1/sessions/{sid}", params=kept, headers=AUTH)
+        assert r.status_code == 200 and model() is None
+    finally:
+        gc.enable()
 
 
 def test_delete_a_past_session_after_restart(tmp_path):

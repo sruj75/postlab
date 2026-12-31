@@ -10,14 +10,14 @@ use serde_json::Value;
 fn every_line_of_the_shared_progress_fixture_is_read() {
     let text = shared_fixture("progress.jsonl");
     let events: Vec<_> = text.lines().map(|l| ProgressEvent::parse(l).unwrap_or_else(|| panic!("{l}"))).collect();
-    assert_eq!(events.len(), 16);
+    assert_eq!(events.len(), 18);
     let name = |e: &ProgressEvent| format!("{e:?}").split([' ', '(']).next().unwrap().to_lowercase();
     let names: Vec<_> = events.iter().map(name).collect();
     assert_eq!(
         names.join(" "),
-        "validated started session step heldout numbers checkpoint waiting waiting resumed download adapter compare done error cancelled"
+        "validated started session step wrote trained heldout numbers checkpoint waiting waiting resumed download adapter compare done error cancelled"
     );
-    assert_eq!(events[15], ProgressEvent::Cancelled { step: 12 });
+    assert_eq!(events[17], ProgressEvent::Cancelled { step: 12 });
 }
 
 #[test]
@@ -48,6 +48,12 @@ fn engine_lines() {
         relay: relay.map(str::to_string),
     };
     let step = |loss, memory_gb| EngineEvent::TrainStep { session: "s_1".into(), step: 3, tokens: 90, loss, memory_gb };
+    let started = |owner: Option<&str>, helping| EngineEvent::SessionStarted {
+        session: "s_1".into(),
+        base_model: "m".into(),
+        owner: owner.map(Into::into),
+        helping,
+    };
     let ended = EngineEvent::SessionEnded { session: "s_1".into() };
     for (line, event) in [
         (r#"{"event":"engine_ready","port":8790,"addresses":["127.0.0.1"]}"#, EngineEvent::Ready { port: 8790 }),
@@ -59,13 +65,18 @@ fn engine_lines() {
             r#"{"event":"network","endpoint_id":"ab12","online":false,"relay":null,"addresses":[]}"#,
             network(false, None),
         ),
-        (
-            r#"{"event":"session_started","session":"s_1","base_model":"m"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: None },
-        ),
+        (r#"{"event":"session_started","session":"s_1","base_model":"m"}"#, started(None, false)),
         (
             r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into(), owner: Some("ab12".into()) },
+            started(Some("ab12"), false),
+        ),
+        (
+            r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12","helping":true}"#,
+            started(Some("ab12"), true),
+        ),
+        (
+            r#"{"event":"session_loading","base_model":"m","helping":true}"#,
+            EngineEvent::SessionLoading { helping: true, owner: None },
         ),
         (
             r#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#,

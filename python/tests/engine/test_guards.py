@@ -1,5 +1,6 @@
 """Engine guards: /info, limits, allowlist, memory cap, battery, idle unload, auth, binding."""
 
+import json
 import math
 import re
 import time
@@ -15,6 +16,7 @@ from postlab._client import _FINAL_5XX
 from postlab.engine import app as engine_app
 from postlab.engine import guards
 from postlab.engine.app import create_app
+from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 
 from .conftest import datum, tiny_factory
@@ -76,15 +78,15 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(c.post("/v1/sessions", json={"base_model": "Qwen/Qwen2.5"}, headers=AUTH)))
     sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
     seen.add(code(c.post("/v1/sessions", json=CREATE, headers=AUTH)))
-    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
+    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)))
     with monkeypatch.context() as m:
         m.setattr(
-            "postlab.engine.session.Session._loss",
-            lambda *_: (torch.tensor(math.nan), torch.zeros(1, 1)),
+            "postlab.engine.session.Session.loss",
+            lambda *_: (torch.tensor(math.nan), torch.zeros(1, 1), {}),
         )
         seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))
     with monkeypatch.context() as m:
-        m.setattr("postlab.engine.sampling.generate", gpu_hangs)
+        m.setattr("postlab.engine.sampling.answer", gpu_hangs)
         seen.add(code(c.post("/v1/sample", json=sample_body(), headers=AUTH)))
     big, _ = client(tmp_path / "b", max_model_gb=1.0, model_bytes=lambda m: 2**30)
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
@@ -92,6 +94,10 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(battery.post("/v1/sessions", json=CREATE, headers=AUTH)))
     low, _ = client(tmp_path / "d", on_battery=lambda: True, battery_percent=lambda: 20)
     seen.add(code(low.post("/v1/sessions", json=CREATE, headers=AUTH)))
+    # Its owner is there. In test_owners it's an answer; here it's enough that it's this one.
+    with pytest.raises(APIError) as back:
+        Guards(available=False).check_available(own=False)
+    seen.add((back.value.status, back.value.code))
     c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
     seen.add(code(c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)))
     missing = spec_error_codes() - seen
@@ -104,7 +110,7 @@ def test_a_gpu_that_gives_up_says_so_once(tmp_path, monkeypatch, capsys):
     "Internal Server Error"."""
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
-    monkeypatch.setattr("postlab.engine.sampling.generate", gpu_hangs)
+    monkeypatch.setattr("postlab.engine.sampling.answer", gpu_hangs)
     r = c.post("/v1/sample", json=sample_body(), headers=AUTH)
     assert code(r) == (500, "gpu_failed") and "memory" in r.json()["error"]["message"]
     assert "Caused GPU Hang" in capsys.readouterr().err  # the log keeps the real reason
@@ -120,6 +126,25 @@ def test_memory_kept_for_training_is_given_back_once_it_is_trained(tmp_path, mon
     for route, times in [("save_state", 0), ("save_weights_for_sampler", 1)]:
         r = c.post(f"/v1/sessions/{sid}/{route}", json={"name": "x"}, headers=AUTH)
         assert r.status_code == 200 and len(freed) == times, route
+
+
+def test_only_the_last_weights_say_that_its_over(tmp_path, capsys):
+    """From GitHub's Macs: every fourth step their owners read "Done: waiting for your friend to
+    finish", as a script saves weights to ask the model."""
+    c, _ = client(tmp_path)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    said = []
+    for route, name in [
+        ("save_state", "final"),
+        ("save_weights_for_sampler", "iter_0000004"),
+        ("save_weights_for_sampler", "final"),
+    ]:
+        capsys.readouterr()
+        assert c.post(f"/v1/sessions/{sid}/{route}", json={"name": name}, headers=AUTH).is_success
+        lines = map(json.loads, capsys.readouterr().out.splitlines())
+        said += [line["last"] for line in lines if line["event"] == "checkpoint_saved"]
+    assert said == [False, False, True]
 
 
 def test_health_says_the_version_it_is(tmp_path):
@@ -190,7 +215,7 @@ def test_default_body_limit_is_32_mb():
 def test_sample_limits(tmp_path):
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
-    assert code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)) == (
+    assert code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)) == (
         413,
         "too_large",
     )
@@ -370,6 +395,8 @@ def test_info(tmp_path):
         "max_model_gb",
         "version",
         "yours",
+        "helping",
+        "available",
     }
     assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
     assert info["engine"] == f"torch {torch.__version__}"

@@ -65,15 +65,15 @@ def run_list(args: argparse.Namespace) -> None:
         return print(json.dumps([about(r) for r in runs], indent=2))
     if not runs:
         return print("No runs yet.")
-    rows = [["RUN", "STATUS", "STEP", "LOSS", "MODEL", "DATASET"]]
+    rows = [["RUN", "STATUS", "STEP", "LOSS", "HELD OUT", "MODEL", "DATASET"]]
     for a in map(about, runs):
-        loss = a["metrics"].get("loss")
+        losses = (a["metrics"].get(name) for name in ("loss", "eval/loss"))
         rows.append(
             [
                 a["run_id"],
                 a["status"],
                 f"{a['current_step']}/{a['total_steps'] or '?'}",
-                None if loss is None else f"{loss:.3f}",
+                *(None if loss is None else f"{loss:.3g}" for loss in losses),
                 a["model"],
                 a["dataset"],
             ]
@@ -200,12 +200,18 @@ def recipes_copy(args: argparse.Namespace) -> None:
 
 
 def start_script(args: argparse.Namespace) -> None:
-    """The script takes this process over, so Ctrl-C and its exit code are its own."""
-    if not args.script.is_file():
-        raise PostLabError(f"There's no file {args.script}.")
+    """The script takes this process over, so Ctrl-C and its exit code are its own. Another program
+    can be started too: the SDK's own command, or a server that asks a model."""
+    command = [sys.executable, args.script]
+    if not Path(args.script).is_file():
+        beside = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        program = shutil.which(args.script, path=beside)
+        if program is None or args.script.endswith(".py"):
+            raise PostLabError(f"There's no file {args.script}.")
+        command = [program]
     env = {**os.environ, **_connect.environment()}
     postlab_is_there()
-    os.execve(sys.executable, [sys.executable, str(args.script), *args.arguments], env)
+    os.execve(command[0], [*command, *args.arguments], env)
 
 
 def open_app(_: argparse.Namespace) -> None:
@@ -253,8 +259,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--model", default="Qwen/Qwen3-0.6B")
     p.add_argument("--data", default="data.jsonl", help="your file, or one to put there")
 
-    p = add(top, "start", start_script, "Run your own training script, connected to PostLab.")
-    p.add_argument("script", type=Path)
+    p = add(top, "start", start_script, "Run your own script or a program, connected to PostLab.")
+    p.add_argument("script", help="a Python file, or another program")
     p.add_argument("arguments", nargs=argparse.REMAINDER, help="for the script")
 
     p = add(top, "cleanup", cleanup, "Delete old runs that failed or were cancelled.")

@@ -6,47 +6,74 @@ clears it. Every method runs on the engine's single worker thread (see ``app.py`
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import hashlib
 import math
 import os
+import re
 import secrets
 import sys
+import tempfile
 import time
-from collections.abc import Callable
+import zlib
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from peft import LoraConfig, PeftModel, get_peft_model
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
+from postlab import _losses, models
 from postlab import _types as types
-from postlab.engine import device
-from postlab.engine.errors import APIError
+from postlab._losses import Settings
+from postlab._types import LossFnType
+from postlab.engine import attention, device, losses, part_file
+from postlab.engine import part as parts
+from postlab.engine.errors import APIError, finite, not_finite
 
 # For the app's own jobs, whose learning rate was chosen with it. PEFT's lora_alpha = scale × rank.
 # A request can name another alpha: Tinker always uses 32.
 LORA_SCALE = 20
 LORA_DROPOUT = 0.0
-MAX_SEQ_LEN = 2048
 # 4-bit layers compute in float16 on a Mac, which ends at 65504. The gradients of a normal job stay
 # far below, but now and then one doesn't. Then they're computed again at the next of these scales.
 GRAD_SCALES = (1.0, 2.0**-6, 2.0**-12)
 # What a model needs from its repository. Weights only as safetensors, and never any code.
 MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.jinja", "tokenizer.model"]
 
-ModelFactory = Callable[[str], tuple[nn.Module, Any]]  # base_model -> (model, tokenizer)
+# base_model (and which layers, if not all) -> (model, tokenizer)
+ModelFactory = Callable[..., tuple[nn.Module, Any]]
 
 
-def load_model(base_model: str) -> tuple[nn.Module, Any]:
-    """Download (Hugging Face cache) and load. Loads from the snapshot's absolute path, so a
-    folder that happens to be named like the model in the working directory is never used."""
+def download(base_model: str) -> str:
+    """Into the Hugging Face cache, unless it's there. Returns the folder's absolute path."""
     from huggingface_hub import snapshot_download
+
+    return snapshot_download(base_model, allow_patterns=MODEL_FILES)
+
+
+def load_model(base_model: str, layers: parts.Layers | None = None) -> tuple[nn.Module, Any]:
+    """All of it, or only these layers."""
+    if layers is None:
+        return _load(download(base_model))
+    with tempfile.TemporaryDirectory(prefix="postlab-part-") as folder:
+        held = part_file.write(base_model, layers, Path(folder))
+        model, tokenizer = _load(folder)
+    model.postlab_held = held
+    return model, tokenizer
+
+
+def _load(path: str) -> tuple[nn.Module, Any]:
+    """``path`` is absolute, so a folder that happens to be named like the model in the working
+    directory is never used."""
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    path = snapshot_download(base_model, allow_patterns=MODEL_FILES)
     # One thread reads the weights. With several, two can deadlock inside safetensors 0.8.0 the
     # first time they read, and the job hangs forever (seen once, 2026-12-24).
     os.environ["HF_DEACTIVATE_ASYNC_LOAD"] = "1"
@@ -78,22 +105,11 @@ PLAIN_SCORES = {"llama", "qwen2", "qwen3"}
 MIN_TOKENS_AT_ONCE, MAX_TOKENS_AT_ONCE = 256, 2048  # more at once isn't faster
 
 
-def cross_entropy_sum(logits: Tensor, targets: Tensor, weights: Tensor) -> tuple[Tensor, Tensor]:
-    """Return (loss_sum, per_token_logprobs). loss_sum = Σ w·(−logp[target])."""
-    nll = F.cross_entropy(logits.float().flatten(0, 1), targets.flatten(), reduction="none")
-    nll = nll.view_as(targets)
-    return (nll * weights).sum(), -nll.detach()
-
-
-def _not_finite() -> APIError:
-    message = "The training's numbers got too large to compute with. Try a lower learning rate."
-    return APIError(422, "not_finite", message)
-
-
-def _finite(loss: float) -> float:
-    if not math.isfinite(loss):
-        raise _not_finite()
-    return loss
+def likelihoods(logits: Tensor, tokens: Tensor) -> Tensor:
+    """The log-probability of each of these tokens. ``tokens``: (positions, how many at each)."""
+    if tokens.shape[1] == 1:
+        return -F.cross_entropy(logits.float(), tokens[:, 0], reduction="none")[:, None]
+    return logits.float().log_softmax(-1).gather(1, tokens)
 
 
 def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[str]:
@@ -105,6 +121,19 @@ def _lora_targets(model: nn.Module, train_attn: bool, train_mlp: bool) -> set[st
             if (is_attn and train_attn) or (not is_attn and train_mlp):
                 names.add(path.rpartition(".")[2])
     return names
+
+
+_LAYER = re.compile(r"\.layers\.(\d+)\.")
+
+
+def _name_in_the_whole(name: str, first: int) -> str:
+    """A Mac with some of the layers counts them from 0."""
+    return _LAYER.sub(lambda m: f".layers.{int(m[1]) + first}.", name, count=1)
+
+
+def layer_of(name: str) -> int | None:
+    """None: it comes after the last one."""
+    return int(found[1]) if (found := _LAYER.search(name)) else None
 
 
 def _set_starting_weights(params: dict[str, nn.Parameter], seed: int | None) -> None:
@@ -126,46 +155,100 @@ def _set_starting_weights(params: dict[str, nn.Parameter], seed: int | None) -> 
 @dataclass
 class Batch:
     inputs: Tensor
-    targets: Tensor
-    weights: Tensor
+    targets: Tensor  # one per token; with cross_entropy there may be several, with a weight each
+    weights: Tensor  # of the targets. With the other losses: 1 where there's an advantage
     lengths: list[int]
+    real: Tensor  # 1, and 0 for what only fills up a shorter example
+    more: dict[str, Tensor] = field(default_factory=dict)  # what the other losses need
+    top_tokens: Tensor | None = None  # the likely ones at each token, recorded while writing
+
+
+def _invalid(message: str) -> APIError:
+    return APIError(422, "invalid_request", message)
 
 
 def make_batch(
     data: list[types.Datum],
-    max_seq_len: int = MAX_SEQ_LEN,
+    max_seq_len: int = models.ANYWHERE,
     where: torch.device | str = "cpu",
+    loss: LossFnType = "cross_entropy",
+    known: float = math.inf,
 ) -> Batch:
-    rows = []
+    """``known``: how many tokens the model has. A Mac's GPU wouldn't say that one is unknown."""
+    rows: list[dict[str, np.ndarray]] = []
+    lengths = []
     for i, d in enumerate(data):
-        tokens = d.model_input.to_ints()
-        if "target_tokens" not in d.loss_fn_inputs:
-            raise APIError(422, "invalid_request", f"data[{i}] has no target_tokens")
-        targets = d.loss_fn_inputs["target_tokens"].data
-        weights = (
-            d.loss_fn_inputs["weights"].data
-            if "weights" in d.loss_fn_inputs
-            else [1.0] * len(targets)
-        )
-        if not (len(tokens) == len(targets) == len(weights)):
-            raise APIError(
-                422,
-                "invalid_request",
-                f"data[{i}]: model_input, target_tokens and weights must have equal length "
-                f"({len(tokens)}, {len(targets)}, {len(weights)})",
-            )
+        try:
+            _losses.check_inputs(loss, d.loss_fn_inputs, f"data[{i}]")
+        except _losses.BadLoss as e:
+            raise _invalid(str(e)) from None
+        tokens = np.asarray(d.model_input.to_ints())
+        row = {name: t.to_numpy() for name, t in d.loss_fn_inputs.items()}
+        shape = row["target_tokens"].shape
+        if loss == "cross_entropy":
+            row.setdefault("weights", np.ones(shape, np.float32))
+        else:
+            row["weights"] = (row["advantages"] != 0).astype(np.float32)
+        several = loss == "cross_entropy" and len(shape) == 2
+        for name, values in row.items():
+            if values.shape != (shape if several else (len(tokens),)) or len(values) != len(tokens):
+                raise _invalid(
+                    f"data[{i}] has {len(tokens)} tokens, but its {name} have the shape "
+                    f"{list(values.shape)}"
+                )
         if not 0 < len(tokens) <= max_seq_len:
-            raise APIError(413, "too_large", f"data[{i}] length {len(tokens)} > {max_seq_len}")
-        rows.append((tokens, targets, weights))
-    n = max(len(r[0]) for r in rows)
-    # Padding goes on the right: with a causal model, real tokens never see it.
-    pad = lambda xs, v: [list(x) + [v] * (n - len(x)) for x in xs]  # noqa: E731
-    return Batch(
-        inputs=torch.tensor(pad([r[0] for r in rows], 0), device=where),
-        targets=torch.tensor(pad([r[1] for r in rows], 0), device=where),
-        weights=torch.tensor(pad([r[2] for r in rows], 0.0), dtype=torch.float32, device=where),
-        lengths=[len(r[0]) for r in rows],
-    )
+            raise APIError(
+                413,
+                "too_large",
+                f"data[{i}] has {len(tokens):,} tokens. This Mac can train up to {max_seq_len:,}.",
+            )
+        if loss == "stable_reinforce":
+            row |= _recording(i, d, len(tokens))
+        if loss == "gspo" and not row["sequence_ratio_mask"].any():
+            raise _invalid(f"data[{i}]: sequence_ratio_mask marks no token")
+        for ids in (tokens, row["target_tokens"], row.get("top_tokens", tokens)):
+            if ids.size and not (ids.min() >= 0 and ids.max() < known):
+                raise _invalid(f"data[{i}] has an unknown token")
+        lengths.append(len(tokens))
+        rows.append({"tokens": tokens, "real": np.ones(len(tokens), np.float32), **row})
+    n = max(lengths)
+
+    def fill(name: str, value: float = 0) -> Tensor:
+        # On the right: with a causal model, real tokens never see it.
+        shapes = {row[name].shape[1:] for row in rows}
+        if len(shapes) > 1:
+            raise _invalid(f"the examples have different numbers of {name} at each token")
+        whole = np.full((len(rows), n, *shapes.pop()), value, rows[0][name].dtype)
+        for to, row in zip(whole, rows, strict=True):
+            to[: len(row[name])] = row[name]
+        return torch.from_numpy(whole).to(where)
+
+    batch = Batch(fill("tokens"), fill("target_tokens"), fill("weights"), lengths, fill("real"))
+    if loss != "cross_entropy":
+        batch.more = {name: fill(name) for name in _losses.KINDS[loss].needs[1:]}
+    if loss == "stable_reinforce":
+        batch.top_tokens = fill("top_tokens")
+        batch.more["top_logprobs"] = fill("top_logprobs", -math.inf)
+        batch.more["sampled"] = fill("sampled")
+    return batch
+
+
+def _recording(i: int, d: types.Datum, n: int) -> dict[str, np.ndarray]:
+    """The recorded tokens at the places of the text where they belong."""
+    if d.recorded is None:
+        raise _invalid(f"data[{i}] has no recording, which stable_reinforce needs")
+    try:
+        tokens, logprobs = d.recorded.unpack()
+    except (ValueError, zlib.error):
+        raise _invalid(f"data[{i}]: its recording can't be read") from None
+    places = np.asarray(d.recorded.places, np.int64)
+    if len(places) != len(tokens) or np.any((places < 0) | (places >= n)):
+        raise _invalid(f"data[{i}]: its recording doesn't fit its text")
+    top_tokens = np.zeros((n, tokens.shape[1]), np.int64)
+    top_logprobs = np.full((n, tokens.shape[1]), -np.inf, np.float32)
+    sampled = np.zeros(n, np.float32)
+    top_tokens[places], top_logprobs[places], sampled[places] = tokens, logprobs, 1
+    return {"top_tokens": top_tokens, "top_logprobs": top_logprobs, "sampled": sampled}
 
 
 @dataclass
@@ -177,7 +260,9 @@ class Session:
     model_info: dict[str, Any]
     request: types.CreateSessionRequest
     params: dict[str, nn.Parameter]  # the LoRA weights, by their name in a PEFT adapter file
-    grads: list[Tensor] | None = None  # in the order of ``params``
+    held: parts.Held
+    # In the order of ``params``. None in it: no example has passed those layers here.
+    grads: list[Tensor | None] | None = None
     optimizer: torch.optim.AdamW | None = None
     last_used: float = field(default_factory=time.monotonic)  # for idle unload (T12)
     room: float | None = None  # bytes this model and its training may take; None: plenty
@@ -192,11 +277,13 @@ class Session:
     def create(
         cls, session_id: str, req: types.CreateSessionRequest, factory: ModelFactory
     ) -> Session:
-        model, tokenizer = factory(req.base_model)
+        model, tokenizer = factory(req.base_model, *([req.layers] if req.layers else []))
+        held = parts.held_by(model)
+        attention.use(model)
+        if held.layers != (req.layers or (0, held.count)):
+            raise _invalid(f"{req.base_model} has {held.count} layers.")
         targets = _lora_targets(model, req.train_attn, req.train_mlp)
-        head = model.get_output_embeddings()
-        tied = head is None or head.weight is model.get_input_embeddings().weight
-        unembed = req.train_unembed and not tied
+        unembed = req.train_unembed and not held.tied and held.has_last
         if unembed:
             targets.add("lm_head")
         if not targets:
@@ -216,7 +303,7 @@ class Session:
         model.activation_checkpointing_enable({"use_reentrant": False})
         model.eval()
         params = {
-            name.replace(".default.", "."): p
+            _name_in_the_whole(name.replace(".default.", "."), held.layers[0]): p
             for name, p in model.named_parameters()
             if p.requires_grad
         }
@@ -230,8 +317,10 @@ class Session:
             "train_mlp": req.train_mlp,
             "unembed_lora": unembed,
             "trainable_params": sum(p.numel() for p in params.values()),
+            "layers": list(held.layers),
+            "of_layers": held.count,
         }
-        return cls(session_id, req.base_model, model, tokenizer, info, req, params)
+        return cls(session_id, req.base_model, model, tokenizer, info, req, params, held)
 
     def adapter_config(self) -> dict[str, Any]:
         """``adapter_config.json`` in PEFT's format, so ``PeftModel.from_pretrained`` loads it."""
@@ -250,7 +339,7 @@ class Session:
         for name, p in self.params.items():
             p.data = weights[name].to(p.device, p.dtype)
 
-    def _new_optimizer(self) -> torch.optim.AdamW:
+    def new_optimizer(self) -> torch.optim.AdamW:
         return torch.optim.AdamW(self.params.values())  # hyperparameters come with optim_step
 
     def optimizer_state(self) -> dict[str, Tensor] | None:
@@ -263,19 +352,31 @@ class Session:
         }
 
     def load_optimizer_state(self, state: dict[str, Tensor]) -> None:
-        self.optimizer = self._new_optimizer()
+        for full, value in state.items():
+            name, _, key = full.rpartition("/")
+            if name not in self.params or key not in ("step", "exp_avg", "exp_avg_sq"):
+                raise APIError(422, "invalid_request", "checkpoint does not match this model")
+            if key != "step" and value.shape != self.params[name].shape:
+                raise APIError(422, "invalid_request", "checkpoint does not match this model")
+        self.optimizer = self.new_optimizer()
         for full, value in state.items():
             name, _, key = full.rpartition("/")
             p = self.params[name]
             self.optimizer.state[p][key] = value if key == "step" else value.to(p.device)
 
     def _bytes_per_token(self) -> tuple[float, float]:
-        """What training keeps for each token: with all layers' work kept, and with only what goes
-        into each layer. Measured on Qwen 3 0.6B, 1.7B and 4B; see tasks/todo-0.6.md."""
         config = self.model.config.get_text_config()
-        layer = config.intermediate_size + 3 * config.hidden_size
-        layers = config.num_hidden_layers
-        return 14.0 * layers * layer, 4.0 * layers * config.hidden_size + 28.0 * layer
+        width, inner = config.hidden_size, config.intermediate_size
+        shape = models.Shape(0, 0, 0, False, width, inner, 0)
+        return shape.kept(config.num_hidden_layers)
+
+    @property
+    def longest(self) -> int:
+        """Tokens in an example, or in a prompt."""
+        if self.room is None:
+            return models.ANYWHERE
+        layers = self.held.layers[1] - self.held.layers[0]
+        return models.longest(self.base_model, self.room / 2**30, layers)
 
     def _room(self) -> float:
         """Bytes left for one batch, after the model, its adapter and the scores."""
@@ -283,7 +384,7 @@ class Session:
             return math.inf
         weights = {t.data_ptr(): t.nbytes for t in self.model.state_dict().values()}
         adapter = sum(p.nbytes for p in self.params.values())
-        scores = SCORED_AT_ONCE * self.model.config.get_text_config().vocab_size * 20
+        scores = SCORED_AT_ONCE * self.held.words * 20 if self.held.has_last else 0
         # Beside the adapter itself: its gradients twice, and Adam's two.
         return self.room - sum(weights.values()) - 4 * adapter - scores
 
@@ -292,34 +393,69 @@ class Session:
         fit = self._room() / self._bytes_per_token()[1]
         return int(min(max(fit, MIN_TOKENS_AT_ONCE), MAX_TOKENS_AT_ONCE))
 
-    def _loss(self, batch: Batch) -> tuple[Tensor, Tensor]:
-        if self.model.config.model_type not in PLAIN_SCORES:
+    def answers_at_once(self, tokens: int) -> int:
+        """How many answers of so many tokens, the prompt included, fit in memory together: for
+        each token, every layer keeps what later tokens look at."""
+        if self.room is None:
+            return 2**31
+        config = self.model.config.get_text_config()
+        heads = config.num_attention_heads
+        each = getattr(config, "head_dim", None) or config.hidden_size // heads
+        kept = 2 * config.num_hidden_layers * (config.num_key_value_heads or heads) * each
+        kept *= 2 if self.model.dtype in (torch.float16, torch.bfloat16) else 4
+        return int(0.8 * self._room() / (kept * tokens))
+
+    def _logprobs(self, batch: Batch, tokens: Tensor, hidden: Tensor | None = None) -> Tensor:
+        """``tokens``: (examples, positions, how many at each). ``hidden``: what the last layer made
+        of the batch, if that's known."""
+        shape, tokens = tokens.shape, tokens.flatten(0, 1)
+        if hidden is None and self.model.config.model_type not in PLAIN_SCORES:
             logits = self.model(input_ids=batch.inputs, use_cache=False).logits
-            return cross_entropy_sum(logits, batch.targets, batch.weights)
-        hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
+            return likelihoods(logits.flatten(0, 1), tokens).view(shape)
+        if hidden is None:
+            hidden = self.model.get_decoder()(input_ids=batch.inputs, use_cache=False)[0]
         head = self.model.get_output_embeddings()
 
-        def score(hidden: Tensor, targets: Tensor) -> Tensor:
-            return F.cross_entropy(head(hidden).float(), targets, reduction="none")
+        def score(hidden: Tensor, tokens: Tensor) -> Tensor:
+            return likelihoods(head(hidden), tokens)
 
         # Whole pieces only: PyTorch 2.16 gives NaN gradients on Metal for some of 10 to 15 tokens
         # (2026-12-29). What's added counts for nothing.
-        count = batch.targets.numel()
+        count = len(tokens)
         more = -count % SCORED_AT_ONCE
         pieces = zip(
             F.pad(hidden.flatten(0, 1), (0, 0, 0, more)).split(SCORED_AT_ONCE),
-            F.pad(batch.targets.flatten(), (0, more)).split(SCORED_AT_ONCE),
+            F.pad(tokens, (0, 0, 0, more)).split(SCORED_AT_ONCE),
             strict=True,
         )
-        nll = torch.cat([checkpoint(score, h, t, use_reentrant=False) for h, t in pieces])
-        nll = nll[:count].view_as(batch.targets)
-        return (nll * batch.weights).sum(), -nll.detach()
+        found = [checkpoint(score, h, t, use_reentrant=False) for h, t in pieces]
+        return torch.cat(found)[:count].view(shape)
 
-    def _batch(self, data: list[types.Datum]) -> Batch:
+    def loss(
+        self,
+        batch: Batch,
+        loss: LossFnType = "cross_entropy",
+        settings: Settings | None = None,
+        hidden: Tensor | None = None,
+    ) -> tuple[Tensor, Tensor, dict[str, float]]:
+        """The loss, the targets' log-probabilities, and what else to report."""
+        targets = batch.targets if batch.targets.dim() == 3 else batch.targets[..., None]
+        many = targets.shape[-1]
+        if batch.top_tokens is not None:
+            targets = torch.cat([targets, batch.top_tokens], -1)
+        found = self._logprobs(batch, targets, hidden)
+        logprobs, top = found[..., :many].view_as(batch.targets), found[..., many:]
+        value, metrics = losses.compute(loss, logprobs, top, batch, settings or {})
+        return value, logprobs.detach(), metrics
+
+    def batch(self, data: list[types.Datum], loss: LossFnType) -> Batch:
         self.last_used = time.monotonic()
-        return make_batch(data, where=self.model.device)
+        most, where = self.longest, self.model.device
+        return make_batch(data, most, where, loss, known=self.held.words)
 
-    def _output(self, loss: float, logprobs: Tensor, batch: Batch) -> types.ForwardBackwardOutput:
+    def output(
+        self, loss: float, logprobs: Tensor, metrics: dict[str, float], batch: Batch
+    ) -> types.ForwardBackwardOutput:
         rows = logprobs.cpu().numpy()
         outputs = [
             {"logprobs": types.TensorData.from_numpy(rows[i, :n], dtype="float32")}
@@ -328,48 +464,93 @@ class Session:
         return types.ForwardBackwardOutput(
             loss_fn_output_type="ArrayRecord",
             loss_fn_outputs=outputs,
-            metrics={"loss:sum": loss},
+            metrics={"loss:sum": loss, **metrics},
         )
 
-    def _loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
-        # When it would fill half the memory, a layer's work is done again on the way back instead
-        # of kept: a third more work, but a Mac that has to swap is several times slower.
-        self.model.train(batch.inputs.numel() * self._bytes_per_token()[0] > self._room() / 2)
+    def _loss_and_grads(self, batch: Batch, *loss) -> tuple[float, Tensor, dict, list[Tensor]]:
+        with self.saving_memory(batch):
+            return self._try_loss_and_grads(batch, *loss)
+
+    @contextlib.contextmanager
+    def saving_memory(self, batch: Batch, others: int = 0) -> Iterator[None]:
+        """When it would fill half the memory, a layer's work is done again on the way back instead
+        of kept: a third more work, but a Mac that has to swap is several times slower.
+        ``others``: how many groups like it are here at the same time."""
+        kept = batch.inputs.numel() * self._bytes_per_token()[0] * (1 + others)
+        self.model.train(kept > self._room() / 2)
         try:
-            return self._try_loss_and_grads(batch)
+            yield
         finally:
             self.model.eval()
 
-    def _try_loss_and_grads(self, batch: Batch) -> tuple[float, Tensor, list[Tensor]]:
+    def _try_loss_and_grads(self, batch: Batch, *how) -> tuple[float, Tensor, dict, list[Tensor]]:
         for scale in GRAD_SCALES:
-            loss, logprobs = self._loss(batch)
-            value = _finite(loss.item())
+            loss, logprobs, metrics = self.loss(batch, *how)
+            value = finite(loss.item())
             # Not .backward(): if this runs out of memory halfway, the buffer has only whole calls.
             grads = torch.autograd.grad(loss * scale, list(self.params.values()))
             if math.isfinite(nn.utils.get_total_norm(grads).item()):
-                return value, logprobs, [g / scale for g in grads] if scale != 1 else list(grads)
-        raise _not_finite()
+                grads = [g / scale for g in grads] if scale != 1 else list(grads)
+                return value, logprobs, metrics, grads
+        raise not_finite()
 
-    def forward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
+    def forward(
+        self,
+        data: list[types.Datum],
+        loss_fn: LossFnType = "cross_entropy",
+        config: Settings | None = None,
+    ) -> types.ForwardBackwardOutput:
         """Loss and logprobs only: no gradients, nothing in the session changes."""
-        batch = self._batch(data)
+        settings = parts.settings_of(loss_fn, config)
+        batch = self.batch(data, loss_fn)
         with torch.no_grad():
-            loss, logprobs = self._loss(batch)
-        return self._output(_finite(loss.item()), logprobs, batch)
+            loss, logprobs, metrics = self.loss(batch, loss_fn, settings)
+        return self.output(finite(loss.item()), logprobs, metrics, batch)
 
-    def forward_backward(self, data: list[types.Datum]) -> types.ForwardBackwardOutput:
-        batch = self._batch(data)
-        value, logprobs, grads = self._loss_and_grads(batch)
+    def forward_backward(
+        self,
+        data: list[types.Datum],
+        loss_fn: LossFnType = "cross_entropy",
+        config: Settings | None = None,
+    ) -> types.ForwardBackwardOutput:
+        settings = parts.settings_of(loss_fn, config)
+        batch = self.batch(data, loss_fn)
+        value, logprobs, metrics, grads = self._loss_and_grads(batch, loss_fn, settings)
+        self.add(range(len(grads)), grads)
+        self.saw(batch, value)
+        return self.output(value, logprobs, metrics, batch)
+
+    def add(self, places: Iterable[int], grads: list[Tensor]) -> None:
+        """To the gradients of this step. ``places``: whose they are, in ``params``."""
         if self.grads is None:
-            self.grads = grads
-        else:
-            self.grads = [a + b for a, b in zip(self.grads, grads, strict=True)]
-        self.tokens_seen += sum(batch.lengths)
-        self._loss_sum += value
-        self._weight_sum += batch.weights.sum().item()
-        return self._output(value, logprobs, batch)
+            self.grads = [None] * len(self.params)
+        for i, grad in zip(places, grads, strict=True):
+            self.grads[i] = grad if self.grads[i] is None else self.grads[i] + grad
 
-    def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
+    def saw(self, batch: Batch, loss: float) -> None:
+        self.tokens_seen += sum(batch.lengths)
+        self._loss_sum += loss
+        self._weight_sum += batch.weights.sum().item()
+
+    def forget_gradients(self) -> None:
+        self.grads = None
+        self._loss_sum = self._weight_sum = 0.0
+
+    @functools.cached_property
+    def param_list(self) -> list[nn.Parameter]:
+        return list(self.params.values())
+
+    def places_of(self, layers: parts.Layers) -> list[int]:
+        """Of the LoRA weights in these layers, in ``params``. What comes after the last layer
+        belongs to it."""
+        last = self.held.count - 1
+        found = (last if (at := layer_of(name)) is None else at for name in self.params)
+        return [i for i, at in enumerate(found) if layers[0] <= at < layers[1]]
+
+    def optim_step(
+        self, params: types.AdamParams, norm: float | None = None
+    ) -> types.OptimStepResponse:
+        """``norm``: how long the whole gradient is, if other Macs have some of it."""
         self.last_used = time.monotonic()
         if self.grads is None:
             raise APIError(422, "invalid_request", "optim_step called with no gradients")
@@ -377,10 +558,12 @@ class Session:
         for p, grad in zip(self.params.values(), self.grads, strict=True):
             p.grad = grad
         if params.grad_clip_norm > 0:
-            norm = nn.utils.clip_grad_norm_(self.params.values(), params.grad_clip_norm)
+            grads = [p.grad for p in self.params.values()]
+            norm = nn.utils.get_total_norm(grads) if norm is None else torch.tensor(norm)
+            nn.utils.clip_grads_with_norm_(self.params.values(), params.grad_clip_norm, norm)
             metrics["grad_norm"] = norm.item()
         if self.optimizer is None:
-            self.optimizer = self._new_optimizer()
+            self.optimizer = self.new_optimizer()
         self.optimizer.param_groups[0].update(
             lr=params.learning_rate,
             betas=(params.beta1, params.beta2),

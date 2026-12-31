@@ -42,6 +42,13 @@ if [ "$FAKE_ENGINE_JOB_AFTER_UNPLUG" = "1" ]; then
   while [ ! -e "$FAKE_ARGS_FILE.loaded" ]; do sleep 0.05; done
   echo '{"event":"session_started","session":"s_abc123","base_model":"m"}'
 fi
+if [ "$FAKE_ENGINE_HELPS" = "1" ]; then
+  echo '{"event":"session_loading","base_model":"m","helping":true}'
+  echo '{"event":"session_started","session":"s_help","base_model":"m","owner":null,"helping":true}'
+  while [ ! -e "$FAKE_ARGS_FILE.gave-way" ]; do sleep 0.05; done
+  echo '{"event":"session_unloaded","session":"s_help","reason":"gave_way"}'
+  echo '{"event":"session_started","session":"s_abc123","base_model":"m","owner":null,"helping":false}'
+fi
 if [ "$FAKE_ENGINE_LOADING" = "1" ]; then echo '{"event":"session_loading","base_model":"m"}'; fi
 if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   sleep 0.1
@@ -50,8 +57,8 @@ if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
   if [ "$FAKE_ENGINE_JOB_DONE" = "1" ]; then
-    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"weights"}'
-    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"sampler_weights"}'
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"weights","last":false}'
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"sampler_weights","last":true}'
     while [ ! -e "$FAKE_ARGS_FILE.more" ]; do sleep 0.05; done
     echo '{"event":"train_step","session":"s_abc123","step":3,"tokens":2400,"loss":2.9,"memory_gb":1.3}'
   fi

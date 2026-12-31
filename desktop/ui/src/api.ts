@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
-import type { Action, LogName, Part } from "./core";
+import type { Action, AnswersView, LogName, Part } from "./core";
 
 /** Every part by its name, as the core sent it last. */
 export type View = { [P in Part as P["part"]]: P["view"] };
@@ -55,4 +55,6 @@ export const updateNow = () => invoke<void>("update_now");
 export const copyText = (text: string) => invoke<void>("copy_text", { text });
 /** Makes one, for one person. */
 export const copyInviteLink = () => invoke<void>("copy_invite_link");
+/** Some of the answers a run learned from, at one step or the newest. */
+export const answersOf = (id: string, step: number | null) => invoke<AnswersView>("answers", { id, step });
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });

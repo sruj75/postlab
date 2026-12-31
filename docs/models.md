@@ -3,7 +3,7 @@
 `scripts/check-model.py` tests a model on one Mac, with the real 4-bit file. For each one:
 
 1. **It learns.** 50 steps on the pirate examples. The loss on examples it never trained on has to fall.
-2. **It fits.** One example of 2,048 tokens, the longest we take. The memory it uses has to stay under what PostLab says the model needs,
+2. **It fits.** One example of 2,048 tokens, which every Mac takes. The memory it uses has to stay under what PostLab says the model needs,
    because that's how PostLab decides which Macs may train it.
 3. **Its result works elsewhere.** The adapter is loaded with plain `transformers` and `peft`, and has to answer with the same words.
 

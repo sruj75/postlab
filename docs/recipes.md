@@ -16,6 +16,7 @@ On a model without a proof a recipe still runs, and says so.
 | `Chat` | Supervised fine-tuning with LoRA adapters ([Hu et al., 2021](https://arxiv.org/abs/2106.09685)) on 4-bit models ([Dettmers et al., 2023](https://arxiv.org/abs/2305.14314)). Only the assistant's words count |
 | `Preferences` | Direct preference optimization ([Rafailov et al., 2023](https://arxiv.org/abs/2305.18290)). Compared with the model as it was before training |
 | `Teacher` | Learning from another model's answers ([Kim and Rush, 2016](https://arxiv.org/abs/1606.07947)), or from its own with a long prompt ([Askell et al., 2021](https://arxiv.org/abs/2112.00861)) |
+| `RightAnswers`, `Reward` | Several answers to each question, and each counts by how much better it was than the others: GRPO ([Shao et al., 2024](https://arxiv.org/abs/2402.03300)), with the limit on how far a step may go from PPO ([Schulman et al., 2017](https://arxiv.org/abs/1707.06347)) |
 
 ## Results
 

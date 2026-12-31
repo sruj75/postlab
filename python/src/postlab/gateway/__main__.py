@@ -4,14 +4,18 @@
 
 Reads one JSON command per stdin line, and listens once it has the scripts' key:
 ``{"cmd":"key","key":"tml-…"}``, also later, for a new one. ``{"cmd":"use","ask":1,"url",
-"key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb"}`` answers ``need_mac``, and
-``{"cmd":"room","ask":1,"room_gb"}`` answers ``room``: the biggest model that a Mac online now
-takes, 0 if there's none. ``{"cmd":"stop","id":"<job>"}`` stops a run.
+"key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb","wait"}`` answers ``need_mac``
+(``wait``: one may get free, so the run asks again in a moment), and
+``{"cmd":"room","ask":1,"rooms_gb":[…]}`` answers ``room``: the biggest model that each Mac online
+now takes. ``{"cmd":"stop","id":"<job>"}`` stops a run.
 
 Writes ``{"event":"ready","port"}``, and ``{"event":"need_mac","ask":1,"id":"<job>","name",
-"base_model","only":"<endpoint id>"|null,"refused":"<code>"|null}``: ``only`` is the one Mac that
-has the saved state, ``refused`` what the last one said. ``{"event":"room","ask":1}`` when a
-script wants to know which models there are. ``{"event":"run","id"}`` when a run's
+"base_model","only":"<endpoint id>"|null,"refused":"<code>"|null,"taken":[…],"not_on":[…]}``:
+``only`` is the one Mac that has the saved state, ``refused`` what the last one said, ``taken`` the
+Macs with other runs of this user, and ``not_on`` those that this run was sent away from.
+``{"event":"room","ask":1}`` when a
+script wants to know which models there are, or how long a text may be.
+``{"event":"run","id"}`` when a run's
 ``job.json`` changed, and ``{"event":"progress","id","progress":{…}}`` for each line of its
 ``progress.jsonl``. When stdin closes it ends the run, frees the Mac, and exits.
 
@@ -36,8 +40,11 @@ from postlab import models
 from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab.gateway.api import create_app
-from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Runs
+from postlab.gateway.place import Facts, Place
+from postlab.gateway.plan import Plan
+from postlab.gateway.runs import NeedsOwnMac, NoMacNow, Run, Runs, SomebodyWasFaster
+from postlab.gateway.sharing import Candidate, NotAll, could_hold, split
+from postlab.gateway.team import Hand
 from postlab.gateway.wire import Refused
 
 
@@ -57,6 +64,21 @@ class Use(_Command):
     key: str
     id: str
     name: str
+    facts: Facts = Facts()
+
+    def place(self) -> Place:
+        return Place(self.url, self.key, self.name, self.id, self.facts)
+
+
+class Part(BaseModel):
+    """A Mac that could hold some layers of a model."""
+
+    url: str
+    key: str
+    id: str
+    name: str
+    facts: Facts
+    free: bool
 
 
 class NoMac(_Command):
@@ -64,12 +86,16 @@ class NoMac(_Command):
     ask: int
     why: str
     room_gb: float
+    wait: bool = False
+    together: list[Part] = []
+    own: Part | None = None  # the user's Mac, if it could hold some too
+    own_allowed: bool = False  # and they said that it may
 
 
 class Room(_Command):
     cmd: Literal["room"]
     ask: int
-    room_gb: float
+    rooms_gb: list[float]
 
 
 class Stop(_Command):
@@ -87,14 +113,16 @@ def say(**event: Any) -> None:
 
 class Helper:
     def __init__(self, jobs: Path):
-        self.runs = Runs(self.find_place, jobs, say)
+        self.runs = Runs(self.find_place, jobs, say, self.find_helper)
         self.key = ""
         self.has_key = asyncio.Event()
         self.quitting = asyncio.Event()
         self._asks: dict[int, asyncio.Future[Use | NoMac | Room]] = {}
         self._numbers = itertools.count(1)
 
-    async def find_place(self, run: Run, only: str | None, refused: str | None) -> Place:
+    async def find_place(
+        self, run: Run, only: str | None, refused: str | None
+    ) -> Place | list[Hand]:
         """The app knows the Macs, so it picks."""
         answer = await self._ask(
             "need_mac",
@@ -103,13 +131,65 @@ class Helper:
             base_model=models.file_for(run.base_model),
             only=only,
             refused=refused,
+            taken=self.runs.taken(run),
+            not_on=list(run.not_there),
+            tokens=run.tokens_left,
         )
         if isinstance(answer, Use):
-            return Place(answer.url, answer.key, answer.name, answer.id)
+            return answer.place()
+        if answer.together:  # else there's no other Mac at all, or one that's soon free
+            return await self._together(run, answer)
+        if answer.wait:
+            raise NoMacNow(answer.why)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
 
-    async def room_gb(self) -> float:
-        return (await self._ask("room")).room_gb
+    async def _together(self, run: Run, answer: NoMac) -> list[Hand]:
+        """The model fits none of them, or not now, but maybe all together. The user's own Mac only
+        takes part if it doesn't work without, and never without asking them."""
+        rank, macs = run.lora.get("rank", 32), answer.together
+
+        def whole(macs: list[Part]) -> Plan:
+            return could_hold(run.base_model, rank, [m.facts.room_gb or 0.0 for m in macs])
+
+        own_may = answer.own_allowed or not answer.wait
+        if answer.own is not None and own_may and not whole(macs).holds:
+            if whole([*macs, answer.own]).holds and not answer.own_allowed:
+                raise NeedsOwnMac(
+                    f"{answer.why} Together with your own Mac they have room for it. "
+                    "It will be slow to use meanwhile."
+                )
+            macs = [*macs, answer.own]
+        free = [Candidate(Place(m.url, m.key, m.name, m.id, m.facts)) for m in macs if m.free]
+        if whole(macs).holds and not whole([m for m in macs if m.free]).holds:
+            for mac in free:
+                await mac.place.close()
+            raise NoMacNow(f"{answer.why} It takes several Macs together, and some are busy.")
+        try:
+            hands = await split(run.base_model, rank, free) if whole(macs).holds else []
+        except NotAll as e:
+            raise SomebodyWasFaster(str(e)) from None
+        if not hands and answer.wait:
+            raise NoMacNow(answer.why)
+        if not hands:
+            instead = models.instead_of(run.base_model, answer.room_gb)
+            raise Refused(f"{answer.why} {whole(macs).why}" + instead)
+        return hands
+
+    async def find_helper(self, run: Run, not_on: list[str], part: bool) -> Place | None:
+        """Another idle Mac, to help with the run. The app says at once if there's none.
+        ``part``: also one that has no room for all of the model."""
+        answer = await self._ask(
+            "need_helper",
+            id=run.journal.id,
+            base_model=models.file_for(run.base_model),
+            not_on=not_on,
+            part=part,
+            tokens=run.tokens_left,
+        )
+        return answer.place() if isinstance(answer, Use) else None
+
+    async def rooms_gb(self) -> list[float]:
+        return (await self._ask("room")).rooms_gb
 
     async def _ask(self, event: str, **about: Any) -> Any:
         if self.quitting.is_set():
@@ -155,7 +235,7 @@ async def serve(jobs: Path, port: int) -> None:
     await helper.has_key.wait()
     if helper.quitting.is_set():
         return
-    app = create_app(lambda: helper.key, helper.runs, helper.room_gb)
+    app = create_app(lambda: helper.key, helper.runs, helper.rooms_gb)
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve(sockets=[sock]))

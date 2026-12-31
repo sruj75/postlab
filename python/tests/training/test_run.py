@@ -23,6 +23,7 @@ from postlab.training.job import due, rate, shuffled
 from postlab.training.settings import Recipe, plan
 
 from ..conftest import KEY
+from ..gateway.conftest import BASE
 from .conftest import DATA, HELD_OUT, Chats, adapter, config, go, trained
 
 STATUS = run_module.TrainingRunStatus
@@ -73,6 +74,16 @@ def test_held_out_examples_change_nothing_in_the_training(here):
     assert [e["step"] for e in here.progress("held_out")] == [0, 1, 2, 3, 4]
     b = adapter(here, trained(num_rollout=4))
     assert same(a, b)
+
+
+def test_little_data_and_rows_that_are_there_twice_are_said(here, capsys):
+    config(dataset=Chats(*DATA.pairs, *DATA.pairs), hold_back=4, num_epoch=1).launch()
+    said = capsys.readouterr().out
+    assert "of them are in the training data too" in said
+    assert "That's 3 steps, which is few." in said and "higher than 1" in said
+    config(hold_back=1, num_rollout=2).launch()
+    said = capsys.readouterr().out
+    assert "training data too" not in said and "steps, which" not in said
 
 
 def test_too_long_examples_are_left_out_and_said(here, capsys):
@@ -150,14 +161,14 @@ def cut_at(monkeypatch, step, how):
 
     def then(self, numbers):
         show(self, numbers)
-        if self.run.step == step and "loss" in numbers and not times:
+        if self.run.step == step and "lr" in numbers and not times:
             times.append(1)
             how(self)
 
     monkeypatch.setattr(job.Job, "_show", then)
 
 
-def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick, monkeypatch):
+def test_a_run_that_lost_its_mac_goes_on_to_the_same_weights(here, quick, monkeypatch):
     whole = adapter(here, trained(num_rollout=6, eval_dataset=HELD_OUT))
 
     def lose_the_mac(_):
@@ -169,8 +180,8 @@ def test_an_interrupted_run_carries_on_by_itself_to_the_same_weights(here, quick
     cut_at(monkeypatch, 4, lose_the_mac)
     run = trained(num_rollout=6, eval_dataset=HELD_OUT)
     assert (run.status, run.step) == (STATUS.COMPLETED, 6)
-    assert [e["from_step"] for e in here.progress("resumed")] == [3]
-    assert steps(here) == [1, 2, 3, 4, 4, 5, 6]
+    assert [e["again"] for e in here.progress("moved")] == [4] and not here.progress("resumed")
+    assert steps(here) == [1, 2, 3, 4, 5, 6]
     assert same(whole, adapter(here, run))
 
 
@@ -264,8 +275,8 @@ def test_no_mac_at_the_start_is_the_answer(here):
 def until_over(gateway, how="done"):
     """The Mac is free, and what the run saved is on this one."""
     end = time.monotonic() + 15
-    while gateway.runs.active or gateway.progress()[-1]["event"] != how:
-        assert time.monotonic() < end, gateway.progress()[-1]
+    while gateway.runs.active or [e["event"] for e in gateway.progress()[-1:]] != [how]:
+        assert time.monotonic() < end, gateway.progress()[-1:]
         time.sleep(0.02)
 
 
@@ -324,6 +335,7 @@ def test_no_keys_on_the_disk(process):
 
 
 def test_without_postlab_nothing_starts(here, monkeypatch):
+    monkeypatch.setenv("TINKER_BASE_URL", here.url)
     monkeypatch.setenv("TINKER_API_KEY", "tml-wrong-key-0123456789")
     with pytest.raises(PostLabError, match="Wrong key"):
         config().launch()
@@ -383,3 +395,58 @@ def test_a_process_that_was_killed_is_resumed_from_the_command_line(process):
     assert process.progress("resumed")[0]["from_step"] == at
     run.close()
     assert run.status is STATUS.STOPPED
+
+
+def shown(gateway):
+    """What the app has been told of runs, newest last: each ID once."""
+    return list(dict.fromkeys(e["id"] for e in gateway.events if e["event"] == "run"))
+
+
+def test_a_run_is_in_the_app_as_soon_as_launch_is_back(here):
+    run = config(num_rollout=2).launch()
+    (there,) = shown(here)
+    about = json.loads((here.jobs / there / "job.json").read_text())
+    assert about["training_run_id"] == run.training_run_id
+    assert about["name"].startswith("Chat · ") and about["base_model"] == BASE
+    assert here.runs.active is None and here.progress() == []
+    assert go(run).status is STATUS.COMPLETED
+    until_over(here)
+    assert shown(here) == [there], "it goes on in the same place"
+
+
+def test_a_run_that_ends_before_it_begins_says_why(here, monkeypatch):
+    def broken(self, job, chat):
+        raise ValueError("no such role")
+
+    run = config(num_rollout=2).launch()
+    monkeypatch.setattr(recipes.Chat, "prepare", broken)
+    assert go(run).status is STATUS.FAILED
+    (end,) = here.progress()
+    assert (end["event"], end["code"]) == ("error", "recipe_failed")
+    assert end["message"] == "example 1: no such role"
+
+
+def test_a_run_that_is_killed_before_it_begins_doesnt_stay(process):
+    run = config(num_rollout=2).launch()
+    os.kill(int((run.folder / "pid").read_text()), signal.SIGKILL)
+    until_over(process, "error")
+    assert process.progress()[-1]["code"] == "cut_off"
+
+
+def test_stop_before_a_run_begins(process):
+    run = config(num_rollout=2).launch()
+    (there,) = shown(process)
+    process.runs.stop(there)
+    until_over(process, "cancelled")
+    end = time.monotonic() + 10
+    while not run.done():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert run.step == 0 and [e["event"] for e in process.progress()] == ["cancelled"]
+
+
+def test_a_second_run_is_there_at_once_and_waits(here):
+    client = here.client().create_lora_training_client(BASE, rank=4)
+    client.result()
+    config().launch()
+    assert len(shown(here)) == 2 and here.runs.runs[client.result().model_id].ended is None

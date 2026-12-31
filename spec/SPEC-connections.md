@@ -155,13 +155,15 @@ Replaces Hosts. **Invite someone**, then people, each with their Macs:
 
 Rahul and Priya are both connected with you, but not with each other. When a run of yours uses both their Macs, these have to talk directly.
 
-- **Your PostLab gives them a pass for that run.** It names the run and the Macs in it, is signed by the Mac you work on (which is on your card), and lasts an hour, renewed while the run goes.
-- A Mac lets a stranger in only if the pass is from one of its own connections, names both Macs, and that run is on it right now.
-- **It allows handing over pieces of that run, and nothing else.** No other request reaches the engine.
+- **Your PostLab tells each of them who the others are.** It's connected with both already, so it says so directly. There's nothing that could be forged, stolen or passed on, as with a signed pass.
+- A Mac lets a stranger in only if the owner of the run that's on it right now, one of its own connections, named that Mac.
+- **It allows handing over pieces of that run, and nothing else.** The engine refuses every other request.
 - It ends with the run, or as soon as either of them disconnects from you.
+- **Only by a direct way.** If two Macs can't reach each other without a relay in between, they don't train together: a run's pieces are gigabytes, and iroh's relays aren't there for that. Your PostLab says so and goes on without. The same if they lose their direct way in the middle of a run, though you still reach both: they look for one for 2½ minutes, then the run goes on without one of the two.
+- A Mac never calls an address because a request says so, only a Mac by its ID.
 - They see each other's Mac ID and internet address, not names. **Share this Mac** says this can happen.
 
-The pass is agreed here and **built with the first module that needs it** (`rl`, `shared-batches` or `split-model`). One run on one Mac doesn't.
+Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). One run on one Mac doesn't need it. **Changed 12-30:** the first plan was a signed pass, renewed every hour.
 
 ## How it's built
 
@@ -348,7 +350,7 @@ page/index.html                          the page behind a link
 
 - **Always:** check who's calling before the engine; one **Connect** press before anybody is connected; tell the inviter who it was; show whose run is on your Mac.
 - **Ask first:** putting the page online; deleting the old list in Cloudflare; raising the 50.
-- **Never:** connect anybody without an open invitation; use the Mac of a connection's connection, except with a pass; write names, links or cards to a log; read the clipboard.
+- **Never:** connect anybody without an open invitation; use the Mac of a connection's connection, except for pieces of a run it was told about; write names, links or cards to a log; read the clipboard.
 
 **Known weaknesses**
 - **Losing the main Mac** means a new ID, and connecting with everyone again.

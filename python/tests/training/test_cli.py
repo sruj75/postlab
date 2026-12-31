@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+import warnings
 
 from postlab import TrainingRun
 from postlab.training import cli
@@ -25,6 +26,7 @@ def test_list_get_recipe(here, capsys):
     cli.main(["run", "list", "--status", "completed"])
     out = capsys.readouterr().out
     assert run.training_run_id in out and other.training_run_id not in out and "2/2" in out
+    assert "HELD OUT" in out and f"{run.metrics['eval/loss']:.3g}" in out
 
     cli.main(["run", "get", run.training_run_id])
     out = capsys.readouterr().out
@@ -92,3 +94,27 @@ def test_the_skill_only_names_what_exists():
     imported = re.findall(r"^from postlab import (.*)$", code, re.M)
     assert imported and all(hasattr(postlab, n) for line in imported for n in line.split(", "))
     assert (used := re.findall(r"recipes\.(\w+)", code)) and all(n in dir(recipes) for n in used)
+
+
+def test_the_skills_way_to_see_the_models_says_nothing_else(here):
+    from postlab import RestClient
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        found = RestClient().get_server_capabilities().result().supported_models
+    assert "Qwen/Qwen3-0.6B" in [m.model_name for m in found]
+
+
+def test_start_runs_a_script_or_a_program(here, monkeypatch, capsys, tmp_path):
+    ran = []
+    monkeypatch.setattr(cli.os, "execve", lambda *of: ran.append(of))
+    script = tmp_path / "mine.py"
+    script.touch()
+    assert cli.main(["start", str(script), "--fast"]) == 0
+    assert cli.main(["start", "tinker", "run", "list"]) == 0
+    (python, one, env), (_, other, _) = ran
+    assert one == [python, str(script), "--fast"] and env["TINKER_BASE_URL"]
+    assert other[0].endswith("/tinker") and other[1:] == ["run", "list"]
+    for nothing in ("not_there.py", "no-such-program"):
+        assert cli.main(["start", nothing]) == 1
+        assert f"There's no file {nothing}" in capsys.readouterr().err

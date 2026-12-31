@@ -1,0 +1,49 @@
+# Two people who lend you their Macs: what one Mac can't test (docs/cloud-macs.md). Yours asks, with ask.sh.
+# Everything else runs on your own Mac. Only for pushes by people who can write here, never for a stranger's
+# pull request.
+name: Macs
+
+on:
+  push:
+    branches: [sruj75/cloud-macs]
+  workflow_dispatch:
+
+concurrency:
+  group: macs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: ${{ matrix.who }}
+    runs-on: macos-15 # GitHub has far fewer with macOS 26, and both are needed at once
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        who: [First, Second]
+    env:
+      WHO: ${{ matrix.who }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: desktop, shared-key: app }
+      - run: POSTLAB_BUNDLE_ID=com.srujan.postlab.check POSTLAB_SIGN_IDENTITY=- scripts/build-app.sh
+      - run: scripts/cloud/people.sh open "$PWD/build/PostLab.app"
+
+      # Anyone can download these. Each works once, and only for a PostLab that's gone when this is over. Your Mac
+      # presses them, so nothing about yours is ever here.
+      - run: scripts/cloud/people.sh invite "$RUNNER_TEMP/link/$WHO"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "link-${{ matrix.who }}-${{ github.run_attempt }}", path: "${{ runner.temp }}/link", retention-days: 1 }
+      - run: scripts/cloud/people.sh lend # until ask.sh cancels it
+
+      - if: always()
+        run: scripts/cloud/people.sh show
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "seen-${{ matrix.who }}-${{ github.run_attempt }}", path: "${{ runner.temp }}/seen", retention-days: 7 }

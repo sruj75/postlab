@@ -4,12 +4,15 @@ import json
 import struct
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from postlab import __version__
+from postlab.engine import turns
 from postlab.engine.app import create_app
 from postlab.net.people import People
 
@@ -25,6 +28,7 @@ SAMPLE = {
     "prompt": {"chunks": [{"type": "encoded_text", "tokens": [1, 2]}]},
     "sampling_params": {"max_tokens": 2},
 }
+ANSWERS = {"asks": [{"prompt": [1, 2], "sampling_params": {"max_tokens": 2}}]}
 
 
 class Mac:
@@ -35,7 +39,7 @@ class Mac:
         self.app = create_app(KEY, factory or tiny_factory(), sessions_dir=root, people=self.people)
         self.here = TestClient(self.app, headers={"Authorization": f"Bearer {KEY}"})
         for person, port in PORTS.items():
-            self.people.calls_from(port, person)
+            self.people.calls_from(port, f"mac of {person}")
             setattr(self, person, TestClient(self.app, client=("127.0.0.1", port)))
 
     def connect(self, *who):
@@ -58,7 +62,7 @@ def code(r):
     return r.status_code, r.json()["error"]["code"]
 
 
-def calls(sid, saved, adapter):
+def calls(sid, saved, adapter, coming):
     """Every call of the engine's about one session or something it saved."""
     s = f"/v1/sessions/{sid}"
     return {
@@ -78,7 +82,38 @@ def calls(sid, saved, adapter):
         ),
         ("GET", "/v1/weights/archive"): ("/v1/weights/archive", {"params": {"path": adapter}}),
         ("POST", "/v1/sessions/from_state"): ("/v1/sessions/from_state", {"json": {"path": saved}}),
+        ("GET", "/v1/states"): ("/v1/states", {"params": {"path": saved}}),
+        ("GET", "/v1/states/file"): (
+            "/v1/states/file",
+            {"params": {"path": saved, "name": "adapter_model.safetensors"}},
+        ),
+        ("DELETE", "/v1/states"): ("/v1/states", {"params": {"path": saved}}),
+        ("PUT", "/v1/states/piece"): (
+            "/v1/states/piece",
+            {"params": {"path": coming, "name": "adapter_config.json", "offset": 0}},
+        ),
+        ("POST", "/v1/states/done"): ("/v1/states/done", {"params": {"path": coming}}),
         ("POST", "/v1/sample"): ("/v1/sample", {"json": SAMPLE | {"model_path": adapter}}),
+        ("POST", "/v1/answers"): ("/v1/answers", {"json": ANSWERS | {"model_path": adapter}}),
+        ("DELETE", "/v1/sessions/{session_id}/answers/{name}"): (f"{s}/answers/g1", {}),
+        ("POST", "/v1/sessions/{session_id}/stays"): (f"{s}/stays", {}),
+        ("POST", "/v1/sessions/{session_id}/part"): (
+            f"{s}/part",
+            {"json": {"group": "g", "layers": [0, 2], **FB}},
+        ),
+        ("POST", "/v1/sessions/{session_id}/settle"): (f"{s}/settle", {"json": {"groups": {}}}),
+        ("PUT", "/v1/sessions/{session_id}/team"): (f"{s}/team", {"json": {"macs": ["ab"]}}),
+        ("POST", "/v1/sessions/{session_id}/reach"): (f"{s}/reach", {"json": {"to": []}}),
+        ("PUT", "/v1/sessions/{session_id}/mail/{name}"): (f"{s}/mail/x", {"content": b"x"}),
+        ("POST", "/v1/sessions/{session_id}/start_over"): (f"{s}/start_over", {}),
+        ("POST", "/v1/sessions/{session_id}/add_up"): (
+            f"{s}/add_up",
+            {"json": {"name": "s", "rings": []}},
+        ),
+        ("POST", "/v1/sessions/{session_id}/copy"): (
+            f"{s}/copy",
+            {"json": {"name": "c", "layers": [0, 2]}},
+        ),
         ("DELETE", "/v1/sessions/{session_id}"): (s, {}),
     }
 
@@ -87,7 +122,12 @@ ABOUT_NO_SESSION = {
     ("GET", "/v1/health"),
     ("GET", "/v1/info"),
     ("PUT", "/v1/people"),
+    ("PUT", "/v1/offer"),
     ("POST", "/v1/sessions"),
+    ("POST", "/v1/states"),
+    ("POST", "/v1/measure"),
+    ("PUT", "/v1/hold"),
+    ("DELETE", "/v1/hold"),
 }
 
 
@@ -97,7 +137,9 @@ def test_for_another_person_nothing_of_it_exists(mac):
     adapter = mac.rahul.post(
         f"/v1/sessions/{sid}/save_weights_for_sampler", json={"name": "b"}
     ).json()["path"]
-    all_calls = calls(sid, saved, adapter)
+    about = mac.rahul.get("/v1/states", params={"path": saved}).json()
+    coming = mac.rahul.post("/v1/states", json=about).json()["path"]
+    all_calls = calls(sid, saved, adapter, coming)
     has = {(m, r.path) for r in api_routes(mac.app.routes) for m in r.methods}
     assert has == set(all_calls) | ABOUT_NO_SESSION, "a new call needs an owner check"
     for (method, _), (url, how) in all_calls.items():
@@ -107,7 +149,10 @@ def test_for_another_person_nothing_of_it_exists(mac):
     assert code(ended) == (404, "session_not_found")
     base = SAMPLE | {"base_model": CREATE["base_model"]}
     assert code(mac.priya.post("/v1/sample", json=base)) == (404, "session_not_found")
+    base = ANSWERS | {"base_model": CREATE["base_model"]}
+    assert code(mac.priya.post("/v1/answers", json=base)) == (404, "session_not_found")
     del all_calls["POST", "/v1/sessions/from_state"]  # it would start another session
+    del all_calls["POST", "/v1/states/done"]  # nothing of it came
     for (method, _), (url, how) in all_calls.items():
         assert mac.rahul.request(method, url, **how).status_code == 200, url
 
@@ -266,3 +311,81 @@ def test_examples_are_in_no_file_and_no_log_of_the_hosts(tmp_path, monkeypatch, 
         ("log", (out.out + out.err).encode())
     ]:
         assert not [form for form in forms if form in data], where
+
+
+def test_a_freed_mac_goes_to_whoever_used_it_least(mac, monkeypatch):
+    monkeypatch.setattr(turns, "LISTENS_S", 0.5)
+    mac.rahul.delete(f"/v1/sessions/{start(mac.rahul)}")
+    with ThreadPoolExecutor(2) as pool:
+        rahul = pool.submit(mac.rahul.post, "/v1/sessions", json=CREATE)
+        priya = pool.submit(mac.priya.post, "/v1/sessions", json=CREATE)
+    assert priya.result().status_code == 200
+    assert code(rahul.result()) == (409, "busy")
+
+
+def test_a_mac_with_one_person_on_it_is_never_kept_waiting(mac):
+    mac.connect("rahul")
+    mac.rahul.delete(f"/v1/sessions/{start(mac.rahul)}")
+    began = time.monotonic()
+    start(mac.rahul)
+    assert time.monotonic() - began < 1
+
+
+def until(done):
+    end = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < end, "it never happened"
+        time.sleep(0.01)
+
+
+def offer(mac, available=True, room_gb=100.0):
+    says = {"available": available, "room_gb": room_gb}
+    assert mac.here.put("/v1/offer", json=says).status_code == 200
+
+
+def test_the_owner_is_back(mac):
+    """Whoever's run is there is told so, and nobody else gets in. The owner's own runs may."""
+    sid = start(mac.rahul)
+    saved = mac.rahul.post(f"/v1/sessions/{sid}/save_state", json={"name": "x"}).json()["path"]
+    assert mac.rahul.put("/v1/offer", json={"available": True, "room_gb": 1}).status_code == 404
+    offer(mac, available=False)
+    until(lambda: mac.app.state.engine.session is None)
+    here = f"/v1/sessions/{sid}/forward_backward"
+    assert code(mac.rahul.post(here, json=FB)) == (503, "not_available")
+    for ask in (
+        lambda: mac.priya.post("/v1/sessions", json=CREATE),
+        lambda: mac.priya.post("/v1/sessions", json={**CREATE, "helping": True}),
+        lambda: mac.rahul.post("/v1/sessions/from_state", json={"path": saved}),
+        lambda: mac.priya.post("/v1/measure"),
+    ):
+        assert code(ask()) == (503, "not_available")
+    assert mac.priya.get("/v1/info").json()["available"] is False
+    assert mac.here.get("/v1/info").json()["available"] is True
+    own = start(mac.here)
+    offer(mac, available=False)  # said again and again
+    assert mac.here.post(f"/v1/sessions/{own}/forward_backward", json=FB).status_code == 200
+    mac.here.delete(f"/v1/sessions/{own}")
+    offer(mac)
+    assert mac.rahul.post("/v1/sessions/from_state", json={"path": saved}).status_code == 200
+
+
+def test_the_owner_is_back_while_a_model_loads(tmp_path):
+    inner, back = tiny_factory(), []
+
+    def factory(base_model):
+        back and offer(mac, available=False)
+        return inner(base_model)
+
+    mac = Mac(tmp_path, factory)
+    mac.connect("rahul")
+    back.append(True)
+    assert code(mac.rahul.post("/v1/sessions", json=CREATE)) == (503, "not_available")
+    assert mac.app.state.engine.session is None and not mac.app.state.engine.loading
+
+
+def test_others_get_what_is_free_and_the_owner_what_they_allow(mac):
+    mac.app.state.engine.guards.model_bytes = lambda _: 2 * 2**30  # 3.5 GB with all it needs
+    offer(mac, room_gb=3.0)
+    status, why = code(mac.rahul.post("/v1/sessions", json=CREATE))
+    assert (status, why) == (503, "not_available")
+    start(mac.here)

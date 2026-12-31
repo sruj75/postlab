@@ -12,6 +12,7 @@ from postlab.net import endpoint, network
 from postlab.net.accept import Acceptor
 from postlab.net.people import People
 from postlab.net.tunnel import ERRORS
+from postlab.net.ways import Ways
 
 RETRY_S = 5.0
 OnNetwork = Callable[..., None]  # on_network(endpoint_id=, online=, relay=, addresses=)
@@ -25,9 +26,10 @@ class Host:
         relay: str,
         on_network: OnNetwork,
         people: People | None = None,
+        ways: Ways | None = None,
     ):
         self._identity, self._port, self._relay, self._people = identity, port, relay, people
-        self._on_network = on_network
+        self._on_network, self._ways = on_network, ways
         self._id = str(iroh.SecretKey.from_bytes(identity).public())
         self._acceptor: Acceptor | None = None
         self._task = None
@@ -59,6 +61,8 @@ class Host:
                     self._say(None)
                 said_offline = True
                 await asyncio.sleep(RETRY_S)
+        if self._ways is not None:
+            self._ways.begin(ep)
         self._acceptor = Acceptor(ep, self._port, people=self._people)
         await self._watch_relay(ep)
 

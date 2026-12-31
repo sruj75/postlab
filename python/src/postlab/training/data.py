@@ -272,6 +272,38 @@ def questions(dataset: DatasetConfig) -> Iterator[list[dict[str, str]]]:
         yield chat
 
 
+def scored(dataset: DatasetConfig) -> Iterator[dict[str, Any]]:
+    """Each row as a question, with its known answer if there's one, and what else is in the row.
+
+    The question is ``question``, ``prompt`` or ``messages``, and the answer ``answer``, ``label``
+    or ``completion``, or the last message if that's the assistant's.
+    """
+    mine = [k for k in (dataset.input_key(), dataset.label_key()) if k]
+    for where, row in _named(dataset):
+        row = dict(row)
+        asked = [*mine[:1], "messages", "prompt", "question"]
+        given = next((row.pop(k) for k in asked if row.get(k)), None)
+        if given is None:
+            raise ConfigError(f'{where} has no "question".')
+        chat = _messages(where, given, "user")
+        known = [*mine[1:], "answer", "label", "completion"]
+        answer = next((row.pop(k) for k in known if row.get(k) not in (None, "")), None)
+        if chat[-1]["role"] == "assistant" and len(chat) > 1:
+            answer = answer or chat[-1]["content"]
+            chat = chat[:-1]
+        if chat[-1]["role"] != "user":
+            raise ConfigError(f"{where} must end with a question: your model answers it.")
+        yield {"messages": chat, "answer": None if answer is None else str(answer), "more": row}
+
+
+def answered(dataset: DatasetConfig) -> Iterator[dict[str, Any]]:
+    """The same, and each has to have its known answer."""
+    for (where, _), row in zip(_named(dataset), scored(dataset), strict=True):
+        if not row["answer"]:
+            raise ConfigError(f'{where} has no "answer".')
+        yield row
+
+
 def chats(dataset: DatasetConfig) -> Iterator[list[dict[str, Any]]]:
     """Each row as a chat that ends with the answer to learn."""
     if isinstance(dataset, JsonlFile):

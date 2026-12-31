@@ -22,13 +22,13 @@ def slow_mac(monkeypatch):
 
 
 def slow_network(monkeypatch):
-    quick = Place.optim_step
+    quick = Place.optim
 
     async def slow(*a):
         await asyncio.sleep(SLOW)
         return await quick(*a)
 
-    monkeypatch.setattr(Place, "optim_step", slow)
+    monkeypatch.setattr(Place, "optim", slow)
 
 
 @pytest.mark.parametrize("which", PARTS)

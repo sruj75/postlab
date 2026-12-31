@@ -1,12 +1,11 @@
 """Asking a trained model."""
 
-import threading
-
 import httpx
+import openai
 import pytest
 
 from postlab import ConfigError, Endpoint, PostLabError
-from postlab.training import serve
+from postlab.gateway import chat
 from postlab.training.endpoint import endpoints_dir
 
 from ..gateway.conftest import BASE, TOKEN
@@ -18,7 +17,8 @@ ASK = [{"role": "user", "content": "one"}]
 
 
 @pytest.fixture
-def asked(process):  # noqa: F811
+def asked(process, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat, "tokenizer_of", lambda _: FakeTokenizer())
     yield process
     for folder in endpoints_dir().glob("*"):
         Endpoint("", endpoint_id=folder.name, model_name="", requires_proxy_auth=True).stop()
@@ -78,14 +78,13 @@ def test_only_programs_with_the_key_may_ask(asked):
 @pytest.mark.parametrize(
     ("extra", "why"),
     [
-        ({"stream": True}, "doesn't support stream"),
         ({"logit_bias": {}}, "doesn't support logit_bias"),
-        ({"max_tokens": 5000}, "up to 1,024 tokens"),
+        ({"messages": []}, "at least one message"),
     ],
 )
 def test_what_it_cannot_do_is_refused(asked, extra, why):
     with pytest.raises(RuntimeError, match=why):
-        Endpoint.launch(BASE, endpoint_name="a").chat(ASK, **extra)
+        Endpoint.launch(BASE, endpoint_name="a").chat(**{"messages": ASK, **extra})
 
 
 def test_a_wrong_model_or_place():
@@ -95,14 +94,15 @@ def test_a_wrong_model_or_place():
         Endpoint.launch(BASE, endpoint_name="../x")
 
 
-def test_the_mac_is_given_back_when_nobody_asks_and_had_again_later(here, monkeypatch):
-    monkeypatch.setattr(serve, "IDLE_S", 0.2)
-    about = {"model_name": BASE, "revision": None, "path": None}
-    model = serve.Model(about, "a", FakeTokenizer())
-    body = {"messages": ASK, "max_tokens": 2, "temperature": 0}
-    first = model.chat(body)["choices"]
-    threading.Thread(target=model.watch, daemon=True).start()
-    until_over(here)
-    monkeypatch.setattr(serve, "IDLE_S", 60)
-    assert model.chat(body)["choices"] == first
-    model.let_go()
+def test_it_answers_in_pieces_while_a_run_is_going(here, asked):
+    client = here.client()
+    training = client.create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
+    endpoint = Endpoint.launch(BASE)
+    how = {"temperature": 0, "max_tokens": 70}
+    whole = endpoint.chat(ASK, **how)["content"]
+    gpt = openai.OpenAI(base_url=f"{endpoint.url}/v1", api_key=TOKEN)
+    pieces = gpt.chat.completions.create(model=BASE, messages=ASK, stream=True, **how)
+    texts = [p.choices[0].delta.content or "" for p in pieces]
+    assert "".join(texts) == whole and sum(map(bool, texts)) > 1
+    assert training.get_info() and len(here.runs.going) == 1  # the run's Mac answered
+    client.close("success").result()

@@ -147,6 +147,9 @@ class Store:
         shutil.rmtree(d)
         return True
 
+    def delete_state(self, path: str) -> None:
+        shutil.rmtree(self.existing(path).dir)
+
     def cleanup(self, keep: set[str], now: float | None = None) -> list[str]:
         """Delete session folders unused for 24 hours, except those in ``keep``."""
         now = time.time() if now is None else now
@@ -207,9 +210,17 @@ class Store:
         return config, weights
 
     def restore(self, session: Session, ref: CheckpointRef, with_optimizer: bool) -> None:
-        session.load_adapter_weights(load_file(ref.dir / ADAPTER_WEIGHTS))
+        """A session with some of the layers takes its own from a state of the whole model."""
+        whole = session.held.is_whole
+        weights = load_file(ref.dir / ADAPTER_WEIGHTS)
+        session.load_adapter_weights(
+            {k: v for k, v in weights.items() if whole or k in session.params}
+        )
         if with_optimizer and (ref.dir / OPTIMIZER).is_file():
-            session.load_optimizer_state(load_file(ref.dir / OPTIMIZER))
+            state = load_file(ref.dir / OPTIMIZER)
+            session.load_optimizer_state(
+                {k: v for k, v in state.items() if whole or k.rpartition("/")[0] in session.params}
+            )
         self.touch(ref.session_id)
 
     def archive(self, path: str) -> tuple[str, bytes]:

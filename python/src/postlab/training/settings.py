@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
+from postlab import _types as types
 from postlab.training import data
 from postlab.training.errors import ConfigError
 from postlab.training.metrics import DashboardMetricConfig, MetricConfig
@@ -191,9 +192,12 @@ class Recipe(_Refused, _PostLabDecides, _OnlyRL, _Training):
     needs: ClassVar[str] = ""  # what it can't start without
     takes: ClassVar[Callable] = staticmethod(data.chats)
     usual: ClassVar[dict[str, dict[str, Any]]] = {}  # what stands for None, by model
+    from_answers: ClassVar[bool] = False  # it learns from what it writes itself
 
     def validate(self) -> None:
         """Raises ``ConfigError`` for what can't work, before anything starts."""
+        if self.from_answers:
+            _can_learn_from_answers(self)
 
     def rows(self, job: Any, name: str, rows: list[Any]) -> list[Any]:
         """Your data, before each example is prepared. ``name``: train or eval."""
@@ -299,6 +303,7 @@ class Plan:
     eps: float
     weight_decay: float
     clip: float
+    parts: int  # steps for what's written at once
     eval_interval: int | None
     save: bool
     save_interval: int | None
@@ -314,6 +319,8 @@ def filled(recipe: Recipe, model_name: str) -> Recipe:
     known = {**recipe.usual.get("", {}), **recipe.usual.get(model_name, {})}
     if recipe.num_rollout is not None:
         known.pop("num_epoch", None)
+    if recipe.num_epoch is not None:
+        known.pop("num_rollout", None)
     given = {k: v for k, v in known.items() if getattr(recipe, k) is None}
     if hasattr(recipe, "train"):
         given["loss_type"] = "sft_loss"  # not RL
@@ -335,7 +342,9 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
             'loss_type="policy_loss" is RL, which PostLab can\'t do yet. '
             'Set loss_type="sft_loss" for fine-tuning.'
         )
-    if bad := sorted(k for k, v in _FORCED.items() if k in more and more[k] != v):
+    if not recipe.from_answers and (
+        bad := sorted(k for k, v in _FORCED.items() if k in more and more[k] != v)
+    ):
         raise ConfigError(f"extra_config conflicts with SFT-forced values for: {_list(bad)}")
 
     # Dojo's extra_config also holds settings of its engine that no recipe names. We have these.
@@ -348,7 +357,9 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
     names = {f.name for f in dataclasses.fields(recipe)} - {"extra_config"}
     if unknown := sorted(set(more) - names):
         raise ConfigError(f"PostLab doesn't have extra_config's {_list(unknown)}")
-    batches = {more[k] for k in ("global_batch_size", "rollout_batch_size") if k in more}
+    batches: set[int] = set()
+    if not recipe.from_answers:
+        batches = {more[k] for k in ("global_batch_size", "rollout_batch_size") if k in more}
     if len(batches) > 1:
         raise ConfigError(
             "extra_config global_batch_size and rollout_batch_size must match "
@@ -356,6 +367,9 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
         )
     r = dataclasses.replace(recipe, extra_config=None, **more)
     batch = batches.pop() if batches else r.global_batch_size
+    parts = 1
+    if r.from_answers:
+        batch, parts = r.rollout_batch_size, _parts(r)
 
     if changed := _changed(r, _Refused):
         raise ConfigError(
@@ -374,9 +388,13 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
         say.append(
             f"PostLab picks the Macs and splits the work, so these do nothing: {_list(changed)}"
         )
-    if changed := _changed(r, _OnlyRL):
+    changed = _changed(r, _OnlyRL)
+    if r.from_answers:
+        if changed := [name for name in changed if name in _ONLY_SHOWN]:
+            say.append(f"The app shows the answers, so these do nothing: {_list(changed)}")
+    elif changed:
         say.append(f"These are for RL and do nothing in fine-tuning: {_list(changed)}")
-    if r.rollout_batch_size not in (batch, Recipe.rollout_batch_size):
+    if not r.from_answers and r.rollout_batch_size not in (batch, Recipe.rollout_batch_size):
         say.append(f"Each step takes global_batch_size={batch}; rollout_batch_size does nothing.")
     if r.num_epoch is not None and r.num_rollout != Recipe.num_rollout:
         say.append(f"The run ends after num_epoch={r.num_epoch}; num_rollout does nothing.")
@@ -387,12 +405,16 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
             f"lr={r.lr:g} is meant for training all of a model's weights. PostLab trains an "
             "adapter, which hardly learns at that rate. 1e-4 is a good start."
         )
+
+    def times(rounds: int | None) -> int | None:
+        return None if rounds is None else rounds * parts
+
     return (
         Plan(
             batch=batch,
             epochs=r.num_epoch,
-            steps=r.num_rollout,
-            start=r.start_rollout_id,
+            steps=r.num_rollout * parts,
+            start=times(r.start_rollout_id),
             shuffle=r.rollout_shuffle,
             seed=seed,
             lr=r.lr,
@@ -403,9 +425,10 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
             eps=eps,
             weight_decay=r.weight_decay,
             clip=clip,
-            eval_interval=r.eval_interval,
+            parts=parts,
+            eval_interval=times(r.eval_interval),
             save=r.save is not None,
-            save_interval=r.save_interval,
+            save_interval=times(r.save_interval),
             load=r.load,
             load_optimizer=not r.no_load_optim,
             lora_rank=r.lora_rank,
@@ -414,6 +437,69 @@ def plan(recipe: Recipe, model_name: str = "") -> tuple[Plan, list[str]]:
         ),
         say,
     )
+
+
+# Of the settings for RL, what's worked with. The rest would change the result.
+_WORKS = {
+    "n_samples_per_prompt",
+    "rollout_max_response_len",
+    "rollout_temperature",
+    "rollout_top_p",
+    "rollout_stop_token_ids",
+    "eps_clip",
+    "eps_clip_high",
+    "num_steps_per_rollout",
+    "n_samples_per_eval_prompt",
+    "eval_max_response_len",
+    "eval_top_p",
+}
+_ONLY_SHOWN = {
+    "capture_trace",
+    "trace_sample_limit",
+    "custom_rollout_log_function",
+    "custom_eval_rollout_log_function",
+}
+MOST_TOKENS = types.MOST_NEW_TOKENS  # in an answer
+
+
+def _can_learn_from_answers(r: Recipe) -> None:
+    works = _WORKS | _ONLY_SHOWN | ({"custom_rm_function"} if hasattr(r, "reward") else set())
+    if refused := [name for name in _changed(r, _OnlyRL) if name not in works]:
+        hint = (
+            " For your own scoring there's recipes.Reward."
+            if "custom_rm_function" in refused
+            else ""
+        )
+        raise ConfigError(
+            f"{type(r).__name__} doesn't have {_list(refused)}, and leaving it out would change "
+            f"the result.{hint}"
+        )
+    for name in ("rollout_max_response_len", "eval_max_response_len"):
+        most = getattr(r, name)
+        if name in _changed(r, _OnlyRL) and not 0 < most <= MOST_TOKENS:
+            raise ConfigError(f"{name} can be from 1 to {MOST_TOKENS:,}.")
+    if r.n_samples_per_prompt < 2:
+        raise ConfigError("n_samples_per_prompt must be at least 2: they're compared.")
+    _positive(eps_clip=r.eps_clip, eps_clip_high=r.eps_clip_high)
+    _positive(n_samples_per_eval_prompt=r.n_samples_per_eval_prompt)
+    _positive(rollout_temperature=r.rollout_temperature)
+
+
+def _parts(r: Recipe) -> int:
+    """How many steps it takes with what it wrote at once."""
+    whole = r.rollout_batch_size * r.n_samples_per_prompt
+    each = r.global_batch_size or whole // (r.num_steps_per_rollout or 1)
+    if not each or whole % each:
+        raise ConfigError(
+            f"rollout_batch_size × n_samples_per_prompt = {whole} answers can't be split into "
+            f"parts of {each}."
+        )
+    if r.num_steps_per_rollout not in (None, whole // each):
+        raise ConfigError(
+            f"num_steps_per_rollout={r.num_steps_per_rollout} and global_batch_size={each} don't "
+            f"go together with {whole} answers. Leave one out."
+        )
+    return whole // each
 
 
 def _changed(recipe: Recipe, group: type) -> list[str]:
@@ -440,17 +526,20 @@ def written_down(recipe: Recipe) -> dict[str, Any]:
         raise ConfigError(f"{cls.__name__} has to be at the top of its file, not inside anything.")
     base = {f.name for f in dataclasses.fields(Recipe)}
     not_its = {f.name for f in dataclasses.fields(_PostLabDecides)} | {"metrics", "extra_config"}
-    own = {}
+    own, functions = {}, {}
     for f in dataclasses.fields(cls):
         name, value = f.name, getattr(recipe, f.name)
         if name in not_its or value == f.default:
+            continue
+        if callable(value) and name not in base:
+            functions[name] = value
             continue
         try:
             own[name] = json.loads(json.dumps(value))
         except TypeError:
             if name not in base:
                 raise ConfigError(f"{cls.__name__}'s {name} must be a number or words.") from None
-    return {"module": cls.__module__, "name": cls.__name__, "own": own}
+    return {"module": cls.__module__, "name": cls.__name__, "own": own, "functions": functions}
 
 
 def _positive(**values: float | None) -> None:

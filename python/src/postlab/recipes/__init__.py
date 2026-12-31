@@ -13,11 +13,18 @@ from importlib import import_module as _import_module
 from pathlib import Path as _Path
 from typing import Any as _Any
 
-RECIPES = {"Chat": "chat", "Preferences": "preferences", "Teacher": "teacher"}
+RECIPES = {
+    "Chat": "chat",
+    "Preferences": "preferences",
+    "Teacher": "teacher",
+    "RightAnswers": "rightanswers",
+    "Reward": "reward",
+}
 _WHERE = {
     **{name: f"postlab.training.recipes.{module}" for name, module in RECIPES.items()},
     **dict.fromkeys(["Recipe", "settings"], "postlab.training.settings"),
-    **dict.fromkeys(["chats", "pairs", "questions"], "postlab.training.data"),
+    **dict.fromkeys(["chats", "pairs", "questions", "answered", "scored"], "postlab.training.data"),
+    **dict.fromkeys(["Question", "Try", "learned_from", "same_answer"], "postlab.training.answers"),
     "ConfigError": "postlab.training.errors",
     "known_model": "postlab.training.models",
     **dict.fromkeys(["Example", "Job", "datum", "one_chat", "shuffled"], "postlab.training.job"),

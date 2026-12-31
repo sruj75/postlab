@@ -17,6 +17,7 @@
     "allow-copy-text",
     "allow-copy-invite-link",
     "allow-log-tail",
+    "allow-answers",
     "allow-update-now"
   ]
 }

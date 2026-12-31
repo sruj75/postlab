@@ -27,7 +27,8 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
               <b>{nameOf(job)}</b>
               <span className="cap">
                 {job.isCode && `${job.isRecipe ? "From a recipe" : "From your code"} · `}
-                {job.model} on {job.host} · {dateTime(job.createdAt)}
+                {job.model}
+                {job.host && ` on ${job.host}`} · {dateTime(job.createdAt)}
               </span>
               {job.unfinished && <span className="cap yellow">Its data is still on {job.host}. Open it to finish.</span>}
             </button>
@@ -37,14 +38,14 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
               {job.step > 0 && (
                 <span className="cap">
                   Step {job.step}
-                  {job.loss != null && `, loss ${loss(job.loss)}`}
+                  {job.reward != null ? `, reward ${loss(job.reward)}` : job.loss != null && `, loss ${loss(job.loss)}`}
                 </span>
               )}
             </div>
             <button type="button" aria-label={`Show in Finder: ${nameOf(job)}`} onClick={() => showJob(job.id)}>
               Show in Finder
             </button>
-            <button type="button" className="danger" aria-label={`Delete ${nameOf(job)}`} disabled={job.status === "Running"} onClick={() => setDeleting(job)}>
+            <button type="button" className="danger" aria-label={`Delete ${nameOf(job)}`} disabled={job.running} onClick={() => setDeleting(job)}>
               Delete…
             </button>
           </li>

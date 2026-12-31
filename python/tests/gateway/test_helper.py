@@ -1,14 +1,18 @@
 """``python -m postlab.gateway``: the app's helper process, driven the way the app drives it."""
 
+import asyncio
 import json
 import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import tinker
+
+from postlab.gateway import __main__ as gateway
 
 from ..conftest import KEY, serve_engine
 from .conftest import BASE, TOKEN
@@ -98,7 +102,7 @@ def test_asks_for_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_u
     two = start()
     making = two.client().create_training_client_from_state_with_optimizer(path)
     ask = two.next("need_mac")
-    assert ask["only"] == "mac-1"  # the state is there
+    assert ask["only"] is None  # the state is here
     two.use(ask, engine_url)
     assert train(making.result(), 2) == pytest.approx(expected, abs=1e-5)
 
@@ -117,6 +121,21 @@ def test_no_mac_and_the_script_gets_every_reason(start):
     }
 
 
+def test_every_mac_is_busy_and_the_run_waits(start, engine_url):
+    helper = start()
+    making = create(helper, display_name="patient")
+    why = "Asha's MacBook: busy with a job."
+    ask = helper.next("need_mac")
+    helper.send(cmd="none", ask=ask["ask"], why=why, room_gb=12.0, wait=True)
+    waiting = {"event": "waiting", "reason": "no_mac", "why": why}
+    assert helper.next("progress")["progress"] == waiting
+    helper.use(helper.next("need_mac"), engine_url)
+    train(making.result(), 1)
+    second = create(helper)
+    assert helper.next("need_mac")["taken"] == ["mac-1"]
+    del second
+
+
 def test_a_model_too_big_for_every_mac_names_the_biggest_that_fits(start):
     helper = start()
     making = helper.client().create_lora_training_client(base_model="Qwen/Qwen3-14B")
@@ -131,7 +150,7 @@ def test_the_models_listed_are_those_that_fit_a_mac_online_now(start):
     client = helper.client()
     with ThreadPoolExecutor() as side:
         asking = side.submit(client.get_server_capabilities)
-        helper.send(cmd="room", ask=helper.next("room")["ask"], room_gb=1.5)
+        helper.send(cmd="room", ask=helper.next("room")["ask"], rooms_gb=[1.5, 1.2])
         listed = asking.result(10).supported_models
     names = [m.model_name for m in listed]
     assert names == ["Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen3-0.6B"]
@@ -196,3 +215,116 @@ def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):
         assert ask["refused"] == "busy"
         helper.use(ask, other, "Ravi's iMac", "mac-2")
         train(making.result(), 1)
+
+
+def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
+    """In the words that the app knows (desktop/crates/core/tests/gateway.rs)."""
+    run = SimpleNamespace(base_model=BASE, journal=SimpleNamespace(id="j_1"), tokens_left=5e4)
+
+    async def go():
+        helper = gateway.Helper(tmp_path)
+        found = []
+        for reply in (
+            {"cmd": "none", "why": "No other Mac is idle.", "room_gb": 0.0, "wait": False},
+            {
+                "cmd": "use",
+                "url": "http://127.0.0.1:1",
+                "key": KEY,
+                "id": "b",
+                "name": "Mini",
+                "facts": {"room_gb": 5.3, "speed": 97.0, "stays": None},
+            },
+        ):
+            asking = asyncio.create_task(helper.find_helper(run, ["a"], True))
+            await asyncio.sleep(0)
+            asked = json.loads(capsys.readouterr().out)
+            helper.handle(json.dumps({"ask": asked.pop("ask"), **reply}))
+            assert asked == {
+                "event": "need_helper",
+                "id": "j_1",
+                "base_model": BASE,
+                "not_on": ["a"],
+                "part": True,
+                "tokens": 5e4,
+            }
+            found.append(await asking)
+        assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
+        assert (found[1].facts.room_gb, found[1].facts.speed) == (5.3, 97.0)
+
+    asyncio.run(go())
+
+
+def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypatch):
+    """Qwen 3 8B takes about 9 GB, and more if it's shared out."""
+    run = SimpleNamespace(base_model="Qwen/Qwen3-8B", lora={"rank": 8})
+    took = []
+
+    async def split(_model, _rank, macs):
+        took.append([mac.place.id for mac in macs])
+        return ["hands"]
+
+    monkeypatch.setattr(gateway, "split", split)
+
+    def ask(rooms, own=None, allowed=False, free=True, wait=False):
+        def part(name, room):
+            about = {"id": name, "name": name, "facts": {"room_gb": room}, "free": free}
+            return gateway.Part(url="http://a", key="k", **about)
+
+        answer = gateway.NoMac(
+            cmd="none",
+            ask=1,
+            why="No.",
+            room_gb=max(rooms),
+            together=[part(f"m{i}", room) for i, room in enumerate(rooms)],
+            own=None if own is None else part("own", own),
+            own_allowed=allowed,
+            wait=wait,
+        )
+        helper = gateway.Helper(tmp_path)
+        return asyncio.run(helper._together(run, answer))
+
+    with pytest.raises(gateway.NeedsOwnMac, match="It will be slow to use meanwhile"):
+        ask([5.2], own=5.2)
+    ask([5.2], own=5.2, allowed=True)
+    ask([5.2, 5.2], own=5.2, allowed=True)
+    assert took == [["m0", "own"], ["m0", "m1"]]  # not when the others can without it
+    with pytest.raises(gateway.Refused, match="all Macs together have room") as e:
+        ask([2.0], own=2.0)
+    assert not isinstance(e.value, gateway.NoMacNow)
+    with pytest.raises(gateway.NoMacNow, match="some are busy"):
+        ask([5.2], own=5.2, allowed=True, free=False)
+    # One of them could hold it, once its owner's apps need less: nobody is asked for more then.
+    took.clear()
+    ask([5.2, 5.2], wait=True)
+    assert took == [["m0", "m1"]]
+    for more in ({}, {"own": 5.2}):
+        with pytest.raises(gateway.NoMacNow, match="^No.$"):
+            ask([5.2], wait=True, **more)
+
+
+def test_a_run_that_waits_for_memory_may_be_split_meanwhile(tmp_path, monkeypatch):
+    """Two Macs that could each hold it if their owners' apps needed less, and may never."""
+    run = SimpleNamespace(
+        base_model=BASE, name=None, not_there=[], tokens_left=5e4, lora={"rank": 8},
+        journal=SimpleNamespace(id="j_1"),
+    )  # fmt: skip
+    helper = gateway.Helper(tmp_path)
+    helper.runs = SimpleNamespace(taken=lambda _: [])
+    split = []
+
+    async def asked(*_, **__):
+        return answer
+
+    async def together(_run, its):
+        split.append(its)
+        return ["hands"]
+
+    monkeypatch.setattr(helper, "_ask", asked)
+    monkeypatch.setattr(helper, "_together", together)
+    about = {"cmd": "none", "ask": 1, "why": "No.", "room_gb": 5.2, "wait": True}
+    answer = gateway.NoMac(**about)
+    with pytest.raises(gateway.NoMacNow):
+        asyncio.run(helper.find_place(run, None, None))
+    facts = {"id": "m", "name": "m", "facts": {"room_gb": 3.0}, "free": True}
+    answer = gateway.NoMac(**about, together=[gateway.Part(url="http://a", key="k", **facts)] * 2)
+    assert asyncio.run(helper.find_place(run, None, None)) == ["hands"] and split == [answer]

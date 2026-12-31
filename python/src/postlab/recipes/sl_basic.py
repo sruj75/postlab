@@ -43,7 +43,7 @@ MAX_AUTO_RESUMES = 3
 # A host paused for its battery: ask every few seconds, for as long as it keeps the job's files.
 WAIT_POLL_S = 5.0
 WAIT_LIMIT_S = 24 * 3600.0
-_PAUSED = frozenset({"on_battery", "low_battery"})
+_PAUSED = frozenset({"on_battery", "low_battery", "not_available"})
 COMPARE_MAX_TOKENS = 64
 
 
@@ -452,7 +452,10 @@ class _Job:
             try:
                 info = self.service.get_server_capabilities()
                 ready = not (
-                    info.busy or info.battery_low or (info.on_battery and info.only_on_power)
+                    info.busy
+                    or info.battery_low
+                    or not info.available
+                    or (info.on_battery and info.only_on_power)
                 )
                 if ready:
                     return self._reopen(tc)

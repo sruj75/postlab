@@ -41,15 +41,15 @@ Speed and size are what we want. These decide what's possible:
 
 | | Why it matters | Built by 2026-12-30 |
 |---|---|---|
-| 1. Memory that's free now | A Mac that swaps is many times slower | 75% of all memory, whatever is open |
-| 2. Whether its owner is using it | One slow laptop holds up all the others | Not looked at |
+| 1. Memory that's free now | A Mac that swaps is many times slower | What no app uses, looked at every 2 seconds |
+| 2. Whether its owner is using it | One slow laptop holds up all the others | Yes: others have it only while its owner is away |
 | 3. Its speed on this model, lately | The same chip varies widely with heat and other apps | Measured, and used for choosing |
-| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Measured when the Macs of a run reach each other and at every step, and used for sharing batches. Before that, and for choosing who splits a model, 10 MB/s is assumed |
-| 5. How long it tends to stay | A lid closes; everyone's evenings are at the same time | Not known |
+| 4. Upload speed, and direct or not | Home uploads are the narrowest part; the free relay (0.06 MB/s) is about 160 times slower than a direct 10 MB/s | Measured when the Macs of a run reach each other and at every step, and used for sharing batches. Remembered for the next run. A Mac that was never measured is taken for 10 MB/s |
+| 5. How long it tends to stay | A lid closes; everyone's evenings are at the same time | The chance that it stays another hour, from the last 4 weeks at this time of the week. Until it's known: 80% |
 | 6. Work in one step | With small steps, more laptops make it slower | Used |
-| 7. Whether it has the model already | A 14B is a 9 GB download | Not known |
+| 7. Whether it has the model already | A 14B is a 9 GB download | Yes. Downloads are taken for 10 MB/s |
 | 8. Power, battery, heat | It's somebody's laptop | Power and battery yes, heat no |
-| 9. Who else is waiting | One person must not take everything | Whoever used a Mac least in 7 days goes first there. Holding several at once: not yet |
+| 9. Who else is waiting | One person must not take everything | Whoever used a Mac least in 7 days goes first there. A run that needs several gets all or none |
 | 10. Kind of GPU | A Windows laptop's GPU has its own, smaller memory | Mac only |
 
 ## 1. What a laptop offers
@@ -81,11 +81,14 @@ loading what's missing + steps left × time per step + what's lost if somebody l
 
 Time per step = work ÷ what the laptops do together with their links + adding up the gradients. The first part is a small linear program, as in Modal's own planner for machines.
 
+**When somebody leaves** that the run can't do without, it costs 7 minutes: 2 until that laptop is given up, and what was done since the last copy, 5 minutes on average. How often it
+happens follows from the chance to stay: 80% an hour is once in 4½ hours.
+
 It takes the earliest finish, under these rules:
 1. Every block is held by somebody, within each laptop's offer.
 2. If one laptop can hold the model, more are used only if the run ends at least **1.25 times** as fast as on the best one alone. Each further laptop has to make it end at least
    **10%** sooner. If none can hold it, the run starts on laptops that hold it together, and the 10% counts from there. With small steps, that often leaves one.
-3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately.
+3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately (hours in the last 7 days, said by each).
 4. Never through a relay, except a run on one laptop.
 5. Runs that wait come before speeding up runs that already go.
 
@@ -166,6 +169,22 @@ A run that needs four laptops must not hold two and wait forever, while another 
 
 After each step it compares its estimate with what happened, and corrects speeds and links by it. If it's off by over 25% three steps in a row, it plans again, and trusts itself less: it
 then wants 20% instead of 10% before adding a further laptop.
+
+**As built (0.7):**
+- It plans after every step, which takes up to 0.1 s with 20 laptops. A laptop only goes, or gets fewer layers, if another plan was better three steps in a row.
+- The correction: how many times longer the last steps took than estimated, for plans with several laptops. Three good steps in a row bring the 10% back.
+- **Moving one laptop:** once a minute, and whenever one would be let go, it looks whether that laptop would make the run end at least 10% sooner with layers it hasn't loaded, counting the
+  time to get them twice. If so, it leaves between two steps, while the others go on, and is asked again like any idle one. Only a laptop that the others can do without moves. If one leaves
+  that they can't do without, the run goes on from its last copy with whoever is there, as before.
+- A new laptop whose speed isn't known yet never replaces one that's measured, and there's no estimate while one's speed is only guessed.
+- **Who gets the next group:** a group may be done sooner if it waits for a fast laptop. Those after it count that in, so a slower one that's free gets the first of them for which the wait would be
+  too long. Before, all of them waited, and slower laptops stood idle. Simulated with 6 to 10 different laptops, a step takes 16–28% less time, and 10–15% more than if nobody ever waited. A laptop that's late isn't waited for.
+- **Eight engines on one computer, slowed down differently, 8 steps of each kind of training** (`test_every_kind.py`): the same results as on one, all eight work, and the first is busy at most 40
+  points more than the last. 10 points can't be shown there, since they also share one processor. That, and the estimate, need Macs of their own.
+- "N× as fast as this Mac alone" compares with what that Mac took for a step while it was alone. In a team its groups are smaller, and slower. The planner compares with that too.
+- **Full laptops:** a model that would fit one laptop, if its owner's apps needed less, is split over several that have room for a part now. One that's only busy is waited for, because it's soon free.
+- A run that waits goes on waiting if every laptop is offline for a moment. Only one that finds nobody to begin with ends.
+- A laptop that got nothing to do in a step is taken to be 25% faster in the next. So one that was only slow at first gets another try.
 
 ## Who's in charge
 

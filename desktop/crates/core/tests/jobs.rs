@@ -10,6 +10,7 @@ use postlab_core::events::ProgressEvent;
 use postlab_core::hosts::HostConnection;
 use postlab_core::jobs::*;
 use postlab_core::process::ProcessRunner;
+use postlab_core::run_page;
 use postlab_core::tryit::TryItTarget;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -267,12 +268,12 @@ fn one_job_at_a_time_listed_as_soon_as_it_starts() {
     f.wait_for_step_2();
     assert_eq!(f.jobs.start(&request()).unwrap(), None);
     assert!(f.jobs.delete(&first).is_err()); // not while it runs
-    f.jobs.cancel();
+    f.jobs.cancel(&first);
     f.wait_for_end();
     assert_eq!(f.phase(&first), Phase::Cancelled);
     let second = f.start();
     assert_ne!(second, first);
-    f.jobs.cancel(); // at once, before its first line
+    f.jobs.cancel(&second); // at once, before its first line
     f.wait_for_end();
     assert_eq!(f.phase(&second), Phase::Cancelled);
 }
@@ -283,7 +284,7 @@ fn cancel_waits_for_the_recipe_to_close_its_session() {
     let f = setup(&[("FAKE_HANG", "1"), ("FAKE_CANCEL_DELAY", "1")]);
     let id = f.start();
     f.wait_for_step_2();
-    f.jobs.cancel();
+    f.jobs.cancel(&id);
     thread::sleep(Duration::from_millis(700));
     let job = f.jobs.current().expect("still closing, not killed");
     assert!(job.cancelling && job.phase.is_running());
@@ -296,7 +297,7 @@ fn a_recipe_that_ignores_cancel_is_killed_after_the_grace() {
     let f = setup_with(&[("FAKE_HANG", "1"), ("FAKE_IGNORE_TERM", "1")], Duration::from_millis(300));
     let id = f.start();
     f.wait_for_step_2();
-    f.jobs.cancel();
+    f.jobs.cancel(&id);
     f.wait_for_end();
     assert_eq!(f.phase(&id), Phase::Cancelled);
 }
@@ -644,25 +645,59 @@ const RUN: &str = r#"{"event":"started","job_id":"j_run","host":{"chip":"Apple M
 "#;
 
 #[test]
-fn a_run_from_code_is_followed_and_blocks_the_form() {
+fn a_run_from_code_is_followed_and_the_form_can_train_too() {
     let f = setup(&[]);
     write_run(&f, "j_run", "a1", "");
     assert!(f.jobs.run_changed("j_run"));
     assert!(!f.jobs.run_changed("j_run")); // it has a Mac now
     assert_eq!(f.statuses(), [("j_run".into(), "Running")]);
     assert!(!f.jobs.form_is_running());
-    assert_eq!(f.jobs.start(&request()).unwrap(), None); // never both
     RUN.lines().for_each(|line| f.jobs.run_event("j_run", event(line)));
     let job = f.jobs.current().unwrap();
     let glance = f.jobs.past().remove(0).glance; // as it is now, though nothing is on disk
     assert_eq!((glance.step, glance.loss, glance.curve.len()), (2, job.points[0].loss, 1));
     assert_eq!((job.total_steps, job.eta(), job.progress_text().as_str()), (None, None, "Step 2"));
     assert_eq!((job.held_out.as_slice(), job.points[1].loss), ([(0, 2.33)].as_slice(), None));
-    assert_eq!(f.jobs.cancel().as_deref(), Some("j_run")); // the gateway's to stop
+    let form = f.start();
+    assert_eq!(f.jobs.running_count(), 2);
+    assert!(!f.jobs.cancel("j_run")); // the gateway's to stop
+    wait_until("the form's is over", || f.jobs.running_count() == 1);
+    assert_eq!(f.phase(&form), Phase::Done);
     f.jobs.run_event("j_run", event(r#"{"event":"cancelled","step":2,"why":"You stopped this run in PostLab."}"#));
     assert_eq!((f.jobs.current(), f.phase("j_run")), (None, Phase::Cancelled));
-    assert!(f.jobs.start(&request()).unwrap().is_some());
-    f.wait_for_end();
+}
+
+/// As `gateway/runs.py` says it.
+#[test]
+fn a_run_that_waits_moves_and_lends_its_mac() {
+    let mut job = Job::new("j_run");
+    let mut say = |line: &str| {
+        job.apply(event(line));
+        let (status, _) = run_page::status(&job, false);
+        (status, run_page::notes(&job, "Studio"))
+    };
+    let (status, notes) = say(r#"{"event":"waiting","reason":"no_mac","why":"Studio: busy with a job."}"#);
+    assert_eq!(status, "Waiting for a Mac");
+    assert_eq!(notes, ["Studio: busy with a job. This starts by itself once one is free. Keep PostLab open."]);
+    assert_eq!(say(r#"{"event":"started","job_id":"j","host":{"chip":"Apple M2","memory_gb":8.0}}"#).1, [""; 0]);
+    assert_eq!(say(r#"{"event":"step","step":1,"loss":2.0,"tokens":9,"lr":0.1,"elapsed_s":1.0}"#).0, "Training");
+    let (_, notes) = say(r#"{"event":"cant_move","step":1}"#);
+    assert_eq!(notes, ["Can't move: slow connection. If Studio leaves, another Mac has to do this run's steps again."]);
+    let (status, notes) = say(r#"{"event":"waiting","reason":"moving","why":"Studio can't be reached."}"#);
+    assert_eq!(status, "Moving to another Mac");
+    assert_eq!(notes[0], "Studio can't be reached. This goes on at another Mac, from where it was.");
+    assert_eq!(say(r#"{"event":"waiting","reason":"no_mac","why":"None."}"#).0, "Waiting for a Mac");
+    let moved =
+        "Moved to Apple M1 Pro at step 1, 1 step done again. Tiny rounding differences are normal between chips.";
+    let host = r#""host":{"chip":"Apple M1 Pro","memory_gb":16.0}}"#;
+    assert_eq!(say(&format!(r#"{{"event":"moved","step":1,"again":1,{host}"#)), ("Training", vec![moved.into()]));
+    // Lent and had back isn't a move.
+    let (status, notes) = say(r#"{"event":"waiting","reason":"lent","why":"Another run."}"#);
+    assert_eq!((status, notes[1].as_str()), ("Its script uses another run", "Another run."));
+    say(r#"{"event":"waiting","reason":"no_mac","why":"None."}"#);
+    assert_eq!(say(&format!(r#"{{"event":"moved","step":1,"again":0,{host}"#)), ("Training", vec![moved.into()]));
+    let (_, notes) = say(r#"{"event":"done","first_loss":2.0,"final_loss":1.0}"#);
+    assert_eq!(notes, [moved]);
 }
 
 #[test]
@@ -786,7 +821,7 @@ fn cancel_while_moving_on_starts_nothing_more() {
     let f = setup(&[("FAKE_REFUSE", "50001:busy")]);
     let jobs = f.jobs.clone();
     let next: NextHost = Box::new(move |_| {
-        jobs.cancel();
+        jobs.cancel(&jobs.current().unwrap().id);
         other(50_002, "Mac 50001: busy")
     });
     let id = f.jobs.start_with(&request(), Some(next)).unwrap().unwrap();

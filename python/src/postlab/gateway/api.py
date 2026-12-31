@@ -9,10 +9,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import re
+import secrets
 import sys
 import traceback
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from math import isfinite
 from typing import Any, Literal
 
@@ -23,18 +24,16 @@ from pydantic import ValidationError
 from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
-from postlab.gateway import wire
-from postlab.gateway.runs import MAX_NEW_TOKENS, Runs, Saved, in_short
-from postlab.gateway.wire import AGAIN, MAX_TOKENS_PER_EXAMPLE, Refused, not_yet
+from postlab.gateway import chat, wire
+from postlab.gateway.runs import Runs, in_short
+from postlab.gateway.shelf import ONLY_KEPT
+from postlab.gateway.shelf_api import FILES, Links, is_download, routes
+from postlab.gateway.wire import AGAIN, STOPPED, Refused, not_yet
 
-NOT_SAMPLED_YET = (
-    "topk_prompt_logprobs",
-    "topk_sample_logprobs",
-    "target_prompt_logprobs",
-    "prompt_alt_tokens_k",
-    "record_stability_info",
-)
+OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
+UPDATE = "pip install -U tinker"
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
+SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
 
 
 class OnlyThisMac:
@@ -54,9 +53,18 @@ class OnlyThisMac:
         here = {f"127.0.0.1:{port}".encode(), f"localhost:{port}".encode()}
         if headers.get(b"host") not in here or b"origin" in headers or b"sec-fetch-site" in headers:
             return _refusal("Only programs on this Mac may call PostLab.", 403)
-        if not hmac.compare_digest(headers.get(b"x-api-key", b""), self.key().encode()):
+        if scope["path"].startswith(FILES):
+            return None  # each address of a file has its own signature
+        bearer = headers.get(b"authorization", b"").removeprefix(b"Bearer ")
+        if not hmac.compare_digest(headers.get(b"x-api-key", bearer), self.key().encode()):
             return _refusal("Wrong key. Start the script with: postlab start", 401)
         return None
+
+
+def _older(version: str, than: str) -> bool:
+    """False if it's nothing we can read."""
+    one, two = (re.match(r"(\d+)\.(\d+)", v) for v in (version, than))
+    return one is not None and tuple(map(int, one.groups())) < tuple(map(int, two.groups()))
 
 
 def _refusal(message: str, status: int = 400) -> JSONResponse:
@@ -89,24 +97,12 @@ async def _pid(port: int) -> int | None:
     return None
 
 
-def checkpoint(saved: Saved | None) -> dict[str, Any] | None:
-    if saved is None:
-        return None
-    return {
-        "checkpoint_id": f"{saved.kind}/{saved.name}",
-        "checkpoint_type": "training" if saved.kind == "weights" else "sampler",
-        "time": saved.time,
-        "tinker_path": saved.path,
-        "user_metadata": saved.metadata,
-        "base_model": saved.run.base_model,
-    }
-
-
 def create_app(
-    key: Callable[[], str], runs: Runs, room_gb: Callable[[], Awaitable[float]]
+    key: Callable[[], str], runs: Runs, rooms_gb: Callable[[], Awaitable[list[float]]]
 ) -> FastAPI:
-    """``key`` is asked on every call: **New key…** replaces it. ``room_gb`` is the biggest model
-    that a Mac online now takes."""
+    """``key`` is asked on every call: **New key…** replaces it. ``rooms_gb``: the
+    biggest model that each Mac online now takes."""
+    runs.rooms_gb = rooms_gb
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -154,10 +150,17 @@ def create_app(
 
     @api.get("/get_server_capabilities")
     async def capabilities():
-        fits = models.that_fit(await room_gb())
+        rooms = await rooms_gb()
         about = {"trainable": True, "sampleable": True}
-        about["max_context_length"] = MAX_TOKENS_PER_EXAMPLE
-        return {"supported_models": [{"model_name": m.name, **about} for m in fits]}
+        listed = [
+            {
+                "model_name": m.name,
+                "max_context_length": models.longest_everywhere(m.name, rooms),
+                **about,
+            }
+            for m in models.that_fit(max(rooms, default=0))
+        ]
+        return {"supported_models": listed}
 
     @api.post("/telemetry")
     async def telemetry():
@@ -166,8 +169,14 @@ def create_app(
     @api.post("/create_session")
     async def create_session(request: Request):
         b = await request.json()
+        if _older(version := str(b.get("sdk_version", "")), OLDEST):
+            raise Refused(
+                f"This script's training library is {version}, and PostLab needs {OLDEST} or "
+                f"later. Update it with: {UPDATE}"
+            )
         pid = await _pid(request.client.port)
-        script = runs.script(b.get("display_name"), b.get("user_metadata"), pid)
+        about = (b.get("display_name"), b.get("user_metadata"), pid, b.get("project_id"))
+        script = runs.script(*about)
         return {"type": "create_session", "session_id": script.id}
 
     @api.post("/session_heartbeat")
@@ -181,17 +190,18 @@ def create_app(
     @api.post("/sessions/{script_id}/finish")
     async def finish(script_id: str, request: Request):
         """The script closed its ``ServiceClient``. Its calls so far still count."""
-        script, run = runs.script_of(script_id), runs.active
+        script = runs.script_of(script_id)
         b = await request.json()
         if b.get("detail") == AGAIN:
             return {"status": "ok"}  # nothing is over: ``Runs.start`` puts the next in its place
-        if run is not None and (run.script is script or run.script.is_same_run(script)):
-            if run.last is not None:
-                await asyncio.wait([run.last])
-            how = script.end(
-                "The script ended.", (b.get("reason") or {}).get("type"), b.get("detail")
-            )
-            runs.finish_soon(run, how)
+        said = (b.get("reason") or {}).get("type"), b.get("detail")
+        script.said = said[0]
+        runs.shelf.keep_script(script)
+        for run in list(runs.going.values()):
+            if run.script is script or run.script.is_same_run(script):
+                if run.last is not None:
+                    await asyncio.wait([run.last])
+                runs.finish_soon(run, script.end("The script ended.", *said))
         return {"status": "ok"}
 
     @api.post("/create_model")
@@ -219,8 +229,8 @@ def create_app(
         if (b.get("optimizer_config") or {}).get("type", "adamw") != "adamw":
             raise not_yet("the Dimuon optimizer")
         saved = runs.state(b["path"])
-        if saved.kind != "weights":
-            raise Refused(f"{saved.path} is only for sampling. Training needs a save_state.")
+        if saved.kind != "weights" and b.get("optimizer"):
+            raise Refused(f"{saved.path} has no optimizer state. Only a save_state has.")
         old = saved.run
         if (b.get("base_model") or old.base_model) != old.base_model:
             raise Refused(f"{saved.path} is a state of {old.base_model}, and no other model.")
@@ -228,8 +238,13 @@ def create_app(
             b["session_id"], b["model_seq_id"], old.base_model, old.lora, b.get("user_metadata")
         )
 
+        if download := is_download(b, saved):
+            run.origin = saved, False
+            run.only_for_states(runs.shelf.home_of(run), ONLY_KEPT)
+
         async def work():
-            await runs.start(run, saved, bool(b.get("optimizer")))
+            if not download:
+                await runs.start(run, saved, bool(b.get("optimizer")))
             return {"type": "load_weights", "path": saved.path, "model_id": run.id}
 
         return {"request_id": runs.later(run, "create", work)}
@@ -243,11 +258,12 @@ def create_app(
         b = await request.json()
         if b.get("path") is not None:
             return save(b, "sampler_weights")
-        if b.get("kind", "snapshot") != "snapshot":
-            raise not_yet("sampling while the weights change")
         run = runs.run(b["model_id"])
         sampler = runs.sampler(
-            run.script.id, b["sampling_session_seq_id"], base_model=run.base_model, run=run
+            run.script.id,
+            b["sampling_session_seq_id"],
+            base_model=run.base_model,
+            newest=b.get("kind") == "inflight",
         )
 
         async def work():
@@ -264,7 +280,7 @@ def create_app(
         run, number = runs.run(b["model_id"]), b["seq_id"]
         name = b.get("path") or f"state-{number}"
         overwrite = bool(b.get("overwrite", kind == "sampler_weights"))
-        args = (kind, name, overwrite, b.get("user_metadata"))
+        args = (kind, name, overwrite, b.get("user_metadata"), b.get("ttl_seconds"))
         return {"request_id": runs.save(run, number, *args)}
 
     @api.post("/create_sampling_session")
@@ -274,8 +290,7 @@ def create_app(
             saved = runs.state(b["model_path"])
             what = {
                 "base_model": saved.run.base_model,
-                "run": saved.run,
-                "on_mac": saved.on_mac,
+                "saved": saved,
                 "path": saved.path,
             }
         else:
@@ -296,69 +311,22 @@ def create_app(
     @api.post("/asample")
     async def asample(request: Request):
         b = await request.json()
-        for name in NOT_SAMPLED_YET:
-            if b.get(name):
-                raise not_yet(name)
         if not b.get("sampling_session_id"):
             raise not_yet("sampling without a sampling client")
         sampler = known_sampler(b["sampling_session_id"])
-        prompt = wire.read_prompt(b["prompt"])
-        params = types.SamplingParams.model_validate(b["sampling_params"])
-        if (params.max_tokens or 0) > MAX_NEW_TOKENS:
-            raise Refused(f"PostLab writes up to {MAX_NEW_TOKENS:,} tokens per answer for now.")
-        count, last_n = b.get("num_samples", 1), b.get("prompt_logprobs_last_n")
+        ask = wire.read_sample(b)
 
         async def work():
-            out = await runs.sample(sampler, prompt, count, params, bool(b.get("prompt_logprobs")))
-            return wire.write_sample(out, last_n)
+            out = await runs.sample(sampler, ask)
+            if ask.record:
+                about = (sampler.script.id, request_id, ask.prompt, out.sequences)
+                await asyncio.to_thread(runs.recordings.keep, *about)
+            return wire.write_sample(out, ask.prompt_targets)
 
-        request_id = runs.later(sampler, b["seq_id"], work)
-        ids = [f"{request_id}:{i}" for i in range(count)]
+        request_id = f"{sampler.id}:{b['seq_id']}"
+        runs.later(sampler, b["seq_id"], work)
+        ids = [f"{request_id}:{i}" for i in range(ask.num_samples)]
         return {"request_id": request_id, "sample_sequence_ids": ids}
-
-    @api.get("/training_runs/{run_id}")
-    async def training_run(run_id: str):
-        run = runs.run(run_id)
-        states = {s.kind: s for s in runs.saved.values() if s.run is run and s.on_mac}
-        return {
-            "training_run_id": run.id,
-            "base_model": run.base_model,
-            "model_owner": "you",
-            "is_lora": True,
-            "lora_rank": run.lora.get("rank"),
-            "last_request_time": datetime.now(UTC),
-            "last_checkpoint": checkpoint(states.get("weights")),
-            "last_sampler_checkpoint": checkpoint(states.get("sampler_weights")),
-            "user_metadata": run.metadata,
-        }
-
-    @api.get("/training_runs/{run_id}/checkpoints")
-    async def checkpoints(run_id: str):
-        run = runs.run(run_id)
-        return {
-            "checkpoints": [checkpoint(s) for s in runs.saved.values() if s.run is run and s.on_mac]
-        }
-
-    @api.post("/weights_info")
-    async def weights_info(request: Request):
-        run = runs.state((await request.json())["tinker_path"]).run
-        lora = {f"train_{k}": run.lora.get(f"train_{k}", True) for k in ("unembed", "mlp", "attn")}
-        return {
-            "base_model": run.base_model,
-            "is_lora": True,
-            "lora_rank": run.lora.get("rank"),
-            **lora,
-        }
-
-    @api.get("/sessions/{script_id}")
-    async def session(script_id: str):
-        script = runs.script_of(script_id)
-        return {
-            "training_run_ids": [r.id for r in runs.runs.values() if r.script is script],
-            "sampler_ids": [s.id for s in runs.samplers.values() if s.script is script],
-            "user_metadata": script.metadata,
-            "display_name": script.name,
-        }
 
     @api.post("/get_info")
     async def get_info(request: Request):
@@ -375,9 +343,15 @@ def create_app(
     async def forward_backward(request: Request):
         r = await asyncio.to_thread(wire.read_forward_backward, await request.body())
         run = runs.run(r.model_id)
+        if r.spans is not None and not runs.asked(run, r.seq_id):
+            data = (run.script.id, r.ask.data, r.spans)
+            data = await asyncio.to_thread(runs.recordings.attach, *data)
+            r.ask = r.ask.model_copy(update={"data": data})
 
         async def work():
-            out = await run.forward_backward(r.data, r.forward_only)
+            for n, d in enumerate(r.ask.data, 1):
+                await runs.not_too_long(run.base_model, d.model_input.length, f"Example {n}")
+            out = await run.forward_backward(r.ask, r.forward_only)
             return wire.write_forward_backward(out)
 
         return {"request_id": runs.later(run, r.seq_id, work)}
@@ -395,11 +369,27 @@ def create_app(
 
         return {"request_id": runs.later(run, b["seq_id"], work)}
 
+    @api.post("/postlab/coming")
+    async def coming(request: Request):
+        """Not in the SDK: a recipe's run is getting ready, or (``over``) ended before it began."""
+        b = await request.json()
+        if (over := b.get("over")) is None:
+            runs.announce(b["training_run_id"], b["name"], b["base_model"], b.get("pid"))
+        elif over == "interrupted":
+            runs.not_coming(b["training_run_id"], progress.Cancelled(step=0, why=STOPPED))
+        else:
+            error = progress.Error(
+                code="recipe_failed", message=b.get("why") or "Its log says why."
+            )
+            runs.not_coming(b["training_run_id"], error)
+        return {"status": "ok"}
+
     @api.post("/postlab/report")
     async def report(request: Request):
-        """Not in the SDK: what a recipe worked out itself, such as a loss of its own."""
+        """Not in the SDK: what a script worked out itself, such as a loss of its own or a
+        reward."""
         b = await request.json()
-        run = runs.run(b["model_id"])
+        run = runs.run(b["model_id"]) if "model_id" in b else runs.of_process(b["pid"])
         if run.numbers is not None:
             if b.get("loss") is not None or b.get("held_out") is not None:
                 run.numbers.told(b.get("loss"), b.get("held_out"))
@@ -411,9 +401,13 @@ def create_app(
     async def retrieve_future(request: Request):
         request_id = (await request.json())["request_id"]
         answer = runs.answer(request_id)
-        done, _ = await asyncio.wait([answer], timeout=WAIT_S)
+        waits = runs.waits_for(request_id) is not None
+        done, _ = await asyncio.wait([answer], timeout=SAY_AGAIN_S if waits else WAIT_S)
         if not done:
-            return {"type": "try_again", "request_id": request_id, "queue_state": "active"}
+            again = {"type": "try_again", "request_id": request_id, "queue_state": "active"}
+            if (why := runs.waits_for(request_id)) is not None:  # the SDK shows it
+                again |= {"queue_state": "paused_capacity", "queue_state_reason": why.rstrip(".")}
+            return JSONResponse(again, 408)  # with 200 the SDK prints a warning each time
         try:
             result = answer.result()
         except asyncio.CancelledError:
@@ -425,7 +419,9 @@ def create_app(
             return Response(result, media_type="application/x-protobuf")
         return result
 
-    app.include_router(api)
+    links = Links(secrets.token_bytes(32))
+    for router in (api, *routes(runs, links), chat.routes(runs)):
+        app.include_router(router)
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def anything_else(path: str):

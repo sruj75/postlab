@@ -5,14 +5,23 @@ import { Spark } from "../Curve";
 import { dateTime, loss, rate } from "../format";
 import { AsTable, CopyButton, Panel, Table } from "../ui";
 
-type Kind = { title: string; about: string; group: "Learning" | "Data" | "Speed" | "Your script's own"; show: (value: number) => string };
+const GROUPS = ["Learning", "Answers", "Data", "Speed", "Your script's own"] as const;
+type Group = (typeof GROUPS)[number];
+type Kind = { title: string; about: string; group: Group; show: (value: number) => string };
 const whole = (value: number) => String(Math.round(value));
+const percent = (value: number) => `${whole(100 * value)}%`;
 const KINDS: Record<string, Kind> = {
+  reward: { title: "Reward", about: "of a step's answers, on average", group: "Learning", show: loss },
+  "eval/reward": { title: "Held-out reward", about: "on questions it never trains on", group: "Learning", show: loss },
   loss: { title: "Loss", about: "per trained token", group: "Learning", show: loss },
   heldOut: { title: "Held-out loss", about: "on examples it never trains on", group: "Learning", show: loss },
-  "eval/better": { title: "Better answer likelier", about: "of the held-back pairs", group: "Learning", show: (v) => `${whole(100 * v)}%` },
-  "eval/gained": { title: "Better answer gained", about: "of the held-back pairs, since the start", group: "Learning", show: (v) => `${whole(100 * v)}%` },
+  "eval/better": { title: "Better answer likelier", about: "of the held-back pairs", group: "Learning", show: percent },
+  "eval/gained": { title: "Better answer gained", about: "of the held-back pairs, since the start", group: "Learning", show: percent },
   lr: { title: "Learning rate", about: "how big each change is", group: "Learning", show: (v) => rate(Number(v.toPrecision(3))) },
+  answers: { title: "Answers", about: "written per step", group: "Answers", show: whole },
+  answerLength: { title: "Length", about: "tokens per answer", group: "Answers", show: whole },
+  endedThemselves: { title: "Ended by themselves", about: "the others got too long", group: "Answers", show: percent },
+  writtenPerSecond: { title: "Tokens written per second", about: "by all Macs together", group: "Speed", show: whole },
   tokens: { title: "Tokens", about: "per step", group: "Data", show: whole },
   examples: { title: "Examples", about: "per step", group: "Data", show: whole },
   secondsPerStep: { title: "Time per step", about: "in seconds", group: "Speed", show: loss },
@@ -34,7 +43,7 @@ export function AllNumbers({ job }: { job: JobView }) {
   const all = allOf(job);
   if (!all.length) return null;
   const found = all.filter((n) => n.title.toLowerCase().includes(find.trim().toLowerCase()));
-  const groups = (["Learning", "Data", "Speed", "Your script's own"] as const).map((group) => ({ group, some: found.filter((n) => n.group === group) })).filter(({ some }) => some.length);
+  const groups = GROUPS.map((group) => ({ group, some: found.filter((n) => n.group === group) })).filter(({ some }) => some.length);
   return (
     <Panel title="All numbers">
       <div className="buttons">
@@ -80,11 +89,14 @@ function byStep(numbers: { points: [number, number][]; show: Kind["show"] }[]) {
 }
 
 export function CurveTable({ job }: { job: JobView }) {
-  const lines = allOf({ ...job, numbers: [{ name: "loss", points: job.points }] });
-  return job.points.length ? <AsTable name="The curve as a table" head={["Step", ...lines.map((n) => n.title)]} rows={() => byStep(lines)} /> : null;
+  const { rewards } = job;
+  const main = rewards ? [{ name: "reward", points: rewards.points }, ...(rewards.heldOut.length ? [{ name: "eval/reward", points: rewards.heldOut }] : [])] : [{ name: "loss", points: job.points }];
+  const lines = allOf({ ...job, heldOut: rewards ? [] : job.heldOut, numbers: main });
+  return main[0].points.length ? <AsTable name="The curve as a table" head={["Step", ...lines.map((n) => n.title)]} rows={() => byStep(lines)} /> : null;
 }
 
 const PARTS = [
+  { part: "writing", title: "Writing answers" },
   { part: "mac", title: "Training on the Mac" },
   { part: "sending", title: "Sending" },
   { part: "script", title: "Waiting for your script" },
@@ -97,19 +109,21 @@ export function WhereTheTimeWent({ time }: { time: TimeView | null }) {
         <p className="cap">That Mac's PostLab is too old to say how long it computes.</p>
       </Panel>
     );
+  // Most runs learn from examples, and nothing is written.
+  const parts = PARTS.filter(({ part }) => part !== "writing" || time.steps.some((s) => s.writing > 0));
   const [width, height] = [1000, 110];
-  const longest = Math.max(...time.steps.map((s) => s.mac + s.sending + s.script));
+  const longest = Math.max(...time.steps.map((s) => s.writing + s.mac + s.sending + s.script));
   const wide = width / Math.max(time.steps.length, 20);
   return (
     <Panel title="Where the time went">
       <p className="soft">{time.text}</p>
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="bars" role="img" aria-label={PARTS.map(({ part, title }) => `${title} ${time[part]} percent`).join(", ")}>
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="bars" role="img" aria-label={parts.map(({ part, title }) => `${title} ${time[part]} percent`).join(", ")}>
         {time.steps.map((s, i) => {
           let floor = height;
           return (
             <g key={s.step}>
-              <title>{`Step ${s.step}: ${PARTS.map(({ part, title }) => `${title.toLowerCase()} ${loss(s[part])} s`).join(", ")}`}</title>
-              {PARTS.map(({ part }) => {
+              <title>{`Step ${s.step}: ${parts.map(({ part, title }) => `${title.toLowerCase()} ${loss(s[part])} s`).join(", ")}`}</title>
+              {parts.map(({ part }) => {
                 const tall = (height * s[part]) / longest;
                 floor -= tall;
                 // A gap between the parts, but never so big that one is gone.
@@ -120,7 +134,7 @@ export function WhereTheTimeWent({ time }: { time: TimeView | null }) {
         })}
       </svg>
       <ul className="plain key">
-        {PARTS.map(({ part, title }) => (
+        {parts.map(({ part, title }) => (
           <li key={part} className="cap">
             <span className={`swatch ${part}`} />
             {title} <b>{time[part]}%</b>
@@ -130,7 +144,7 @@ export function WhereTheTimeWent({ time }: { time: TimeView | null }) {
       <p className="cap">
         The latest {time.steps.length === 1 ? "step" : `${time.steps.length} steps`}. The longest took {loss(longest)} s.
       </p>
-      <AsTable name="As a table, in seconds" head={["Step", ...PARTS.map((p) => p.title)]} rows={() => [...time.steps].reverse().map((s) => [s.step, ...PARTS.map(({ part }) => loss(s[part]))])} />
+      <AsTable name="As a table, in seconds" head={["Step", ...parts.map((p) => p.title)]} rows={() => [...time.steps].reverse().map((s) => [s.step, ...parts.map(({ part }) => loss(s[part]))])} />
     </Panel>
   );
 }
@@ -142,21 +156,21 @@ export function SavedStates({ job }: { job: JobView }) {
     <Panel title="Saved states">
       <Table
         name="Saved states"
-        head={["Name", "Step", "Kept until at least", "Path"]}
+        head={["Name", "Step", "Kept", "Path"]}
         rows={() =>
           job.saved.map((s) => [
             <>
               {s.name} {s.toAsk && <span className="cap">to ask, not to train on from</span>}
             </>,
             s.step,
-            s.keptUntil == null ? "–" : s.keptUntil < now ? "May be gone" : dateTime(s.keptUntil),
+            s.here ? "On this Mac" : s.keptUntil == null ? "–" : s.keptUntil < now ? "May be gone" : `Until ${dateTime(s.keptUntil)}, at least`,
             <CopyButton key={s.path} what={`of ${s.name}`} text={s.path}>
               Copy path
             </CopyButton>,
           ])
         }
       />
-      <p className="cap">They're on {job.hostName}. A script can go on from any of them.</p>
+      <p className="cap">A script can go on from any of them, on any Mac once it's on this one. Until then it's on {job.hostName}.</p>
     </Panel>
   );
 }

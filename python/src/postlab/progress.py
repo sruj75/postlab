@@ -50,10 +50,60 @@ class Step(_Event):
     examples: int | None = None
     lr: float
     elapsed_s: float
-    # A run from code: where the time since the last step went. The three add up to it.
+    # A run from code: where the time since the last step went. They add up to it.
+    writing_s: float | None = None  # answers were being written, and nothing else was going on
     mac_s: float | None = None  # computing on the Mac
     sending_s: float | None = None  # on the way there and back
     script_s: float | None = None  # no call was open: PostLab waited for the script
+
+
+class MacWrote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    answers: int = 0  # that were used: the last ones are sometimes written twice
+    tokens: int = 0  # all that it wrote, and in how long
+    seconds: float = 0.0
+    weights_s: float | None = None  # how long the last new weights took to get there
+
+
+class Wrote(_Event):
+    """The answers that were written for this step, by all Macs. It comes again and again meanwhile,
+    but only the last one is in the file."""
+
+    event: Literal["wrote"] = "wrote"
+    step: int
+    answers: int
+    tokens: int
+    ended: int  # by themselves, not because they got too long
+    macs: list[MacWrote]
+
+
+class MacTrained(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    id: str | None = None
+    share: float  # of this step's work: all of them together are 1
+    seconds: float | None = None  # that it computed
+    layers: tuple[int, int] | None = None  # from the first, up to but not with the second
+    gb: float | None = None  # what these layers take, about
+    bytes_per_s: float | None = None  # to the next Mac
+
+
+class Trained(_Event):
+    """Which Macs did this step, if they were several. Or, whenever that changes, why it's one."""
+
+    event: Literal["trained"] = "trained"
+    step: int
+    macs: list[MacTrained] = []
+    tokens: int | None = None  # in this step
+    of_layers: int | None = None  # the model is split: no Mac has all of them
+    seconds: float | None = None  # how long they took together
+    expected_s: float | None = None  # and what the plan had said
+    alone_s: float | None = None  # and the first one by itself, at the speed it had
+    few: int | None = None  # that could hold a split model by themselves
+    few_s: float | None = None  # and how long the plan says they'd take for a step
+    planned_s: float | None = None  # and all of them
+    why: str | None = None  # no other Mac would help
 
 
 class HeldOut(_Event):
@@ -86,12 +136,41 @@ class Resumed(_Event):
     from_step: int
 
 
+class Moved(_Event):
+    """A run from code goes on at another Mac, because the one it was on is gone."""
+
+    event: Literal["moved"] = "moved"
+    step: int
+    again: int  # how many of the steps before it were done a second time
+    host: HostSummary
+
+
+class CantMove(_Event):
+    """The connection to its Mac is too slow for a copy. If that Mac leaves, the run does all steps
+    since the last copy again elsewhere, or all of them."""
+
+    event: Literal["cant_move"] = "cant_move"
+    step: int
+
+
 class Waiting(_Event):
     """The host paused the job, and ``resumed`` follows once it takes jobs again; or this Mac's disk
     is too full for the result, and ``adapter`` follows once there's room."""
 
     event: Literal["waiting"] = "waiting"
-    reason: Literal["on_battery", "low_battery", "disk_full"]
+    # The others are from code: there's no Mac for the run, or only with the user's own, which they
+    # have to allow, it's on its way to another one, or its script uses its Mac for another run.
+    reason: Literal[
+        "on_battery",
+        "low_battery",
+        "not_available",
+        "disk_full",
+        "no_mac",
+        "own_mac",
+        "moving",
+        "lent",
+    ]
+    why: str | None = None
 
 
 class Download(_Event):
@@ -144,10 +223,14 @@ AnyEvent = Annotated[
     | Started
     | Session
     | Step
+    | Wrote
+    | Trained
     | HeldOut
     | Numbers
     | Checkpoint
     | Resumed
+    | Moved
+    | CantMove
     | Waiting
     | Download
     | Adapter

@@ -10,10 +10,13 @@ import torch
 
 from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
+from postlab.engine.part import Relay
+from postlab.gateway.batches import groups
 from postlab.gateway.journal import Journal, Numbers
+from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Script, groups
-from postlab.gateway.wire import Refused
+from postlab.gateway.runs import Run, Script
+from postlab.gateway.team import Hand, Team
 
 from ..conftest import KEY, EngineServer
 from ..engine.conftest import datum
@@ -24,6 +27,10 @@ from .test_training import ROWS, theirs
 def many(n, seed=0):
     rng = random.Random(seed)
     return [datum([rng.randrange(1, 60) for _ in range(rng.randrange(4, 24))], 2) for _ in range(n)]
+
+
+def asked(data):
+    return types.ForwardBackwardRequest(data=data, loss_fn="cross_entropy")
 
 
 def difference(a, b):
@@ -57,10 +64,11 @@ class Mac:
         self.run = Run(Script("s", None, {}), 0, BASE, {"rank": 4, "seed": 3})
         self.run.journal = Journal(folder / "jobs", lambda **_: None)
         self.run.numbers = Numbers(self.run.journal)
+        self.run.calls = Keep(folder / "moving")
 
     async def start(self, at_once):
-        await self.run.create(self.place)
-        self.run.tokens_at_once = at_once
+        await self.run.begin(Team([Hand(self.place)]))
+        self.run.team.hands[0].room = at_once
         return self.run
 
     @property
@@ -89,8 +97,8 @@ def test_128_examples_give_the_gradients_of_one_batch(mac):
     whole, cut = mac("whole"), mac("cut")
 
     async def go():
-        a = await (await whole.start(10**6)).forward_backward(batch, False)
-        b = await (await cut.start(100)).forward_backward(batch, False)
+        a = await (await whole.start(10**6)).forward_backward(asked(batch), False)
+        b = await (await cut.start(100)).forward_backward(asked(batch), False)
         return a, b
 
     a, b = asyncio.run(go())
@@ -107,7 +115,7 @@ class Cut(httpx.AsyncHTTPTransport):
 
     async def handle_async_request(self, request):
         response = await super().handle_async_request(request)
-        if request.url.path.endswith("forward_backward"):
+        if request.url.path.endswith("/part"):
             self.calls += 1
             if self.calls % 3 == 0:
                 self.lost += 1
@@ -123,8 +131,8 @@ def test_a_cut_connection_counts_no_group_twice(mac, monkeypatch):
     whole, cut = mac("whole"), mac("cut", transport)
 
     async def go():
-        await (await whole.start(10**6)).forward_backward(batch, False)
-        await (await cut.start(100)).forward_backward(batch, False)
+        await (await whole.start(10**6)).forward_backward(asked(batch), False)
+        await (await cut.start(100)).forward_backward(asked(batch), False)
 
     asyncio.run(go())
     assert transport.lost > 1
@@ -132,24 +140,22 @@ def test_a_cut_connection_counts_no_group_twice(mac, monkeypatch):
 
 
 def test_a_full_gpu_gets_smaller_groups(mac, monkeypatch):
-    from postlab.engine.session import Session
+    real, sizes = Relay.forward, []
 
-    real, sizes = Session.forward_backward, []
-
-    def small_gpu(self, data):
+    def small_gpu(self, group, layers, data, *how):
         sizes.append(len(data))
         if len(data) > 5:
             raise EngineError(500, "gpu_failed", "The host's GPU gave up.")
-        return real(self, data)
+        return real(self, group, layers, data, *how)
 
-    monkeypatch.setattr(Session, "forward_backward", small_gpu)
+    monkeypatch.setattr(Relay, "forward", small_gpu)
     m = mac("m")
 
     async def go():
         run = await m.start(10**6)
-        out = await run.forward_backward(many(32), False)
+        out = await run.forward_backward(asked(many(32)), False)
         first = len(sizes)
-        await run.forward_backward(many(32), False)
+        await run.forward_backward(asked(many(32)), False)
         return out, first
 
     out, first = asyncio.run(go())
@@ -159,29 +165,31 @@ def test_a_full_gpu_gets_smaller_groups(mac, monkeypatch):
 
 
 def test_half_a_batch_is_never_trained_on(mac, monkeypatch):
-    from postlab.engine.session import Session
+    real, calls = Relay.forward, []
 
-    real, calls = Session.forward_backward, []
-
-    def fails_on_the_third(self, data):
+    def fails_on_the_third(self, *how):
         calls.append(1)
-        if len(calls) == 3:
-            raise EngineError(422, "not_finite", "The numbers got too large.")
-        return real(self, data)
+        if len(calls) == 5:
+            raise EngineError(422, "invalid_request", "No.")
+        return real(self, *how)
 
-    monkeypatch.setattr(Session, "forward_backward", fails_on_the_third)
-    m = mac("m")
+    whole, m = mac("whole"), mac("m")
 
     async def go():
+        other = await whole.start(60)
+        for batch in (many(8), many(9, seed=2)):
+            await other.forward_backward(asked(batch), False)
         run = await m.start(60)
-        with pytest.raises(Exception, match="too large"):
-            await run.forward_backward(many(20), False)
-        with pytest.raises(Refused, match="last saved state"):
-            await run.optim_step(types.AdamParams())
-        with pytest.raises(Refused, match="last saved state"):
-            await run.forward_backward(many(2), False)
+        monkeypatch.setattr(Relay, "forward", fails_on_the_third)
+        await run.forward_backward(asked(many(8)), False)
+        assert len(calls) < 5
+        with pytest.raises(Exception, match="No"):
+            await run.forward_backward(asked(many(20)), False)
+        # What came before that batch counts, and nothing of the batch itself.
+        await run.forward_backward(asked(many(9, seed=2)), False)
 
     asyncio.run(go())
+    assert difference(whole.grads, m.grads) < 1e-5
 
 
 def test_a_custom_loss_gives_the_gradients_of_plain_autograd(gateway):
@@ -210,3 +218,40 @@ def test_a_custom_loss_gives_the_gradients_of_plain_autograd(gateway):
         expected = [e + g for e, g in zip(expected, grads, strict=True)]
     assert difference(expected, found) < 1e-5
     assert isinstance(out, tinker.ForwardBackwardOutput)
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_a_loss_made_with_create_custom_loss_gives_the_same_gradients(gateway, wide):
+    """The SDK works it out on this Mac, one input per example at a time. ``wide``: several target
+    tokens at each position, as when learning from a teacher."""
+    client = gateway.client()
+    tc = client.create_lora_training_client(base_model=BASE, rank=4, seed=1).result()
+    batch = []
+    for d in (theirs(*row) for row in ROWS):
+        targets = d.loss_fn_inputs["target_tokens"].to_torch()
+        if wide:
+            targets = torch.stack([targets, (targets + 1) % 30, (targets + 2) % 30], dim=1)
+        hopes = torch.linspace(-1, 1, targets.numel()).reshape(targets.shape)
+        inputs = {"target_tokens": targets, "hopes": hopes}
+        inputs = {name: tinker.TensorData.from_torch(t) for name, t in inputs.items()}
+        batch.append(tinker.Datum(model_input=d.model_input, loss_fn_inputs=inputs))
+
+    def near(logprobs, hopes):
+        loss = ((logprobs.exp() - hopes) ** 2).sum()
+        return loss, {"custom/far:mean": loss}
+
+    def by_hand(data, logprobs):
+        pairs = zip(logprobs, (d.loss_fn_inputs["hopes"].to_torch() for d in data), strict=True)
+        losses = [near(lp, hopes)[0] for lp, hopes in pairs]
+        return sum(losses), {"custom/far:mean": sum(losses).item() / len(losses)}
+
+    rank = 2 if wide else 1
+    made = client.create_custom_loss(near, {"logprobs": rank, "hopes": rank}).result()
+    session, found = gateway.engine.engine.session, []
+    for loss in (by_hand, made):
+        out = tc.forward_backward_custom(batch, loss).result()
+        found.append((out.metrics, [g.clone() for g in session.grads]))
+        tc.optim_step(tinker.AdamParams(learning_rate=0.0)).result()  # and it starts from zero
+    (metrics, grads), (same_metrics, same_grads) = found
+    assert same_metrics == pytest.approx(metrics, rel=1e-6) and metrics["custom/far:mean"] > 0
+    assert difference(grads, same_grads) < 1e-6

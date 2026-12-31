@@ -16,6 +16,8 @@ Or with your own code:
 
     client = postlab.ServiceClient()
     trainer = client.create_lora_training_client("Qwen/Qwen3-0.6B")
+    ...
+    postlab.log(reward=0.4)  # any number of your own, on the run's page
 """
 
 from importlib import import_module as _import_module
@@ -46,19 +48,21 @@ _OWN_CODE = [
     "types",
 ]
 _WHERE = {n: f"postlab.training.{module}" for module, names in _TRAINING.items() for n in names}
-__all__ = sorted(["PostLabError", "recipes", *_WHERE, *_OWN_CODE, "__version__"])
+__all__ = sorted(["PostLabError", "log", "recipes", *_WHERE, *_OWN_CODE, "__version__"])
 
 
 def __getattr__(name: str) -> _Any:
     if name.startswith("_"):
         raise AttributeError(f"module 'postlab' has no attribute {name!r}")
+    if name == "log":
+        return _import_module("postlab._log").log
     if name == "recipes":
         return _import_module("postlab.recipes")
     if name in _WHERE:
         return getattr(_import_module(_WHERE[name]), name)
     try:
-        if name == "ServiceClient":
-            return _import_module("postlab._own_code").ServiceClient
+        if name in ("ServiceClient", "RestClient"):
+            return getattr(_import_module("postlab._own_code"), name)
         sdk = _import_module("tinker")
     except ModuleNotFoundError as e:
         if name in _OWN_CODE and e.name == "tinker":

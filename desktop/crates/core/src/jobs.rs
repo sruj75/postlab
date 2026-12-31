@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use time::macros::format_description;
 
 use crate::args;
-use crate::events::{Compare, Done, JobHost, ProgressEvent};
+use crate::events::{Compare, Done, JobHost, ProgressEvent, Trained, Wrote};
 use crate::files::write_atomic;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::HostConnection;
@@ -68,6 +68,8 @@ impl Default for TrainSettings {
 pub struct JobMeta {
     pub job_id: String,
     pub base_model: String,
+    /// Empty until a Mac has the run.
+    #[serde(default)]
     pub host_name: String,
     /// The host's endpoint ID: its name can change, and its localhost port does. None from 0.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,8 +106,28 @@ pub struct JobMeta {
 }
 
 impl JobMeta {
+    /// How a run learns from its answers, for people. None: it learns from examples.
+    pub fn learns_with(&self) -> Option<&str> {
+        match self.more.get("loss")?.as_str()? {
+            "cross_entropy" => None,
+            // Its maker hasn't published all of it (SPEC-rl).
+            "stable_reinforce" => Some("PostLab's version of StableReinforce"),
+            "importance_sampling" => Some("Importance sampling"),
+            "ppo" => Some("PPO"),
+            "cispo" => Some("CISPO"),
+            "dro" => Some("DRO"),
+            "gspo" => Some("GSPO"),
+            other => Some(other),
+        }
+    }
+
     pub fn is_code(&self) -> bool {
         self.source.as_deref() == Some("code")
+    }
+
+    /// Nothing is trained in it: a model is only asked.
+    pub fn only_asks(&self) -> bool {
+        self.more.get("only_asks").is_some_and(|asks| asks == true)
     }
 
     /// The ID of the recipe's run in `rent/runs`. None for a script's own run, and for the form's.
@@ -176,9 +198,13 @@ pub struct Point {
     pub time: Option<StepTime>,
 }
 
+/// The gain is an average of these.
+const TRAINED_KEPT: usize = 10;
+
 /// Seconds, and together the whole step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepTime {
+    pub writing: f64,
     pub mac: f64,
     pub sending: f64,
     pub script: f64,
@@ -199,6 +225,7 @@ pub enum Trend {
     TooEarly,
     Learning,
     Flat,
+    /// The loss is. Or the reward goes down.
     GoingUp,
 }
 
@@ -227,12 +254,23 @@ pub struct Job {
     pub held_out: Vec<(u32, f64)>,
     /// The script's, by its own names.
     pub own_numbers: BTreeMap<String, Vec<(u32, f64)>>,
+    /// The answers written for each step, the last of them perhaps not all yet.
+    pub wrote: Vec<Wrote>,
+    /// Who trained the latest steps, if they were several, or why it's one.
+    pub trained: Vec<Trained>,
     pub checkpoints: Vec<u32>,
     pub saved: Vec<Saved>,
     pub resumed_from: Option<u32>,
     /// The host is unplugged (`on_battery`), low (`low_battery`) or, only in the job's view, out of
     /// reach (`unavailable`), or this Mac's disk is full (`disk_full`): it carries on by itself later.
+    /// A run from code also without a Mac: `no_mac`, `moving` or `lent`.
     pub waiting: Option<String>,
+    /// More about it, in words.
+    pub why_waiting: Option<String>,
+    /// Where a run from code went on at another Mac.
+    pub moves: Vec<Move>,
+    /// The connection is too slow to keep a copy of it here.
+    pub cant_move: bool,
     /// The last resume came after such a wait.
     pub waited: bool,
     pub adapter_dir: Option<PathBuf>,
@@ -243,11 +281,24 @@ pub struct Job {
     pub host: Option<JobHost>,
     /// The Macs that refused it before this one, in words.
     pub refusals: Vec<String>,
+    /// Not only lent it.
+    lost_its_mac: bool,
     download: Option<(u64, u64)>,
     /// Bytes and seconds, once the adapter is here.
     arrived: Option<(u64, f64)>,
     /// Points before this index are from before the last resume: not used for the pace.
     pace_from: usize,
+}
+
+/// A run from code that lost its Mac.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Move {
+    pub step: u32,
+    /// Steps before it that were done twice.
+    pub again: u32,
+    pub host: JobHost,
+    /// Numbers may differ in the last digits from here on.
+    pub other_chip: bool,
 }
 
 impl Job {
@@ -263,10 +314,15 @@ impl Job {
             points: Vec::new(),
             held_out: Vec::new(),
             own_numbers: BTreeMap::new(),
+            wrote: Vec::new(),
+            trained: Vec::new(),
             checkpoints: Vec::new(),
             saved: Vec::new(),
             resumed_from: None,
             waiting: None,
+            why_waiting: None,
+            moves: Vec::new(),
+            cant_move: false,
             waited: false,
             adapter_dir: None,
             compares: Vec::new(),
@@ -274,6 +330,7 @@ impl Job {
             session: None,
             host: None,
             refusals: Vec::new(),
+            lost_its_mac: false,
             download: None,
             arrived: None,
             pace_from: 0,
@@ -293,12 +350,21 @@ impl Job {
     fn glance(&self) -> Glance {
         const MOST: usize = 40;
         let losses: Vec<f64> = self.points.iter().filter_map(|point| point.loss).collect();
-        let share = losses.len().div_ceil(MOST).max(1);
+        let rewards = self.rewards();
+        let reward = rewards.last().copied();
+        let curve = if reward.is_some() { &rewards } else { &losses };
+        let share = curve.len().div_ceil(MOST).max(1);
         Glance {
             step: self.current_step(),
             loss: losses.last().copied(),
-            curve: losses.chunks(share).map(|some| some.iter().sum::<f64>() / some.len() as f64).collect(),
+            curve: curve.chunks(share).map(|some| some.iter().sum::<f64>() / some.len() as f64).collect(),
+            reward,
         }
+    }
+
+    /// Of the answers it learns from, by the script's own scoring. Empty: it said none.
+    pub fn rewards(&self) -> Vec<f64> {
+        self.own_numbers.get("reward").into_iter().flatten().map(|(_, reward)| *reward).collect()
     }
 
     pub fn progress_text(&self) -> String {
@@ -356,8 +422,22 @@ impl Job {
     }
 
     /// The average of the first 3 losses against the last 5: 10% lower counts as learning, 5%
-    /// higher as going up. It says nothing before step 10.
+    /// higher as going up. It says nothing before step 10. With rewards it's about those: they jump
+    /// from step to step, so it takes 5 against 5, and a tenth of the larger one either way.
     pub fn trend(&self) -> Trend {
+        let rewards = self.rewards();
+        if !rewards.is_empty() {
+            let mean = |some: &[f64]| some.iter().sum::<f64>() / some.len() as f64;
+            if rewards.len() < 10 {
+                return Trend::TooEarly;
+            }
+            let (first, last) = (mean(&rewards[..5]), mean(&rewards[rewards.len() - 5..]));
+            return match (last - first) / first.abs().max(last.abs()).max(f64::MIN_POSITIVE) {
+                c if c >= 0.1 => Trend::Learning,
+                c if c <= -0.1 => Trend::GoingUp,
+                _ => Trend::Flat,
+            };
+        }
         let losses: Vec<f64> = self.points.iter().filter_map(|p| p.loss).collect();
         if losses.len() < 10 {
             return Trend::TooEarly;
@@ -381,7 +461,7 @@ impl Job {
             ProgressEvent::Validated { .. } => {}
             ProgressEvent::Started { steps, examples, host, .. } => {
                 (self.total_steps, self.examples) = (steps, examples);
-                self.host = host;
+                (self.host, self.waiting) = (host, None);
                 self.phase = Phase::Running;
             }
             ProgressEvent::Session { session_id } => self.session = Some(session_id),
@@ -394,11 +474,25 @@ impl Job {
                     elapsed: s.elapsed_s,
                     examples: s.examples,
                     lr: s.lr,
-                    time: time.map(|((mac, sending), script)| StepTime { mac, sending, script }),
+                    time: time.map(|((mac, sending), script)| StepTime {
+                        writing: s.writing_s.unwrap_or_default(),
+                        mac,
+                        sending,
+                        script,
+                    }),
                 });
                 if self.phase == Phase::Starting {
                     self.phase = Phase::Running;
                 }
+            }
+            ProgressEvent::Wrote(wrote) => {
+                self.wrote.pop_if(|last| last.step == wrote.step);
+                self.wrote.push(wrote);
+            }
+            ProgressEvent::Trained(trained) => {
+                self.trained.push(trained);
+                let too_many = self.trained.len().saturating_sub(TRAINED_KEPT);
+                self.trained.drain(..too_many);
             }
             ProgressEvent::HeldOut { step, loss } => self.held_out.push((step, loss)),
             ProgressEvent::Numbers { step, numbers } => {
@@ -418,12 +512,30 @@ impl Job {
                 self.points.retain(|p| p.step <= from_step);
                 self.held_out.retain(|(step, _)| *step <= from_step);
                 self.own_numbers.values_mut().for_each(|of| of.retain(|(step, _)| *step <= from_step));
+                self.wrote.retain(|wrote| wrote.step <= from_step);
+                self.trained.retain(|trained| trained.step <= from_step);
                 self.resumed_from = Some(from_step);
                 self.waited = self.waiting.take().is_some();
                 self.pace_from = self.points.len();
             }
             ProgressEvent::Download { done_bytes, total_bytes } => self.download = Some((done_bytes, total_bytes)),
-            ProgressEvent::Waiting { reason } => (self.waiting, self.download) = (Some(reason), None),
+            ProgressEvent::Waiting { reason, why } => {
+                match reason.as_str() {
+                    "moving" => self.lost_its_mac = true,
+                    "lent" => self.lost_its_mac = false,
+                    _ => {} // `no_mac` may follow either
+                }
+                (self.waiting, self.why_waiting, self.download) = (Some(reason), why, None);
+            }
+            ProgressEvent::Moved { step, again, host } => {
+                let other_chip = self.host.as_ref().is_some_and(|before| before.chip != host.chip);
+                if std::mem::take(&mut self.lost_its_mac) {
+                    self.moves.push(Move { step, again, host: host.clone(), other_chip });
+                }
+                (self.host, self.waiting, self.cant_move) = (Some(host), None, false);
+                self.pace_from = self.points.len();
+            }
+            ProgressEvent::CantMove {} => self.cant_move = true,
             ProgressEvent::Adapter { dir, bytes, seconds } => {
                 (self.download, self.waiting) = (None, None);
                 self.arrived = bytes.zip(seconds);
@@ -471,8 +583,9 @@ pub struct Glance {
     pub step: u32,
     /// The latest.
     pub loss: Option<f64>,
-    /// The loss so far, in at most 40 points.
+    /// The loss so far, or the reward if there's one, in at most 40 points.
     pub curve: Vec<f64>,
+    pub reward: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -497,6 +610,8 @@ pub struct JobSummary {
     pub is_recipe: bool,
     pub name: Option<String>,
     pub glance: Glance,
+    /// Why it isn't training now, while it runs.
+    pub waiting: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -565,8 +680,7 @@ struct Inner {
 #[derive(Default)]
 struct State {
     current: Option<Job>,
-    /// Runs from code, by ID. The gateway trains one at a time, but the last one's result may still
-    /// be on its way here when the next one starts.
+    /// Runs from code, by ID: each with a Mac, waiting for one, or with its result on the way here.
     code: BTreeMap<String, Job>,
     pid: Option<u32>,
     past: Vec<JobSummary>,
@@ -600,7 +714,12 @@ impl Jobs {
         jobs
     }
 
-    /// The one that's running: the form's, or the newest one from code.
+    pub fn running_count(&self) -> usize {
+        let state = self.0.state.locked();
+        usize::from(state.current.is_some()) + state.code.len()
+    }
+
+    /// One that's running: the form's, or the newest one from code.
     pub fn current(&self) -> Option<Job> {
         let state = self.0.state.locked();
         state.current.as_ref().or_else(|| state.code.values().next_back()).cloned()
@@ -610,7 +729,7 @@ impl Jobs {
         self.0.state.locked().current.is_some()
     }
 
-    fn running(&self) -> Vec<Job> {
+    pub fn running(&self) -> Vec<Job> {
         let state = self.0.state.locked();
         state.current.iter().chain(state.code.values()).cloned().collect()
     }
@@ -662,6 +781,7 @@ impl Jobs {
         for job in state.current.iter().chain(state.code.values()) {
             if let Some(summary) = past.iter_mut().find(|summary| summary.id == job.id) {
                 summary.glance = job.glance();
+                summary.waiting = job.waiting.clone().filter(|_| job.is_waiting());
             }
         }
         past
@@ -697,7 +817,7 @@ impl Jobs {
         let id = new_job_id();
         {
             let mut state = self.0.state.locked();
-            if state.current.is_some() || !state.code.is_empty() {
+            if state.current.is_some() {
                 return Ok(None);
             }
             state.current = Some(Job::new(&id));
@@ -877,16 +997,15 @@ impl Jobs {
     /// SIGTERM the recipe and keep reading: it closes its host session (so the host is free for
     /// the next job) and says `cancelled` before it exits.
     ///
-    /// A run from code is returned instead: only the gateway can stop it.
-    pub fn cancel(&self) -> Option<String> {
+    /// False for a run from code: only the gateway can stop it.
+    pub fn cancel(&self, id: &str) -> bool {
         let pid = {
             let mut state = self.0.state.locked();
-            if state.current.is_none() {
-                let (id, job) = state.code.iter_mut().next_back()?;
+            if let Some(job) = state.code.get_mut(id) {
                 job.cancelling = true;
-                return Some(id.clone());
+                return false;
             }
-            let job = state.current.as_mut().filter(|job| !job.cancelling)?;
+            let Some(job) = state.current.as_mut().filter(|job| job.id == id && !job.cancelling) else { return true };
             job.cancelling = true;
             state.pid
         };
@@ -894,7 +1013,7 @@ impl Jobs {
             self.0.helpers.runner.stop(pid, Some(self.0.cancel_grace));
         }
         (self.0.changed)();
-        None
+        true
     }
 
     /// `sl_basic --validate-only`: the counts, or the first problem (with its line number). A
@@ -995,6 +1114,7 @@ impl Jobs {
             is_recipe: meta.as_ref().is_some_and(|m| m.recipe_run().is_some()),
             name: meta.as_ref().and_then(|m| m.name.clone()),
             glance,
+            waiting: job.waiting.filter(|_| running.is_some()),
         })
     }
 

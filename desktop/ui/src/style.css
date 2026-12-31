@@ -625,6 +625,11 @@ button.open b {
   width: 100%;
   height: 110px;
 }
+.bars .writing,
+.swatch.writing {
+  fill: #3fa98a;
+  background: #3fa98a;
+}
 .bars .mac,
 .swatch.mac {
   fill: #3d8fd1;
@@ -895,6 +900,21 @@ circle.held {
   gap: 6px;
   align-content: start;
   min-width: 0;
+}
+.question > summary {
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.question > ul {
+  margin-top: 10px;
+}
+.written {
+  background: var(--sunk);
+  border-radius: 14px;
+  padding: 14px;
+  display: grid;
+  gap: 6px;
 }
 .answer {
   white-space: pre-wrap;

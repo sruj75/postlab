@@ -7,6 +7,19 @@ the one table that says what works.
 
 A Tinker user can look up any feature and see whether it works on PostLab. Whatever friends' Macs can do, it does.
 
+**What we swap is only the server** (the user, 2026-12-31). Tinker is a client, the `tinker` library in a script, and a server that gets its calls. PostLab is another server: the same calls at the same
+addresses, and replies in the same format. So a script runs as it is, with another `TINKER_BASE_URL` and `TINKER_API_KEY`. The server is PostLab's gateway on the user's own Mac, and behind it their
+connections' Macs train together. Spindle also has users own the infrastructure and pick GPUs. PostLab doesn't: it chooses the Macs, and nobody is asked.
+
+| The script decides, as on Tinker | PostLab decides, and it's never a setting |
+|---|---|
+| Data, prompts, rewards, the whole training loop | Which Macs, how many, and how the model and the batch are divided |
+| Learning rate, LoRA rank, and the other settings of a call | The engine under it, and how much it does at once |
+| A built-in loss, or one of its own | Which models there are, and how long an example may be |
+| Temperature, most tokens, and the other sampling settings | Whose turn it is, and when a run moves. There are no prices |
+
+What's on the left works exactly as on Tinker. What's on the right is shown on the run's page, for reading only.
+
 ## The whole of Tinker 0.43.0
 
 | Tinker | On PostLab | Module |
@@ -25,7 +38,7 @@ A Tinker user can look up any feature and see whether it works on PostLab. Whate
 | Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
 | Trying a saved model over the OpenAI and Anthropic interfaces | Yes, on localhost | here |
 | The `tinker` command line | Yes, for the calls above | here |
-| Long examples | 2,048 tokens today; here, whatever memory allows, measured per model | here |
+| Long examples | 2,048 tokens on every Mac, more where memory allows | here |
 | Publishing a checkpoint | To your connections, not to the world | later |
 | Images and sound | Not yet: our models are text only | later |
 | Dimuon | **Can't be done:** Thinking Machines hasn't published how it works | — |
@@ -50,7 +63,7 @@ rate is 10–100 times higher.
 
 ## Details that matter
 
-- **Long examples:** each Mac measures once how long an example it can train per model, and keeps to it. A script is told the limit through
+- **Long examples:** each Mac works out from its memory how long an example it can train per model (measured on Qwen 3 0.6B up to 4,096 tokens), and keeps to it. A script is told the limit through
   `get_server_capabilities`; a longer example is refused, never cut.
 - **Saved states** live on the user's Mac once `movable-runs` is there, so finding and labelling them needs no Mac to be online.
 - **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a message.
@@ -58,16 +71,26 @@ rate is 10–100 times higher.
 
 ## How it's built
 
-`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/graph.py` (sent losses,
-from Tinker's fixed list of operations). The table above moves to `docs/tinker-parity.md` and each line links to its test.
+`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
+SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table for users is [docs/tinker-parity.md](../docs/tinker-parity.md), by call and by setting: each line names its test, and a test reads the page.
 
 ## Testing
 
 - **A test goes through every public method of the SDK** and fails if one is neither supported nor on the refused list. So a new SDK
   version can't add something we don't notice.
 - Each supported method against the real SDK and a tiny model. Each refused one gives its reason.
-- Sent losses: same gradients as the client-side way; an operation outside the list is refused.
+- `create_custom_loss`: same gradients as the same loss as a function, with one or several target words per position.
 - The cookbook is our test of compatibility, not a feature: its scripts for the methods we offer are started with a small model.
+
+## Shown the way Spindle shows it
+
+The user, 2026-12-30: parity as in https://github.com/modal-labs/spindle, against https://github.com/thinking-machines-lab/tinker. Spindle has no licence, so nothing is copied from it. What it does, and we do too:
+
+- **A Tinker script runs as it is.** Only the address and the key change. Tests use the real SDK, never our own client.
+- **Versions of the SDK:** the oldest that we support, the one we name, and the newest. The newest may fail without stopping a release, but it's seen. Built: `scripts/tinker-versions.sh`. The oldest is 0.38 (November 2026): older ones load a saved state in another way, and are told to update.
+- **Reference runs:** the same script on PostLab and on a plain trainer without PostLab, with the same data and settings; and on one Mac and on several. Kept with what's needed to do it again: commit, SDK, model, Macs, numbers of each step, and what it doesn't show. One seed isn't called parity.
+- **Three numbers for each:** the loss or reward, the seconds of a step, and how far the log-probabilities of training and of writing are apart.
+- **A saved state is proven,** not only saved: load it, do the same step again, compare.
 
 ## Success criteria
 

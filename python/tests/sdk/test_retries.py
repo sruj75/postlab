@@ -105,7 +105,7 @@ def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
 
         loss = tc_proxy.forward_backward(BATCH, "cross_entropy").result()
         assert proxy.connections == 3
-        once = engine.session.grads
+        once = [grad.clone() for grad in engine.session.grads]
         reference = engine.session.forward_backward(BATCH)  # what one call adds
         assert reference.metrics == loss.metrics
         doubled = engine.session.grads

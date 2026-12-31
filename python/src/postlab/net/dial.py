@@ -94,16 +94,20 @@ class Dialer:
         identity: bytes | None = None,
         alpns: Sequence[bytes] = (),
         at: str | None = None,
+        using: iroh.Endpoint | None = None,
     ):
-        """``identity``: what hosts know this Mac by. Without it, a new one each time. ``alpns``:
-        what others may contact it for, which ``peers.py`` answers. ``at``: a fixed address, for
-        tests."""
+        """``using``: an endpoint that's there already. Else it makes one. ``identity``: what hosts
+        know this Mac by. Without it, a new one each time. ``alpns``: what others may contact it
+        for, which ``peers.py`` answers. ``at``: a fixed address, for tests."""
         self.relay, self.dial_timeout_s, self._identity = relay, dial_timeout_s, identity
         self._alpns, self._at = alpns, at
+        self._using = using
         self._links: dict[str, _Link] = {}
         self._endpoint: asyncio.Task | None = None
 
     async def endpoint(self) -> iroh.Endpoint:
+        if self._using is not None:
+            return self._using
         if self._endpoint is None or (self._endpoint.done() and self._endpoint.exception()):
             self._endpoint = asyncio.create_task(
                 endpoint.bind(self._identity, self.relay, self._alpns, self._at)
@@ -125,6 +129,21 @@ class Dialer:
             self._links[host_id] = link
         link.addresses = list(addresses)
         return link.server.sockets[0].getsockname()[1]
+
+    @property
+    def opened(self) -> set[str]:
+        return set(self._links)
+
+    async def connection(self, host_id: str) -> iroh.Connection:
+        """After ``open``."""
+        return await self._links[host_id].connection()
+
+    def connected(self, host_id: str) -> iroh.Connection | None:
+        link = self._links.get(host_id)
+        return link.conn if link is not None else None
+
+    def addresses(self) -> list[str]:
+        return self._using.addr().direct_addresses() if self._using is not None else []
 
     async def drop(self, host_id: str) -> None:
         """Drop the connection but keep the port; the next request dials again."""

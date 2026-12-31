@@ -66,7 +66,8 @@ The parts above are made to take these: a chart takes any number of lines, and "
 - The same way as today: `progress.jsonl` in the run's folder, read by `core/src/jobs.rs`, drawn by hand in SVG. New fields and events are optional, so old jobs open.
 - The gateway measures sending and waiting itself. The engine adds how long it computed to each answer, in a header older apps ignore.
 - A run of 10,000 steps stays smooth: the file keeps every step, the chart draws as many points as it has pixels.
-- **Not in the file or on the page:** the text of examples, and keys.
+- **Not in the file or on the page:** the text of examples, and keys. What a model writes while it learns from its own answers is on the page, a few questions per step, and
+  only in a file of its own on your Mac (`answers.jsonl`).
 
 ## Before building
 

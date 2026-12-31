@@ -269,6 +269,22 @@ def postlab_is_there() -> None:
         raise PostLabError(why)
 
 
+def title(settings: dict[str, Any], run_id: str) -> str:
+    """For people: "Teacher · gentle-raven"."""
+    return settings["name"] or f"{settings['recipe']['name']} · {run_id.rsplit('-', 1)[0]}"
+
+
+def tell_postlab(run_id: str, **about: Any) -> None:
+    """That a run is getting ready, or that it ended before it began: the app shows it."""
+    url, key = _connect.find()
+    with contextlib.suppress(httpx.HTTPError):  # then it shows up once it has a Mac
+        httpx.post(
+            f"{url.rstrip('/')}/api/v1/postlab/coming",
+            json={"training_run_id": run_id, **about},
+            headers={"X-API-Key": key},
+        )
+
+
 def _about(dataset: Any) -> dict[str, str] | None:
     if dataset is None:
         return None
@@ -281,6 +297,7 @@ class OnlyReading(BaseException):
 
 
 only_reading = False
+FEW_STEPS = 30  # what our recipes were proven with
 
 
 def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
@@ -331,10 +348,33 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
         rows, held = hold_back(rows, config.recipe.hold_back)
         if held:
             say.append(f"{len(held):,} examples are held back to check on. {len(rows):,} train.")
+            trained = {json.dumps(row) for row in rows}
+            if twice := sum(json.dumps(row) in trained for row in held):
+                say.append(
+                    f"{twice:,} of them are in the training data too, so the held-out loss will "
+                    "look better than it is. Take out what's there twice."
+                )
+        if plan.epochs and (steps := len(rows) // plan.batch * plan.epochs) < FEW_STEPS:
+            say.append(
+                f"That's {steps:,} steps, which is few. If it hasn't learned enough, set num_epoch "
+                f"in the recipe higher than {plan.epochs}."
+            )
     how = written_down(settled)
+    functions = how.pop("functions", {})
+    for name, function in functions.items():
+        if "<" in function.__qualname__ or "." in function.__qualname__:
+            raise ConfigError(f"{name}={function.__name__} has to be at the top of its file.")
     run.folder.mkdir(parents=True, mode=0o700)
     if not how["module"].startswith("postlab."):
-        how["beside"] = _keep_code(type(config.recipe), run.folder)
+        how["beside"] = _keep_code(type(config.recipe), run.folder, "recipe.py")
+    how["functions"] = {
+        name: {
+            "module": function.__module__,
+            "name": function.__name__,
+            "beside": _keep_code(function, run.folder, f"{name}.py"),
+        }
+        for name, function in functions.items()
+    }
     _write(rows, run.folder / "train.jsonl")
     if held:
         _write(held, run.folder / "eval.jsonl")
@@ -353,6 +393,14 @@ def launch(config: TrainConfig, show_output: bool) -> TrainingRun:
     for line in (*say, NEEDS_THIS_MAC):
         print(line)
     start(run, {"WANDB_API_KEY": wandb.api_key()} if wandb else {})
+    if type(config.recipe).rows is Recipe.rows:  # else a run of its own may come first: Teacher's
+        pid = run.folder / "pid"
+        tell_postlab(
+            run.training_run_id,
+            name=title(settings, run.training_run_id),
+            base_model=model.model_name,
+            pid=int(pid.read_text()) if pid.exists() else None,
+        )
     if not show_output:
         run._show = None
     return run
@@ -384,12 +432,12 @@ def _write(rows: list[Any], path: Path) -> None:
         f.writelines(json.dumps(row) + "\n" for row in rows)
 
 
-def _keep_code(recipe: type, folder: Path) -> str:
+def _keep_code(recipe: Any, folder: Path, name: str) -> str:
     """The run keeps the code it was started with: changing the file later doesn't change it.
     Returns the folder to import from, as the file does."""
     try:
         file = Path(inspect.getfile(recipe))
-        shutil.copyfile(file, folder / "recipe.py")
+        shutil.copyfile(file, folder / name)
     except (OSError, TypeError):
         raise ConfigError(f"{recipe.__name__} has to be in a file, not only typed in.") from None
     return str(file.resolve().parents[recipe.__module__.count(".")])

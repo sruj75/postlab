@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::args;
@@ -37,25 +37,81 @@ pub struct NeedMac {
     pub only: Option<String>,
     /// What the last Mac answered, as an error code.
     pub refused: Option<String>,
+    /// The Macs that other runs of this user have, and those that this run was sent away from.
+    #[serde(default)]
+    pub taken: Vec<String>,
+    #[serde(default)]
+    pub not_on: Vec<String>,
+    /// About how many it still has to train on.
+    pub tokens: Option<f64>,
+}
+
+/// A run has many answers to write, and other Macs could write some of them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct NeedHelper {
+    ask: u32,
+    /// The run's.
+    pub id: String,
+    pub base_model: String,
+    /// The Macs that this user's runs have, and those that couldn't help lately.
+    pub not_on: Vec<String>,
+    /// It may have room for some layers of the model only.
+    #[serde(default)]
+    pub part: bool,
+    /// As in `NeedMac`.
+    pub tokens: Option<f64>,
 }
 
 pub struct Found {
     pub host: HostConnection,
     pub name: String,
+    pub facts: Facts,
+}
+
+/// What a planner has to know of a Mac, as far as it's known (SPEC-planner).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Facts {
+    /// For a model, now.
+    pub room_gb: Option<f64>,
+    /// Tokens a second with this model, in this user's runs before.
+    pub speed: Option<f64>,
+    /// Bytes a second to other Macs, the same.
+    pub link: Option<f64>,
+    /// Seconds until all of the model is there.
+    pub join_s: Option<f64>,
+    /// The chance that it's still available in an hour.
+    pub stays: Option<f64>,
+    /// Hours that it worked for others in the last 7 days.
+    pub helped: Option<f64>,
 }
 
 pub struct NotFound {
     /// What the script is told.
     pub why: String,
     pub room_gb: f64,
+    /// One may get free: the run asks again in a moment.
+    pub wait: bool,
+    /// The model is too big for each of them, but they could share its layers out.
+    pub together: Vec<CouldShare>,
+    /// This Mac, if it could hold some too, and whether the user said that it may.
+    pub own: Option<(CouldShare, bool)>,
+}
+
+/// A Mac that could hold some layers of a model.
+pub struct CouldShare {
+    pub mac: Found,
+    /// Not busy with something else.
+    pub free: bool,
 }
 
 /// What the gateway needs of the rest of PostLab.
 pub trait Desk: Send + Sync {
     /// Takes as long as it takes.
     fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound>;
+    /// At once. None: no other Mac is idle.
+    fn find_helper(&self, need: &NeedHelper) -> Option<Found>;
     /// The biggest model that a Mac online now takes. 0 if there's none.
-    fn room_gb(&self) -> f64;
+    fn rooms_gb(&self) -> Vec<f64>;
     /// A run started, or has a Mac now: its `job.json` changed.
     fn run(&self, id: &str);
     fn progress(&self, id: &str, event: ProgressEvent);
@@ -89,6 +145,7 @@ struct State {
 enum Line {
     Ready {},
     NeedMac(NeedMac),
+    NeedHelper(NeedHelper),
     Room { ask: u32 },
     Run { id: String },
     Progress { id: String, progress: Value },
@@ -210,12 +267,22 @@ impl Gateway {
                 Ok(Line::NeedMac(need)) => {
                     // On its own thread: asking the Macs takes a while, and Stop must get through.
                     let (gateway, desk) = (self.clone(), desk.clone());
-                    thread::spawn(move || gateway.send(&answer(&need, desk.find_mac(&need))));
+                    thread::spawn(move || gateway.send(&answer(need.ask, desk.find_mac(&need))));
+                }
+                Ok(Line::NeedHelper(need)) => {
+                    let none = || NotFound {
+                        why: "No other Mac is idle.".into(),
+                        room_gb: 0.0,
+                        wait: false,
+                        together: Vec::new(),
+                        own: None,
+                    };
+                    self.send(&answer(need.ask, desk.find_helper(&need).ok_or_else(none)));
                 }
                 Ok(Line::Room { ask }) => {
                     let (gateway, desk) = (self.clone(), desk.clone());
                     thread::spawn(move || {
-                        gateway.send(&json!({"cmd": "room", "ask": ask, "room_gb": desk.room_gb()}));
+                        gateway.send(&json!({"cmd": "room", "ask": ask, "rooms_gb": desk.rooms_gb()}));
                     });
                 }
                 Ok(Line::Run { id }) => desk.run(&id),
@@ -236,11 +303,32 @@ pub fn url() -> String {
     format!("http://127.0.0.1:{PORT}")
 }
 
-fn answer(need: &NeedMac, found: Result<Found, NotFound>) -> Value {
-    match found {
-        Ok(Found { host, name }) => json!({
-            "cmd": "use", "ask": need.ask, "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name,
-        }),
-        Err(NotFound { why, room_gb }) => json!({"cmd": "none", "ask": need.ask, "why": why, "room_gb": room_gb}),
-    }
+fn answer(ask: u32, found: Result<Found, NotFound>) -> Value {
+    let way = |Found { host, name, facts }: Found| {
+        json!({
+            "url": host.base_url(), "key": host.key, "id": host.endpoint_id, "name": name, "facts": facts,
+        })
+    };
+    let mut answer = match found {
+        Ok(found) => {
+            let mut answer = way(found);
+            answer["cmd"] = "use".into();
+            answer
+        }
+        Err(NotFound { why, room_gb, wait, together, own }) => {
+            let part = |CouldShare { mac, free }: CouldShare| {
+                let mut part = way(mac);
+                part["free"] = free.into();
+                part
+            };
+            let together: Vec<Value> = together.into_iter().map(part).collect();
+            let mut answer = json!({"cmd": "none", "why": why, "room_gb": room_gb, "wait": wait, "together": together});
+            if let Some((own, allowed)) = own {
+                (answer["own"], answer["own_allowed"]) = (part(own), allowed.into());
+            }
+            answer
+        }
+    };
+    answer["ask"] = ask.into();
+    answer
 }

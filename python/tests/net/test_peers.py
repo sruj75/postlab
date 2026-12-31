@@ -87,9 +87,10 @@ def talks(mac):
 
 
 def test_two_that_know_each_other_connect_by_themselves(two):
-    a, b = two
-    assert a.heard("peer")[-1]["kind"] == "direct"
-    assert a.heard("peer")[-1]["rtt_ms"] >= 0
+    # Whoever made the connection always knows how it goes.
+    (ours,) = [mac for mac in two if talks(mac)[0].dialled]
+    assert eventually(lambda: ours.heard("peer", kind="direct"))
+    assert ours.heard("peer")[-1]["rtt_ms"] >= 0
 
 
 def test_the_one_that_comes_later_is_seen_at_once(make_mac):
@@ -120,6 +121,17 @@ def test_both_contacting_each_other_at_once_leaves_one_connection(make_mac):
         assert not mac.heard("peer", there=False)
     ours = sum(t.dialled for mac in macs for t in talks(mac))
     assert ours == 6 * 5 // 2
+
+
+def test_theyre_there_even_if_iroh_doesnt_say_how_theyre_reached(make_mac, monkeypatch):
+    async def says_nothing(conn, report):
+        await conn.closed()
+
+    monkeypatch.setattr(peers, "watch_paths", says_nothing)
+    a, b = make_mac(), make_mac()
+    a.knows(b)
+    b.knows(a)
+    assert eventually(lambda: a.sees(b) and b.sees(a))
 
 
 def test_somebody_who_isnt_known_is_turned_away(make_mac):

@@ -83,7 +83,7 @@ fn the_helper_runs_from_start_to_stop_also_with_nobody_to_reach() {
 fn the_macs_we_know_are_there_or_gone() {
     let (links, runner, _dir) = setup(&[]);
     links.know(untold("ab"));
-    let there = |letter| links.path(&real_id(letter)).is_some_and(|p| p.kind == PathKind::Relay);
+    let there = |letter| links.path(&real_id(letter)).is_some_and(|p| p.kind == Some(PathKind::Relay));
     wait_until("both are there", || there('a') && there('b'));
     assert!(!links.is_new()); // so it's known by now who's there and who isn't
     links.know(untold("b"));
@@ -130,6 +130,8 @@ fn what_a_mac_says_of_itself_counts_until_its_gone() {
     wait_until("sharing is off", || links.state(&real_id('a')).is_none());
     says("state", json!({"state": host_info("info_idle.json")}));
     wait_until("it's on", || links.state(&real_id('a')).is_some());
+    says("peer", json!({"there": true, "kind": null, "rtt_ms": null}));
+    wait_until("nobody knows how, but it's there", || links.path(&real_id('a')).is_some_and(|p| p.kind.is_none()));
     says("peer", json!({"there": false}));
     wait_until("it's gone", || links.state(&real_id('a')).is_none() && links.path(&real_id('a')).is_none());
     end(&links, &runner);

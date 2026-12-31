@@ -33,7 +33,7 @@ impl HostLinks for FakeLinks {
         self.ports.locked().get(id).copied()
     }
     fn path(&self, mac: &Id) -> Option<HostPath> {
-        self.states.locked().get(mac).map(|_| HostPath { kind: PathKind::Direct, rtt_ms: None })
+        self.states.locked().get(mac).map(|_| HostPath { kind: Some(PathKind::Direct), rtt_ms: None })
     }
     fn state(&self, mac: &Id) -> Option<HostInfo> {
         self.states.locked().get(mac).cloned()

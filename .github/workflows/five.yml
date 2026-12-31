@@ -1,0 +1,23 @@
+name: Stress
+on: pull_request
+permissions: { contents: read }
+jobs:
+  stress:
+    name: "Stress no. ${{ matrix.again }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { again: [1, 2, 3, 4, 5, 6] } }
+    defaults: { run: { working-directory: python } }
+    env: { OMP_NUM_THREADS: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: { enable-cache: true, cache-dependency-glob: python/uv.lock }
+      - run: |
+          uv venv --python 3.11
+          uv export --quiet --frozen --all-extras --no-hashes --no-emit-project | grep -vE '^(nvidia|cuda|triton)' >"$RUNNER_TEMP/needs.txt"
+          uv pip install --quiet --torch-backend cpu --requirement "$RUNNER_TEMP/needs.txt" --editable .
+      - run: |
+          set -o pipefail
+          N=120 M=0 .venv/bin/python -m pytest -q -s tests/test_zz_stuck.py 2>&1 | grep -aE "STUCK|passed|failed|^FAILED"
+          for n in 1 2 3; do .venv/bin/python -m pytest -q tests/net/test_peers.py tests/net/test_link.py -m "not slow and not relay and not mac"; done

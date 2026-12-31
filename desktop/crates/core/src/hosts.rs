@@ -169,7 +169,8 @@ impl PathKind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HostPath {
-    pub kind: PathKind,
+    /// None: not known.
+    pub kind: Option<PathKind>,
     pub rtt_ms: Option<f64>,
 }
 

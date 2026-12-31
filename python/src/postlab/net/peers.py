@@ -473,6 +473,9 @@ class Peers:
         known.again.set()
 
     async def _talk(self, known: _Known, talk: _Talk) -> None:
+        # They're there, however they're reached: on the side that was called, iroh sometimes
+        # never lists a path, though everything arrives.
+        self._on(event="peer", id=known.id, there=True, kind=None, rtt_ms=None)
         kinds: list[str] = []
 
         def path(kind: str, rtt_ms: int | None) -> None:

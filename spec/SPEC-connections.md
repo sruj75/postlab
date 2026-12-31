@@ -1,7 +1,7 @@
 # Spec: connections — V1
 
 Status: **approved** 2026-12-29, part of 0.6. Module id: `connections` ([map](capability-map.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
-Accept, and the first page asks nothing. Replaces the earlier draft `networks` and the one list for everybody of 0.5. Tech stack and code style as in
+Accept, and the first page asks nothing. Changed on 2026-12-31: one link is for many people, and there's no limit to how many you connect with. Replaces the earlier draft `networks` and the one list for everybody of 0.5. Tech stack and code style as in
 [SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
 
 ## Objective
@@ -12,7 +12,6 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 **Decided by the user on 2026-12-29:**
 - Connections instead of groups.
 - Sending the link is the invitation. The other person presses it, and there's no second yes from you. No codes and no numbers.
-- One link is for **one person** and works for **7 days**.
 - The welcome page with the install steps comes back, without asking for a name or about sharing.
 - At its very first start, PostLab opens a page in the browser once. That's how an invitation survives the download.
 - No Cloudflare: Macs tell each other everything directly, over iroh, and who's online shows at once, also after sleep, a crash or lost Wi-Fi.
@@ -20,6 +19,12 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 - With sharing off, a Mac looks offline to others.
 - The page is called **Network**, in the sidebar too.
 - Nobody uses PostLab yet, so nothing is carried over from 0.5.
+
+**Decided by the user on 2026-12-31:**
+- **One link for many people,** like a Discord invite. Everybody who presses it is connected with you, and not with each other.
+- It works for 1, 7 or 30 days, or **never ends**. Nothing shorter: both Macs have to be on before somebody is in, so a link for an hour could end before that.
+- It's for 1, 5, 10 or 25 people, or **no limit**.
+- **No limit to connections.** It isn't tried with hundreds of Macs either: if it breaks, it's repaired then.
 
 ## Assumptions to correct
 
@@ -39,20 +44,26 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 ```
 Network
 ┌──────────────────────────────────────────────────────────┐
-│ Invite someone                                           │
+│ Invite people                                            │
 │ They press your link and you're connected. You can then  │
 │ use each other's Macs while they're idle.                │
 │ They see you as Srujan Rao.  Change                      │
-│ [ Copy invite link ]                                     │
+│ [ Copy invite link ]  [ New link… ]                      │
+│ Copied. Anyone can use it · 7 days left                  │
 │                                                          │
-│ Link from 14:40 · for one person · 7 days left           │
-│                                   [Copy again] [Cancel]  │
+│ Link from 14:40                                          │
+│ 2 joined · 7 days left                                   │
+│ Rahul, Priya                            [Copy] [Cancel]  │
 └──────────────────────────────────────────────────────────┘
 ```
 
-- Each press of **Copy invite link** makes a new link and copies it. The page then says: "Copied. Send it to one person."
-- The row goes when the link is used, has run out or is cancelled. At most 20 links are open at once.
+- **Copy invite link** copies the newest link that still works. If there's none, it makes one for 7 days and no limit.
+- **New link…** asks how long it works and for how many people, then makes and copies it. The others go on working. For "Never" with "No limit" it says: "Anyone who gets this link can connect with you
+  until you cancel it."
+- Each open link shows how many joined, who of them is still connected, and how long it works. The row goes when it's full, has run out or is cancelled.
+- **Cancelling** a link disconnects nobody.
 - When somebody has used it, macOS says "Rahul is connected", and they're on the page.
+- Your name is in the link. Change it, and your open links have the new one; those you sent already go on working, and show the old one.
 
 ### Pressing the link, with PostLab
 
@@ -66,7 +77,7 @@ Network
 2. They install and open PostLab. It opens the page once more, which hands the invitation over. The browser may ask whether it may open PostLab.
 3. The welcome page asks "Connect with Srujan Rao?" while the install goes on. They needn't wait for it to finish.
 
-If that fails, for example in another browser, they press the link again. It works until it has been used.
+If that fails, for example in another browser, they press the link again.
 
 ### On a phone
 
@@ -76,8 +87,8 @@ The page can't install anything there. It says "Open this on your Mac", with **S
 
 | What happened | What they see |
 |---|---|
-| Somebody else used it | "This invitation was already used. Ask Srujan for a new one." |
-| 7 days are over, or it was cancelled | "This invitation has ended. Ask Srujan for a new one." |
+| As many as it's for have joined | "This invitation is full. Ask Srujan for a new one." |
+| It has run out or was cancelled, or Srujan disconnected them | "This invitation has ended. Ask Srujan for a new one." |
 | Connected already | "You're connected with Srujan already." |
 | Your own link | "That's your own link. Send it to somebody else." |
 | Part of it is missing | "This link isn't complete. Copy the whole link." |
@@ -93,9 +104,12 @@ Mac**: people are invited and Macs added or removed there. What a Mac was connec
 ### Limits and ending it
 
 - **Both Macs have to be on at the same time** for anything to get across. Until then the Mac that has something to say keeps it, for as long as it takes.
-- Two people who invite each other are connected once. At most 50 connections.
+- Two people who invite each other are connected once. There's no limit to connections. What there is: macOS lets a program open about 10,000 files, and a Mac you're connected with takes two.
 - **Disconnecting:** either side can, at any time, without the other's agreement. Your Macs refuse them at once, stop their run and delete its data. Their Macs do the same with yours as
-  soon as they hear of it. If a run of yours is on one, PostLab says so before you disconnect. To connect again, somebody has to send a new link.
+  soon as they hear of it. If a run of yours is on one, PostLab says so before you disconnect.
+- **Whoever you disconnect can't come back by a link that was open then.** One you make later lets them in. If the link they joined with is still open, the question offers to cancel it too: after
+  installing PostLab afresh they'd be somebody new, and it would work for them.
+- **Whoever leaves by themselves can come back** by the same link, and doesn't take a second place.
 
 ## The welcome page
 
@@ -118,7 +132,7 @@ A one-time download of about 200 MB. PostLab then opens when you log in and keep
 
 ## The Network page
 
-Replaces Hosts. **Invite someone**, then people, each with their Macs:
+Replaces Hosts. **Invite people**, then people, each with their Macs:
 
 | Shown as | Means |
 |---|---|
@@ -130,7 +144,7 @@ Replaces Hosts. **Invite someone**, then people, each with their Macs:
 - **It's live.** What changes on their Mac shows here at once, with no button to refresh.
 - Each Mac shows its chip and memory, and whether the connection is direct.
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
-- With no connections, the page shows **Invite someone** and your Macs. This Mac then lends to nobody.
+- With no connections, the page shows **Invite people** and your Macs. This Mac then lends to nobody.
 - **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.
 
 ## Which Mac a run gets
@@ -148,8 +162,8 @@ page says why for each.
 | Examples and models of a run | Only the owner of a Mac that works on it | Only as in "One run on many Macs" | No |
 
 **What it doesn't protect from,** said on the page:
-- **Whoever gets the link first is connected,** also if it was forwarded. You see who it was by a notification and on the page, and can disconnect them. A name can be made up. That's the
-  price of having no second yes, and why a link is for one person and 7 days. A link for another Mac of yours is worth more: whoever opens it is treated as you. So that one lasts
+- **Whoever gets a link can connect,** also if it was forwarded or posted somewhere. You see who it was by a notification and on the page, and can disconnect them and cancel the link. A name can be
+  made up. That's the price of having no second yes, and why a link ends after 7 days unless you choose otherwise. A link for another Mac of yours is worth more: whoever opens it is treated as you. So that one lasts
   10 minutes, and says so.
 - **The owner of a Mac that works on your run could read your examples.** They're encrypted on the way, but a Mac has to open them to train. We make it hard:
   PostLab keeps examples in memory, and never writes them to a file or log there. We say "hard to read", never "can't be read".
@@ -176,10 +190,10 @@ Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). 
   programs. Today the second is new at every start (`net/dial.py`), so a host can't recognise it.
 - **A card** says which Macs are a person's. It's signed with the person's key and numbered; the highest number counts. Every Mac on it has signed that it belongs
   there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
-- **An invitation** is a random secret with a date, kept by the Mac that made it. The link holds the person's ID, the ID of the Mac to reach, the secret and the name, all after the `#`, which browsers don't send.
-- **Pressing Connect** sends the same sealed, signed message as today's request. It holds the secret. If that matches an open invitation, your PostLab accepts at once and crosses
-  the invitation out.
-- **One person, also when two press at once:** only your Mac decides, one after the other. The first gets it. The same person asking again, because the answer got lost, gets the same answer.
+- **An invitation** is a random secret, kept by the Mac that made it, with its end, its number of places, who has joined and whom it refuses. The link holds the person's ID, the ID of the Mac to reach, the secret and the name, all after the `#`, which browsers don't send.
+- **Pressing Connect** sends the same sealed, signed message as today's request. It holds the secret. If that matches an open invitation, your PostLab accepts at once and notes
+  who it was.
+- **Never more than it's for, also when two press at once:** only your Mac decides, one after the other. The same person asking again, because the answer got lost, gets the same answer.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
   Your other Macs get theirs from your main Mac, by the same sealed messages: only what changed, or everything if one hasn't read the last. They never get your key.
 - **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
@@ -190,8 +204,8 @@ Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). 
 - **Signing and sealing:** `ed25519-dalek` and `crypto_box`. An ID is enough to seal a message for its owner, so there's no second key to hand around.
 - **Every session and saved state belongs to a person.** For anybody else it doesn't exist, also with the right ID.
 - **How `pick.rs` picks a Mac doesn't change.** It goes by the live state; a Mac that got busy in between refuses, and the next one is asked.
-- **320 open connections (`accept.py`)**: 50 people with up to 6 Macs each, and some that come back before their old one has timed out. Measured with 300: 50 MB more memory,
-  2% of one core. Each takes two open files, and macOS gives an app 256, so the engine and `link` raise that for themselves.
+- **Any number of open connections from Macs we know (`accept.py`)**. Only those that haven't shown yet which Mac they are count, up to 320, and then the oldest of them goes. Measured with 300: 50 MB more
+  memory, 2% of one core. Each takes two open files, and macOS gives an app 256, so the engine and `link` ask for 10,240.
 
 ### From Mac to Mac
 
@@ -271,7 +285,8 @@ So it's the same on battery. ("Still here" as a line of text each way took 5% wi
 | Option | Why not |
 |---|---|
 | Groups with owners (the draft before this) | Lets in people you didn't choose; needs signed member lists, owners and one group at a time |
-| One link for many people | Whoever gets hold of it could use your Mac |
+| One link that connects everybody who presses it with each other | You'd lend to people you didn't choose. It's a group again |
+| A short link, like Discord's | It needs a server of ours to look it up |
 | Taking the link from the clipboard after installing | macOS asks whether PostLab may, and it would look at what everybody last copied |
 | Opening the browser at the first start only for people who were invited | Nothing tells PostLab who was |
 | Using connections of connections | You'd lend to people you don't know |
@@ -323,8 +338,8 @@ page/index.html                          the page behind a link
 
 - **Isolation, with real engines and iroh:** you, Rahul and Priya, where only you know both. No request from Rahul reaches Priya's engine or the other way round, also with a
   known Mac ID, an old key, or a session ID of yours.
-- **Invitations:** used twice, by two at once, with either Mac off when it's pressed, after 7 days, cancelled, damaged, your own, from somebody you're connected with, both inviting each other. The 21st.
-- **Strangers:** without an invitation, with a used one, too much, too slowly, 100 at once, and asking for anything else. Nobody is ever connected without a link you made and a Connect they pressed.
+- **Invitations:** used twice, by two at once, with either Mac off when it's pressed, by 60 people, one more than it's for, after it has run out, ten years later if it never does, cancelled, damaged, your own, from somebody you're connected with, both inviting each other. By somebody you disconnected, and by somebody who left.
+- **Strangers:** without an invitation, with a full one, too much, too slowly, 100 at once, and asking for anything else. Nobody is ever connected without a link you made and a Connect they pressed.
 - **Who's online,** with real iroh: starts, quits, is killed, is frozen for 10 and for 60 seconds, loses its network, both contact each other at once, the helper dies. During a training step that keeps the Mac busy,
   nobody may look offline.
 - **Messages:** the main Mac off and another on, the app gone before it saved, sent twice, months later, in the wrong order.
@@ -348,13 +363,13 @@ page/index.html                          the page behind a link
    No request goes to a server of ours, because there is none.
 7. On the Network page, nobody can see who else a person is connected with, or whose run keeps a Mac busy.
 8. **Without PostLab:** after installing, nobody has to look for the link again, if they use the same browser.
-9. A link that was used connects nobody else, and the second person is told once both Macs are on.
+9. A link connects no more people than it's for, and the next one is told once both Macs are on.
 10. No page shows a code or a number to compare, or a field to paste one into. A new install gets to **Start** without a question.
 
 ## Boundaries
 
 - **Always:** check who's calling before the engine; one **Connect** press before anybody is connected; tell the inviter who it was; show whose run is on your Mac.
-- **Ask first:** putting the page online; deleting the old list in Cloudflare; raising the 50.
+- **Ask first:** putting the page online; deleting the old list in Cloudflare.
 - **Never:** connect anybody without an open invitation; use the Mac of a connection's connection, except for pieces of a run it was told about; write names, links or cards to a log; read the clipboard.
 
 **Known weaknesses**
@@ -368,7 +383,6 @@ page/index.html                          the page behind a link
 | Idea | When |
 |---|---|
 | A Share button with WhatsApp, Messages and AirDrop beside **Copy invite link** | After this works; copying is enough to try it |
-| One link that connects a whole class, lab or group chat | When a group of more than about 10 wants in |
 | Signing in with X or LinkedIn, as a "verified" badge | When names people can't check become a problem |
 | Stars and standing: who lends more goes first | Module `standing`, once people wait for Macs. Knowing whose run it is, built here, is what it needs |
 | Lending to some connections and not others | When somebody asks |

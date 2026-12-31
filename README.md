@@ -46,8 +46,8 @@ POSTLAB_DEV_PYTHON_PROJECT="$PWD/python" npm --prefix desktop run tauri dev   # 
 
 Scripts on your Mac reach PostLab with a key that only your user can read. A shared Mac only lets in the Macs of people its owner is connected with, one run at a time;
 anyone else is turned away before their first request. They get it only while you're away: 5 minutes without a touch, no call and nothing that fills the screen. Once you're back, it's yours again within 10 seconds,
-and they're only told that it isn't available. Whoever presses a link first is
-connected, so send it only to the person it's for: it works once, for 7 days, and you can disconnect anybody at any time. The owner of a Mac that works on your run
+and they're only told that it isn't available. Whoever gets your invite link can
+connect with you, so send it only where you know the people. You choose for how long it works and for how many, and can cancel it or disconnect anybody at any time. The owner of a Mac that works on your run
 could read your examples: they're never saved there, but it has to open them to train. The Macs talk over an encrypted
 [iroh](https://www.iroh.computer) connection, directly when they can and otherwise through iroh's public relays, which
 can't read it. The host accepts data and settings, never code.

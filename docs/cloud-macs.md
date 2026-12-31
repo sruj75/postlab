@@ -9,10 +9,10 @@ git push origin HEAD:sruj75/cloud-macs    # then two Macs, from scratch
 scripts/cloud/ask.sh                      # yours asks, once they're there
 ```
 
-**First** and **Second** lend. Each builds the app, installs it, and copies invite links. **Your Mac asks,** with a PostLab without a window and with a name and key of its own, so the installed one and your
+**First** and **Second** lend. Each builds the app, installs it, and copies its invite link. **Your Mac asks,** with a PostLab without a window and with a name and key of its own, so the installed one and your
 screen are left alone. (Quit the installed one first: scripts find only one PostLab on a Mac.) It's built from the commit that was pushed, so all three are the same version.
 
-**Six parts, each on its own.** Every part opens a new PostLab of yours and presses a new link of each of the two. One that fails says why, and the next one still runs. At the end you see which passed.
+**Six parts, each on its own.** Every part opens a new PostLab of yours, which is somebody new, and presses the link of each of the two. One that fails says why, and the next one still runs. At the end you see which passed.
 
 | Part | What happens |
 |---|---|

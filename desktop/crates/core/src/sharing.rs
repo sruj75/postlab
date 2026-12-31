@@ -888,9 +888,9 @@ impl Sharing {
                     s.job =
                         Some(FriendsJob { step, tokens, loss, memory_gb, last_activity: now(), trained: false, ..job });
                 }
-                EngineEvent::CheckpointSaved { session, kind } => {
+                EngineEvent::CheckpointSaved { session, last } => {
                     if let Some(job) = s.job.as_mut().filter(|job| job.session_id == session) {
-                        job.trained = kind == "sampler_weights";
+                        job.trained = last;
                     }
                 }
                 EngineEvent::SessionEnded { session } => {

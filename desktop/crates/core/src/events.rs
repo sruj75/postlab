@@ -237,8 +237,9 @@ pub enum EngineEvent {
     },
     CheckpointSaved {
         session: String,
-        /// `weights` to carry on from, or `sampler_weights`: the finished adapter.
-        kind: String,
+        /// The finished adapter: nothing more is trained.
+        #[serde(default)]
+        last: bool,
     },
     #[serde(rename = "session_deleted", alias = "session_expired", alias = "session_unloaded")]
     SessionEnded {

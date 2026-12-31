@@ -442,8 +442,10 @@ class EngineState:
 
     def save(self, session_id: str, kind: str, name: str) -> types.SaveWeightsResponse:
         path = self.store.save(self.get(session_id), kind, name)
-        log(event="checkpoint_saved", session=session_id, kind=kind)
-        if kind != "weights":  # it's trained, and may now wait for Finish: training held 2 GB more
+        # A script saves some to sample from all the time. A recipe's last ones have this name.
+        last = kind != "weights" and name == "final"
+        log(event="checkpoint_saved", session=session_id, kind=kind, last=last)
+        if kind != "weights":  # it may now wait for Finish, and training held 2 GB more
             device.free_unused()
         save_type = "save_weights" if kind == "weights" else "save_weights_for_sampler"
         return types.SaveWeightsResponse(path=path, type=save_type)

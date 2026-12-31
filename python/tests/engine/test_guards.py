@@ -1,5 +1,6 @@
 """Engine guards: /info, limits, allowlist, memory cap, battery, idle unload, auth, binding."""
 
+import json
 import math
 import re
 import time
@@ -125,6 +126,25 @@ def test_memory_kept_for_training_is_given_back_once_it_is_trained(tmp_path, mon
     for route, times in [("save_state", 0), ("save_weights_for_sampler", 1)]:
         r = c.post(f"/v1/sessions/{sid}/{route}", json={"name": "x"}, headers=AUTH)
         assert r.status_code == 200 and len(freed) == times, route
+
+
+def test_only_the_last_weights_say_that_its_over(tmp_path, capsys):
+    """From GitHub's Macs: every fourth step their owners read "Done: waiting for your friend to
+    finish", as a script saves weights to ask the model."""
+    c, _ = client(tmp_path)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    said = []
+    for route, name in [
+        ("save_state", "final"),
+        ("save_weights_for_sampler", "iter_0000004"),
+        ("save_weights_for_sampler", "final"),
+    ]:
+        capsys.readouterr()
+        assert c.post(f"/v1/sessions/{sid}/{route}", json={"name": name}, headers=AUTH).is_success
+        lines = map(json.loads, capsys.readouterr().out.splitlines())
+        said += [line["last"] for line in lines if line["event"] == "checkpoint_saved"]
+    assert said == [False, False, True]
 
 
 def test_health_says_the_version_it_is(tmp_path):

@@ -39,9 +39,8 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   use. These come from the engine's JSON log lines. **Stop job** sends
   `DELETE /sessions/{sid}`, and the renter sees an error.
   **Once it's trained** (0.5) it says "Done: waiting for your friend to finish" instead of "Working on a friend's job".
-  The sign is the engine's `checkpoint_saved` line for `sampler_weights`, which the recipe saves only at the end; a
-  script that trains on after one is working again at its next step. The Mac stays awake: the friend may still be
-  downloading.
+  The sign is `last` in the engine's `checkpoint_saved` line: weights to ask, saved as `final`. A script saves others all
+  the time while it trains (0.7), and those say nothing. The Mac stays awake: the friend may still be downloading.
 - **This Mac:** chip, memory, and power source (power source with T20).
 - **Limits and connection** (Settings… before 0.2.0):
   - memory cap slider, 25–90%, default 75%;

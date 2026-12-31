@@ -57,8 +57,8 @@ if [ "$FAKE_ENGINE_JOB" = "1" ]; then
   echo '{"event":"train_step","session":"s_abc123","step":1,"tokens":800,"loss":4.6,"memory_gb":1.2}'
   echo '{"event":"train_step","session":"s_abc123","step":2,"tokens":1600,"loss":3.3,"memory_gb":1.3}'
   if [ "$FAKE_ENGINE_JOB_DONE" = "1" ]; then
-    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"weights"}'
-    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"sampler_weights"}'
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"weights","last":false}'
+    echo '{"event":"checkpoint_saved","session":"s_abc123","kind":"sampler_weights","last":true}'
     while [ ! -e "$FAKE_ARGS_FILE.more" ]; do sleep 0.05; done
     echo '{"event":"train_step","session":"s_abc123","step":3,"tokens":2400,"loss":2.9,"memory_gb":1.3}'
   fi

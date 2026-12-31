@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from postlab import _client
 from postlab import _types as types
+from postlab._client import APIError, Engine
 from postlab._keys import read_key
 from postlab._parent import watch_parent
 
@@ -33,12 +33,12 @@ def main(argv: list[str] | None = None, stdout: TextIO | None = None) -> int:
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
     stdout = stdout or sys.stdout
-    service = _client.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+    engine = Engine(args.host, read_key(args.key_file))
     try:
         keep = "?keep_saved=true" if args.keep_saved else ""
-        service._http.delete(f"/v1/sessions/{args.session}{keep}", types.DeleteSessionResponse)
+        engine.delete(f"/v1/sessions/{args.session}{keep}", types.DeleteSessionResponse)
         result = {"session_id": args.session, "deleted": True}
-    except _client.APIError as e:
+    except APIError as e:
         if e.code != "session_not_found":
             stdout.write(json.dumps({"error": {"code": e.code, "message": e.message}}) + "\n")
             return 1

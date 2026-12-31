@@ -50,8 +50,6 @@ def test_model_input_helpers():
     mi = types.ModelInput.from_ints([5, 6, 7])
     assert mi.to_ints() == [5, 6, 7]
     assert mi.length == 3
-    assert mi.append_int(8).to_ints() == [5, 6, 7, 8]
-    assert types.ModelInput.empty().length == 0
 
 
 def test_datum_coerces_lists_by_key_like_tinker():
@@ -78,7 +76,6 @@ def test_tensor_data_numpy_round_trip():
     td = types.TensorData.from_numpy(arr)
     assert td.shape == [2, 3]
     np.testing.assert_array_equal(td.to_numpy(), arr)
-    assert td.tolist() == arr.tolist()
 
 
 def test_tensor_data_rejects_shape_mismatch():

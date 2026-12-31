@@ -9,12 +9,14 @@ import time
 import pytest
 import uvicorn
 
-from postlab import _client
+from postlab import _types as types
+from postlab._client import Engine
 from postlab.engine.app import create_app
 
-from .engine.conftest import tiny_factory
+from .engine.conftest import datum, tiny_factory
 
-KEY = "sdk-test-key-0123456789"
+KEY = "test-key-0123456789"
+BASE = "unsloth/tiny-bnb-4bit"
 SMALL_MODEL = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"  # a real one, for the slow tests
 
 ROLE = {"system": 1, "user": 2, "assistant": 3}
@@ -53,7 +55,7 @@ def private_home(tmp_path_factory, monkeypatch):
 class EngineServer:
     """An engine (or any ASGI app) in a thread. ``restart()`` keeps the port and the folder."""
 
-    through_iroh = False  # sdk/conftest.py: ``url`` then leads through an iroh tunnel
+    through_iroh = False  # client/conftest.py: ``url`` then leads through an iroh tunnel
     tunnel = None
 
     def __init__(self, sessions_dir=None, app=None, port=0):
@@ -127,5 +129,28 @@ def engine_url(tmp_path):
 
 
 @pytest.fixture
-def service(engine_url):
-    return _client.ServiceClient(base_url=engine_url, api_key=KEY)
+def engine(engine_url):
+    return Engine(engine_url, KEY)
+
+
+def begin(engine, **how):
+    """A session's id."""
+    ask = types.CreateSessionRequest(base_model=BASE, **{"rank": 4, "seed": 1, **how})
+    return engine.post("/v1/sessions", ask, types.CreateSessionResponse).session_id
+
+
+def gradients(engine, session):
+    ask = types.ForwardBackwardRequest(data=[datum([1, 5, 9, 13, 17], 2)], loss_fn="cross_entropy")
+    path = f"/v1/sessions/{session}/forward_backward"
+    return engine.post(path, ask, types.ForwardBackwardOutput)
+
+
+def step(engine, session, learning_rate=1e-2):
+    ask = types.OptimStepRequest(adam_params=types.AdamParams(learning_rate=learning_rate))
+    return engine.post(f"/v1/sessions/{session}/optim_step", ask, types.OptimStepResponse)
+
+
+def save(engine, session):
+    """The path of its adapter."""
+    path = f"/v1/sessions/{session}/save_weights_for_sampler"
+    return engine.post(path, types.SaveRequest(name="final"), types.SaveWeightsResponse).path

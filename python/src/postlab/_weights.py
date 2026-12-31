@@ -1,4 +1,4 @@
-"""Download a checkpoint's LoRA adapter to this Mac, like the cookbook's ``weights.download``.
+"""Unpack a LoRA adapter that was downloaded to this Mac.
 
 The archive comes from another person's Mac, so it's treated as untrusted: it must hold
 exactly ``adapter_model.safetensors`` and ``adapter_config.json`` as plain files, and nothing is
@@ -13,8 +13,6 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path
-
-from postlab._client import OnProgress, ServiceClient
 
 ADAPTER_FILES = frozenset({"adapter_model.safetensors", "adapter_config.json"})
 MAX_ADAPTER_BYTES = 4 * 2**30
@@ -47,26 +45,3 @@ def unpack_adapter(archive: bytes, output_dir: Path) -> None:
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-
-
-def download(
-    tinker_path: str,
-    output_dir: str,
-    *,
-    service_client: ServiceClient | None = None,
-    on_progress: OnProgress | None = None,
-) -> str:
-    """Fetch ``postlab://<sid>/<kind>/<name>`` into ``output_dir``; returns ``output_dir``.
-
-    Without ``service_client``, the host comes from POSTLAB_BASE_URL and POSTLAB_API_KEY.
-    """
-    client = service_client or ServiceClient()
-    unpack_adapter(fetch(tinker_path, client, on_progress), Path(output_dir))
-    return output_dir
-
-
-def fetch(tinker_path: str, client: ServiceClient, on_progress: OnProgress | None = None) -> bytes:
-    """The archive ``download`` unpacks."""
-    return client._http.get_bytes(
-        "/v1/weights/archive", params={"path": tinker_path}, on_progress=on_progress
-    )

@@ -22,15 +22,14 @@ import httpx
 from pydantic import BaseModel
 
 from postlab import _types as types
-from postlab import _weights as weights
-from postlab import progress
+from postlab import _weights, progress
 from postlab._client import (
     _FINAL_5XX,
     _TIMEOUT,
     RETRY_BACKOFF_S,
     RETRY_BUDGET_S,
     APIError,
-    ServiceClient,
+    Engine,
 )
 
 M = TypeVar("M", bound=BaseModel)
@@ -247,8 +246,9 @@ class Place:
                 loop.call_soon_threadsafe(add, event)
 
         def work() -> None:
-            client = ServiceClient(base_url=self.url, api_key=self.key)
-            weights.unpack_adapter(weights.fetch(path, client, report), folder / "adapter")
+            engine = Engine(self.url, self.key)
+            archive = engine.get_bytes("/v1/weights/archive", {"path": path}, report)
+            _weights.unpack_adapter(archive, folder / "adapter")
 
         await asyncio.to_thread(work)
         took = round(time.monotonic() - began, 1)

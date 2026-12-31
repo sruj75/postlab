@@ -58,7 +58,6 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
   another service never comes here, nor ours to another address. The file opens only the gateway on this Mac, and nobody else's. **New key…** replaces it.
 - **Our scripts name the address,** `base_url=os.environ["TINKER_BASE_URL"]`. Without `postlab start` they stop at once. Without an address, the SDK would go to Tinker's own service, with the user's
   examples, if they have an account there.
-- **Our older client,** straight to one engine, is inside: only Try it and Finish use it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.
 

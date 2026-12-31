@@ -1,7 +1,7 @@
-"""Wire types shared by the engine and the SDK.
+"""What Macs say to each other: the bodies of the engine's HTTP API.
 
-Field names, defaults and helpers mirror Tinker SDK v0.43.0 (Apache-2.0) so training loops
-written for Tinker read the same. ``_losses.py`` says what each loss needs.
+Field names and defaults are those of Tinker SDK v0.43.0 (Apache-2.0). ``_losses.py`` says what
+each loss needs.
 """
 
 from __future__ import annotations
@@ -76,9 +76,6 @@ class TensorData(_Wire):
         arr = np.asarray(self.data, dtype=_NP_DTYPE[self.dtype])
         return arr.reshape(self.shape) if self.shape is not None else arr
 
-    def tolist(self) -> list[Any]:
-        return self.to_numpy().tolist()
-
 
 class EncodedTextChunk(_Wire):
     tokens: list[int]
@@ -96,22 +93,12 @@ class ModelInput(_Wire):
     def from_ints(cls, tokens: list[int]) -> ModelInput:
         return cls(chunks=[EncodedTextChunk(tokens=list(tokens))])
 
-    @classmethod
-    def empty(cls) -> ModelInput:
-        return cls(chunks=[])
-
     def to_ints(self) -> list[int]:
         return [t for chunk in self.chunks for t in chunk.tokens]
 
     @property
     def length(self) -> int:
         return sum(chunk.length for chunk in self.chunks)
-
-    def append(self, chunk: EncodedTextChunk) -> ModelInput:
-        return ModelInput(chunks=[*self.chunks, chunk])
-
-    def append_int(self, token: int) -> ModelInput:
-        return self.append(EncodedTextChunk(tokens=[token]))
 
 
 def _if_any() -> Any:
@@ -234,24 +221,6 @@ class SampleResponse(_Wire):
     prompt_top: Likely | None = _if_any()
     prompt_targets: TensorData | None = _if_any()
     prompt_others: Likely | None = _if_any()
-
-
-class ModelData(_Wire):
-    arch: str | None = None
-    model_name: str | None = None
-    tokenizer_id: str | None = None
-
-
-class GetInfoResponse(_Wire):
-    """``TrainingClient.get_info()``; the subset of Tinker's fields PostLab knows."""
-
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
-    type: Literal["get_info"] | None = None
-    model_data: ModelData
-    model_id: str
-    is_lora: bool | None = None
-    lora_rank: int | None = None
-    model_name: str | None = None
 
 
 # --- Request and response bodies of the engine's HTTP API (SPEC-engine) ---

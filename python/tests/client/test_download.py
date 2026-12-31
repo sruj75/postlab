@@ -8,13 +8,11 @@ import httpx
 import pytest
 
 from postlab import _client
-from postlab import _types as types
 from postlab.engine.app import create_app
 
-from ..conftest import KEY, serve_engine
-from ..engine.conftest import datum, tiny_factory
+from ..conftest import KEY, begin, gradients, save, serve_engine, step
+from ..engine.conftest import tiny_factory
 
-BASE = "unsloth/tiny-bnb-4bit"
 AUTH = {"Authorization": f"Bearer {KEY}"}
 
 
@@ -65,83 +63,83 @@ def fast_backoff(monkeypatch):
 def served(tmp_path):
     cutting = Cutting(create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s"))
     with serve_engine(app=cutting) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
-        tc = service.create_lora_training_client(base_model=BASE, rank=4, seed=1)
-        path = tc.save_weights_for_sampler("final").result().path
+        engine = _client.Engine(url, KEY)
+        session = begin(engine)
+        path = save(engine, session)
         whole = httpx.get(f"{url}/v1/weights/archive", params={"path": path}, headers=AUTH).content
         cutting.ranges.clear()
         cutting.sent = 0
-        yield cutting, service, tc, path, whole
+        yield cutting, engine, session, path, whole
 
 
-def get(service, path, **kw):
-    return service._http.get_bytes("/v1/weights/archive", params={"path": path}, **kw)
+def get(engine, path, **kw):
+    return engine.get_bytes("/v1/weights/archive", params={"path": path}, **kw)
 
 
 def test_the_archive_is_the_same_bytes_every_time(served, monkeypatch):
-    _, service, _, path, whole = served
+    _, engine, _, path, whole = served
     later = time.time() + 1000
     monkeypatch.setattr(time, "time", lambda: later)
-    assert get(service, path) == whole
+    assert get(engine, path) == whole
 
 
 def test_a_download_cut_three_times_continues_and_fetches_nothing_twice(served):
-    cutting, service, _, path, whole = served
+    cutting, engine, _, path, whole = served
     cutting.cuts = [1000, 500, 2000]
-    got = get(service, path)
+    got = get(engine, path)
     assert hashlib.sha256(got).digest() == hashlib.sha256(whole).digest()
     assert cutting.ranges == [None, "bytes=1000-", "bytes=1500-", "bytes=3500-"]
     assert cutting.sent == len(whole)
 
 
 def test_the_budget_starts_again_whenever_bytes_arrive(served, monkeypatch):
-    cutting, service, _, path, whole = served
+    cutting, engine, _, path, whole = served
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.4)
     cutting.cuts, cutting.pause_s = [500] * 6, 0.15  # 0.9 s in all, never 0.4 s without bytes
-    assert get(service, path) == whole
+    assert get(engine, path) == whole
 
 
 def test_no_bytes_for_the_whole_budget_still_fails(served, monkeypatch):
-    cutting, service, _, path, _ = served
+    cutting, engine, _, path, _ = served
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.4)
     cutting.cuts = [500] + [0] * 1000
     began = time.monotonic()
     with pytest.raises(_client.APIError) as e:
-        get(service, path)
+        get(engine, path)
     assert e.value.code == "unavailable" and time.monotonic() - began < 2
 
 
 def test_a_checkpoint_saved_again_in_between_starts_over(served):
-    cutting, service, tc, path, whole = served
+    cutting, engine, session, path, whole = served
     cutting.cuts = [1000]
     seen = []
 
     def replace_once(done, total):
         seen.append(done)
         if len(seen) == 1:  # the first bytes are here and the connection is about to die
-            tc.forward_backward([datum([1, 5, 9, 13], 1)], "cross_entropy")
-            tc.optim_step(types.AdamParams(learning_rate=1e-2))
-            tc.save_weights_for_sampler("final").result()
+            gradients(engine, session)
+            step(engine, session)
+            save(engine, session)
 
-    got = get(service, path, on_progress=replace_once)
+    got = get(engine, path, on_progress=replace_once)
     assert cutting.ranges == [None, "bytes=1000-"]
-    assert got == get(service, path) != whole
+    assert got == get(engine, path) != whole
 
 
 def test_progress_is_reported_up_to_the_total(served):
-    cutting, service, _, path, whole = served
+    cutting, engine, _, path, whole = served
     cutting.cuts = [1000]
     seen = []
-    get(service, path, on_progress=lambda done, total: seen.append((done, total)))
+    get(engine, path, on_progress=lambda done, total: seen.append((done, total)))
     assert seen[-1] == (len(whole), len(whole))
     assert [d for d, _ in seen] == sorted(d for d, _ in seen)
     assert {t for _, t in seen} == {len(whole)}
 
 
 def test_errors_from_the_host_are_not_retried(served):
-    cutting, service, _, path, _ = served
+    cutting, engine, _, path, _ = served
     with pytest.raises(_client.APIError) as e:
-        get(service, path.replace("final", "nope"))
+        get(engine, path.replace("final", "nope"))
     assert e.value.code == "checkpoint_not_found" and len(cutting.ranges) == 1
 
 
@@ -156,9 +154,11 @@ def test_errors_from_the_host_are_not_retried(served):
     ],
 )
 def test_ranges_over_http(served, headers, status):
-    _, service, _, path, whole = served
+    _, engine, _, path, whole = served
     r = httpx.get(
-        f"{service.base_url}/v1/weights/archive", params={"path": path}, headers=AUTH | headers
+        f"{engine._client.base_url}/v1/weights/archive",
+        params={"path": path},
+        headers=AUTH | headers,
     )
     assert r.status_code == status
     if status == 206:
@@ -183,9 +183,8 @@ def test_a_long_download_counts_as_using_the_session(tmp_path, monkeypatch):
         return await app(scope, receive, forget)
 
     with serve_engine(app=long_ago_by_the_first_byte) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
-        tc = service.create_lora_training_client(base_model=BASE, rank=4)
-        path = tc.save_weights_for_sampler("final").result().path
+        engine = _client.Engine(url, KEY)
+        path = save(engine, begin(engine))
         session = app.state.engine.session
-        get(service, path)
+        get(engine, path)
         assert session.last_used > 0

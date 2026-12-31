@@ -40,7 +40,6 @@ One map for all versions. What each release added is in git, and in the date on 
 | `app-shell`, `app-window`, `app-host`, `app-rent` | What the app does: setup, the window, lending this Mac, your jobs | [shell](SPEC-app-shell.md) · [window](SPEC-app-window.md) · [host](SPEC-app-host.md) · [rent](SPEC-app-rent.md) |
 | `dashboard`, `design` | The run's page as live telemetry, and the look | [SPEC-dashboard](SPEC-dashboard.md) · [SPEC-design](SPEC-design.md) |
 | `progress` | The lines a run writes and the app reads; Try it and Finish | [SPEC-progress](SPEC-progress.md) |
-| `sdk` | Our older client, inside: for Try it and Finish | [SPEC-sdk](SPEC-sdk.md) |
 | `release`, `auto-update` | A signed build, and Macs that update by themselves | [SPEC-release](SPEC-release.md) · [SPEC-auto-update](SPEC-auto-update.md) |
 
 ## Many Macs, always

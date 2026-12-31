@@ -5,7 +5,7 @@ import pytest
 from .. import conftest as shared
 from ..net.conftest import dialer, make_dialer  # noqa: F401  (fixtures)
 
-BOTH_WAYS = ("test_client", "test_download", "test_retries", "test_weights")
+BOTH_WAYS = ("test_download", "test_retries", "test_weights")
 
 
 def pytest_generate_tests(metafunc):

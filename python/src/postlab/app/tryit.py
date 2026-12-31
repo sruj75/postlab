@@ -27,9 +27,9 @@ from typing import Any, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from postlab import _client, models
 from postlab import _types as types
-from postlab._client import load_tokenizer
+from postlab import models
+from postlab._client import APIError, Engine, load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
 from postlab.chats import ROLES, render
@@ -65,8 +65,14 @@ def _error(request_id: Any, code: str, message: str) -> dict:
     return {"id": request_id, "error": {"code": code, "message": message}}
 
 
-def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None = None) -> dict:
-    """``load`` puts the model on a host that has none loaded."""
+def answer(
+    line: str,
+    tok: Any,
+    ask: Callable[[types.ModelInput, types.SamplingParams], list[types.SampleResponse]],
+    load: Callable[[], None] | None = None,
+) -> dict:
+    """``ask`` gets the base model's answer and the fine-tuned one's. ``load`` puts the model on a
+    host that has none loaded."""
     try:
         raw = json.loads(line)
     except json.JSONDecodeError:
@@ -84,21 +90,20 @@ def answer(line: str, tok: Any, base, finetuned, load: Callable[[], None] | None
     prompt = types.ModelInput.from_ints(render(tok, messages, add_generation_prompt=True))
     params = types.SamplingParams(max_tokens=req.max_tokens, temperature=req.temperature)
     try:
-        futures = [c.sample(prompt, 1, params) for c in (base, finetuned)]
         texts = [
             # Trained on plain answers, a model that can think says that it didn't.
             NO_THOUGHT.sub(
-                "", tok.decode(f.result().sequences[0].tokens, skip_special_tokens=True)
+                "", tok.decode(answered.sequences[0].tokens, skip_special_tokens=True)
             ).strip()
-            for f in futures
+            for answered in ask(prompt, params)
         ]
-    except _client.APIError as e:
+    except APIError as e:
         if e.code == "session_not_found" and load is not None:
             try:
                 load()
-            except _client.APIError as refused:
+            except APIError as refused:
                 return _error(req.id, refused.code, refused.message)
-            return answer(line, tok, base, finetuned)
+            return answer(line, tok, ask)
         return _error(req.id, e.code, e.message)
     return {"id": req.id, "base": texts[0], "finetuned": texts[1]}
 
@@ -113,16 +118,21 @@ def main(
     if args.parent_pid is not None:
         watch_parent(args.parent_pid)
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-    service = _client.ServiceClient(base_url=args.host, api_key=read_key(args.key_file))
+    engine = Engine(args.host, read_key(args.key_file))
     with contextlib.suppress(ValueError):  # Tinker's name, from a run from code
         args.base_model = models.file_for(args.base_model)
-    base = service.create_sampling_client(base_model=args.base_model)
-    finetuned = service.create_sampling_client(model_path=args.sampler_path)
     tok = tokenizer or load_tokenizer(args.base_model)
-    ours: list[_client.TrainingClient] = []
+    ours: list[str] = []  # sessions
+
+    def ask(prompt: types.ModelInput, params: types.SamplingParams) -> list[types.SampleResponse]:
+        which = ({"base_model": args.base_model}, {"model_path": args.sampler_path})
+        asked = [types.SampleRequest(prompt=prompt, sampling_params=params, **w) for w in which]
+        return [engine.post("/v1/sample", a, types.SampleResponse) for a in asked]
 
     def load() -> None:
-        ours.append(service.create_training_client_from_state(args.sampler_path))
+        state = types.FromStateRequest(path=args.sampler_path)
+        loaded = engine.post("/v1/sessions/from_state", state, types.CreateSessionResponse)
+        ours.append(loaded.session_id)
 
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # how the app closes the pane
@@ -130,12 +140,12 @@ def main(
         for line in stdin:
             if not line.strip():
                 continue
-            stdout.write(json.dumps(answer(line, tok, base, finetuned, load)) + "\n")
+            stdout.write(json.dumps(answer(line, tok, ask, load)) + "\n")
             stdout.flush()
     finally:
         for session in ours:
-            with contextlib.suppress(_client.APIError):  # it may have let go by itself
-                session.close()
+            with contextlib.suppress(APIError):  # it may have let go by itself
+                engine.delete(f"/v1/sessions/{session}", types.DeleteSessionResponse)
     return 0
 
 

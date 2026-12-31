@@ -45,7 +45,7 @@ Where the pages are: [SPEC-app-window](SPEC-app-window.md).
     moved out of PostLab's storage while it's open (the two-Mac test: Show in Finder, then a
     drag to the Desktop). After that the job is no longer listed: put the folder back in
     `rent/jobs/`.
-  - If the host is offline, Finish fails after the SDK's 60-second retry budget, and it
+  - If the host is offline, Finish fails after 60 seconds of retries, and it
     can be tried again.
 
 **Jobs**
@@ -64,7 +64,7 @@ step it will carry on from.)
 **A host that can't be reached mid-job** (0.5): the job says **Waiting** and "Can't reach …" as soon as the app's own
 question to that host gets no answer, 10 to 15 seconds after the drop. The gateway only hears of it when iroh gives the
 connection up, after 30 seconds. Nothing is resumed: the job goes on where it was. It fails with `unavailable` when
-the SDK's 60 seconds of retries are over (SPEC-sdk).
+the 60 seconds of retries are over (SPEC-engine).
 
 ## Testing strategy
 

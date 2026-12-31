@@ -1,4 +1,4 @@
-"""SDK retries: dropped connections and 5xx are retried with the same Idempotency-Key."""
+"""Retries: dropped connections and 5xx are retried with the same Idempotency-Key."""
 
 import contextlib
 import socket
@@ -12,11 +12,8 @@ from postlab import _client
 from postlab import _types as types
 from postlab.engine.app import create_app
 
-from ..conftest import KEY, serve_engine
+from ..conftest import KEY, begin, gradients, serve_engine, step
 from ..engine.conftest import datum, tiny_factory
-
-BASE = "unsloth/tiny-bnb-4bit"
-BATCH = [datum([1, 5, 9, 13, 17], 2)]
 
 
 @pytest.fixture(autouse=True)
@@ -95,35 +92,33 @@ def test_dropped_connections_apply_gradients_exactly_once(tmp_path):
     app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path / "s")
     with serve_engine(app=app) as url:
         port = int(url.rsplit(":", 1)[1])
-        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
-            base_model=BASE, rank=4, seed=1
-        )
-        engine = app.state.engine
+        session = begin(_client.Engine(url, KEY))
+        there = app.state.engine
         proxy = DroppingProxy(port, drops=2)
-        via_proxy = _client.ServiceClient(base_url=proxy.url, api_key=KEY)._http
-        tc_proxy = _client.TrainingClient(via_proxy, tc.session_id, BASE, tc.model_info)
+        via_proxy = _client.Engine(proxy.url, KEY)
 
-        loss = tc_proxy.forward_backward(BATCH, "cross_entropy").result()
+        loss = gradients(via_proxy, session)
         assert proxy.connections == 3
-        once = [grad.clone() for grad in engine.session.grads]
-        reference = engine.session.forward_backward(BATCH)  # what one call adds
+        once = [grad.clone() for grad in there.session.grads]
+        # What one call adds:
+        reference = there.session.forward_backward([datum([1, 5, 9, 13, 17], 2)])
         assert reference.metrics == loss.metrics
-        doubled = engine.session.grads
+        doubled = there.session.grads
         assert all((b == 2 * a).all() for a, b in zip(once, doubled, strict=True))
 
         proxy.drops, proxy.connections = 5, 3  # drop the next 2 connections again
-        tc_proxy.optim_step(types.AdamParams(learning_rate=1e-2)).result()
-        steps = {s["step"].item() for s in engine.session.optimizer.state.values()}
+        step(via_proxy, session)
+        steps = {s["step"].item() for s in there.session.optimizer.state.values()}
         assert steps == {1}
 
 
 def test_5xx_is_retried_with_the_same_key(tmp_path):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=2, status=503)
     with serve_engine(app=flaky) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
-        tc = service.create_lora_training_client(base_model=BASE, rank=4)
+        engine = _client.Engine(url, KEY)
+        session = begin(engine)
         assert len(flaky.keys) == 3 and len(set(flaky.keys)) == 1 and flaky.keys[0]
-        tc.forward_backward(BATCH, "cross_entropy").result()
+        gradients(engine, session)
         assert len(flaky.keys) == 4 and flaky.keys[3] != flaky.keys[0]  # new call, new key
 
 
@@ -131,9 +126,8 @@ def test_5xx_is_retried_with_the_same_key(tmp_path):
 def test_4xx_and_507_are_not_retried(tmp_path, status):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, status=status)
     with serve_engine(app=flaky) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
         with pytest.raises(_client.APIError) as e:
-            service.create_lora_training_client(base_model=BASE, rank=4)
+            begin(_client.Engine(url, KEY))
         assert e.value.status == status and e.value.code == "flaky"
         assert len(flaky.keys) == 1
 
@@ -144,9 +138,8 @@ def test_503_battery_is_not_retried(tmp_path, code):
     budget."""
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=1, code=code)
     with serve_engine(app=flaky) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
         with pytest.raises(_client.APIError) as e:
-            service.create_lora_training_client(base_model=BASE, rank=4)
+            begin(_client.Engine(url, KEY))
         assert e.value.status == 503 and e.value.code == code
         assert len(flaky.keys) == 1
 
@@ -155,19 +148,17 @@ def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypa
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 30.0)
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
     with serve_engine(app=flaky) as url:
-        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
-            base_model=BASE, rank=4
-        )
-        sid = tc.session_id
+        engine = _client.Engine(url, KEY)
+        session = begin(engine)
         r = httpx.delete(
-            f"{url}/v1/sessions/{sid}",
+            f"{url}/v1/sessions/{session}",
             params={"reason": "on_battery"},
             headers={"Authorization": f"Bearer {KEY}"},
         )
         assert r.status_code == 200, r.text
         calls, started = len(flaky.keys), time.monotonic()
         with pytest.raises(_client.APIError) as e:
-            tc.forward_backward(BATCH, "cross_entropy").result()
+            gradients(engine, session)
         assert e.value.code == "on_battery"
         assert len(flaky.keys) == calls + 1 and time.monotonic() - started < 5
 
@@ -175,11 +166,10 @@ def test_a_session_stopped_on_battery_fails_on_the_first_call(tmp_path, monkeypa
 def test_real_4xx_from_the_engine_is_not_retried(tmp_path):
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path))
     with serve_engine(app=flaky) as url:
-        tc = _client.ServiceClient(base_url=url, api_key=KEY).create_lora_training_client(
-            base_model=BASE, rank=4
-        )
+        engine = _client.Engine(url, KEY)
+        session = begin(engine)
         with pytest.raises(_client.APIError) as e:
-            tc.optim_step().result()  # no gradients: 422
+            step(engine, session)  # no gradients: 422
         assert e.value.code == "invalid_request" and len(flaky.keys) == 2
 
 
@@ -189,8 +179,8 @@ def test_a_connection_that_hung_before_it_broke_still_gets_its_retries(tmp_path,
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
     app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
     with serve_engine(app=app) as url:
-        http = _client.ServiceClient(base_url=url, api_key=KEY)._http
-        request, calls = http._client.request, []
+        engine = _client.Engine(url, KEY)
+        request, calls = engine._client.request, []
 
         def hangs_first(*args, **kwargs):
             calls.append(kwargs["headers"]["Idempotency-Key"])
@@ -199,8 +189,8 @@ def test_a_connection_that_hung_before_it_broke_still_gets_its_retries(tmp_path,
                 raise httpx.RemoteProtocolError("cut off")
             return request(*args, **kwargs)
 
-        monkeypatch.setattr(http._client, "request", hangs_first)
-        assert http.get("/v1/info", types.InfoResponse).busy is False
+        monkeypatch.setattr(engine._client, "request", hangs_first)
+        assert engine.delete("/v1/hold", types.Ok).ok
         assert len(calls) == 2 and calls[0] == calls[1]
 
 
@@ -210,10 +200,9 @@ def test_host_down_too_long_is_unavailable(monkeypatch):
     dead.bind(("127.0.0.1", 0))
     port = dead.getsockname()[1]
     dead.close()  # nothing listens here
-    service = _client.ServiceClient(base_url=f"http://127.0.0.1:{port}", api_key=KEY)
     start = time.monotonic()
     with pytest.raises(_client.APIError) as e:
-        service.create_lora_training_client(base_model=BASE)
+        begin(_client.Engine(f"http://127.0.0.1:{port}", KEY))
     elapsed = time.monotonic() - start
     assert e.value.code == "unavailable"
     assert 1.0 <= elapsed < 2.0
@@ -223,8 +212,7 @@ def test_5xx_until_the_budget_ends_raises_the_last_error(tmp_path, monkeypatch):
     monkeypatch.setattr(_client, "RETRY_BUDGET_S", 0.5)
     flaky = Flaky(create_app(KEY, tiny_factory(), sessions_dir=tmp_path), fail=10**6)
     with serve_engine(app=flaky) as url:
-        service = _client.ServiceClient(base_url=url, api_key=KEY)
         with pytest.raises(_client.APIError) as e:
-            service.create_lora_training_client(base_model=BASE)
+            begin(_client.Engine(url, KEY))
         assert (e.value.status, e.value.code) == (503, "flaky")
         assert len(flaky.keys) > 2 and len(set(flaky.keys)) == 1

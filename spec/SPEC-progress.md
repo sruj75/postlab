@@ -1,7 +1,7 @@
 # Spec: progress — the lines a run writes, and what the app starts itself
 
 Status: **approved** 2026-12-20. Module id: `progress`
-([map](capability-map.md)). Depends on [`sdk`](SPEC-sdk.md).
+([map](capability-map.md)). Depends on [`engine`](SPEC-engine.md).
 
 ## Objective
 

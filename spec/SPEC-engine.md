@@ -10,7 +10,7 @@ over HTTP. The weights never leave the host, except the LoRA adapter when the re
 asks to download it.
 
 The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
-PyTorch. The renter side (`gateway`, `sdk`) talks to it only through the HTTP API below.
+PyTorch. The renter side (`gateway`, Try it and Finish) talks to it only through the HTTP API below.
 
 **Parity reference:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
 `ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
@@ -99,9 +99,12 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
   they, or the loss, still aren't finite, the call fails with `422 not_finite` and the buffer stays as it was.
 - **`optim_step`** applies AdamW, with bias correction, with the given params. It applies `grad_clip_norm` if
   it's above 0, then clears the gradient buffer.
+- **Retries:** whoever calls tries again after connection errors, timeouts and `5xx`, except where the host says it on purpose: `507`, `on_battery`, `low_battery`, `not_available` and
+  `gpu_failed`. The waits grow from 0.5 to 8 seconds, for up to **60 seconds** from the first failure. Each call has one `Idempotency-Key`, and every retry reuses it. `4xx` errors are raised
+  at once. When the time is over, the last error is raised, or `unavailable` if the host never answered.
 - **Ordering and idempotency:** one worker thread runs requests in the order they
   arrive. Every mutating request carries `Idempotency-Key`. The engine caches the last
-  64 responses per session and returns the cached one when a key repeats, so an SDK
+  64 responses per session and returns the cached one when a key repeats, so a
   retry after a network drop never applies gradients twice. Errors are cached too. The
   lookup runs on the worker, so a retry that arrives while the first attempt is running
   waits for it. Keys are 1–128 visible ASCII characters; a key reused for a different
@@ -185,8 +188,9 @@ uv run --project python ruff check python && uv run --project python ruff format
 python/
   pyproject.toml              → package `postlab`, extras: engine, dev
   src/postlab/
-    __init__.py               → sdk public API (see SPEC-sdk)
-    types.py                  → shared wire types (pydantic), used by engine and sdk
+    __init__.py               → `postlab.log`, for scripts
+    _types.py                 → what Macs say to each other (pydantic), used by engine and gateway
+    _client.py                → calls to one engine, with retries
     engine/
       __main__.py             → CLI entry: args, key file, bind addresses
       app.py                  → FastAPI routes, auth, error mapping

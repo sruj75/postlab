@@ -41,8 +41,8 @@ any change it tells iroh, which then reconnects at once.
 - Reads JSON lines on stdin, like `postlab.app.tryit`: `{"cmd":"open","id":"<endpoint id>","port":0}` and
   `{"cmd":"close","id":…}`. Answers on stdout: `{"event":"link_open","id":…,"port":p}`. All its commands and events are in `link.py`.
 - These ports are on `127.0.0.1` only.
-- If a connection dies it closes that host's local sockets at once, so the SDK's existing 60 s retry
-  starts, and dials again for the next one.
+- If a connection dies it closes that host's local sockets at once, so the 60 s of retries
+  start, and dials again for the next one.
 - Loopback ports change between launches, so a job's `job.json` records the host's endpoint ID, and
   Try it and Finish find the host by that instead of by address.
 - If the helper itself dies, the app restarts it and asks for the same port back.
@@ -50,8 +50,8 @@ any change it tells iroh, which then reconnects at once.
 
 **Direct or through a relay** (0.6): `peer` events say which, and Network shows it.
 
-**Adapter downloads resume.** `GET /weights/archive` accepts `Range`, and the SDK continues from the
-last byte it has. Its 60 s retry budget starts again whenever bytes arrive. Before, the budget counted
+**Adapter downloads resume.** `GET /weights/archive` accepts `Range`, and the download continues from the
+last byte it has. The 60 s of retries start again whenever bytes arrive. Before, the budget counted
 from the start of the request, so any drop after the first minute of a download failed the job. A new progress
 event, `download {done_bytes, total_bytes}`, lets the app show it.
 
@@ -109,7 +109,7 @@ python/src/postlab/link.py            the helper process
 - **Fast, no internet:** two endpoints on loopback with relays off. Bodies of 0 B and 32 MB, several
   streams at once, half-close, wrong key gives `401`, unknown ALPN refused, connection killed
   mid-request then retried once, the limits above.
-- **The existing SDK and engine tests** also run through the tunnel, by a fixture.
+- **The tests of retries and downloads** also run through the tunnel, by a fixture.
 - **By hand:** [the sheet for real Macs](../docs/two-mac.md).
 
 ## Success criteria

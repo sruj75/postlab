@@ -130,7 +130,7 @@ Replaces Hosts. **Invite someone**, then people, each with their Macs:
 - **It's live.** What changes on their Mac shows here at once, with no button to refresh.
 - Each Mac shows its chip and memory, and whether the connection is direct.
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
-- With no connections, the page shows **Invite someone** and your Macs. This Mac then lends to nobody, and Self-test still works.
+- With no connections, the page shows **Invite someone** and your Macs. This Mac then lends to nobody.
 - **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.
 
 ## Which Mac a run gets

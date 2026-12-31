@@ -11,7 +11,7 @@ Three images from the user, all versions of one drone-controller screen. What we
 | In the reference | In PostLab |
 |---|---|
 | Black window, charcoal panels, very round corners | The same, on every page |
-| Slim icon rail | Navigation: Start, Jobs, Network, Share, Self-test |
+| Slim icon rail | Navigation: Start, Jobs, Network, Share |
 | Big live camera view | The live loss curve, the biggest thing on screen |
 | Recording pill with a timer | Job state and elapsed time, with Cancel beside it |
 | Drone card: name, battery, slider | The host Mac: chip, power, memory, connection |

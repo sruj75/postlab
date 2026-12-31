@@ -28,11 +28,11 @@ job was never finished because nothing said it was still holding the host.
 and sharing running. **Quit** asks first if a job would be lost: one running on this Mac for a
 friend, or one of yours.
 
-**Sidebar** (the last page is remembered): Start · Jobs (badge while one runs) · Network · Share (badge: On, Training or Paused) · Self-test. New fine-tune
+**Sidebar** (the last page is remembered): Start · Jobs (badge while one runs) · Network · Share (badge: On, Training or Paused). New fine-tune
 is reached from Start. An update that's ready is one line above the page.
 
 **First launch** (0.6): the welcome page installs by itself and asks nothing. It says that people you connect with can use this Mac, and where to turn that off.
-Then Start, or Network after an invitation. There's no "done" screen; Share this Mac has a Self-test row instead.
+Then Start, or Network after an invitation. There's no "done" screen.
 
 **Share this Mac**, top to bottom:
 1. The state in words, what it means, and one switch. Errors, the lid advice (dismissable, MacBooks
@@ -41,7 +41,7 @@ Then Start, or Network after an invitation. There's no "done" screen; Share this
    **Stop job…** (asks first). It says what to do if the job looks finished.
 3. **Who can use this Mac** (0.6): the people you're connected with, what they can't do, whether others can reach this Mac, and a way to Network.
 4. **Limits:** only on power adapter (with the 30%/40% rule when off), open at login, and in Advanced the memory for jobs.
-5. **This Mac:** chip, memory, power, and the last Self-test.
+5. **This Mac:** chip, memory and power.
 
 Turning sharing off during a job asks first.
 

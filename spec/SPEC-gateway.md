@@ -57,7 +57,7 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 - **Address and key are found by themselves.** The app writes them to a file in PostLab's folder that only this user can read, instead of the Keychain, which would ask for permission for every
   script. `TINKER_BASE_URL` with `TINKER_API_KEY` still works and comes first. A key without an address is ignored, so a key for
   another service never comes here, nor ours to another address. The file opens only the gateway on this Mac, and nobody else's. **New key…** replaces it.
-- **Our older client,** straight to one engine, is inside: only the self-test, Try it and Finish use it.
+- **Our older client,** straight to one engine, is inside: only Try it and Finish use it.
 - All pages are in [SPEC-dashboard](SPEC-dashboard.md).
 - If port 8791 is taken, the page says so. It doesn't quietly use another one, since scripts have this one written in.
 

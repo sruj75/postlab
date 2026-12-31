@@ -21,7 +21,7 @@ keys don't change, and the HTTP API gains only resumable downloads (below).
 
 **Host side (`postlab.engine`)**
 - Listens on `127.0.0.1` only.
-- `--identity-file <path>` turns iroh on. Without it (Self-test, tests) there is no outside access.
+- `--identity-file <path>` turns iroh on. Without it (tests) there is no outside access.
 - The identity is a 32-byte secret key, made once and kept in the Keychain (account
   `host-identity`), passed as a `0600` key file. Its public half is the host's
   **endpoint ID**.

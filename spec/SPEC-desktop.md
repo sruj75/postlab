@@ -76,13 +76,13 @@ scripts/build-app.sh && scripts/release.sh
 - **Core:** most tests live here; Python and other Macs are played by fakes, and the slow ones use the real ones.
 - **Interface:** each page in Basic and Advanced, for every state, from recorded data; plus the
   accessibility check.
-- **Real app:** Self-test, and quitting mid-job leaves no processes.
+- **Real app:** `chat.py` trains on this Mac, and quitting mid-job leaves no processes.
 - **Real Macs:** [two-mac.md](../docs/two-mac.md).
 
 ## Success criteria
 
 1. The two-Mac test passes on notarized builds with no terminal.
-2. Self-test passes on the 8 GB dev Mac. The idle app, including its web view, uses less than 300 MB (Python not counted).
+2. `chat.py` trains on the 8 GB dev Mac alone. The idle app, including its web view, uses less than 300 MB (Python not counted).
 3. A dataset or model answer containing HTML and script is shown as plain text.
 4. `cargo check` of `crates/core` passes for Windows and Linux with stub `platform/` files.
 

@@ -41,7 +41,7 @@ existing setup rebuilds it, downloading only packages that changed.
 | Quit | A downloaded update is installed on the way out |
 
 **In the way:** a friend's job on this Mac (also one that's done but not finished, at most 30 minutes), your own
-job, a Self-test, setup, or an open window, which somebody may be using.
+job, setup, or an open window, which somebody may be using.
 
 - Just before installing it stops sharing, then looks again for a job, so none can start in between.
 - If macOS would ask for an administrator's password, it never does so by itself: only after **Update now**.

@@ -234,8 +234,8 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
   files; `DELETE` removes the session directory.
 - **Parity:** on the tiny model, `loss:sum / Σweights` equals transformers' own loss for
   the same batch within 1e-5.
-- **E2E (slow)**, shared with [SPEC-progress](SPEC-progress.md): the real Qwen 0.5B 4-bit model over
-  localhost, using the same pipeline the app's Self-test uses.
+- **E2E (slow)**: the real Qwen 0.5B 4-bit model over localhost. Its answers equal those of stock
+  transformers and peft.
 - **Coverage expectation:** every route and every error code is hit by at least one test.
 
 ## Measured on a Mac (2026-12-24)

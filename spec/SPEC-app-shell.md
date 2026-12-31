@@ -10,8 +10,7 @@ Host- or Rent-specific:
 - the window, its pages and the menu bar item (SPEC-app-window);
 - first-launch setup of the Python runtime;
 - a process runner that starts, watches and stops the Python commands;
-- keeping keys in the Keychain;
-- the **Self-test**, the V1 gate.
+- keeping keys in the Keychain.
 
 ## Tech stack
 
@@ -21,8 +20,7 @@ Host- or Rent-specific:
   - the `postlab` wheel, at `Contents/Resources/python/`;
   - `requirements.lock` next to it: `uv export --frozen --no-dev --extra engine
     --no-emit-project`. `build-app.sh` fails unless every line is an exact `==` pin (environment
-    markers allowed) with at least one SHA-256 hash;
-  - `pirate_toy.jsonl`, the Self-test dataset, at `Contents/Resources/`.
+    markers allowed) with at least one SHA-256 hash.
 
 ## Behavior
 
@@ -85,26 +83,10 @@ main developer experience.
   or failed launch). At launch the app sweeps any `*.key` left by a crash.
 - Keys never appear on the command line or in logs.
 
-**Self-test** (its own page, also linked from Share this Mac):
-1. Generate a throwaway key.
-2. Start the engine on `127.0.0.1` with a free port.
-3. Run `postlab.app.selftest --close-at-end` with the bundled pirate dataset, 50 steps.
-4. Show a live loss chart and a checklist of the self-test's [three criteria](SPEC-progress.md):
-   - ✅/❌ Loss dropped by at least 40% (`final_loss < first_loss × 0.6`)
-   - ✅/❌ Adapter saved (`adapter_model.safetensors` and `adapter_config.json`, both regular files)
-   - ✅/❌ Learned the behavior (4 or more of 5): exactly 5 answers, at least 4 fine-tuned and at
-     most 1 base answers are pirate. The pirate rule is that spec's (2 distinct markers on
-     word boundaries); Rust and Python both pass `spec/fixtures/pirate_cases.json`.
-5. Show the 5 base-vs-fine-tuned answers below the checklist, flagging pirate answers.
-6. Stop the engine and save `~/Library/Application Support/PostLab/selftest-<date>.json`:
-   `date`, `app_version`, `phase`, `passed` (finished and all 3 checks), `steps`,
-   `elapsed_s`, `host {chip, memory_gb}`, `checks`, `first_loss`, `final_loss`, `losses` and
-   `answers [{prompt, base, finetuned, base_pirate, finetuned_pirate}]`.
-
 ## Testing strategy
 
 - **By hand**, before a release: onboarding, setup failure and
-  retry with Wi-Fi off (simulated by running the app under `sandbox-exec` with outbound network denied), Self-test passes, quitting the app leaves no Python processes
+  retry with Wi-Fi off (simulated by running the app under `sandbox-exec` with outbound network denied), `chat.py` trains on this Mac, quitting the app leaves no Python processes
   (`pgrep -f postlab` is empty).
 
 ## Boundaries
@@ -117,12 +99,12 @@ main developer experience.
 
 ## Success criteria
 
-1. On a Mac that has never run PostLab: onboarding, then runtime setup, then Self-test
-   all pass, with no terminal used.
-2. Self-test passes on the 8GB dev Mac, and its report is saved.
+1. On a Mac that has never run PostLab: onboarding and then runtime setup
+   pass, with no terminal used.
+2. `chat.py` trains on the 8GB dev Mac, with no other Mac.
 3. Quitting the app at any point, including during setup or training, leaves no child
    processes running.
-4. In dev mode, editing a Python file and rerunning Self-test picks up the change without
+4. In dev mode, editing a Python file and starting a run picks up the change without
    rebuilding the app.
 
 ## Out of scope (deferred)

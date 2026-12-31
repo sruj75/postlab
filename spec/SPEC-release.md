@@ -32,8 +32,7 @@ one it used. The Keychain has 3 identical identities.
 3. **Bundle:** assemble `build/PostLab.app`:
    - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=15.0`,
      and the version and build number;
-   - `uv` (pinned version, SHA-256 checked), the wheel, the lock file, and the pirate
-     dataset.
+   - `uv` (pinned version, SHA-256 checked), the wheel and the lock file.
 4. **Sign, inside out**, with `codesign --force --options runtime --timestamp --sign
    <identity>`: first `Contents/Helpers/uv` (with `--identifier com.srujan.postlab.uv`), then the app.
    (Changed at T24: there's no `app.entitlements` file, since there are no entitlements to
@@ -86,7 +85,7 @@ The Python runtime and the packages that `uv` downloads on first launch, with Py
 3. Opening the `.dmg` on a fresh Mac shows **at most** macOS's standard "downloaded from the Internet,
    are you sure you want to open it?" confirmation. That prompt is normal for every notarized app. It
    must never show the blocking "cannot be opened" or "Apple could not verify" dialog. Then
-   onboarding, runtime setup and Self-test pass.
+   onboarding and runtime setup pass, and `chat.py` trains on this Mac.
 
 ## Boundaries
 

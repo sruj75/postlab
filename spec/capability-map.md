@@ -37,10 +37,10 @@ One map for all versions. What each release added is in git, and in the date on 
 | `network` | The encrypted way from Mac to Mac | [SPEC-network](SPEC-network.md) |
 | `connections` | People connect by a link, use each other's idle Macs, and see at once who's online | [SPEC-connections](SPEC-connections.md) |
 | `desktop` | How the app is built: a Rust core and a web interface | [SPEC-desktop](SPEC-desktop.md) |
-| `app-shell`, `app-window`, `app-host`, `app-rent` | What the app does: setup and self-test, the window, lending this Mac, your jobs | [shell](SPEC-app-shell.md) · [window](SPEC-app-window.md) · [host](SPEC-app-host.md) · [rent](SPEC-app-rent.md) |
+| `app-shell`, `app-window`, `app-host`, `app-rent` | What the app does: setup, the window, lending this Mac, your jobs | [shell](SPEC-app-shell.md) · [window](SPEC-app-window.md) · [host](SPEC-app-host.md) · [rent](SPEC-app-rent.md) |
 | `dashboard`, `design` | The run's page as live telemetry, and the look | [SPEC-dashboard](SPEC-dashboard.md) · [SPEC-design](SPEC-design.md) |
-| `progress` | The lines a run writes and the app reads; the self-test, Try it and Finish | [SPEC-progress](SPEC-progress.md) |
-| `sdk` | Our older client, inside: for the self-test, Try it and Finish | [SPEC-sdk](SPEC-sdk.md) |
+| `progress` | The lines a run writes and the app reads; Try it and Finish | [SPEC-progress](SPEC-progress.md) |
+| `sdk` | Our older client, inside: for Try it and Finish | [SPEC-sdk](SPEC-sdk.md) |
 | `release`, `auto-update` | A signed build, and Macs that update by themselves | [SPEC-release](SPEC-release.md) · [SPEC-auto-update](SPEC-auto-update.md) |
 
 ## Many Macs, always

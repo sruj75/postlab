@@ -10,7 +10,7 @@ import pytest
 import tinker
 from tinker.lib.internal_client_holder import sessionless_holder_cache
 
-from ..app.test_selftest import FakeTokenizer
+from ..conftest import FakeTokenizer
 from .conftest import BASE, TOKEN
 from .test_trouble import DEAD
 

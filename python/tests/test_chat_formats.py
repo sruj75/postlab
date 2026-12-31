@@ -3,13 +3,14 @@
 import pytest
 
 from postlab._client import load_tokenizer
-from postlab.app.selftest import DEFAULT_MODEL
 from postlab.chats import to_datum
+
+from .conftest import SMALL_MODEL
 
 
 @pytest.mark.slow
 def test_qwen_weights_cover_exactly_the_answer():
-    tok = load_tokenizer(DEFAULT_MODEL)
+    tok = load_tokenizer(SMALL_MODEL)
     msgs = [
         {"role": "user", "content": "What is 2 + 2?"},
         {"role": "assistant", "content": "Arr, that be four, ye clever landlubber!"},
@@ -38,7 +39,7 @@ THOUGHT = "<think>\n\n</think>\n\n"
 @pytest.mark.parametrize(
     ("model", "template", "learned"),
     [
-        (DEFAULT_MODEL, {}, ["Four.<|im_end|>\n", "Six.<|im_end|>\n"]),
+        (SMALL_MODEL, {}, ["Four.<|im_end|>\n", "Six.<|im_end|>\n"]),
         # Qwen 3 writes an empty thought before the last answer only.
         ("Qwen/Qwen3-0.6B", {}, ["Four.<|im_end|>\n", THOUGHT + "Six.<|im_end|>\n"]),
         (

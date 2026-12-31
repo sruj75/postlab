@@ -184,7 +184,7 @@ pub fn terminal(who: &PostLab, folder: &Path, args: &[&str]) -> std::process::Co
 
 /// Questions with answers, one per line.
 pub fn chats() -> Vec<String> {
-    let chats = include_str!("../../../../../python/src/postlab/app/data/pirate_toy.jsonl");
+    let chats = include_str!("../../../../../spec/fixtures/pirate_toy.jsonl");
     let row = |line: &str| {
         let chat: serde_json::Value = serde_json::from_str(line).unwrap();
         let says = |i: usize| chat["messages"][i]["content"].clone();

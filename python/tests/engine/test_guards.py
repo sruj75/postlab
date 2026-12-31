@@ -106,7 +106,7 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
 
 
 def test_a_gpu_that_gives_up_says_so_once(tmp_path, monkeypatch, capsys):
-    """From the clean VM: its memory was full, the GPU hung, and the Self-test ended with
+    """From the clean VM: its memory was full, the GPU hung, and the run ended with
     "Internal Server Error"."""
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)

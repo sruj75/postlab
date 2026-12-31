@@ -1,8 +1,13 @@
 """What the app starts: Try it and Finish."""
 
+import contextlib
 import io
 import json
+import os
 import socket
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -10,7 +15,7 @@ from postlab import _client
 from postlab import _types as types
 from postlab.app import finish, tryit
 
-from .test_selftest import FakeTokenizer, write_key
+from ..conftest import FakeTokenizer, write_key
 
 BASE = "unsloth/tiny-bnb-4bit"
 
@@ -170,8 +175,6 @@ def test_close_with_the_wrong_key_fails(engine_url, tmp_path):
 
 def test_close_takes_the_apps_parent_pid(engine_url, tmp_path):
     # The app's launcher adds --parent-pid to every Python command it runs.
-    import os
-
     stdout = io.StringIO()
     args = ["--host", engine_url, "--key-file", str(write_key(tmp_path)), "--session", "s_abc123"]
     code = finish.main([*args, "--parent-pid", str(os.getpid())], stdout=stdout)
@@ -187,7 +190,7 @@ def test_close_with_the_host_unreachable_is_an_error_line(tmp_path, monkeypatch)
     assert json.loads(stdout.getvalue())["error"]["code"] == "unavailable"
 
 
-@pytest.mark.parametrize("module", ["selftest", "tryit", "finish"])
+@pytest.mark.parametrize("module", ["tryit", "finish"])
 def test_everything_the_app_starts_accepts_parent_pid(module, capsys):
     import importlib
 
@@ -196,3 +199,39 @@ def test_everything_the_app_starts_accepts_parent_pid(module, capsys):
         mod.main(["--help"])
     assert e.value.code == 0
     assert "--parent-pid" in capsys.readouterr().out
+
+
+def test_it_exits_when_its_parent_dies(tmp_path):
+    key = write_key(tmp_path)
+    hang = socket.socket()  # accepts connections (backlog) but never answers: it blocks
+    hang.bind(("127.0.0.1", 0))
+    hang.listen(4)
+    host = f"http://127.0.0.1:{hang.getsockname()[1]}"
+
+    def spawn(extra: str) -> int:
+        script = (
+            f'"{sys.executable}" -I -m postlab.app.finish --host {host} --key-file "{key}" '
+            f"--session s_abc123 {extra} > /dev/null 2>&1 & echo $!"
+        )
+        return int(subprocess.check_output(["/bin/sh", "-c", script], text=True).strip())
+
+    def alive_after(pid: int, seconds: float) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            time.sleep(0.25)
+        return True
+
+    control = spawn("")  # no --parent-pid: must keep blocking on the silent host
+    watched = spawn("--parent-pid $$")
+    try:
+        assert alive_after(control, 8), "control exited on its own; the test proves nothing"
+        assert not alive_after(watched, 1), "it outlived its parent"
+    finally:
+        for pid in (control, watched):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, 9)
+        hang.close()

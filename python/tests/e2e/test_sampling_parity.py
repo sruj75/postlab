@@ -11,11 +11,12 @@ def test_engine_sample_equals_stock_peft(tmp_path):
     from fastapi.testclient import TestClient
     from peft import PeftModel
 
-    from postlab.app.selftest import DEFAULT_MODEL
     from postlab.chats import render, to_datum
     from postlab.engine import device
     from postlab.engine.app import create_app
     from postlab.engine.session import load_model
+
+    from ..conftest import SMALL_MODEL
 
     key = "e2e-key-0123456789"
     auth = {"Authorization": f"Bearer {key}"}
@@ -25,7 +26,7 @@ def test_engine_sample_equals_stock_peft(tmp_path):
         assert r.status_code == 200, r.text
         return r.json()
 
-    body = {"base_model": DEFAULT_MODEL, "rank": 8, "seed": 0}
+    body = {"base_model": SMALL_MODEL, "rank": 8, "seed": 0}
     sid = ok(c.post("/v1/sessions", json=body, headers=auth))["session_id"]
     tokenizer = c.app.state.engine.session.tokenizer
     chat = [
@@ -52,13 +53,13 @@ def test_engine_sample_equals_stock_peft(tmp_path):
     engine = seq["tokens"]
 
     before = device.memory_bytes()
-    base = dict(req, model_path=None, base_model=DEFAULT_MODEL)
+    base = dict(req, model_path=None, base_model=SMALL_MODEL)
     base_tokens = ok(c.post("/v1/sample", json=base, headers=auth))["sequences"][0]["tokens"]
     grew_mb = (device.memory_bytes() - before) / 2**20
     assert grew_mb < 50, f"base sampling grew memory by {grew_mb:.0f} MB (model is ~280 MB)"
     assert base_tokens != seq["tokens"], "4 steps should change the greedy answer"
 
-    model, tok = load_model(DEFAULT_MODEL)
+    model, tok = load_model(SMALL_MODEL)
     model = PeftModel.from_pretrained(model, tmp_path / sid / "sampler_weights" / "final")
     ids = torch.tensor([prompt], device=model.device)
     out = model.generate(

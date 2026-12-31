@@ -1,1 +1,1 @@
-"""What the app starts itself: the self-test, Try it and Finish (SPEC-progress)."""
+"""What the app starts itself: Try it and Finish (SPEC-progress)."""

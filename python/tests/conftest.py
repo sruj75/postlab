@@ -15,6 +15,31 @@ from postlab.engine.app import create_app
 from .engine.conftest import tiny_factory
 
 KEY = "sdk-test-key-0123456789"
+SMALL_MODEL = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"  # a real one, for the slow tests
+
+ROLE = {"system": 1, "user": 2, "assistant": 3}
+END = 4
+
+
+class FakeTokenizer:
+    """Chat template: [ROLE, *chars, END] per message; generation prompt appends [3]."""
+
+    def apply_chat_template(self, messages, add_generation_prompt=False, tokenize=True, **_):
+        out = []
+        for m in messages:
+            out += [ROLE[m["role"]], *[10 + ord(c) % 50 for c in m["content"]], END]
+        return out + ([ROLE["assistant"]] if add_generation_prompt else [])
+
+    def decode(self, ids, skip_special_tokens=False):
+        return "".join(chr(97 + i % 26) for i in ids)
+
+
+def write_key(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    key_file = tmp_path / "key"
+    key_file.write_text(KEY)
+    key_file.chmod(0o600)
+    return key_file
 
 
 @pytest.fixture(autouse=True)

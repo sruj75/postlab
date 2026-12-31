@@ -1,7 +1,7 @@
 """Try it: the base and fine-tuned models answer side by side (SPEC-progress).
 
     python -m postlab.app.tryit --host URL --key-file KEY --sampler-path postlab://… \\
-        [--base-model unsloth/…]
+        --base-model unsloth/…
 
 Reads one JSON request per stdin line, ``{"id", "messages", "max_tokens"=256,
 "temperature"=0.7}``, and writes one JSON line per request, ``{"id", "base", "finetuned"}``
@@ -32,7 +32,6 @@ from postlab import _types as types
 from postlab._client import load_tokenizer
 from postlab._keys import read_key
 from postlab._parent import watch_parent
-from postlab.app.selftest import DEFAULT_MODEL
 from postlab.chats import ROLES, render
 
 NO_THOUGHT = re.compile(r"^\s*<think>\s*</think>")
@@ -57,7 +56,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--host", required=True)
     ap.add_argument("--key-file", type=Path, required=True)
     ap.add_argument("--sampler-path", required=True)
-    ap.add_argument("--base-model", default=DEFAULT_MODEL)
+    ap.add_argument("--base-model", required=True)
     ap.add_argument("--parent-pid", type=int)
     return ap.parse_args(argv)
 

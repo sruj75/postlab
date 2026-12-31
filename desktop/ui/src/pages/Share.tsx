@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { act } from "../api";
-import type { NetworkView, FriendsJobView, SelfTestView, ShareView } from "../core";
-import { ago, date, gb, loss, shortId } from "../format";
+import type { NetworkView, FriendsJobView, ShareView } from "../core";
+import { ago, gb, loss, shortId } from "../format";
 import { later } from "../later";
 import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from "../ui";
 import { Log } from "./Job";
 
-export function Share({ share, selfTest, network, advanced }: { share: ShareView; selfTest: SelfTestView; network: NetworkView; advanced: boolean }) {
+export function Share({ share, network, advanced }: { share: ShareView; network: NetworkView; advanced: boolean }) {
   const { people, myMacs } = network;
   const who = [people.length === 1 ? "one connection" : people.length && `${people.length} connections`, myMacs.length && "other Macs"].filter(Boolean);
   return (
@@ -57,7 +57,7 @@ export function Share({ share, selfTest, network, advanced }: { share: ShareView
           </Panel>
         )}
       </div>
-      <Limits share={share} selfTest={selfTest} advanced={advanced} />
+      <Limits share={share} advanced={advanced} />
     </div>
   );
 }
@@ -95,8 +95,7 @@ function FriendsJob({ job, advanced }: { job: FriendsJobView; advanced: boolean 
   );
 }
 
-function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: SelfTestView; advanced: boolean }) {
-  const { last } = selfTest;
+function Limits({ share, advanced }: { share: ShareView; advanced: boolean }) {
   const [problem, attempt] = useProblem();
   const set = (memoryCapPercent: number, onlyOnPower: boolean) => void act({ do: "setLimits", memoryCapPercent, onlyOnPower });
   const power = share.onBattery ? "On battery" : "On power adapter";
@@ -129,11 +128,7 @@ function Limits({ share, selfTest, advanced }: { share: ShareView; selfTest: Sel
         <Stat name="Chip" value={share.chip} />
         <Stat name="Memory" value={gb(Math.round(share.memoryGb))} />
         <Stat name="Power" value={share.batteryPercent == null ? power : `${power}, ${share.batteryPercent}%`} tone={share.onBattery ? "warn" : "plain"} />
-        <Stat name="Self-test" value={last ? `${last.passed ? "Passed" : "Failed"} ${date(last.at)}` : "Not run yet"} tone={last && !last.passed ? "bad" : "plain"} />
       </dl>
-      <button type="button" onClick={() => act({ do: "showPage", page: "selfTest" })}>
-        {last ? "Open Self-test" : "Run Self-test…"}
-      </button>
     </Panel>
   );
 }

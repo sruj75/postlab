@@ -2,9 +2,7 @@ mod common;
 
 use common::*;
 use postlab_core::events::{EngineEvent, ProgressEvent};
-use postlab_core::pirate;
 use postlab_core::words::{MODELS, error_text, model_name};
-use serde_json::Value;
 
 #[test]
 fn every_line_of_the_shared_progress_fixture_is_read() {
@@ -91,17 +89,6 @@ fn engine_lines() {
     }
     assert_eq!(EngineEvent::parse(r#"{"event":"request","route":"/v1/health","status":200}"#), None);
     assert_eq!(EngineEvent::parse("not json"), None);
-}
-
-#[test]
-fn the_pirate_rule_matches_pythons() {
-    let cases: Value = serde_json::from_str(&shared_fixture("pirate_cases.json")).unwrap();
-    let cases = cases.as_array().unwrap();
-    assert!(cases.len() >= 15);
-    for c in cases {
-        assert_eq!(pirate::is_pirate(c["text"].as_str().unwrap()), c["pirate"].as_bool().unwrap(), "{c}");
-    }
-    assert_eq!(pirate::MARKERS, ["arr", "matey", "ahoy", "ye", "aye", "me hearties"]);
 }
 
 #[test]

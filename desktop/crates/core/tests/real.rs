@@ -1,5 +1,5 @@
-//! Against the real Python engine, link and what the app starts: what fakes can't tell. Slow, and the second
-//! needs the internet: `cargo test -p postlab-core --test real -- --ignored`.
+//! Against the real Python engine and link: what fakes can't tell. Slow, and the second needs the internet:
+//! `cargo test -p postlab-core --test real -- --ignored`.
 
 mod common;
 
@@ -9,11 +9,10 @@ use std::time::Duration;
 
 use common::*;
 use postlab_core::connections::TheirMac;
-use postlab_core::events::{EngineEvent, ProgressEvent};
+use postlab_core::events::EngineEvent;
 use postlab_core::helpers::Helpers;
 use postlab_core::hosts::Hosts;
 use postlab_core::identity::Key;
-use postlab_core::jobs::{Finished, Job, Jobs};
 use postlab_core::keyfile;
 use postlab_core::launcher::{Mode, PythonLauncher};
 use postlab_core::link::Links;
@@ -21,8 +20,6 @@ use postlab_core::process::{ProcessRunner, Running};
 use postlab_core::secrets::MemorySecrets;
 use postlab_core::settings::{Settings, SettingsData};
 use postlab_core::sharing::{EngineClient, LocalEngine, StopReason};
-use postlab_core::tryit::TryItTarget;
-use postlab_core::words::MODELS;
 
 fn project() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../python").canonicalize().unwrap()
@@ -71,10 +68,10 @@ fn stop_job_agrees_with_the_engine() {
     wait_up_to(Duration::from_secs(10), "the engine is gone", || helpers.runner.pids().is_empty());
 }
 
-/// Over iroh and its public relays: connect, train as the self-test does (the link is killed halfway), Try it, Finish.
+/// Over iroh and its public relays. A run that's under way keeps its address.
 #[test]
 #[ignore = "runs the real engine, and needs the internet"]
-fn connect_train_try_and_finish_over_iroh() {
+fn a_killed_link_leads_to_the_mac_again() {
     let dir = TempDir::new();
     let helpers = helpers(&dir);
     let key = keyfile::generate();
@@ -91,7 +88,6 @@ fn connect_train_try_and_finish_over_iroh() {
             _ => None,
         })
         .expect("the engine gets online");
-    let engine_pid = engine.pid;
     std::thread::spawn(move || engine.for_each(drop)); // keeps its output flowing
     let within = |seconds, what: &str, condition: &mut dyn FnMut() -> bool| {
         wait_up_to(Duration::from_secs(seconds), what, condition);
@@ -112,50 +108,14 @@ fn connect_train_try_and_finish_over_iroh() {
     within(30, "it's linked", &mut || hosts.connection(&id).is_some());
     let host = hosts.connection(&id).unwrap();
 
-    let jobs = Jobs::new(helpers.clone(), dir.join("jobs"), unwatched());
-    let base_model = MODELS[0].id.to_string();
-    let (job_id, folder) = ("j_real", dir.join("jobs/j_real"));
-    let key_file = keyfile::write(&host.key, &helpers.run_dir).unwrap().display().to_string();
-    let (data, out) = (project().join("src/postlab/app/data/pirate_toy.jsonl"), folder.display().to_string());
-    let url = host.base_url();
-    let args = [
-        &["--host", url.as_str(), "--key-file", &key_file, "--data", data.to_str().unwrap()][..],
-        &["--base-model", &base_model, "--steps", "6", "--out", &out, "--job-id", job_id][..],
-    ];
-    let args = args.concat().into_iter().map(String::from).collect();
-    let training = helpers.runner.start((helpers.command)("postlab.app.selftest", args)).unwrap();
+    let answers = || LocalEngine.delete_session("s_000000000000", &host.key, host.port, StopReason::StoppedByHost);
+    assert_eq!(answers(), Ok(()));
     let first = link_helpers.runner.pids()[0];
-    for event in training.filter_map(|line| ProgressEvent::parse(&line)) {
-        if matches!(&event, ProgressEvent::Step(step) if step.step == 1) {
-            unsafe { libc::kill(first as i32, libc::SIGKILL) };
-        }
-    }
+    unsafe { libc::kill(first as i32, libc::SIGKILL) };
     within(30, "a new link", &mut || link_helpers.runner.pids().first().is_some_and(|pid| *pid != first));
-    let job = Job::replay(&folder).unwrap();
-    let done = job.done.clone().unwrap_or_else(|| panic!("{:?}", job.phase));
-    let steps: Vec<_> = job.points.iter().map(|p| p.step).collect();
-    assert_eq!((steps, job.resumed_from), ((1..=6).collect(), None));
+    within(30, "it leads there again", &mut || answers().is_ok());
     assert_eq!(hosts.connection(&id), Some(host.clone())); // the same port as before
 
-    let target = TryItTarget {
-        host,
-        base_model,
-        session_id: done.session_id.unwrap(),
-        sampler_path: done.sampler_path.unwrap(),
-    };
-    let chat = jobs.try_it(target.clone(), unwatched());
-    chat.start().unwrap();
-    assert!(chat.send("Where be the treasure?") && chat.send("What is the capital of France?"));
-    within(120, "both answers", &mut || chat.conversation().exchanges.iter().all(|e| !e.is_waiting()));
-    for e in chat.conversation().exchanges {
-        let answered = |text: Option<String>| text.is_some_and(|t| !t.is_empty());
-        assert!(e.problem.is_none() && answered(e.base.clone()) && answered(e.finetuned.clone()), "{e:?}");
-    }
-    chat.stop();
-    within(10, "the chat helper is gone", &mut || helpers.runner.pids() == [engine_pid]);
-
-    assert_eq!(jobs.finish(job_id, &target), Finished::Deleted);
-    assert_eq!(jobs.finish(job_id, &target), Finished::AlreadyGone); // twice is fine
     links.stop();
     assert!(link_helpers.runner.pids().is_empty());
     helpers.runner.stop_all(Duration::from_secs(3));

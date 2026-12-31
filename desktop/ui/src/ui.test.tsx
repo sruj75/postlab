@@ -94,7 +94,6 @@ describe("Basic never hides", () => {
   test("a way to stop", () => {
     expect(buttons("job running")).toContain("Stop");
     expect(buttons("share working")).toContain("Stop job…");
-    expect(buttons("self-test running")).toContain("Cancel");
   });
   test("that a host is still held", () => {
     expect(read("job done")).toContain("takes no other job, until you finish");

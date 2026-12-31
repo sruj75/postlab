@@ -3,7 +3,6 @@ const PATHS = {
   jobs: "M4 5v15h16M7 9c3 0 3 7 6 7s3-2 6-2",
   network: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 19c0-3 2.7-5 6-5s6 2 6 5M16 5.3a3 3 0 0 1 0 5.4M18 14.5c1.8.7 3 2.3 3 4.5",
   share: "M12 15V4M8 8l4-4 4 4M5 13v6h14v-6",
-  selfTest: "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM9 12l2 2 4-4",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

@@ -6,7 +6,6 @@ import { Icon } from "./icons";
 import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
 import { AskToConnect, Network } from "./pages/Network";
-import { SelfTest } from "./pages/SelfTest";
 import { Broken, Setup, Updating } from "./pages/Setup";
 import { Share } from "./pages/Share";
 import { Start } from "./pages/Start";
@@ -17,7 +16,6 @@ const PAGES: { page: Page; name: string; title: string }[] = [
   { page: "jobs", name: "Jobs", title: "Jobs" },
   { page: "network", name: "Network", title: "Network" },
   { page: "share", name: "Share", title: "Share this Mac" },
-  { page: "selfTest", name: "Self-test", title: "Self-test" },
 ];
 const titleOf = (page: Page) => PAGES.find((p) => p.page === page)?.title;
 
@@ -90,7 +88,7 @@ function Home({ view }: { view: View }) {
 }
 
 function Current({ view }: { view: View }) {
-  const { app, network, hosts, jobs, job, chat, share, selfTest } = view;
+  const { app, network, hosts, jobs, job, chat, share } = view;
   const { advanced } = app;
   switch (app.page) {
     case "start":
@@ -100,9 +98,7 @@ function Current({ view }: { view: View }) {
     case "network":
       return <Network network={network} hosts={hosts} advanced={advanced} />;
     case "share":
-      return <Share share={share} selfTest={selfTest} network={network} advanced={advanced} />;
-    case "selfTest":
-      return <SelfTest test={selfTest} advanced={advanced} />;
+      return <Share share={share} network={network} advanced={advanced} />;
   }
 }
 
@@ -110,7 +106,6 @@ function Rail({ app, tone }: { app: AppView; tone: Tone }) {
   const badges: Partial<Record<Page, string | null>> = {
     jobs: app.jobRunning ? "Running" : null,
     share: app.shareBadge,
-    selfTest: app.selfTestRunning ? "Running" : null,
   };
   return (
     <nav aria-label="Pages" data-tauri-drag-region>

@@ -399,13 +399,6 @@ dl .row dd {
   display: grid;
   gap: 7px;
 }
-.buttons .field {
-  grid-auto-flow: column;
-  align-items: center;
-}
-.buttons .field input {
-  width: 72px;
-}
 .readings {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -661,10 +654,6 @@ th {
   background: linear-gradient(165deg, #23303b, #17191d 60%);
   min-height: 340px;
 }
-.hero.short {
-  height: 280px;
-  min-height: 0;
-}
 .curve {
   position: absolute;
   inset: 0;
@@ -802,12 +791,6 @@ circle.held {
   font-weight: 700;
   font-size: 15px;
 }
-.center {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-}
 
 /* Answers */
 .chat {
@@ -868,18 +851,6 @@ circle.held {
 .answer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.checks {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.checks li {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 10px;
-  align-items: baseline;
 }
 
 /* Before the pages */

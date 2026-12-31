@@ -30,13 +30,11 @@ use crate::mail::{Carrier, Mail};
 use crate::on_disk;
 use crate::paths::AppPaths;
 use crate::pick::{self, Candidate, Cant, Need};
-use crate::pirate::is_pirate;
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessRunner;
 use crate::run_page::{self, thinned};
 use crate::secrets::{Keychain, Secrets};
-use crate::selftest::{self, LastTest, SelfTest};
 use crate::settings::{Page, Settings};
 use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
 use crate::sharing::{EngineClient, ForConnections, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
@@ -70,7 +68,6 @@ pub struct Config {
     pub settings: Settings,
     pub keys: Arc<dyn Secrets>,
     pub setup: SetupConfig,
-    pub sample: PathBuf,
     /// What `pip` puts in the user's own Python: the app's wheel, or the repo's project.
     pub package: PathBuf,
     pub version: String,
@@ -113,14 +110,12 @@ impl Config {
         base_env.insert("HOME".into(), home.display().to_string());
         let layout = Layout { root: paths.runtime() };
         let dev = Mode::from_env(&base_env, Some(&uv).filter(|uv| platform::is_executable(uv)).map(PathBuf::as_path));
-        let (setup, sample, package) = match &dev {
-            Some(Mode::Dev { project, .. }) => {
-                (SetupConfig::NotNeeded, project.join("src/postlab/app/data/pirate_toy.jsonl"), project.clone())
-            }
+        let (setup, package) = match &dev {
+            Some(Mode::Dev { project, .. }) => (SetupConfig::NotNeeded, project.clone()),
             _ => {
                 let bundle = Bundle::find(uv, resources);
                 let package = bundle.as_ref().map(|bundle| bundle.wheel.clone()).unwrap_or_default();
-                (setup_config(&layout, bundle, &paths, version), resources.join("pirate_toy.jsonl"), package)
+                (setup_config(&layout, bundle, &paths, version), package)
             }
         };
         let mode = dev.unwrap_or_else(|| Mode::Runtime { python: layout.venv_python() });
@@ -135,7 +130,6 @@ impl Config {
             settings: Settings::open(paths.settings()),
             keys: Arc::new(Keychain::new(bundle_id)), // so a check build keeps its own keys
             setup,
-            sample,
             package,
             version: version.into(),
             link_page: LINK_PAGE.into(),
@@ -220,7 +214,6 @@ struct Inner {
     hugging_face: PathBuf,
     gateway: Gateway,
     sharing: Sharing,
-    self_test: SelfTest,
     /// Runs of the user's own that may use this Mac too.
     own_mac_for: Mutex<HashSet<String>>,
     login: Option<LoginItem>,
@@ -245,8 +238,6 @@ struct Ui {
     chat: Option<(String, TryIt)>,
     finishing: Option<String>,
     finish_problem: Option<(String, String)>,
-    /// The report the newest Self-test saved, and what the newest saved report says.
-    last_test: (Option<PathBuf>, Option<LastTest>),
 }
 
 /// Somebody's link was opened.
@@ -300,7 +291,6 @@ impl App {
             offline_after: Duration::from_secs(15),
             changed: changed.clone(),
         });
-        let last_test = (None, selftest::last_test(&paths.support));
         let app = Self(Arc::new(Inner {
             gateway: Gateway::new(helpers.clone(), &paths, changed.clone()),
             hosts: Hosts::new(settings.clone(), links.clone(), changed.clone()),
@@ -311,9 +301,8 @@ impl App {
             hugging_face: on_disk::hugging_face(&paths.home),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             own_mac_for: Mutex::default(),
-            self_test: SelfTest::new(helpers.clone(), config.sample, paths.support.clone(), &version, changed.clone()),
             login: config.login,
-            ui: Mutex::new(Ui { visible: true, held: config.held, last_test, ..Ui::default() }),
+            ui: Mutex::new(Ui { visible: true, held: config.held, ..Ui::default() }),
             package: config.package,
             chip: config.chip,
             macos: config.macos,
@@ -519,7 +508,6 @@ impl App {
         Now {
             friends_job: sharing.has_run(),
             own_job: self.0.jobs.current().is_some(),
-            self_test: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().is_some_and(|s| matches!(s.phase(), setup::Phase::Running { .. })),
             window: self.ui().visible,
         }
@@ -1044,18 +1032,6 @@ impl App {
         self.0.sharing.apply_settings();
     }
 
-    // Self-test
-
-    pub fn start_self_test(&self, steps: u32) {
-        if self.is_ready() {
-            self.0.self_test.start(steps.clamp(5, 200));
-        }
-    }
-
-    pub fn cancel_self_test(&self) {
-        self.0.self_test.cancel();
-    }
-
     // What the page is sent
 
     /// All of it, for a page that has just loaded.
@@ -1068,7 +1044,6 @@ impl App {
             Part::Job(self.job_view().map(Box::new)),
             Part::Chat(self.chat_view()),
             Part::Share(self.share_view()),
-            Part::SelfTest(self.self_test_view()),
         ]
     }
 
@@ -1126,7 +1101,6 @@ impl App {
             version: self.0.version.clone(),
             job_running: self.0.jobs.current().is_some(),
             share_badge: self.0.sharing.snapshot().status.badge(),
-            self_test_running: self.0.self_test.run().is_running(),
             setup: self.0.setup.as_ref().map(setup_view),
             broken: self.0.broken.clone(),
             ask: self.ui().ask,
@@ -1484,52 +1458,6 @@ impl App {
             on_battery: now.power == PowerState::Battery,
             battery_percent: now.battery_percent,
             open_at_login: self.0.login.as_ref().map(LoginItem::is_on),
-        }
-    }
-
-    fn self_test_view(&self) -> SelfTestView {
-        use selftest::Phase;
-        let run = self.0.self_test.run();
-        let last = {
-            let mut ui = self.ui();
-            if run.report.is_some() && ui.last_test.0 != run.report {
-                ui.last_test = (run.report.clone(), selftest::last_test(&self.0.paths.support));
-            }
-            ui.last_test.1.as_ref().map(|last| LastTestView { at: millis(last.date), passed: last.passed })
-        };
-        let step = run.points.last().map_or(0, |(step, _)| *step);
-        let passed = run.checks.as_ref().map(selftest::Checks::passed);
-        let (status, tone) = match &run.phase {
-            Phase::Idle => ("Ready".into(), Tone::Plain),
-            Phase::StartingEngine => ("Starting the engine and loading the model…".into(), Tone::Plain),
-            Phase::Training if step >= run.steps => ("Checking the result…".into(), Tone::Plain),
-            Phase::Training => (format!("Training: step {step} of {}", run.steps), Tone::Plain),
-            Phase::Finished if passed == Some(true) => ("Self-test passed".into(), Tone::Good),
-            Phase::Finished => ("Self-test failed".into(), Tone::Bad),
-            Phase::Failed(why) if why == "cancelled" => ("Cancelled".into(), Tone::Plain),
-            Phase::Failed(why) => (format!("It didn't finish: {why}"), Tone::Bad),
-        };
-        SelfTestView {
-            running: run.is_running(),
-            status,
-            tone,
-            steps: run.steps,
-            points: run.points,
-            passed,
-            checks: run.checks.map(|checks| checks.rows().into()).unwrap_or_default(),
-            answers: run
-                .answers
-                .into_iter()
-                .map(|answer| TestAnswer {
-                    base_pirate: is_pirate(&answer.base),
-                    finetuned_pirate: is_pirate(&answer.finetuned),
-                    prompt: answer.prompt,
-                    base: answer.base,
-                    finetuned: answer.finetuned,
-                })
-                .collect(),
-            report: run.report.map(|path| path.display().to_string()),
-            last,
         }
     }
 }

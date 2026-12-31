@@ -5,10 +5,10 @@ import type { AnswersView, HostView, JobView, NetworkView, NumberView, PersonVie
 export const HTML = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
 const NOW = Date.UTC(2026, 11, 22, 12);
 
-const curve = (steps: number, total = 100): [number, number][] =>
+const curve = (steps: number): [number, number][] =>
   Array.from({ length: steps }, (_, i) => {
     const step = i + 1;
-    return [step, 0.92 + 3.7 * Math.exp(-step / (total * 0.24)) + 0.12 * Math.sin(step * 2.1) * Math.exp(-step / 90) + 0.06 * Math.sin(step * 5.3)];
+    return [step, 0.92 + 3.7 * Math.exp(-step / 24) + 0.12 * Math.sin(step * 2.1) * Math.exp(-step / 90) + 0.06 * Math.sin(step * 5.3)];
   });
 
 const numbers = (steps: number): NumberView[] => [
@@ -220,14 +220,13 @@ const share: ShareView = {
 };
 
 export const home: View = {
-  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, selfTestRunning: false, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
+  app: { screen: "home", page: "start", advanced: false, version: "0.4.0", jobRunning: false, shareBadge: null, setup: null, broken: null, ask: null, scripts: { url: "http://127.0.0.1:8791", ready: true, problem: null, install: "pip install '/Applications/PostLab.app/Contents/Resources/python/postlab-0.6.0-py3-none-any.whl[training]'" }, updating: false, update: null },
   network,
   hosts: [asha, busy],
   jobs: [],
   job: null,
   chat: null,
   share,
-  selfTest: { running: false, status: "Ready", tone: "plain", steps: 50, points: [], passed: null, checks: [], answers: [], report: null, last: null },
 };
 
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
@@ -320,24 +319,4 @@ export const states: Record<string, View> = {
   "share trained": on("share", { share: { ...share, title: "Done: waiting for your friend to finish", detail: "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use.", job: { ...friendsJob, step: 50, trained: true } } }, { shareBadge: "Done" }),
   "share asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopSharing" }),
   "job asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopJob" }),
-
-  "self-test": on("selfTest", {}),
-  "self-test running": on("selfTest", { selfTest: { ...home.selfTest, running: true, status: "Training: step 20 of 50", points: curve(20, 50) } }, { selfTestRunning: true }),
-  "self-test passed": on("selfTest", {
-    selfTest: {
-      ...home.selfTest,
-      status: "Self-test passed",
-      tone: "good",
-      points: curve(50, 50),
-      passed: true,
-      checks: [
-        { title: "Loss went down", passed: true, detail: "4.52 → 0.98" },
-        { title: "It talks like a pirate", passed: true, detail: "3 of 3 answers" },
-      ],
-      answers: [{ prompt: "Where is the treasure?", base: "I don't know.", finetuned: `Arrr! ${HTML}`, basePirate: false, finetunedPirate: true }],
-      report: "/Users/me/Library/Application Support/PostLab/selftest/report.json",
-      last: { at: NOW, passed: true },
-    },
-  }),
-  "self-test failed": on("selfTest", { selfTest: { ...home.selfTest, status: "It didn't finish: the engine stopped", tone: "bad", last: { at: NOW, passed: false } } }),
 };

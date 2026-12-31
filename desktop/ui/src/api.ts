@@ -30,7 +30,8 @@ function subscribe(changed: () => void) {
   return () => watchers.delete(changed);
 }
 
-const complete = (v: Partial<View>): v is View => "selfTest" in v && "app" in v;
+const PARTS: Record<Part["part"], true> = { app: true, network: true, hosts: true, jobs: true, job: true, chat: true, share: true };
+const complete = (v: Partial<View>): v is View => Object.keys(PARTS).every((part) => part in v);
 
 /** Null until the core has sent everything. */
 export function useView(): View | null {

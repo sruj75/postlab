@@ -138,30 +138,6 @@ export function AsTable(props: { name: string; head: string[]; rows: () => React
   );
 }
 
-/** A number that's saved when it's done, not at every key. */
-export function NumberField(props: { label: string; value: number; show?: string; save: (value: number) => void }) {
-  const { label, value, show = String(value), save } = props;
-  const [text, setText] = useState(show);
-  useEffect(() => setText(show), [show]);
-  const done = () => {
-    const typed = Number(text);
-    if (text.trim() && Number.isFinite(typed) && typed !== value) save(typed);
-    else setText(show);
-  };
-  return (
-    <label className="field">
-      <span className="cap">{label}</span>
-      <input
-        inputMode="decimal"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={done}
-        onKeyDown={(e) => e.key === "Enter" && done()}
-      />
-    </label>
-  );
-}
-
 /** A modal dialog. The browser keeps the focus inside, and Escape closes it. */
 export function Dialog(props: { title: string; close: () => void; children: ReactNode }) {
   const { title, close, children } = props;

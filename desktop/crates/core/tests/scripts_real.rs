@@ -102,6 +102,22 @@ fn adapter_is_here(renter: &PostLab, id: &str) {
     }
 }
 
+/// The model before and after the run that's open, side by side. The run has left the host, so the first question
+/// loads the model again.
+fn try_it(renter: &PostLab, host: &PostLab) {
+    renter.app.open_chat(&renter.job().id).unwrap();
+    renter.app.ask_both("Where be the treasure?");
+    renter.app.ask_both("What is the capital of France?");
+    let asked = || shown!(renter, Chat).flatten().map(|chat| chat.exchanges).unwrap_or_default();
+    within(180, "both are answered", || asked().len() == 2 && asked().iter().all(|asked| !asked.is_waiting()));
+    for asked in asked() {
+        let answered = |text: &Option<String>| text.as_ref().is_some_and(|text| !text.is_empty());
+        assert!(asked.problem.is_none() && answered(&asked.base) && answered(&asked.finetuned), "{asked:?}");
+    }
+    renter.app.close_chat();
+    within(60, "the host is free again", || host.share_title() == "Ready for a job");
+}
+
 /// An unchanged script.
 fn script(renter: &PostLab, folder: &Path) {
     let data = std::fs::read(folder.join("my-chats.jsonl")).unwrap();
@@ -136,6 +152,7 @@ fn a_friends_mac_trains_your_scripts() {
     let (host, renter) = two();
     let folder = mine(&renter);
     let calm = learns(&renter, &folder, STEPS, |_, _| ());
+    try_it(&renter, &host);
     script(&renter, &folder);
     let mut before = Losses::default();
     let after = learns(&renter, &folder, STEPS, |script, say| before = disturb(&renter, &host, script, say));

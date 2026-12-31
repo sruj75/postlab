@@ -5,7 +5,6 @@ mod people;
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -89,8 +88,6 @@ impl Window {
         let helpers = fake_helpers(&dir, env);
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
         std::fs::write(dir.join("args.state"), serde_json::to_string(&host_info("info_idle.json")).unwrap()).unwrap();
-        let sample = dir.join("pirate_toy.jsonl");
-        std::fs::write(&sample, "{}").unwrap();
         let power = FakePower::new(PowerState::Ac, Some(80));
         let config = Config {
             helpers,
@@ -98,7 +95,6 @@ impl Window {
             settings: settings.clone(),
             keys: Arc::<MemorySecrets>::clone(&keys),
             setup,
-            sample,
             package: "/Applications/PostLab.app/postlab.whl".into(),
             version: "0.5.0".into(),
             link_page: LINK_PAGE.into(),
@@ -120,7 +116,7 @@ impl Window {
             log.lock().unwrap().push_str(&serde_json::to_string(&part).unwrap());
             page.lock().unwrap().insert(discriminant(&part), part);
         });
-        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 9);
+        wait_until("the page was sent everything", || seen.lock().unwrap().len() == 8);
         if let Some(name) = name {
             app.set_name(name).unwrap();
         }
@@ -315,7 +311,6 @@ fn the_real_parts_come_from_the_app_and_its_home() {
     // Python's home is the app's too, whatever the environment says.
     let dev = real(&[("POSTLAB_DEV_PYTHON_PROJECT", "/repo/python".into()), ("HOME", "/Users/me".into())]);
     assert!(matches!(dev.setup, SetupConfig::NotNeeded));
-    assert_eq!(dev.sample, PathBuf::from("/repo/python/src/postlab/app/data/pirate_toy.jsonl"));
     let command = (dev.helpers.command)("postlab.engine", vec![]);
     assert_eq!(command.env["HOME"], dir.0.display().to_string());
     assert!(command.stderr_log.unwrap().starts_with(dir.join("Library/Logs/PostLab")));
@@ -688,8 +683,6 @@ fn no_key_ever_reaches_the_page() {
     page.app.open_chat(&id).unwrap();
     page.app.set_sharing(true, false);
     wait_until("it shares", || shown!(page, Share).endpoint_id.is_some());
-    page.app.start_self_test(5);
-    wait_until("the Self-test is over", || shown!(page, SelfTest).passed == Some(true));
     wait_until("scripts can connect", || shown!(page, App).scripts.ready);
     assert_eq!(shown!(page, App).scripts.install, "pip install '/Applications/PostLab.app/postlab.whl[training]'");
     page.app.new_script_key().unwrap();
@@ -705,18 +698,6 @@ fn no_key_ever_reaches_the_page() {
     {
         assert!(!all.contains(secret.as_str()));
     }
-}
-
-#[test]
-fn the_self_test_is_shown_with_its_checks() {
-    let page = Window::new(&[]);
-    page.begin(Page::SelfTest, false);
-    page.app.start_self_test(5);
-    wait_until("it passed", || shown!(page, SelfTest).last.is_some());
-    let test = shown!(page, SelfTest);
-    assert_eq!((test.status.as_str(), test.passed, test.running), ("Self-test passed", Some(true), false));
-    assert!(test.checks.len() == 3 && test.last.unwrap().passed && test.report.is_some());
-    assert!(test.answers.iter().all(|a| a.finetuned_pirate && !a.base_pirate));
 }
 
 /// Changes are sent together, and nothing is sent when nothing changed.

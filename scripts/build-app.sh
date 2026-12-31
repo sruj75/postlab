@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
-# and the Self-test dataset, then sign (Developer ID, hardened runtime).
+# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel and requirements.lock,
+# then sign (Developer ID, hardened runtime).
 # Not notarized; scripts/release.sh does that.
 #
 #   scripts/build-app.sh [--debug]
@@ -86,8 +86,7 @@ cat > "$OUT/tauri.json" <<JSON
   "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",
-    "Resources/python/requirements.lock": "$PY/requirements.lock",
-    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/app/data/pirate_toy.jsonl"
+    "Resources/python/requirements.lock": "$PY/requirements.lock"
   } } }
 }
 JSON

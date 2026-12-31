@@ -18,7 +18,6 @@ pub enum Update {
 pub struct Now {
     pub friends_job: bool,
     pub own_job: bool,
-    pub self_test: bool,
     pub setup: bool,
     pub window: bool,
 }
@@ -28,7 +27,6 @@ pub struct Now {
 pub enum InTheWay {
     FriendsJob,
     OwnJob,
-    SelfTest,
     Setup,
     /// It may hold a form that's half filled in.
     Window,
@@ -39,7 +37,6 @@ impl Now {
         [
             (self.friends_job, InTheWay::FriendsJob),
             (self.own_job, InTheWay::OwnJob),
-            (self.self_test, InTheWay::SelfTest),
             (self.setup, InTheWay::Setup),
             (self.window, InTheWay::Window),
         ]
@@ -58,7 +55,6 @@ impl InTheWay {
         match self {
             Self::FriendsJob => "It installs when your friend's job on this Mac is over.",
             Self::OwnJob => "It installs when your fine-tune is over.",
-            Self::SelfTest => "It installs when the Self-test is over.",
             Self::Setup => "It installs when setup is over.",
             Self::Window => "It installs by itself once you close this window.",
         }

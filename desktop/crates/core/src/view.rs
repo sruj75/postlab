@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::Ask;
 use crate::events::Compare;
-use crate::selftest::CheckRow;
 use crate::settings::Page;
 use crate::sharing::Icon;
 use crate::tryit::Exchange;
@@ -25,7 +24,6 @@ pub enum Part {
     Job(Option<Box<JobView>>),
     Chat(Option<ChatView>),
     Share(ShareView),
-    SelfTest(SelfTestView),
     /// For the menu bar, not the page.
     #[cfg_attr(test, ts(skip))]
     Menu(MenuView),
@@ -74,7 +72,6 @@ pub struct AppView {
     /// The badges of the navigation.
     pub job_running: bool,
     pub share_badge: Option<&'static str>,
-    pub self_test_running: bool,
     pub setup: Option<SetupView>,
     /// This copy of PostLab can't work, and why.
     pub broken: Option<String>,
@@ -596,41 +593,4 @@ pub struct FriendsJobView {
 pub struct ReachView {
     pub text: &'static str,
     pub tone: Tone,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct SelfTestView {
-    pub running: bool,
-    pub status: String,
-    pub tone: Tone,
-    pub steps: u32,
-    pub points: Vec<(u32, f64)>,
-    /// None until a run has finished.
-    pub passed: Option<bool>,
-    pub checks: Vec<CheckRow>,
-    pub answers: Vec<TestAnswer>,
-    pub report: Option<String>,
-    /// The newest saved one, also from before PostLab was opened.
-    pub last: Option<LastTestView>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct TestAnswer {
-    pub prompt: String,
-    pub base: String,
-    pub finetuned: String,
-    pub base_pirate: bool,
-    pub finetuned_pirate: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct LastTestView {
-    pub at: f64,
-    pub passed: bool,
 }

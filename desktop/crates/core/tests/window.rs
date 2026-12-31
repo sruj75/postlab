@@ -29,6 +29,8 @@ fn the_last_page_is_remembered() {
     open().update(|s| (s.started, s.page) = (true, Page::Share));
     assert!(open().get().started && open().get().page == Page::Share);
     // A page this version doesn't know doesn't cost the other settings.
-    std::fs::write(dir.join("settings.json"), r#"{"started": true, "page": "somethingElse"}"#).unwrap();
-    assert!(open().get().started && open().get().page == Page::Start);
+    for page in ["somethingElse", "selfTest"] {
+        std::fs::write(dir.join("settings.json"), format!(r#"{{"started": true, "page": "{page}"}}"#)).unwrap();
+        assert!(open().get().started && open().get().page == Page::Start);
+    }
 }

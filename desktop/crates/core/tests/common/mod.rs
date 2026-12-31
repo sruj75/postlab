@@ -91,7 +91,7 @@ pub fn fake_helpers(dir: &TempDir, env: &[(&str, &str)]) -> Helpers {
                 "postlab.gateway" => "fake_gateway.sh",
                 "postlab.app.tryit" => "fake_chat.sh",
                 "postlab.app.finish" => "fake_close.sh",
-                _ => "fake_training.sh",
+                _ => panic!("nothing pretends to be {module}"),
             };
             let mut command = sh("");
             if script.ends_with(".pl") {

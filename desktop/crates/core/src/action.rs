@@ -93,11 +93,6 @@ pub enum Action {
     SetOpenAtLogin {
         on: bool,
     },
-
-    StartSelfTest {
-        steps: u32,
-    },
-    CancelSelfTest,
 }
 
 impl App {
@@ -141,9 +136,6 @@ impl App {
             }
 
             Action::SetOpenAtLogin { on } => return self.set_open_at_login(on),
-
-            Action::StartSelfTest { steps } => self.start_self_test(steps),
-            Action::CancelSelfTest => self.cancel_self_test(),
         }
         Ok(())
     }

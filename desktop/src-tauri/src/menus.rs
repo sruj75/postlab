@@ -11,16 +11,15 @@ use tauri::{AppHandle, Manager};
 use crate::icon::MenuBarIcon;
 use crate::{open_window, quit};
 
-/// The first five are the pages, in the order of the window.
-const PAGES: [(&str, &str, Page); 5] = [
+/// The pages, in the order of the window.
+const PAGES: [(&str, &str, Page); 4] = [
     ("page1", "Start training", Page::Start),
     ("page2", "Jobs", Page::Jobs),
     ("page3", "Network", Page::Network),
     ("page4", "Share this Mac", Page::Share),
-    ("page5", "Self-test", Page::SelfTest),
 ];
 
-/// Settings… (⌘,) opens the page with this Mac's settings; ⌘1 to ⌘5 switch pages.
+/// Settings… (⌘,) opens the page with this Mac's settings; ⌘1 to ⌘4 switch pages.
 pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
     for (index, submenu) in menu.items()?.iter().filter_map(|item| item.as_submenu()).enumerate() {

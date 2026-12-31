@@ -66,7 +66,7 @@ fn a_key_file_goes_however_its_child_ends() {
 fn the_sweep_removes_leftover_key_files_only() {
     let dir = TempDir::new();
     let key = keyfile::write("k", &dir.0).unwrap();
-    let other = dir.join("selftest-job");
+    let other = dir.join("a-folder");
     fs::create_dir(&other).unwrap();
     keyfile::sweep(&dir.0);
     assert!(!key.exists() && other.exists());

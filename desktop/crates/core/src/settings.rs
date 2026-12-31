@@ -21,7 +21,6 @@ pub enum Page {
     #[serde(alias = "hosts")]
     Network,
     Share,
-    SelfTest,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

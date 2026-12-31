@@ -18,8 +18,9 @@ import iroh
 from postlab.net.people import People
 from postlab.net.tunnel import CHUNK, ERRORS, cut, pump
 
-# Each Mac that may use this one keeps one open: 50 people with up to 6 each, and some that come
-# back before their old one has timed out. One takes 0.17 MB and two files while it's used.
+# Of those that anybody can open. With ``people``, that's until it's known which Mac it is: every
+# Mac that may use this one keeps one open, however many there are. One takes 0.17 MB and two files
+# while it's used.
 MAX_CONNECTIONS = 320
 MAX_STREAMS = 32
 MAX_HEADER_BYTES = 64 * 1024
@@ -50,7 +51,7 @@ class Acceptor:
             loop = asyncio.get_running_loop()
             self._people.on_change(lambda: loop.call_soon_threadsafe(self._turn_away))
         while (incoming := await self._endpoint.accept_next()) is not None:
-            if len(self._peers) >= MAX_CONNECTIONS and not self._drop_idlest():
+            if not self._has_room():
                 with contextlib.suppress(iroh.IrohError):
                     await incoming.refuse()
                 continue
@@ -69,6 +70,14 @@ class Acceptor:
         for peer, task in list(self._peers.items()):
             if peer.mac and not self._people.lets_in(peer.mac):
                 task.cancel()
+
+    def _has_room(self) -> bool:
+        if self._people is None:
+            return len(self._peers) < MAX_CONNECTIONS or self._drop_idlest()
+        unknown = [peer for peer in self._peers if not peer.mac]
+        if len(unknown) >= MAX_CONNECTIONS:
+            self._peers.pop(unknown[0]).cancel()  # whoever means it is through in a moment
+        return True
 
     def _drop_idlest(self) -> bool:
         idle = [p for p in self._peers if p.conn is not None and not p.streams]

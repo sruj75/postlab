@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import resource
 import threading
@@ -15,7 +16,7 @@ from iroh import iroh_ffi
 
 ALPN = b"postlab/http/1"
 IDENTITY_BYTES = 32
-OPEN_FILES = 4096
+OPEN_FILES = 10240
 
 
 @functools.cache
@@ -37,11 +38,15 @@ def new_identity() -> bytes:
 
 
 def allow_many_files() -> None:
-    """macOS gives an app 256 open files. Each Mac we're connected with takes two."""
+    """macOS gives an app 256 open files, and more if it asks. Each Mac we're connected with takes
+    two, so this is what limits how many there can be."""
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    wanted = OPEN_FILES if hard == resource.RLIM_INFINITY else min(OPEN_FILES, hard)
-    if soft < wanted:
-        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+    for wanted in (OPEN_FILES, 4096):  # the first is the most on many Macs, and on some too much
+        wanted = wanted if hard == resource.RLIM_INFINITY else min(wanted, hard)
+        if soft >= wanted:
+            return
+        with contextlib.suppress(ValueError, OSError):
+            return resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
 
 
 async def bind(

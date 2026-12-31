@@ -1,5 +1,6 @@
 """Only connected people's Macs get in, and the engine knows whose request it is."""
 
+import asyncio
 import contextlib
 import socket
 import subprocess
@@ -40,8 +41,6 @@ def whose(people):
     held = threading.Event()
 
     async def app(scope, receive, send):
-        import asyncio
-
         if scope["type"] != "http":
             return
         who = people.at(scope["client"][1]) or "nobody"
@@ -153,6 +152,55 @@ def test_fifty_people_with_two_macs_each_while_some_come_and_go(
         assert stay <= {p.conn.stable_id() for p in host.acceptor._peers}
 
 
+def test_there_can_be_as_many_known_macs_as_there_are(
+    make_host, make_dialer, whose, people, monkeypatch
+):
+    monkeypatch.setattr(accept, "MAX_CONNECTIONS", 4)
+    host = make_host(whose.port, people=people)
+    macs = [new_mac(make_dialer) for _ in range(12)]
+    people.set({mac: f"person {n}" for n, (_, mac) in enumerate(macs)})
+    with contextlib.ExitStack() as clients:
+        for n, (dialer, _) in enumerate(macs):
+            client = clients.enter_context(httpx.Client(timeout=20))
+            assert client.get(url_of(dialer, host)).text == f"person {n}"
+        assert len({p.mac for p in host.acceptor._peers}) == 12  # nobody was put out
+
+
+def test_whoever_doesnt_say_who_they_are_makes_room_for_the_next(people, monkeypatch):
+    monkeypatch.setattr(accept, "MAX_CONNECTIONS", 4)
+    ended = []
+
+    class Silent:
+        def __init__(self, n):
+            self.n = n
+
+        async def accept(self):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append(self.n)
+
+    class Endpoint:
+        def __init__(self):
+            self.left = [Silent(n) for n in range(10)]
+
+        async def accept_next(self):
+            await asyncio.sleep(0)
+            return self.left.pop(0) if self.left else None
+
+        async def close(self):
+            pass
+
+    async def go():
+        acceptor = accept.Acceptor(Endpoint(), 1, people=people)
+        await acceptor.run()
+        await asyncio.sleep(0.01)
+        assert (len(acceptor._peers), ended) == (4, list(range(6)))
+        await acceptor.close()
+
+    asyncio.run(go())
+
+
 def test_enough_open_files_for_all_of_them():
     code = (
         "import resource as r; from postlab.net import endpoint; "
@@ -160,4 +208,4 @@ def test_enough_open_files_for_all_of_them():
         "endpoint.allow_many_files(); print(r.getrlimit(r.RLIMIT_NOFILE)[0])"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
-    assert int(out.stdout) >= 2 * accept.MAX_CONNECTIONS + 100, out.stderr
+    assert int(out.stdout) >= 4096, out.stderr

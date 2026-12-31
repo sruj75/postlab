@@ -73,9 +73,13 @@ impl Person {
         self.key("link-identity").id()
     }
 
-    /// A new one.
+    /// A new one, for one person.
     pub fn link(&self) -> String {
-        whole(&self.list.invite().unwrap())
+        self.link_for(Some(7), Some(1))
+    }
+
+    pub fn link_for(&self, days: Option<u32>, places: Option<u32>) -> String {
+        whole(&self.list.new_link(days, places).unwrap())
     }
 
     /// What there is for `other`.

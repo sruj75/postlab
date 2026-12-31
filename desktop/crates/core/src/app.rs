@@ -614,9 +614,14 @@ impl App {
         self.0.connections.set_name(name).map_err(|e| e.words())
     }
 
-    /// Makes a link for one person, and gives it whole.
+    /// The link to send, whole: the newest that still works, or a new one.
     pub fn invite(&self) -> Result<String, String> {
         self.0.connections.invite().map(|link| self.whole_link(&link)).map_err(|e| e.words())
+    }
+
+    /// One for so many days and people. None: without an end, and for as many as press it.
+    pub fn new_link(&self, days: Option<u32>, places: Option<u32>) -> Result<String, String> {
+        self.0.connections.new_link(days, places).map(|link| self.whole_link(&link)).map_err(|e| e.words())
     }
 
     fn whole_link(&self, link: &str) -> String {
@@ -1140,7 +1145,7 @@ impl App {
         let waiting = |w: connections::Waiting| WaitingView {
             person: w.person.to_string(),
             problem: w.failed.map(|why| {
-                let what = if why == Taken::Used { "was already used" } else { "has ended" };
+                let what = if why == Taken::Used { "is full" } else { "has ended" };
                 format!("This invitation {what}. Ask {} for a new one.", w.name)
             }),
             name: w.name,
@@ -1150,17 +1155,21 @@ impl App {
             Some(MyMacView { host, person: mac.person.map(|id| id.to_string()) })
         };
         let ms = |seconds: i64| seconds as f64 * 1000.0;
+        let everyone = connections.everyone();
         let invitation = |i: connections::Invitation| InvitationView {
             link: self.whole_link(&i.link),
             id: i.secret,
             made: ms(i.made),
-            until: ms(i.until),
+            until: i.until.map(ms),
+            places: i.places,
+            used: i.joined.len() as u32,
+            people: everyone.iter().filter(|p| i.joined.contains(&p.id)).map(|p| p.id.to_string()).collect(),
         };
         NetworkView {
             name: connections.name(),
             problem: links.problem(),
             invitations: connections.invitations().into_iter().map(invitation).collect(),
-            people: connections.everyone().into_iter().map(person).collect(),
+            people: everyone.iter().cloned().map(person).collect(),
             waiting: connections.waiting().into_iter().map(waiting).collect(),
             asking: self.ui().asking.as_ref().map(|asking| AskingView {
                 name: asking.name.clone(),

@@ -32,12 +32,11 @@ pub use own::{MyMac, Person, PersonsMac};
 
 /// The person's own key. Whoever has it is that person.
 const PERSON_ACCOUNT: &str = "person";
-pub const MOST_CONNECTIONS: usize = 50;
-/// Links that nobody has used yet.
-pub const MOST_OPEN: usize = 20;
-/// An invitation works this long.
-const LASTS: i64 = 7 * DAY;
+/// An invitation works this long, unless its maker says otherwise.
+const DAYS: u32 = 7;
 const DAY: i64 = 24 * 3600;
+/// Whoever hasn't been there for this long is tried less often.
+const PATIENCE: i64 = 7 * DAY;
 /// What a link begins with: an invitation, or one for another Mac of one's own.
 const PERSON_LINK: &str = "1";
 const MAC_LINK: &str = "mac1";
@@ -58,9 +57,6 @@ pub enum Problem {
     OwnLink,
     /// Already, with this one.
     Connected(String),
-    /// 50 already, with those that are on their way.
-    Full,
-    TooManyLinks,
     /// This is one of somebody's other Macs.
     NotMain,
     MacsFull,
@@ -75,8 +71,6 @@ impl Problem {
             Self::NotALink => "This link isn't complete. Copy the whole link.".into(),
             Self::OwnLink => "That's your own link. Send it to somebody else.".into(),
             Self::Connected(name) => format!("You're connected with {name} already."),
-            Self::Full => format!("You can have {MOST_CONNECTIONS} connections, with the invitations still open."),
-            Self::TooManyLinks => format!("{MOST_OPEN} links are open. Cancel one you don't need."),
             Self::NotMain => "Do that on your main Mac: this one follows it.".into(),
             Self::MacsFull => format!("You have {MOST_MACS} Macs in PostLab, and more isn't possible yet."),
             Self::OwnMacLink => "Open this link on your other Mac.".into(),
@@ -98,7 +92,7 @@ pub enum Taken {
     Saved,
     /// It means nothing there, or nothing any more.
     Ended,
-    /// Somebody else used that link.
+    /// As many as that link was for have used it.
     Used,
     /// Not now. It has to come again.
     Later,
@@ -135,15 +129,31 @@ pub struct TheirMac {
     pub owner: String,
 }
 
-/// A link I made, for one person.
+/// A link I made. Whoever presses it is connected with me, and not with the others who did.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Invitation {
     pub secret: String,
     /// What comes after the address: it's never sent to a server.
     pub link: String,
     pub made: i64,
-    pub until: i64,
-    used_by: Option<Id>,
+    /// None: until it's cancelled.
+    pub until: Option<i64>,
+    /// How many people it's for. None: as many as press it.
+    pub places: Option<u32>,
+    /// Also those who have left since: they may come back, and don't take a second place.
+    pub joined: Vec<Id>,
+    /// I disconnected them while it was open.
+    refuses: Vec<Id>,
+}
+
+impl Invitation {
+    fn works(&self, now: i64) -> bool {
+        self.until.is_none_or(|until| until > now)
+    }
+
+    fn is_full(&self) -> bool {
+        self.places.is_some_and(|places| self.joined.len() >= places as usize)
+    }
 }
 
 /// I pressed somebody's link, and haven't heard from them.
@@ -198,8 +208,8 @@ struct Book {
     me: Option<Id>,
     name: Option<String>,
     card: Option<Card>,
-    /// Used ones stay until they'd have ended, to be able to say so.
-    invitations: Vec<Invitation>,
+    /// Full ones stay until they'd have ended, to be able to say so.
+    links: Vec<Invitation>,
     connections: Vec<Connection>,
     waiting: Vec<Waiting>,
     letters: Vec<Letter>,
@@ -368,38 +378,41 @@ impl Connections {
             w.on_the_main_mac()?;
             w.book.name = Some(name);
             w.my_card();
+            // It's in the links too. Those that were sent already go on working.
+            let links = w.book.links.iter().map(|i| w.link(PERSON_LINK, &i.secret)).collect::<Vec<_>>();
+            w.book.links.iter_mut().zip(links).for_each(|(i, link)| i.link = link);
             Ok(())
         })
     }
 
-    /// Makes a link for one person, and gives what comes after the address.
+    /// The newest link that still works, or a new one for a week and for everybody. Gives what comes
+    /// after the address.
     pub fn invite(&self) -> Result<String, Problem> {
         self.change(|w| {
             w.on_the_main_mac()?;
-            let open = w.book.open_invitations(w.now).count();
-            if open >= MOST_OPEN {
-                return Err(Problem::TooManyLinks);
-            }
-            if w.book.taken() + open >= MOST_CONNECTIONS {
-                return Err(Problem::Full);
-            }
-            let secret = secret();
-            let link = w.link(PERSON_LINK, &secret);
-            let until = w.now + LASTS;
-            w.book.invitations.push(Invitation { secret, link: link.clone(), made: w.now, until, used_by: None });
-            Ok(link)
+            let newest = w.book.open_links(w.now).next_back().map(|i| i.link.clone());
+            Ok(newest.unwrap_or_else(|| w.new_link(Some(DAYS), None)))
         })
     }
 
-    /// Those that nobody has used, the newest first.
-    pub fn invitations(&self) -> Vec<Invitation> {
-        self.book.locked().open_invitations((self.clock)()).rev().cloned().collect()
+    /// A link that works for so many days and so many people. None: until it's cancelled, and for as
+    /// many as press it. The others go on working.
+    pub fn new_link(&self, days: Option<u32>, places: Option<u32>) -> Result<String, Problem> {
+        self.change(|w| {
+            w.on_the_main_mac()?;
+            Ok(w.new_link(days, places))
+        })
     }
 
-    /// Whoever has that link can't use it any more.
+    /// Those that somebody can still use, the newest first.
+    pub fn invitations(&self) -> Vec<Invitation> {
+        self.book.locked().open_links((self.clock)()).rev().cloned().collect()
+    }
+
+    /// Nobody can use that link any more. Those who have stay connected.
     pub fn cancel_invitation(&self, secret: &str) -> Result<(), Problem> {
         self.change(|w| {
-            w.book.invitations.retain(|i| i.secret != secret || i.used_by.is_some());
+            w.book.links.retain(|i| i.secret != secret);
             Ok(())
         })
     }
@@ -433,12 +446,15 @@ impl Connections {
         })
     }
 
+    /// The links that are open now don't let them back in. One that's made later does.
     pub fn disconnect(&self, person: &Id) -> Result<(), Problem> {
         self.change(|w| {
             let Some(at) = w.book.connections.iter().position(|c| c.card.person == *person) else { return Ok(()) };
             let ended = w.book.connections.remove(at);
             w.book.letters.retain(|letter| letter.to != *person);
             w.write(person, main_mac(&ended.card), Says::Goodbye { stamp: ended.their_stamp });
+            // Otherwise they'd press it again and be back.
+            w.book.links.iter_mut().filter(|i| !i.refuses.contains(person)).for_each(|i| i.refuses.push(*person));
             Ok(())
         })
     }
@@ -505,9 +521,9 @@ impl Connections {
         self.book.locked().letters.clone()
     }
 
-    /// Any invitation has ended by now, and whoever is still off may never come back.
+    /// Whoever is still off may never come back.
     pub fn is_old(&self, letter: &Letter) -> bool {
-        letter.written + LASTS < (self.clock)()
+        letter.written + PATIENCE < (self.clock)()
     }
 
     /// What the Mac it was for said about it.
@@ -534,13 +550,8 @@ impl Book {
         self.name.clone().unwrap_or_else(|| called.into())
     }
 
-    fn open_invitations(&self, now: i64) -> impl DoubleEndedIterator<Item = &Invitation> {
-        self.invitations.iter().filter(move |i| i.used_by.is_none() && i.until > now)
-    }
-
-    /// Of the 50.
-    fn taken(&self) -> usize {
-        self.connections.len() + self.waiting.iter().filter(|asked| asked.failed.is_none()).count()
+    fn open_links(&self, now: i64) -> impl DoubleEndedIterator<Item = &Invitation> {
+        self.links.iter().filter(move |i| i.works(now) && !i.is_full())
     }
 
     fn not_connected(&self, person: &Id) -> Result<(), Problem> {
@@ -569,7 +580,7 @@ impl<'a> Writer<'a> {
         let result = change(&mut self);
         self.tell_my_macs();
         let now = self.now;
-        self.book.invitations.retain(|i| i.until > now);
+        self.book.links.retain(|i| i.works(now));
         result
     }
 }
@@ -607,6 +618,21 @@ impl Writer<'_> {
         format!("{kind}.{person}.{mac}.{secret}.{}", BASE64.encode(self.book.my_name(self.called)))
     }
 
+    fn new_link(&mut self, days: Option<u32>, places: Option<u32>) -> String {
+        let secret = secret();
+        let link = self.link(PERSON_LINK, &secret);
+        self.book.links.push(Invitation {
+            secret,
+            link: link.clone(),
+            made: self.now,
+            until: days.map(|days| self.now + i64::from(days) * DAY),
+            places,
+            joined: vec![],
+            refuses: vec![],
+        });
+        link
+    }
+
     fn write(&mut self, to: &Id, mac: Id, says: Says) {
         let kind = says.kind();
         let sealed = BASE64.encode(Message { from: self.me.person.id(), to: *to, says }.seal(&self.me.person));
@@ -627,9 +653,6 @@ impl Writer<'_> {
             return Ok(()); // pressed twice
         }
         self.book.waiting.retain(|asked| asked.person != person);
-        if self.book.taken() >= MOST_CONNECTIONS {
-            return Err(Problem::Full);
-        }
         self.book.letters.retain(|letter| letter.to != person);
         let my_stamp = secret();
         let says = Says::Connect { secret: link.secret.clone(), card, answer_with: my_stamp.clone() };
@@ -688,29 +711,25 @@ impl Writer<'_> {
         }
     }
 
-    /// Somebody pressed a link of mine. Only this Mac decides, one after the other, so it's one
-    /// person also when two press at once.
+    /// Somebody pressed a link of mine. Only this Mac decides, one after the other, so a link never
+    /// lets in more than it's for, also when two press at once.
     fn invited(&mut self, secret: &str, card: Card, their_stamp: String) -> Taken {
         let from = card.person;
         let known = self.book.connections.iter().find(|c| c.card.person == from);
         if known.is_some_and(|c| c.their_stamp == their_stamp) {
             return Taken::Saved; // said twice
         }
-        let connected = known.is_some();
         let now = self.now;
-        let Some(at) = self.book.invitations.iter().position(|i| i.secret == secret && i.until > now) else {
-            return Taken::Ended;
-        };
-        match self.book.invitations[at].used_by {
-            // They pressed again, having lost the answer. Once we've disconnected it takes a new link.
-            Some(by) if by != from || !connected => return Taken::Used,
-            _ => {}
-        }
-        if !connected && self.book.connections.len() >= MOST_CONNECTIONS {
-            return Taken::Later;
+        let open = self.book.links.iter_mut().find(|i| i.secret == secret && i.works(now));
+        let Some(link) = open.filter(|i| !i.refuses.contains(&from)) else { return Taken::Ended };
+        // Whoever has a place already lost the answer, or left and comes back.
+        if !link.joined.contains(&from) {
+            if link.is_full() {
+                return Taken::Used;
+            }
+            link.joined.push(from);
         }
         let (_, mine) = self.my_card();
-        self.book.invitations[at].used_by = Some(from);
         self.book.connections.retain(|c| c.card.person != from);
         self.book.letters.retain(|letter| letter.to != from);
         // Each may have pressed the other's. The stamp they got with mine stays good then.
@@ -734,9 +753,6 @@ impl Writer<'_> {
         }
         let asked = |w: &Waiting| w.person == from && w.my_stamp == my_stamp && w.failed.is_none();
         let Some(at) = self.book.waiting.iter().position(asked) else { return Taken::Ended };
-        if self.book.connections.len() >= MOST_CONNECTIONS {
-            return Taken::Later;
-        }
         let asked = self.book.waiting.remove(at);
         self.book.letters.retain(|letter| letter.to != from);
         let mac = main_mac(&card);

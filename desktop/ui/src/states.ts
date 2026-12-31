@@ -43,13 +43,14 @@ const network: NetworkView = {
   name: "Srujan",
   problem: null,
   invitations: [
-    { id: "i2", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.k9.U3J1amFu", made: Date.now(), until: Date.now() + 7 * 864e5 },
-    { id: "i1", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h2.U3J1amFu", made: Date.now() - 6.5 * 864e5, until: Date.now() + 0.5 * 864e5 },
+    { id: "i2", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.k9.U3J1amFu", made: Date.now(), until: Date.now() + 7 * 864e5, places: null, used: 0, people: [] },
+    { id: "i1", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h2.U3J1amFu", made: Date.now() - 6.5 * 864e5, until: Date.now() + 0.5 * 864e5, places: 10, used: 3, people: ["p1", "p2"] },
+    { id: "i0", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h1.U3J1amFu", made: Date.now() - 40 * 864e5, until: null, places: null, used: 0, people: [] },
   ],
   people: [{ person: "p1", name: "Asha", macs: ["h1"], yourRun: "Qwen 2.5 · 0.5B" }, ben],
   waiting: [
     { person: "p4", name: "Dina", problem: null },
-    { person: "p5", name: HTML, problem: `This invitation was already used. Ask ${HTML} for a new one.` },
+    { person: "p5", name: HTML, problem: `This invitation is full. Ask ${HTML} for a new one.` },
   ],
   asking: null,
   idle: 1,

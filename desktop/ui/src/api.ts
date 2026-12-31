@@ -53,8 +53,10 @@ export const showJob = (id: string) => invoke<void>("show_job", { id });
 export const showLog = () => invoke<void>("show_log");
 export const updateNow = () => invoke<void>("update_now");
 export const copyText = (text: string) => invoke<void>("copy_text", { text });
-/** Makes one, for one person. */
+/** The newest that still works, or a new one. */
 export const copyInviteLink = () => invoke<void>("copy_invite_link");
+/** Makes one and copies it. Null: without an end, and for everybody. */
+export const newInviteLink = (days: number | null, places: number | null) => invoke<void>("new_invite_link", { days, places });
 /** Some of the answers a run learned from, at one step or the newest. */
 export const answersOf = (id: string, step: number | null) => invoke<AnswersView>("answers", { id, step });
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });

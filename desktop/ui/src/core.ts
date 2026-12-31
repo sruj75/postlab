@@ -127,7 +127,23 @@ id: string, link: string,
 /**
  * In milliseconds since 1970, as `until`.
  */
-made: number, until: number, };
+made: number, 
+/**
+ * None: until it's cancelled.
+ */
+until: number | null, 
+/**
+ * How many people it's for. None: as many as press it.
+ */
+places: number | null, 
+/**
+ * How many of them are taken, also by those who have left since.
+ */
+used: number, 
+/**
+ * Whoever came by it and is still connected.
+ */
+people: Array<string>, };
 
 export type JobRow = { id: string, model: string, dataset: string, host: string, 
 /**
@@ -249,7 +265,7 @@ name: string,
  */
 problem: string | null, 
 /**
- * Links that nobody has used yet, the newest first.
+ * Links that somebody can still use, the newest first.
  */
 invitations: Array<InvitationView>, people: Array<PersonView>, 
 /**

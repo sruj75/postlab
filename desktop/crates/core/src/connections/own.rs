@@ -373,7 +373,7 @@ impl Writer<'_> {
         for OtherMac { person, mac, their_stamp: stamp, .. } in std::mem::take(&mut self.book.others) {
             self.write(&person, mac.uses, Says::Goodbye { stamp });
         }
-        self.book.invitations.clear();
+        self.book.links.clear();
         self.book.waiting.clear();
         (self.book.adding, self.book.card) = (None, None);
         self.book.name.get_or_insert(asked.name);

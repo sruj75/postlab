@@ -1103,17 +1103,19 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
 /// Two people, each with PostLab, as the page has it.
 #[test]
 fn two_people_connect_from_the_page() {
-    let (_wire, pages) = wired(&[Some("Srujan"), Some("Rahul"), Some("Eve")]);
+    let (wire, pages) = wired(&[Some("Srujan"), Some("Rahul"), Some("Eve")]);
     let [you, rahul, eve] = &pages[..] else { panic!() };
     let link = you.app.invite().unwrap();
     assert!(link.starts_with("https://example.test/connect/#1."), "{link}");
-    let cancelled = you.app.invite().unwrap();
+    assert_eq!(you.app.invite().unwrap(), link); // it's for everybody
+    let cancelled = you.app.new_link(None, Some(5)).unwrap();
     wait_until("both links are there", || shown!(you, Network).invitations.len() == 2);
     let view = shown!(you, Network);
     assert_eq!((view.name.as_str(), view.problem, view.idle), ("Srujan", None, 0));
     let (newest, first) = (&view.invitations[0], &view.invitations[1]);
     assert_eq!((&newest.link, &first.link), (&cancelled, &link));
-    assert_eq!(first.until - first.made, 7.0 * 24.0 * 3600.0 * 1000.0);
+    assert_eq!((first.until, first.places), (Some(first.made + 7.0 * 24.0 * 3600.0 * 1000.0), None));
+    assert_eq!((newest.until, newest.places, newest.used), (None, Some(5), 0));
     act(you, serde_json::json!({ "do": "cancelInvitation", "id": newest.id })).unwrap();
     wait_until("one is left", || shown!(you, Network).invitations.len() == 1);
 
@@ -1139,8 +1141,9 @@ fn two_people_connect_from_the_page() {
     let view = shown!(rahul, Network);
     assert!(view.waiting.is_empty() && view.asking.is_none());
     let view = shown!(you, Network);
-    assert!(view.invitations.is_empty() && view.people[0].your_run.is_none());
+    assert!(view.people[0].your_run.is_none());
     let person = view.people[0].person.clone();
+    assert_eq!((view.invitations[0].used, &view.invitations[0].people), (1, &vec![person.clone()]));
     wait_until("and macOS can say so", || {
         let news = shown!(you, Menu).network;
         news.len() == 1 && news[0].id == person && news[0].title == "Rahul is connected"
@@ -1148,8 +1151,14 @@ fn two_people_connect_from_the_page() {
     rahul.app.open_link(&link);
     wait_until("once is enough", || problem(rahul) == Some("You're connected with Srujan already.".into()));
 
-    // The same link, and the cancelled one, for somebody else.
-    for (link, why) in [(&link, "was already used"), (&cancelled, "has ended")] {
+    // One that's full, and the cancelled one, for somebody else.
+    let full = you.app.new_link(Some(1), Some(1)).unwrap();
+    let last = World::now().person("Last");
+    wire.person(&last);
+    last.list.connect(&full).unwrap();
+    wait_until("it's full", || shown!(you, Network).people.len() == 2);
+    you.app.disconnect(&last.id().to_string()).unwrap();
+    for (link, why) in [(&full, "is full"), (&cancelled, "has ended")] {
         eve.app.open_link(link);
         act(eve, says("connect")).unwrap();
         wait_until("she's told", || {
@@ -1164,6 +1173,11 @@ fn two_people_connect_from_the_page() {
     act(you, about("disconnect", &person)).unwrap();
     wait_until("nobody is left", || shown!(you, Network).people.is_empty() && shown!(you, Hosts).is_empty());
     wait_until("on his side too", || shown!(rahul, Network).people.is_empty());
+    let left = shown!(you, Network).invitations.remove(0);
+    assert_eq!((left.used, left.people), (1, vec![])); // and the link doesn't let him back in
+    rahul.app.open_link(&link);
+    act(rahul, says("connect")).unwrap();
+    wait_until("he's told", || shown!(rahul, Network).waiting.iter().any(|w| w.problem.is_some()));
 }
 
 /// One person's two Macs, as their pages have it.

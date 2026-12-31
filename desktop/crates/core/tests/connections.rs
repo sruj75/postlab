@@ -4,13 +4,12 @@
 mod common;
 mod people;
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use common::*;
 use people::{connect, *};
 use postlab_core::card::{Card, CardMac, MOST_MACS, tidy_name};
-use postlab_core::connections::{Connections, MOST_CONNECTIONS, MOST_OPEN, Problem, Taken};
+use postlab_core::connections::{Connections, Problem, Taken};
 use postlab_core::identity::{Key, Signed};
 use postlab_core::keyfile;
 use postlab_core::secrets::{MemorySecrets, Secrets};
@@ -66,7 +65,7 @@ fn a_link_works_for_seven_days_or_until_its_cancelled() {
     rahul.list.connect(&old).unwrap();
     priya.list.connect(&cancelled).unwrap();
     let newest = &you.list.invitations()[0];
-    assert!(cancelled.ends_with(&newest.link) && newest.until - newest.made == 7 * DAY);
+    assert!(cancelled.ends_with(&newest.link) && newest.until == Some(newest.made + 7 * DAY));
     you.list.cancel_invitation(&newest.secret).unwrap();
     assert_eq!(you.list.invitations().len(), 1);
     priya.send(&you);
@@ -176,9 +175,9 @@ fn disconnecting_ends_it_on_both_sides_and_nothing_old_brings_it_back() {
     let goodbye = you.send(&rahul);
     assert!(goodbye.len() == 1 && !rahul.knows(&you));
     assert_ne!(rahul.list.receive(welcome[0].sealed()), Taken::Saved);
-    rahul.list.connect(&link).unwrap(); // the link was for once
+    rahul.list.connect(&link).unwrap(); // the link doesn't let Rahul back in
     rahul.send(&you);
-    assert_eq!(rahul.failed(&you), Some(Taken::Used));
+    assert_eq!(rahul.failed(&you), Some(Taken::Ended));
     assert!(!rahul.knows(&you) && !you.knows(&rahul));
     connect(&you, &rahul); // again, the other way round
     assert_ne!(rahul.list.receive(goodbye[0].sealed()), Taken::Saved);
@@ -369,41 +368,147 @@ fn the_largest_message_can_be_carried() {
     assert!(serde_json::to_string(&text).unwrap().len() + 700 < 4096, "{}", text.len());
 }
 
-#[test]
-fn fifty_connections_and_no_more() {
-    let world = World::new();
-    let you = world.person("You");
-    let others: Vec<_> = (0..MOST_CONNECTIONS - 1).map(|n| world.person(&format!("Person {n}"))).collect();
-    others.iter().for_each(|other| connect(other, &you));
-    let (last, late) = (world.person("Last"), world.person("Late"));
-    let link = you.link();
-    assert_eq!(you.list.invite(), Err(Problem::Full)); // that one may be used
-    you.list.connect(&late.link()).unwrap();
-    last.list.connect(&link).unwrap();
-    last.send(&you);
-    assert_eq!(you.list.people().values().collect::<BTreeSet<_>>().len(), MOST_CONNECTIONS);
-    assert_eq!(you.list.connect(&world.person("No").link()), Err(Problem::Full));
-    // There was one link too many: Late has to wait, and isn't turned away.
-    you.list.letters().iter().filter(|l| l.mac == late.mac()).for_each(|letter| {
-        you.list.letter_done(letter, late.list.receive(letter.sealed()));
-    });
-    let welcome = late.list.letters().remove(0);
-    assert_eq!(you.list.receive(welcome.sealed()), Taken::Later);
-    you.list.disconnect(&others[0].id()).unwrap();
-    late.send(&you);
-    assert!(late.knows(&you) && you.knows(&late));
+/// What pressing `link` of `you`'s comes to.
+fn press(link: &str, person: &Person, you: &Person) -> Option<Taken> {
+    let _ = person.list.stop_waiting(&you.id());
+    person.list.connect(link).unwrap();
+    person.send(you);
+    you.send(person);
+    assert_eq!(person.knows(you), person.failed(you).is_none());
+    assert_eq!(person.knows(you), you.knows(person));
+    person.failed(you)
 }
 
 #[test]
-fn twenty_open_links_and_no_more() {
+fn one_link_connects_as_many_as_press_it_and_only_with_you() {
     let world = World::new();
     let you = world.person("You");
-    (0..MOST_OPEN).for_each(|_| drop(you.link()));
-    assert_eq!(you.list.invite(), Err(Problem::TooManyLinks));
-    you.list.cancel_invitation(&you.list.invitations()[3].secret).unwrap();
-    assert!(you.list.invite().is_ok());
-    world.pass(8 * DAY);
-    assert!(you.list.invitations().is_empty() && you.list.invite().is_ok());
+    let link = whole(&you.list.invite().unwrap());
+    let made = you.list.invitations().remove(0);
+    assert_eq!((made.until, made.places), (Some(made.made + 7 * DAY), None));
+    let people: Vec<_> = (0..60).map(|n| world.person(&format!("Person {n}"))).collect();
+    people.iter().for_each(|person| assert_eq!(press(&link, person, &you), None));
+    assert_eq!(you.list.connections().len(), 60);
+    assert_eq!(you.list.invitations()[0].joined, people.iter().map(Person::id).collect::<Vec<_>>());
+    for person in &people {
+        assert_eq!(person.list.people().into_keys().collect::<Vec<_>>(), [you.mac()]);
+    }
+}
+
+#[test]
+fn a_link_for_five_people_is_for_five() {
+    let world = World::new();
+    let you = world.person("You");
+    let link = you.link_for(Some(7), Some(5));
+    let people: Vec<_> = (0..5).map(|n| world.person(&format!("Person {n}"))).collect();
+    people[..4].iter().for_each(|person| assert_eq!(press(&link, person, &you), None));
+    // Somebody who lost their list presses it again, and somebody left and comes back.
+    let list = Arc::new(Connections::open(None, people[0].keys.clone(), world.clock(), unwatched(), Some("Person 0")));
+    assert_eq!(press(&link, &Person { list, keys: people[0].keys.clone() }, &you), None);
+    people[1].list.disconnect(&you.id()).unwrap();
+    people[1].send(&you);
+    assert_eq!(you.list.connections().len(), 3);
+    assert_eq!(press(&link, &people[1], &you), None);
+    assert_eq!(you.list.invitations()[0].joined.len(), 4);
+    assert_eq!(press(&link, &people[4], &you), None);
+    assert!(you.list.invitations().is_empty()); // it's full
+    assert_eq!(press(&link, &world.person("Late"), &you), Some(Taken::Used));
+    // Whoever has a place keeps it.
+    people[1].list.disconnect(&you.id()).unwrap();
+    people[1].send(&you);
+    assert_eq!(press(&link, &people[1], &you), None);
+    assert_eq!(you.list.connections().len(), 5);
+}
+
+#[test]
+fn a_link_works_for_as_long_as_it_says_and_some_for_ever() {
+    for days in [1, 7, 30] {
+        let world = World::new();
+        let you = world.person("You");
+        let link = you.link_for(Some(days), None);
+        world.pass(i64::from(days) * DAY - 1);
+        assert_eq!(press(&link, &world.person("Rahul"), &you), None, "{days}");
+        world.pass(1);
+        assert_eq!(press(&link, &world.person("Priya"), &you), Some(Taken::Ended), "{days}");
+    }
+    let world = World::new();
+    let you = world.person("You");
+    let link = you.link_for(None, None);
+    world.pass(3650 * DAY);
+    assert_eq!(press(&link, &world.person("Rahul"), &you), None);
+    you.list.cancel_invitation(&you.list.invitations()[0].secret).unwrap();
+    assert_eq!(press(&link, &world.person("Priya"), &you), Some(Taken::Ended));
+    assert_eq!(you.list.connections().len(), 1); // Rahul stays
+}
+
+#[test]
+fn copying_gives_the_same_link_for_as_long_as_it_works() {
+    let world = World::new();
+    let you = world.person("You");
+    let invite = || you.list.invite().unwrap();
+    let first = invite();
+    assert_eq!(invite(), first);
+    world.pass(7 * DAY);
+    let second = invite();
+    assert_ne!(second, first);
+    you.list.cancel_invitation(&you.list.invitations()[0].secret).unwrap();
+    assert_ne!(invite(), second);
+    // One that was made since is the one to send, until it's full.
+    let one = you.link();
+    assert!(one.ends_with(&invite()) && you.list.invitations().len() == 2);
+    assert_eq!(press(&one, &world.person("Rahul"), &you), None);
+    assert!(!one.ends_with(&invite()) && you.list.invitations().len() == 1);
+}
+
+#[test]
+fn whoever_you_disconnect_needs_a_link_that_was_made_later() {
+    let world = World::new();
+    let (you, rahul, priya) = (world.person("You"), world.person("Rahul"), world.person("Priya"));
+    let (link, other) = (you.link_for(None, None), you.link_for(Some(1), Some(10)));
+    assert_eq!(press(&link, &rahul, &you), None);
+    you.list.disconnect(&rahul.id()).unwrap();
+    you.send(&rahul);
+    for link in [&link, &other] {
+        assert_eq!(press(link, &rahul, &you), Some(Taken::Ended));
+        let _ = priya.list.disconnect(&you.id());
+        priya.send(&you);
+        assert_eq!(press(link, &priya, &you), None); // for everybody else it works
+    }
+    assert_eq!(press(&you.link_for(None, None), &rahul, &you), None);
+}
+
+#[test]
+fn a_new_name_is_in_the_links_too_and_the_old_ones_still_work() {
+    let world = World::new();
+    let (you, rahul) = (world.person("You"), world.person("Rahul"));
+    let link = whole(&you.list.invite().unwrap());
+    you.list.set_name("Srujan").unwrap();
+    let newer = whole(&you.list.invite().unwrap());
+    assert_eq!(rahul.list.read_link(&newer).unwrap().name, "Srujan");
+    assert_eq!(you.list.invitations().len(), 1);
+    assert_eq!(press(&link, &rahul, &you), None);
+}
+
+/// Until 0.7 a link was for one person. Those mustn't be for everybody now.
+#[test]
+fn a_list_from_before_keeps_its_people_and_not_its_links() {
+    let (world, dir) = (World::new(), TempDir::new());
+    let (path, keys) = (dir.join("connections.json"), Arc::new(MemorySecrets::default()));
+    let open = || {
+        let list = Arc::new(Connections::open(Some(path.clone()), keys.clone(), world.clock(), unwatched(), None));
+        Person { list, keys: keys.clone() }
+    };
+    let (you, rahul) = (open(), world.person("Rahul"));
+    connect(&rahul, &you);
+    let link = you.link();
+    let mut book: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let made = book.as_object_mut().unwrap().remove("links").unwrap();
+    let old = |i: &serde_json::Value| serde_json::json!({ "secret": i["secret"], "link": i["link"], "made": i["made"], "until": i["until"], "used_by": null });
+    book["invitations"] = made.as_array().unwrap().iter().map(old).collect();
+    std::fs::write(&path, book.to_string()).unwrap();
+    let you = open();
+    assert!(you.knows(&rahul) && you.list.invitations().is_empty());
+    assert_eq!(press(&link, &world.person("Priya"), &you), Some(Taken::Ended));
 }
 
 #[test]

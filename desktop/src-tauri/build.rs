@@ -8,6 +8,7 @@ fn main() {
         "show_log",
         "copy_text",
         "copy_invite_link",
+        "new_invite_link",
         "log_tail",
         "answers",
         "update_now",

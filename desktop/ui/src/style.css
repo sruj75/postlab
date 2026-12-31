@@ -399,6 +399,21 @@ dl .row dd {
   display: grid;
   gap: 7px;
 }
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--text);
+}
+.check .cap {
+  display: block;
+}
 .readings {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

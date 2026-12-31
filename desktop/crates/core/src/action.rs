@@ -25,7 +25,7 @@ pub enum Action {
     SetName {
         name: String,
     },
-    /// Whoever has that link can't use it any more.
+    /// Nobody can use that link any more. Those who have stay connected.
     CancelInvitation {
         id: String,
     },

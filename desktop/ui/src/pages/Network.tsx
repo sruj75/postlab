@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { act, copyInviteLink } from "../api";
+import { act, copyInviteLink, newInviteLink } from "../api";
 import type { AskingView, HostView, InvitationView, NetworkView, PersonView, WaitingView } from "../core";
 import { gb, lastSeen, left, shortId, since } from "../format";
 import { CopyButton, Dialog, Note, Panel, Problem, useNow, useProblem } from "../ui";
@@ -55,59 +55,132 @@ export function Network({ network, hosts, advanced }: Props) {
         </Panel>
         {adding}
       </div>
-      {leaving && <Leave person={leaving} attempt={attempt} close={() => setLeaving(null)} />}
+      {leaving && <Leave person={leaving} links={network.invitations.filter((link) => link.people.includes(leaving.person))} attempt={attempt} close={() => setLeaving(null)} />}
     </div>
   );
 }
 
 type Attempt = (action: Promise<void>) => void;
 
-function Invite({ network: { name, invitations } }: { network: NetworkView }) {
+function Invite({ network: { name, invitations, people } }: { network: NetworkView }) {
   const [copied, setCopied] = useState(0);
+  const [making, setMaking] = useState(false);
   const [problem, attempt] = useProblem();
+  const newest = invitations[0];
   return (
-    <Panel title="Invite someone">
+    <Panel title="Invite people">
       <p className="soft">They press your link and you're connected. You can then use each other's Macs while they're idle.</p>
       <Name name={name} />
       <div className="buttons">
         <button type="button" className="primary" onClick={() => attempt(copyInviteLink().then(() => setCopied((n) => n + 1)))}>
           Copy invite link
         </button>
-        <span className="soft" role="status">
-          {copied > 0 && invitations.length > 0 && <span key={copied}>Copied. Send it to one person.</span>}
-        </span>
+        <button type="button" onClick={() => setMaking(true)}>
+          New link…
+        </button>
       </div>
+      <p className="soft" role="status">
+        {copied > 0 && newest && <Copied key={`${copied} ${newest.id}`} link={newest} />}
+      </p>
       <Problem>{problem}</Problem>
       {invitations.length > 0 && (
         <>
           <ul className="list" aria-label="Open links">
             {invitations.map((link) => (
-              <OpenLink key={link.id} link={link} attempt={attempt} />
+              <OpenLink key={link.id} link={link} people={people} attempt={attempt} />
             ))}
           </ul>
-          <p className="cap">Whoever presses a link first is connected, so send each one only to the person it's for.</p>
+          <p className="cap">Whoever gets a link can connect with you, and only with you. Cancel it to stop that: those who have joined stay.</p>
         </>
       )}
+      {making && <NewLink made={() => setCopied((n) => n + 1)} close={() => setMaking(false)} />}
     </Panel>
   );
 }
 
-function OpenLink({ link: { id, link, made, until }, attempt }: { link: InvitationView; attempt: Attempt }) {
+function Copied({ link }: { link: InvitationView }) {
   const now = useNow(false);
+  const room = link.places == null ? null : link.places - link.used;
+  return (
+    <span>
+      Copied. {room == null ? "Anyone" : room === 1 ? "One person" : `${room} people`} can use it · {ends(link, now)}
+    </span>
+  );
+}
+
+const ends = ({ until }: InvitationView, now: number) => (until == null ? "never ends" : left(until, now));
+
+function OpenLink({ link, people, attempt }: { link: InvitationView; people: PersonView[]; attempt: Attempt }) {
+  const now = useNow(false);
+  const { id, link: text, made, places, used } = link;
   const from = since(made, now);
+  const joined = people.filter(({ person }) => link.people.includes(person)).map(({ name }) => name);
   return (
     <li className="mac">
       <div>Link from {from}</div>
-      <p className="cap">For one person · {left(until, now)}</p>
+      <p className="cap">
+        {places == null ? `${used} joined` : `${used} of ${places} joined`} · {ends(link, now)}
+      </p>
+      {joined.length > 0 && <p className="cap">{joined.join(", ")}</p>}
       <div className="buttons flush">
-        <CopyButton what={`the link from ${from}`} text={link} className="quiet">
-          Copy again
-        </CopyButton>
+        <CopyButton what={`the link from ${from}`} text={text} className="quiet" />
         <button type="button" className="danger quiet" aria-label={`Cancel the link from ${from}`} onClick={() => attempt(act({ do: "cancelInvitation", id }))}>
           Cancel
         </button>
       </div>
     </li>
+  );
+}
+
+const DAYS = { "1": "1 day", "7": "7 days", "30": "30 days", "": "Never" };
+const PLACES = { "1": "1 person", "5": "5 people", "10": "10 people", "25": "25 people", "": "No limit" };
+
+/** Starts as **Copy invite link** makes one. */
+export function NewLink({ made, close, ...start }: { made: () => void; close: () => void; days?: string; places?: string }) {
+  const [days, setDays] = useState(start.days ?? "7");
+  const [places, setPlaces] = useState(start.places ?? "");
+  const [problem, attempt] = useProblem();
+  const number = (chosen: string) => (chosen ? Number(chosen) : null);
+  return (
+    <Dialog title="New invite link" close={close}>
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!(await attempt(newInviteLink(number(days), number(places)).then(() => true)))) return;
+          made();
+          close();
+        }}
+      >
+        <Choice label="Ends after" options={DAYS} value={days} choose={setDays} />
+        <Choice label="How many people" options={PLACES} value={places} choose={setPlaces} />
+        <p className="soft">{days || places ? "Your other links go on working." : "Anyone who gets this link can connect with you until you cancel it."}</p>
+        <Problem>{problem}</Problem>
+        <div className="buttons end">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary">
+            Create and copy
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function Choice({ label, options, value, choose }: { label: string; options: Record<string, string>; value: string; choose: (value: string) => void }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => choose(e.target.value)}>
+        {Object.entries(options).map(([value, words]) => (
+          <option key={value} value={value}>
+            {words}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -230,8 +303,10 @@ function Waiting({ asked: { person, name, problem }, attempt }: { asked: Waiting
   );
 }
 
-function Leave({ person, attempt, close }: { person: PersonView; attempt: Attempt; close: () => void }) {
+/** `links`: the open ones that they joined with. */
+export function Leave({ person, links, attempt, close }: { person: PersonView; links: InvitationView[]; attempt: Attempt; close: () => void }) {
   const { name, yourRun } = person;
+  const [cancels, setCancels] = useState(false);
   return (
     <Dialog title={`Disconnect from ${name}?`} close={close}>
       <p className="soft">Your Macs refuse {name} at once. If they work on a run of {name}'s, they stop it and delete its data. {name}'s Macs do the same with you.</p>
@@ -240,7 +315,16 @@ function Leave({ person, attempt, close }: { person: PersonView; attempt: Attemp
           Your run “{yourRun}” is on {name}'s Mac and ends.
         </p>
       )}
-      <p className="soft">To connect again, one of you has to send a new link.</p>
+      <p className="soft">Your open links don't work for {name} any more. To connect again, send a new one.</p>
+      {links.length > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={cancels} onChange={(e) => setCancels(e.target.checked)} />
+          <span>
+            Also cancel the link they joined with
+            <span className="cap">Nobody else can join with it then. Without this, {name} could still use it as somebody new, after installing PostLab afresh.</span>
+          </span>
+        </label>
+      )}
       <div className="buttons end">
         <button type="button" autoFocus onClick={close}>
           Cancel
@@ -250,7 +334,8 @@ function Leave({ person, attempt, close }: { person: PersonView; attempt: Attemp
           className="danger"
           onClick={() => {
             close();
-            attempt(act({ do: "disconnect", person: person.person }));
+            const cancelled = cancels ? links : [];
+            attempt(cancelled.reduce((before, { id }) => before.then(() => act({ do: "cancelInvitation", id })), act({ do: "disconnect", person: person.person })));
           }}
         >
           Disconnect

@@ -6,6 +6,7 @@ import { ticks } from "./Curve";
 import { clock, date, left, roughly, shortId, since } from "./format";
 import { ModelText } from "./ModelText";
 import { EXAMPLES } from "./examples";
+import { Leave, NewLink } from "./pages/Network";
 import { LearnedFrom } from "./pages/Written";
 import { HTML, learnedFrom, states } from "./states";
 
@@ -287,17 +288,35 @@ describe("the network", () => {
   test("before anybody is there it's how to invite somebody, and under which name", () => {
     const page = read("nobody yet");
     expect(page).toContain("They press your link and you're connected.");
+    expect(page).not.toContain("Whoever gets a link");
     expect(page).toContain("They see you as Srujan .");
     expect(page).not.toContain("0 connections");
-    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy invite link", "Change"]));
+    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy invite link", "New link…", "Change"]));
   });
-  test("the links that nobody has used, for how long they work, and that the first one gets it", () => {
+  test("the open links: who joined, how many still can, and for how long", () => {
     const page = read("network");
-    expect(page).toMatch(/Link from \d+:\d+.*? For one person · 7 days left/);
-    expect(page).toContain("For one person · 12 hours left");
-    expect(page).toContain("Whoever presses a link first is connected");
-    expect(buttons("network").filter((b) => b === "Copy again")).toHaveLength(2);
-    expect(read("nobody yet")).not.toContain("Whoever presses a link first");
+    expect(page).toMatch(/Link from \d+:\d+.*? 0 joined · 7 days left/);
+    expect(page).toContain("3 of 10 joined · 12 hours left Asha, Ben Copy");
+    expect(page).toContain("0 joined · never ends");
+    expect(page).toContain("Whoever gets a link can connect with you, and only with you.");
+    expect(buttons("network").filter((b) => b === "Copy")).toHaveLength(3);
+  });
+  test("a new link starts as the button makes one, and one for everybody for ever says what it is", () => {
+    const dialog = (chosen: { days?: string; places?: string }) => renderToStaticMarkup(<NewLink made={() => {}} close={() => {}} {...chosen} />);
+    const chosen = (html: string) => [...html.matchAll(/<option[^>]* selected=""[^>]*>(.*?)</g)].map(([, words]) => words);
+    expect(chosen(dialog({}))).toEqual(["7 days", "No limit"]);
+    expect(words(dialog({}))).toContain("Ends after 1 day 7 days 30 days Never How many people 1 person 5 people 10 people 25 people No limit Your other links go on working.");
+    const warns = "Anyone who gets this link can connect with you until you cancel it.";
+    expect(words(dialog({ days: "", places: "" }))).toContain(warns);
+    for (const some of [{}, { days: "", places: "5" }]) expect(words(dialog(some))).not.toContain(warns);
+  });
+  test("disconnecting offers to cancel the link they joined with, if it's still open", () => {
+    const { people, invitations } = states.network.network;
+    const dialog = (links: typeof invitations) => renderToStaticMarkup(<Leave person={people[0]} links={links} attempt={() => {}} close={() => {}} />);
+    expect(words(dialog([invitations[1]]))).toContain("Also cancel the link they joined with");
+    expect(dialog([invitations[1]])).not.toContain("checked");
+    expect(words(dialog([]))).not.toContain("Also cancel");
+    expect(words(dialog([]))).toContain("Your open links don't work for Asha any more.");
   });
   test("everybody's Macs, how they're reached and when they were there", () => {
     const page = read("network");
@@ -341,7 +360,7 @@ describe("your other Macs", () => {
     expect(buttons("several Macs")).toEqual(expect.arrayContaining(["Add another Mac…", "Remove…"]));
     const other = buttons("on another Mac");
     expect(other).toContain("Take this Mac out…");
-    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy invite link", "Change"]) expect(other).not.toContain(only);
+    for (const only of ["Add another Mac…", "Remove…", "Disconnect…", "Copy invite link", "New link…", "Change"]) expect(other).not.toContain(only);
     expect(read("on another Mac, nobody yet")).toContain("Invite people on your main Mac");
   });
 });

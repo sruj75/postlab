@@ -129,7 +129,7 @@ pub struct NetworkView {
     pub name: String,
     /// Why nobody can be reached right now, if that's up to this Mac.
     pub problem: Option<String>,
-    /// Links that nobody has used yet, the newest first.
+    /// Links that somebody can still use, the newest first.
     pub invitations: Vec<InvitationView>,
     pub people: Vec<PersonView>,
     /// Whose links I pressed, and who haven't answered.
@@ -157,7 +157,14 @@ pub struct InvitationView {
     pub link: String,
     /// In milliseconds since 1970, as `until`.
     pub made: f64,
-    pub until: f64,
+    /// None: until it's cancelled.
+    pub until: Option<f64>,
+    /// How many people it's for. None: as many as press it.
+    pub places: Option<u32>,
+    /// How many of them are taken, also by those who have left since.
+    pub used: u32,
+    /// Whoever came by it and is still connected.
+    pub people: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

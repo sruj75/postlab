@@ -168,8 +168,11 @@ fn a_new_helper_is_told_everything_again() {
     links.know(untold("ab"));
     wait_until("a is there", || links.path(&real_id('a')).is_some());
     kill(&runner);
-    wait_until("another one was told", || lines(&dir, ".link").len() == 2);
-    assert_eq!(lines(&dir, ".link")[0], lines(&dir, ".link")[1]);
+    // Not only that there's a second line: it may be half written.
+    wait_until("another one was told the same", || {
+        let told = lines(&dir, ".link");
+        told.len() == 2 && told[0] == told[1]
+    });
     wait_until("a is there again", || links.path(&real_id('a')).is_some());
     end(&links, &runner);
 }

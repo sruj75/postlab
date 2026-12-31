@@ -4,6 +4,9 @@ What this Mac can't show by itself. **Yours** = the Mac you write code on. **Fri
 Not started. It needs a build of 0.6 and the page behind the links online (`page/`), and neither has been done. What a virtual Mac could show is done: losing the network,
 freezing, quitting and crashing ([SPEC-connections](../spec/SPEC-connections.md#from-mac-to-mac)).
 
+**What two of GitHub's Macs have shown already** ([cloud-macs.md](cloud-macs.md)), with this Mac asking: a link connects (1, without the page), a crash is **Offline** and the run moves
+(20), a recipe and a script train (12, 18), both write answers, and both train one run. Those steps are here for what's different at people's homes: routers, lids, cords, and how it feels.
+
 ## Before you start
 
 1. **Yours:** the 0.6 build, with **Share this Mac** on. **Friends':** plugged in, lid open, and at least one that never had PostLab. Everybody else has the 0.6 build.

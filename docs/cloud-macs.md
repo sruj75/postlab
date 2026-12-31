@@ -20,8 +20,8 @@ screen are left alone. (Quit the installed one first: scripts find only one Post
 | `short_run` | A short run trains on one of them |
 | `answers` | A run learns from its own answers, and both write them |
 | `shares` | A run with bigger steps: both train it, each a share. Your Mac then trains the same alone, and the losses are the same |
-| `split` | Qwen 3 8B, which has room on neither: each holds some of its layers |
-| `moves` | The same run twice. In the second, the Mac it's on crashes after step 16, is opened again 45 seconds later, and leaves after step 28. The run ends at the other one, by itself, with the same losses |
+| `split` | A model that has room on neither: each holds some of its layers. GitHub's Macs offer 2.1 GB each (**Memory for jobs: 30%**), so it's Qwen 3 1.7B there. On your Mac it's the 8B, then the 4B |
+| `moves` | The same run twice. In the second, the Mac it's on crashes after step 16, is opened again 45 seconds later, and leaves after step 28. The run ends at the other one, by itself, with the same losses. On GitHub's Macs up to 3% apart: a second one may join either run at any step, and rounding differs then |
 
 ```sh
 scripts/cloud/ask.sh here shares          # only that part, on your Mac

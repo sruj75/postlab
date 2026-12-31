@@ -176,6 +176,19 @@ def test_a_huge_header_is_closed(make_host, upstream):
     assert upstream.requests == []
 
 
+def test_a_huge_header_that_comes_in_one_piece_isnt_waited_for():
+    class OnePiece:
+        async def read(self, _):
+            if self.pieces:
+                return self.pieces.pop()
+            await asyncio.Event().wait()
+
+    recv = OnePiece()
+    recv.pieces = [b"GET /" + b"a" * 200_000]
+    with pytest.raises(ConnectionError):
+        asyncio.run(asyncio.wait_for(accept.Acceptor._header(recv), 1))
+
+
 def test_a_33rd_stream_is_refused(make_host, upstream):
     host = make_host()
 

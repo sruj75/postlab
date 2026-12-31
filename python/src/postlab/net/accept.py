@@ -139,8 +139,8 @@ class Acceptor:
         """Everything up to at least the end of the first request's header."""
         head = b""
         while b"\r\n\r\n" not in head:
-            data = await recv.read(CHUNK)
-            if not data or len(head) > MAX_HEADER_BYTES:
+            data = await recv.read(CHUNK) if len(head) <= MAX_HEADER_BYTES else b""
+            if not data:
                 raise ConnectionError("not a request")
             head += data
         return head

@@ -157,6 +157,11 @@ says how many. On Qwen 3 0.6B an example of 4,096 tokens took 0.94 GB beside the
 Start as many runs as you like: each gets a Mac of its own, and the ones that find none wait until a Mac is free. When a friend closes their Mac, its run waits 2 minutes for
 it and then goes on at another one, with the same numbers. Your script does nothing for this; its next call only takes longer. The run's page says where it is and why.
 
+## A model that's too big for one Mac
+
+Your script stays the same. Several Macs then hold a part of the model each, and the run's page says which. If your connections' Macs aren't enough together but would be with yours,
+the run's page asks first: **Use this Mac too**. That needs **Share this Mac** to be on, and your Mac is slow to use meanwhile. A run that waits for free memory begins by itself.
+
 ## Where things are
 
 - **The adapter** comes to your Mac when the run ends: **Save adapter…** on the run's page. It's in PEFT's format.

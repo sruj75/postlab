@@ -39,6 +39,8 @@ The two are played by [people.sh](../scripts/cloud/people.sh), which does only w
 
 **Macs can be scarce.** GitHub cancels a job that got no Mac within 15 minutes ("not acquired by Runner"). `ask.sh` then asks for both again, up to 8 times.
 
-**A relay, only here:** two Macs that can't reach each other directly don't train one run together. Cloud Macs may never get a direct way, so theirs have `POSTLAB_THROUGH_RELAY=1`.
+**A relay, only here:** two Macs that can't reach each other directly don't train one run together. Cloud Macs may never get a direct way, so theirs have `POSTLAB_THROUGH_RELAY=1`. iroh's relay lets short bursts through and then about 90 KB a second.
+Then a Mac that joins `shares` takes a minute or more to copy the weights, and the run stands still for so long, or PostLab says that a second Mac wouldn't help and `shares` fails: try it again
+with a new pair. Which it was is in the engine's log (`mail …, was slow`).
 
 **What this doesn't show:** a lid, a cord, Wi-Fi, two homes' routers, models that need over 10 GB, and how it looks and feels: [two-mac-0.6.md](two-mac-0.6.md) is for those.

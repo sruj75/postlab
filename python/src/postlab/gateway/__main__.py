@@ -137,21 +137,22 @@ class Helper:
         )
         if isinstance(answer, Use):
             return answer.place()
+        if answer.together:  # else there's no other Mac at all, or one that's soon free
+            return await self._together(run, answer)
         if answer.wait:
             raise NoMacNow(answer.why)
-        if answer.together:  # else there's no other Mac at all
-            return await self._together(run, answer)
         raise Refused(answer.why + models.instead_of(run.base_model, answer.room_gb))
 
     async def _together(self, run: Run, answer: NoMac) -> list[Hand]:
-        """The model fits none of them, but maybe all together. The user's own Mac only takes part
-        if it doesn't work without, and never without asking them."""
+        """The model fits none of them, or not now, but maybe all together. The user's own Mac only
+        takes part if it doesn't work without, and never without asking them."""
         rank, macs = run.lora.get("rank", 32), answer.together
 
         def whole(macs: list[Part]) -> Plan:
             return could_hold(run.base_model, rank, [m.facts.room_gb or 0.0 for m in macs])
 
-        if answer.own is not None and not whole(macs).holds:
+        own_may = answer.own_allowed or not answer.wait
+        if answer.own is not None and own_may and not whole(macs).holds:
             if whole([*macs, answer.own]).holds and not answer.own_allowed:
                 raise NeedsOwnMac(
                     f"{answer.why} Together with your own Mac they have room for it. "
@@ -167,6 +168,8 @@ class Helper:
             hands = await split(run.base_model, rank, free) if whole(macs).holds else []
         except NotAll as e:
             raise SomebodyWasFaster(str(e)) from None
+        if not hands and answer.wait:
+            raise NoMacNow(answer.why)
         if not hands:
             instead = models.instead_of(run.base_model, answer.room_gb)
             raise Refused(f"{answer.why} {whole(macs).why}" + instead)

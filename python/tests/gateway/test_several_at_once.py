@@ -4,6 +4,7 @@ import asyncio
 import random
 
 import pytest
+import tinker
 
 from postlab import _types as types
 from postlab._client import APIError
@@ -135,3 +136,22 @@ def test_a_run_tries_again_after_another_was_faster(macs, monkeypatch):
     assert len(asked) == 2
     until(lambda: one.progress("step"))
     assert one.progress("waiting")[0]["why"].startswith("The run needs 2 Macs")
+
+
+def test_a_run_that_waits_goes_on_waiting_when_every_mac_is_offline(macs):
+    one = macs(1)
+    find, says = one.find_place, [runs.NoMacNow("It's full."), runs.Refused("It's offline.")] * 2
+    said = []
+
+    async def find_place(*about):
+        if says:
+            said.append(str(says[0]))
+            raise says.pop(0)
+        return await find(*about)
+
+    one.runs.find_place = find_place
+    train(trainer(one), 1)
+    assert said == ["It's full.", "It's offline."] * 2
+    says = [runs.Refused("It's offline.")]  # nobody is there to begin with
+    with pytest.raises(tinker.RequestFailedError, match="It's offline."):
+        trainer(one)

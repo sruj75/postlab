@@ -1014,7 +1014,8 @@ class Runs:
             try:
                 team = await self._pick(run, refused, tried)
             except Refused as e:
-                waits = moves or isinstance(e, NoMacNow)
+                # Once it waits, it's no reason to give up that every Mac is offline for a moment.
+                waits = moves or run.waits_for is not None or isinstance(e, NoMacNow)
                 if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
                     raise
                 refused, tried = None, {}

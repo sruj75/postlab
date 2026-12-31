@@ -182,6 +182,8 @@ then wants 20% instead of 10% before adding a further laptop.
 - **Eight engines on one computer, slowed down differently, 8 steps of each kind of training** (`test_every_kind.py`): the same results as on one, all eight work, and the first is busy at most 40
   points more than the last. 10 points can't be shown there, since they also share one processor. That, and the estimate, need Macs of their own.
 - "N× as fast as this Mac alone" compares with what that Mac took for a step while it was alone. In a team its groups are smaller, and slower. The planner compares with that too.
+- **Full laptops:** a model that would fit one laptop, if its owner's apps needed less, is split over several that have room for a part now. One that's only busy is waited for, because it's soon free.
+- A run that waits goes on waiting if every laptop is offline for a moment. Only one that finds nobody to begin with ends.
 - A laptop that got nothing to do in a step is taken to be 25% faster in the next. So one that was only slow at first gets another try.
 
 ## Who's in charge

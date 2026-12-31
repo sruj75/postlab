@@ -265,7 +265,7 @@ def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypat
 
     monkeypatch.setattr(gateway, "split", split)
 
-    def ask(rooms, own=None, allowed=False, free=True):
+    def ask(rooms, own=None, allowed=False, free=True, wait=False):
         def part(name, room):
             about = {"id": name, "name": name, "facts": {"room_gb": room}, "free": free}
             return gateway.Part(url="http://a", key="k", **about)
@@ -278,6 +278,7 @@ def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypat
             together=[part(f"m{i}", room) for i, room in enumerate(rooms)],
             own=None if own is None else part("own", own),
             own_allowed=allowed,
+            wait=wait,
         )
         helper = gateway.Helper(tmp_path)
         return asyncio.run(helper._together(run, answer))
@@ -292,3 +293,38 @@ def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypat
     assert not isinstance(e.value, gateway.NoMacNow)
     with pytest.raises(gateway.NoMacNow, match="some are busy"):
         ask([5.2], own=5.2, allowed=True, free=False)
+    # One of them could hold it, once its owner's apps need less: nobody is asked for more then.
+    took.clear()
+    ask([5.2, 5.2], wait=True)
+    assert took == [["m0", "m1"]]
+    for more in ({}, {"own": 5.2}):
+        with pytest.raises(gateway.NoMacNow, match="^No.$"):
+            ask([5.2], wait=True, **more)
+
+
+def test_a_run_that_waits_for_memory_may_be_split_meanwhile(tmp_path, monkeypatch):
+    """Two Macs that could each hold it if their owners' apps needed less, and may never."""
+    run = SimpleNamespace(
+        base_model=BASE, name=None, not_there=[], tokens_left=5e4, lora={"rank": 8},
+        journal=SimpleNamespace(id="j_1"),
+    )  # fmt: skip
+    helper = gateway.Helper(tmp_path)
+    helper.runs = SimpleNamespace(taken=lambda _: [])
+    split = []
+
+    async def asked(*_, **__):
+        return answer
+
+    async def together(_run, its):
+        split.append(its)
+        return ["hands"]
+
+    monkeypatch.setattr(helper, "_ask", asked)
+    monkeypatch.setattr(helper, "_together", together)
+    about = {"cmd": "none", "ask": 1, "why": "No.", "room_gb": 5.2, "wait": True}
+    answer = gateway.NoMac(**about)
+    with pytest.raises(gateway.NoMacNow):
+        asyncio.run(helper.find_place(run, None, None))
+    facts = {"id": "m", "name": "m", "facts": {"room_gb": 3.0}, "free": True}
+    answer = gateway.NoMac(**about, together=[gateway.Part(url="http://a", key="k", **facts)] * 2)
+    assert asyncio.run(helper.find_place(run, None, None)) == ["hands"] and split == [answer]

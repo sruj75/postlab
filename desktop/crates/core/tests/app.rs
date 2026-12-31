@@ -1045,6 +1045,16 @@ fn a_model_too_big_for_every_mac_is_offered_all_of_them() {
     assert_eq!(ask(5, big, &[])["own_allowed"], false);
     page.app.use_this_mac("j_3");
     assert_eq!(ask(6, big, &[])["own_allowed"], true);
+    // It would fit each of them alone, but their owners' apps have the memory, and may keep it.
+    for mac in ['a', 'c'] {
+        page.says(mac, |mac| mac.room_gb = 1.0);
+    }
+    let mut number = 100;
+    wait_until("both are full", || {
+        number += 1;
+        let full = ask(number, MODELS[1].id, &[page.mac('b')]);
+        full["cmd"] == "none" && full["together"].as_array().unwrap().len() == 2 && full["wait"] == true
+    });
     // Its Mac is only busy, so it isn't shared out.
     let fits = ask(3, MODELS[1].id, &[page.mac('a'), page.mac('c')]);
     assert_eq!((&fits["wait"], fits["together"].as_array().unwrap().len()), (&true.into(), 0));

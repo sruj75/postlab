@@ -998,13 +998,14 @@ impl App {
         })
     }
 
-    /// Macs that could hold some layers of a model that fits none of them. A model that would fit one,
-    /// be it a busy one, is never shared out.
+    /// Macs that could hold some layers of a model that fits none of them now. A model that would fit a
+    /// busy one waits for it. But one whose owner's apps need the memory may never have it free.
     fn together(&self, run: &NeedMac) -> Vec<CouldShare> {
         self.with_need(&run.base_model, |need| {
             let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
             let candidates = self.candidates();
-            if candidates.iter().any(|c| c.cant(&need).is_none_or(Cant::passes)) {
+            let soon = |cant: Cant| cant.passes() && cant != Cant::TooFull;
+            if candidates.iter().any(|c| c.cant(&need).is_none_or(soon)) {
                 return Vec::new();
             }
             let part = |c: &Candidate| {

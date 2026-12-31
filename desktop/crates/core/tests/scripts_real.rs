@@ -388,18 +388,27 @@ fn three_macs_answers() {
 #[ignore = "scripts/cloud/ask.sh runs it"]
 fn three_macs_shares() {
     let three = Three::connected("Asker");
-    let size = if three.is_here() { (6, 64, 64) } else { (5, 128, 64) };
+    let size = if three.is_here() { (6, 64, 64) } else { (8, 128, 64) };
     let folder = mine(&three.you, STEPS);
+    // Meanwhile your Mac trains the same alone, for its losses.
+    let alone = (!three.is_here()).then(|| {
+        let own = folder.join("alone");
+        std::fs::create_dir(&own).unwrap();
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/one-mac.py");
+        let mut command = terminal(&three.you, &own, &[script.to_str().unwrap(), "../together.py"]);
+        std::thread::spawn(move || {
+            within(120, "the script is written", || own.join("../together.py").exists());
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{}", said(&output));
+            losses_of(&own)
+        })
+    });
     let team = trains_together(&three.you, &folder, "Qwen/Qwen3-0.6B", size);
     let (team, together) = (team.expect("both Macs trained it"), losses_of(&folder));
     three.say(&format!("{} {:?}", team.text, team.macs));
     assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_none()));
-    if !three.is_here() {
-        // Your Mac trains the same alone. In 16 bits the order of adding up shows in the third digit.
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/one-mac.py");
-        let output = terminal(&three.you, &folder, &[script.to_str().unwrap(), "together.py"]).output().unwrap();
-        assert!(output.status.success(), "{}", said(&output));
-        let alone = losses_of(&folder);
+    if let Some(alone) = alone {
+        let alone = alone.join().unwrap();
         three.say(&format!("two Macs: {together:?}\none Mac:  {alone:?}"));
         assert_eq!(alone.len(), together.len());
         assert!(alone.iter().zip(&together).all(|(a, b)| (a - b).abs() <= 0.005 * a));
@@ -411,7 +420,8 @@ fn losses_of(folder: &Path) -> Vec<f64> {
     serde_json::from_str(&std::fs::read_to_string(folder.join("losses.json")).unwrap()).unwrap()
 }
 
-/// Neither has room for this one, so each holds some of its layers.
+/// Neither has room for this one, so each holds some of its layers. GitHub's Macs have 7 GB, and what's free of it
+/// isn't always enough for the 8B. The 4B is too much for one of them, too.
 #[test]
 #[ignore = "scripts/cloud/ask.sh runs it"]
 fn three_macs_split() {
@@ -477,13 +487,27 @@ fn three_macs_moves() {
 /// A script that trains `model` for so many steps of so many examples of so many tokens. Who trained the last step.
 fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u32)) -> Option<TeamView> {
     let (steps, examples, tokens) = size;
+    // Two Macs' losses are compared with one's then. With more, rounding alone changes them.
+    let rate = if examples == 128 { 1e-4 } else { 1e-3 };
+    let smaller = if model.ends_with("-8B") { "Qwen/Qwen3-4B-Instruct-2507" } else { "" };
     let code = format!(
         r#"
 import json
 import random
 import tinker
 
-client = tinker.ServiceClient().create_lora_training_client(base_model="{model}", rank=1, seed=0).result()
+def client_for(model):
+    client = tinker.ServiceClient().create_lora_training_client(base_model=model, rank=1, seed=0).result()
+    print("trains", model)
+    return client
+
+try:
+    client = client_for("{model}")
+except tinker.RequestFailedError as e:
+    if "all Macs together have room for" not in str(e) or not "{smaller}":
+        raise
+    print(e)
+    client = client_for("{smaller}")
 pick = random.Random(0)
 words = [pick.randrange(1000, 9000) for _ in range(6)]
 losses = []
@@ -494,7 +518,7 @@ for step in range({steps}):
         inputs = {{"target_tokens": ids[1:], "weights": [1.0] * {tokens}}}
         batch.append(tinker.Datum(model_input=tinker.ModelInput.from_ints(ids[:-1]), loss_fn_inputs=inputs))
     did = client.forward_backward(batch, "cross_entropy")
-    client.optim_step(tinker.AdamParams(learning_rate=1e-3)).result()
+    client.optim_step(tinker.AdamParams(learning_rate={rate})).result()
     losses.append(did.result().metrics["loss:sum"])
 assert losses[-1] < losses[0], losses
 json.dump(losses, open("losses.json", "w"))
@@ -516,6 +540,7 @@ client.save_weights_for_sampler("mine").result()
     });
     let output = running.join().unwrap();
     assert!(output.status.success(), "{}", said(&output));
+    println!("  {}", String::from_utf8_lossy(&output.stdout).trim().replace('\n', "\n  "));
     within(120, "its run is over", || !you.job().running);
     let job = you.job();
     assert!(job.done && job.step == steps, "{} at {}: {:?} {:?}", job.status, job.step, job.failure, job.notes);

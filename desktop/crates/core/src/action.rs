@@ -44,15 +44,6 @@ pub enum Action {
     Disconnect {
         person: String,
     },
-    /// Makes a link that adds one more Mac to mine.
-    AddMac,
-    /// No link any more.
-    StopAdding,
-    RemoveMac {
-        person: String,
-    },
-    /// This Mac is on its own again, or doesn't wait any more to be somebody's.
-    LeaveMain,
 
     /// Null shows the list.
     OpenJob {
@@ -116,10 +107,6 @@ impl App {
             Action::CloseLink => self.close_link(),
             Action::StopWaiting { person } => return self.stop_waiting(&person),
             Action::Disconnect { person } => return self.disconnect(&person),
-            Action::AddMac => return self.add_mac(),
-            Action::StopAdding => return self.stop_adding(),
-            Action::RemoveMac { person } => return self.remove_mac(&person),
-            Action::LeaveMain => return self.leave_main(),
 
             Action::OpenJob { id } => self.open_job(id),
             Action::CancelJob { id } => self.cancel_job(&id),

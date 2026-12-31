@@ -238,25 +238,18 @@ fn a_mac_that_went_away_gets_it_again_when_its_back() {
 
 #[test]
 fn they_go_one_after_another() {
-    let (world, net, [you, rahul], [yours, his]) = two();
-    let mini = world.fresh();
-    let minis = helper(&net, &mini);
-    connect(&rahul, &you);
+    let (_world, net, [you, rahul], [yours, his]) = two();
+    rahul.list.connect(&you.link()).unwrap();
+    rahul.send(&you);
+    you.list.set_name("Two").unwrap(); // while the answer is on its way
+    assert_eq!(you.list.letters().iter().map(|letter| letter.asks).collect::<Vec<_>>(), [true, false]);
     on(&you, &yours);
     on(&rahul, &his);
-    on(&mini, &minis);
-    you.list.add_mac().unwrap();
-    mini.list.join(&you.list.mac_link().unwrap().0).unwrap();
     a_while(&net);
-    assert!(!mini.list.is_main() && mini.list.everyone().len() == 1);
-    assert!(rahul.list.people().contains_key(&mini.mac()));
-    // From its first message on it lets the main Mac in, so the rest needs no asking.
-    let asked = yours.count("ask");
-    you.list.set_name("Two").unwrap();
-    you.list.set_name("Three").unwrap();
-    a_while(&net);
-    assert_eq!((mini.list.name().as_str(), yours.count("ask")), ("Three", asked));
-    assert!(you.list.letters().is_empty());
+    // Only the first one makes his Mac let yours in, so the second has to wait for it.
+    assert!(rahul.knows(&you) && you.list.letters().is_empty());
+    assert_eq!(rahul.list.connections()[0].card.name, "Two");
+    assert_eq!((yours.count("ask"), yours.count("send")), (1, 1));
 }
 
 #[test]

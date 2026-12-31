@@ -89,7 +89,7 @@ function Current({ view }: { view: View }) {
     case "jobs":
       return job ? <JobPage job={job} hosts={hosts} chat={chat} /> : <Jobs jobs={jobs} />;
     case "network":
-      return <Network network={network} hosts={hosts} share={share} />;
+      return <Network network={network} hosts={hosts} />;
     case "share":
       return <Share share={share} network={network} />;
   }
@@ -128,6 +128,6 @@ function Asked({ view: { app, network, share } }: { view: View }) {
         They'll see that you stopped it. This Mac stays shared and can take another job.
       </Confirm>
     );
-  if (network.asking) return <AskToConnect asking={network.asking} network={network} />;
+  if (network.asking) return <AskToConnect asking={network.asking} />;
   return null;
 }

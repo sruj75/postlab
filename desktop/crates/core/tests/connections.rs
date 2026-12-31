@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::*;
 use people::{connect, *};
-use postlab_core::card::{Card, CardMac, MOST_MACS, tidy_name};
+use postlab_core::card::{Card, CardMac, tidy_name};
 use postlab_core::connections::{Connections, Problem, Taken};
 use postlab_core::identity::{Key, Signed};
 use postlab_core::keyfile;
@@ -23,7 +23,7 @@ fn pressing_a_link_connects_both() {
     let link = you.link();
     assert_eq!(you.list.invitations().len(), 1);
     let opened = rahul.list.read_link(&link).unwrap();
-    assert_eq!((opened.person, opened.name.as_str(), opened.adds_mac), (you.id(), "Srujan", false));
+    assert_eq!((opened.person, opened.name.as_str()), (you.id(), "Srujan"));
     assert!(rahul.list.waiting().is_empty() && rahul.list.letters().is_empty()); // only reading does nothing
     rahul.list.connect(&link).unwrap();
     assert_eq!(rahul.list.waiting()[0].name, "Srujan");
@@ -249,7 +249,7 @@ fn links_that_dont_work() {
     }
     let damaged = [link[..link.len() - 30].to_string(), format!("{link}.x"), String::new(), "hello".into()];
     let zeros = format!("1.{0}.{0}.{1}.WW91", "A".repeat(43), "a".repeat(43)); // no such ID
-    for text in damaged.iter().chain([&zeros, &link.replace("#1.", "#2.")]) {
+    for text in damaged.iter().chain([&zeros, &link.replace("#1.", "#2."), &link.replace("#1.", "#mac1.")]) {
         assert_eq!(sam.list.read_link(text), Err(Problem::NotALink), "{text}");
         assert_eq!(sam.list.connect(text), Err(Problem::NotALink), "{text}");
     }
@@ -328,22 +328,24 @@ fn a_card_with_somebody_elses_mac_is_refused() {
     let (key, lends, uses) = (rahul.key("person"), rahul.key("host-identity"), rahul.key("link-identity"));
     let own = CardMac::new(&rahul.id(), &lends, &uses);
     let theirs = CardMac::new(&priya.id(), &priya.key("host-identity"), &priya.key("link-identity"));
-    let card = |macs| Card { person: rahul.id(), name: "Rahul".into(), number: 1, macs };
-    let good = card(vec![own.clone()]).signed(&key);
-    assert!(Card::check(&good).unwrap().macs[0] == own);
+    let card = |mac| Card { person: rahul.id(), name: "Rahul".into(), number: 1, mac };
+    let good = card(own.clone()).signed(&key);
+    assert!(Card::check(&good).unwrap().mac == own);
     let swapped: CardMac = serde_json::from_value({
         let mut mac = serde_json::to_value(&own).unwrap();
         mac["uses"] = priya.key("link-identity").id().to_string().into();
         mac
     })
     .unwrap();
-    for macs in [vec![theirs], vec![swapped], vec![own.clone(), own.clone()], vec![]] {
-        assert_eq!(Card::check(&card(macs).signed(&key)), None);
+    let one_for_both = CardMac::new(&rahul.id(), &lends, &lends);
+    let the_persons_own = CardMac::new(&rahul.id(), &lends, &key);
+    for mac in [theirs, swapped, one_for_both, the_persons_own] {
+        assert_eq!(Card::check(&card(mac).signed(&key)), None);
     }
-    assert_eq!(Card::check(&card(vec![own.clone()]).signed(&priya.key("person"))), None); // forged
+    assert_eq!(Card::check(&card(own.clone()).signed(&priya.key("person"))), None); // forged
     let edited = Signed { text: good.text.replace("Rahul", "Srujan"), ..good };
     assert_eq!(Card::check(&edited), None);
-    let odd = Card { name: "Rahul\u{202e}".into(), ..card(vec![own]) };
+    let odd = Card { name: "Rahul\u{202e}".into(), ..card(own) };
     assert_eq!(Card::check(&odd.signed(&key)), None);
 }
 
@@ -359,8 +361,8 @@ fn names() {
 fn the_largest_message_can_be_carried() {
     let new = || Key::of(&keyfile::generate()).unwrap();
     let person = new();
-    let macs = (0..MOST_MACS).map(|_| CardMac::new(&person.id(), &new(), &new())).collect();
-    let card = Card { person: person.id(), name: "\u{1f980}".repeat(40), number: 1 << 40, macs };
+    let mac = CardMac::new(&person.id(), &new(), &new());
+    let card = Card { person: person.id(), name: "\u{1f980}".repeat(40), number: 1 << 40, mac };
     let signed = card.signed(&person);
     assert!(Card::check(&signed).is_some());
     let text = serde_json::to_string(&signed).unwrap();
@@ -418,6 +420,20 @@ fn a_link_for_five_people_is_for_five() {
     people[1].send(&you);
     assert_eq!(press(&link, &people[1], &you), None);
     assert_eq!(you.list.connections().len(), 5);
+}
+
+/// There's nothing to tell PostLab that two Macs are the same person's: each has its own place.
+#[test]
+fn somebody_with_two_macs_presses_the_link_on_both() {
+    let world = World::new();
+    let (you, laptop, mini) = (world.person("You"), world.person("Rahul"), world.person("Rahul"));
+    let link = you.link_for(Some(7), Some(2));
+    assert_eq!((press(&link, &laptop, &you), press(&link, &mini, &you)), (None, None));
+    assert_eq!(you.list.macs().len(), 2);
+    assert!(you.list.invitations().is_empty() && !laptop.knows(&mini));
+    connect(&laptop, &mini); // with an ordinary link
+    you.list.disconnect(&laptop.id()).unwrap();
+    assert!(you.knows(&mini) && mini.knows(&laptop));
 }
 
 #[test]

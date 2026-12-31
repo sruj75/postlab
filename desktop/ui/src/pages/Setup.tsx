@@ -28,7 +28,7 @@ export function Updating() {
 /** `first`: the very first install; otherwise it's after an update. */
 export function Setup({ setup, network, first }: { setup: SetupView; network: NetworkView; first: boolean }) {
   const { titles, step, problem, lines } = setup;
-  const joins = first ? [network.joining ?? network.waiting].flat() : [];
+  const joins = first ? network.waiting : [];
   return (
     <Alone title={first ? "Welcome to PostLab" : "Setting up PostLab"}>
       <p className="soft">{first ? "Train models on your friends' idle Macs." : "It takes a few minutes."}</p>
@@ -75,7 +75,7 @@ export function Setup({ setup, network, first }: { setup: SetupView; network: Ne
           <p className="cap">People you connect with can use this Mac while it's plugged in, one run at a time. They can't run programs or see your files. You can turn that off under Share.</p>
         </>
       )}
-      {network.asking && <AskToConnect asking={network.asking} network={network} />}
+      {network.asking && <AskToConnect asking={network.asking} />}
     </Alone>
   );
 }

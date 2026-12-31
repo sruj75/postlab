@@ -7,8 +7,7 @@ import { Confirm, Note, Panel, Problem, Stat, Switch, useNow, useProblem } from 
 import { Log } from "./Job";
 
 export function Share({ share, network }: { share: ShareView; network: NetworkView }) {
-  const { people, myMacs } = network;
-  const who = [people.length === 1 ? "one connection" : people.length && `${people.length} connections`, myMacs.length && "other Macs"].filter(Boolean);
+  const count = network.people.length;
   return (
     <div className="grid">
       <div className="stack wide">
@@ -30,8 +29,8 @@ export function Share({ share, network }: { share: ShareView; network: NetworkVi
         {share.job && <FriendsJob job={share.job} />}
         <Panel title="Who can use this Mac">
           <p className="soft">
-            {who.length
-              ? `Your ${who.join(" and ")} can use this Mac${share.on ? "" : " while it's shared"}, one run at a time${share.onlyOnPower ? ", while it's plugged in" : ""}. They can't run programs or see your files.`
+            {count
+              ? `Your ${count === 1 ? "connection" : `${count} connections`} can use this Mac${share.on ? "" : " while it's shared"}, one run at a time${share.onlyOnPower ? ", while it's plugged in" : ""}. They can't run programs or see your files.`
               : "Nobody yet: only people you're connected with can use it."}
           </p>
           {share.reach && (

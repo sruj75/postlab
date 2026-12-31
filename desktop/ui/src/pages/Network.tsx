@@ -1,52 +1,35 @@
 import { type ReactNode, useState } from "react";
 import { act } from "../api";
-import type { HostView, NetworkView, PersonView, ShareView, WaitingView } from "../core";
+import type { HostView, NetworkView, PersonView, WaitingView } from "../core";
 import { gb, lastSeen, shortId } from "../format";
-import { Icon } from "../icons";
-import { Confirm, Dialog, Menu, Note, Problem, useNow, useProblem } from "../ui";
-import { AddMac, Joining } from "./Connect";
+import { Dialog, Menu, Note, Problem, useNow, useProblem } from "../ui";
 import { InviteDialog, InviteLink, type InviteStep } from "./Invite";
 
-type Props = { network: NetworkView; hosts: HostView[]; share: ShareView };
 type Attempt = (action: Promise<void>) => void;
 
-export function Network({ network, hosts, share }: Props) {
-  const { people, waiting, isMain, joining, problem: unreachable } = network;
+export function Network({ network, hosts }: { network: NetworkView; hosts: HostView[] }) {
+  const { people, waiting, problem: unreachable } = network;
   const [inviting, setInviting] = useState<InviteStep | null>(null);
-  const alone = !people.length && !waiting.length;
   return (
     <div className="network">
       {unreachable && <Note>{unreachable}</Note>}
-      {joining ? (
-        <Joining asked={joining} />
+      {people.length + waiting.length > 0 ? (
+        <People network={network} hosts={hosts} invite={() => setInviting("link")} />
       ) : (
-        <>
-          {!alone && <People network={network} hosts={hosts} invite={() => setInviting("link")} />}
-          {alone && isMain && (
-            <section className="hello">
-              <h2>Train on your friends' Macs</h2>
-              <p className="soft">Send this link to people you know. Once they press it, you can use each other's Macs while they're idle.</p>
-              <InviteLink network={network} open={setInviting} />
-            </section>
-          )}
-          {alone && !isMain && (
-            <section className="hello">
-              <h2>Nobody is connected yet</h2>
-              <p className="soft">Invite people on your main Mac, and this one follows.</p>
-            </section>
-          )}
-          <YourMacs network={network} hosts={hosts} share={share} />
-          <WhoSees />
-        </>
+        <section className="hello">
+          <h2>Train on your friends' Macs</h2>
+          <p className="soft">Send this link to people you know. Once they press it, you can use each other's Macs while they're idle.</p>
+          <InviteLink network={network} open={setInviting} />
+        </section>
       )}
+      <WhoSees />
       {inviting && <InviteDialog network={network} first={inviting} close={() => setInviting(null)} />}
-      {isMain && network.adding && <AddMac link={network.adding.link} />}
     </div>
   );
 }
 
 function People({ network, hosts, invite }: { network: NetworkView; hosts: HostView[]; invite: () => void }) {
-  const { people, waiting, idle, isMain } = network;
+  const { people, waiting, idle } = network;
   const [leaving, setLeaving] = useState<PersonView | null>(null);
   const [problem, attempt] = useProblem();
   return (
@@ -64,23 +47,20 @@ function People({ network, hosts, invite }: { network: NetworkView; hosts: HostV
             "No Mac is idle right now"
           )}
         </p>
-        {isMain && (
-          <button type="button" className="primary" onClick={invite}>
-            Invite people
-          </button>
-        )}
+        <button type="button" className="primary" onClick={invite}>
+          Invite people
+        </button>
       </div>
       <Problem>{problem}</Problem>
       <ul className="people">
-        {people.map((person) => (
-          <Row key={person.person} name={person.name} menu={isMain && <Menu name={person.name} items={[["Disconnect…", () => setLeaving(person)]]} />}>
-            {hosts
-              .filter((host) => person.macs.includes(host.id))
-              .map((host) => (
-                <Mac key={host.id} host={host} />
-              ))}
-          </Row>
-        ))}
+        {people.map((person) => {
+          const host = hosts.find(({ id }) => id === person.mac);
+          return (
+            <Row key={person.person} name={person.name} menu={<Menu name={person.name} items={[["Disconnect…", () => setLeaving(person)]]} />}>
+              {host && <Mac host={host} />}
+            </Row>
+          );
+        })}
         {waiting.map((asked) => (
           <Waiting key={asked.person} asked={asked} attempt={attempt} />
         ))}
@@ -90,12 +70,11 @@ function People({ network, hosts, invite }: { network: NetworkView; hosts: HostV
   );
 }
 
-/** Somebody, or a Mac of the user's. */
-function Row({ name, icon, menu, children }: { name: string; icon?: ReactNode; menu?: ReactNode; children: ReactNode }) {
+function Row({ name, menu, children }: { name: string; menu: ReactNode; children: ReactNode }) {
   return (
     <li>
       <span className="face" aria-hidden="true">
-        {icon ?? [...name][0]}
+        {[...name][0]}
       </span>
       <div className="who">
         <h3>{name}</h3>
@@ -179,54 +158,6 @@ export function Leave({ person: { person, name, yourRun }, attempt, close }: { p
   );
 }
 
-function YourMacs({ network: { isMain, myMacs }, hosts, share }: Props) {
-  const [removing, setRemoving] = useState<{ person: string; mac: string } | "this" | null>(null);
-  const [problem, attempt] = useProblem();
-  const others = myMacs.flatMap(({ host: id, person }) => {
-    const host = hosts.find((h) => h.id === id);
-    return host ? [{ host, person }] : [];
-  });
-  const takeOut = !isMain && <Menu name="This Mac" items={[["Take this Mac out…", () => setRemoving("this")]]} />;
-  return (
-    <section className="stack" aria-label="Your Macs">
-      <div className="row">
-        <h2>Your Macs</h2>
-        {isMain && (
-          <button type="button" className="plain-link" onClick={() => attempt(act({ do: "addMac" }))}>
-            Add another Mac…
-          </button>
-        )}
-      </div>
-      <Problem>{problem}</Problem>
-      <ul className="people">
-        <Row name="This Mac" icon={<Icon name="mac" />} menu={takeOut}>
-          <div className="mac-line">
-            <span>{share.chip && `${share.chip}, ${gb(Math.round(share.memoryGb))}`}</span>
-            <State tone={share.on ? "good" : "off"}>{share.on ? "Shared" : "Not shared"}</State>
-          </div>
-          {!isMain && <p className="dim">It follows your main Mac. People are invited there, and Macs added or removed.</p>}
-          {isMain && others.length > 0 && <p className="dim">Your main Mac: people are invited here, and Macs added.</p>}
-        </Row>
-        {others.map(({ host, person }) => (
-          <Row key={host.id} name={host.mac} icon={<Icon name="mac" />} menu={person && <Menu name={host.mac} items={[["Remove…", () => setRemoving({ person, mac: host.mac })]]} />}>
-            <Mac host={{ ...host, mac: "" }} />
-          </Row>
-        ))}
-      </ul>
-      {removing && (
-        <Confirm
-          title={removing === "this" ? "Take this Mac out?" : `Remove ${removing.mac}?`}
-          yes={removing === "this" ? "Take it out" : "Remove"}
-          close={() => setRemoving(null)}
-          confirm={() => attempt(act(removing === "this" ? { do: "leaveMain" } : { do: "removeMac", person: removing.person }))}
-        >
-          {removing === "this" ? "This Mac" : "That Mac"} can't use your connections' Macs any more, and they can't use it. Runs between them end. Your connections stay on your main Mac.
-        </Confirm>
-      )}
-    </section>
-  );
-}
-
 function WhoSees() {
   return (
     <div className="who-sees">
@@ -234,7 +165,7 @@ function WhoSees() {
       <details>
         <summary>What else people you're connected with can see</summary>
         <p>Your examples are encrypted on the way and never saved on the other Mac. That makes them hard to read, but it has to open them to train.</p>
-        <p>They can't run programs on your Mac or see your files. Your Macs and theirs learn each other's internet address.</p>
+        <p>They can't run programs on your Mac or see your files. Your Mac and theirs learn each other's internet address.</p>
       </details>
     </div>
   );

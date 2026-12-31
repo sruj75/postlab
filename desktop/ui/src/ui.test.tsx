@@ -279,7 +279,7 @@ describe("the network", () => {
     }
     expect(read("start")).toContain("who could read your examples");
     expect(read("network")).toContain("The owner of a Mac that works on your run could read your examples.");
-    expect(read("share on")).toContain("Your 2 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
+    expect(read("share on")).toContain("Your 3 connections can use this Mac, one run at a time, while it's plugged in. They can't run programs or see your files.");
   });
   test("before anybody is there it's the link itself, and under which name", () => {
     const page = read("nobody yet");
@@ -354,30 +354,6 @@ describe("the network", () => {
   });
   test("why nobody can be reached, if it's this Mac", () => expect(read("nobody yet, no internet")).toContain("This Mac isn't connected to the internet."));
   test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
-});
-
-describe("your other Macs", () => {
-  test("a link that works once, and that whoever opens it is in", () => {
-    expect(read("adding a Mac")).toContain("Open this link on your other Mac within 10 minutes. It works once");
-    expect(read("adding a Mac")).toContain("send it only to yourself");
-    expect(buttons("adding a Mac")).toContain("Copy link");
-    expect(read("becoming one of my Macs")).toContain("This Mac is added once your main Mac is on too.");
-    expect(read("becoming one of my Macs, too late")).toContain("It works once, for 10 minutes.");
-  });
-  test("a link that adds this Mac says what that means", () => {
-    expect(read("Mac link opened")).toContain("Only if you made this link yourself, on your main Mac, in the last 10 minutes.");
-    expect(read("Mac link opened")).toContain("What this Mac is connected with by itself ends.");
-    expect(buttons("Mac link opened")).toContain("Add this Mac");
-  });
-  test("they're removed on the main Mac, and take themselves out elsewhere", () => {
-    expect(buttons("several Macs")).toContain("Add another Mac…");
-    expect(draw(states["several Macs"])).toContain('aria-label="More for Apple M4, 24 GB"');
-    const other = buttons("on another Mac");
-    expect(draw(states["on another Mac"])).toContain('aria-label="More for This Mac"');
-    expect(draw(states["on another Mac"])).not.toContain("More for Asha");
-    for (const only of ["Add another Mac…", "Invite people", "Copy", "Change"]) expect(other).not.toContain(only);
-    expect(read("on another Mac, nobody yet")).toContain("Invite people on your main Mac");
-  });
 });
 
 describe("which Mac", () => {

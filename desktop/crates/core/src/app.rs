@@ -243,7 +243,6 @@ struct Ui {
 /// Somebody's link was opened.
 struct Asking {
     name: String,
-    adds_mac: bool,
     /// The link, or what's wrong with it.
     link: Result<String, String>,
 }
@@ -632,8 +631,8 @@ impl App {
     pub fn open_link(&self, text: &str) {
         self.0.settings.update(|s| s.looked_for_invitation = true); // here it is
         let asking = match self.0.connections.read_link(text) {
-            Ok(Opened { name, adds_mac, .. }) => Asking { name, adds_mac, link: Ok(text.into()) },
-            Err(e) => Asking { name: String::new(), adds_mac: false, link: Err(e.words()) },
+            Ok(Opened { name, .. }) => Asking { name, link: Ok(text.into()) },
+            Err(e) => Asking { name: String::new(), link: Err(e.words()) },
         };
         self.change(|ui| ui.asking = Some(asking));
     }
@@ -652,10 +651,9 @@ impl App {
 
     /// Yes, with whoever that link is from.
     pub fn connect(&self) -> Result<(), String> {
-        let asking = self.ui().asking.as_ref().and_then(|a| Some((a.link.clone().ok()?, a.adds_mac)));
-        let Some((link, adds_mac)) = asking else { return Ok(()) };
-        let connections = &self.0.connections;
-        if adds_mac { connections.join(&link) } else { connections.connect(&link) }.map_err(|e| e.words())?;
+        let asking = self.ui().asking.as_ref().and_then(|asking| asking.link.clone().ok());
+        let Some(link) = asking else { return Ok(()) };
+        self.0.connections.connect(&link).map_err(|e| e.words())?;
         self.close_link();
         self.show_page(Page::Network);
         Ok(())
@@ -669,25 +667,6 @@ impl App {
         self.about(person, Connections::disconnect)
     }
 
-    /// Makes a link that adds one more Mac to mine.
-    pub fn add_mac(&self) -> Result<(), String> {
-        self.0.connections.add_mac().map_err(|e| e.words())
-    }
-
-    pub fn stop_adding(&self) -> Result<(), String> {
-        self.0.connections.stop_adding().map_err(|e| e.words())
-    }
-
-    pub fn remove_mac(&self, person: &str) -> Result<(), String> {
-        self.about(person, Connections::remove_mac)
-    }
-
-    /// This Mac is on its own again, or doesn't wait any more to be somebody's.
-    pub fn leave_main(&self) -> Result<(), String> {
-        let connections = &self.0.connections;
-        connections.stop_joining().and_then(|()| connections.leave()).map_err(|e| e.words())
-    }
-
     fn about(
         &self,
         person: &str,
@@ -698,9 +677,8 @@ impl App {
     }
 
     fn name_of(&self, person: &str) -> Option<String> {
-        let (connections, mine) = (&self.0.connections, self.0.connections.me_and_name());
-        let mut all = connections.everyone().into_iter().map(|person| (person.id, person.name)).chain(mine);
-        all.find(|(id, _)| id.to_string() == person).map(|(_, name)| name)
+        let connections = self.0.connections.connections();
+        connections.into_iter().find(|c| c.card.person.to_string() == person).map(|c| c.card.name)
     }
 
     // Which Mac
@@ -1070,24 +1048,12 @@ impl App {
     }
 
     fn network_news(&self) -> Vec<News> {
-        let Inner { connections, hosts, .. } = &*self.0;
-        if !connections.is_main() {
-            return vec![]; // it hears of everybody at once
-        }
-        let people = connections.everyone().into_iter().map(|person| News {
-            id: person.id.to_string(),
-            title: format!("{} is connected", person.name),
+        let people = self.0.connections.connections().into_iter().map(|c| News {
+            id: c.card.person.to_string(),
+            title: format!("{} is connected", c.card.name),
             text: "You can use each other's Macs while they're idle.",
         });
-        let mine = connections.my_macs().into_iter().filter_map(|mac| {
-            let name = hosts.with_endpoint_id(&mac.lends.to_string()).and_then(|host| host.name);
-            Some(News {
-                id: mac.person?.to_string(),
-                title: format!("{} is now one of your Macs", name.as_deref().unwrap_or("Another Mac")),
-                text: "Everybody you're connected with can use it while it's idle.",
-            })
-        });
-        people.chain(mine).collect()
+        people.collect()
     }
 
     fn app_view(&self) -> AppView {
@@ -1124,15 +1090,15 @@ impl App {
     fn network_view(&self) -> NetworkView {
         let Inner { connections, hosts, jobs, links, .. } = &*self.0;
         let running: Vec<_> = jobs.running().iter().filter_map(|job| jobs.meta(&job.id)).collect();
-        let person = |person: connections::Person| {
-            let lends: Vec<_> = person.macs.iter().map(|mac| mac.lends.to_string()).collect();
+        let person = |connections::Connection { card, .. }: &connections::Connection| {
+            let mac = card.mac.lends.to_string();
             PersonView {
-                person: person.id.to_string(),
-                name: person.name,
-                macs: lends.iter().filter_map(|id| Some(hosts.with_endpoint_id(id)?.id)).collect(),
+                person: card.person.to_string(),
+                name: card.name.clone(),
+                mac: hosts.with_endpoint_id(&mac).map(|host| host.id),
                 your_run: running
                     .iter()
-                    .find(|run| run.host_id.as_ref().is_some_and(|id| lends.contains(id)))
+                    .find(|run| run.host_id.as_ref() == Some(&mac))
                     .map(|run| run.name.clone().unwrap_or_else(|| model_name(&run.base_model).into())),
             }
         };
@@ -1144,12 +1110,8 @@ impl App {
             }),
             name: w.name,
         };
-        let my_mac = |mac: connections::MyMac| {
-            let host = hosts.with_endpoint_id(&mac.lends.to_string())?.id;
-            Some(MyMacView { host, person: mac.person.map(|id| id.to_string()) })
-        };
         let ms = |seconds: i64| seconds as f64 * 1000.0;
-        let everyone = connections.everyone();
+        let everyone = connections.connections();
         let invitation = |i: connections::Invitation| InvitationView {
             link: self.whole_link(&i.link),
             id: i.secret,
@@ -1157,26 +1119,25 @@ impl App {
             until: i.until.map(ms),
             places: i.places,
             used: i.joined.len() as u32,
-            people: everyone.iter().filter(|p| i.joined.contains(&p.id)).map(|p| p.id.to_string()).collect(),
+            people: everyone
+                .iter()
+                .map(|c| c.card.person)
+                .filter(|p| i.joined.contains(p))
+                .map(|p| p.to_string())
+                .collect(),
         };
         NetworkView {
             name: connections.name(),
             problem: links.problem(),
             invitations: connections.invitations().into_iter().map(invitation).collect(),
-            people: everyone.iter().cloned().map(person).collect(),
+            people: everyone.iter().map(person).collect(),
             waiting: connections.waiting().into_iter().map(waiting).collect(),
-            asking: self.ui().asking.as_ref().map(|asking| AskingView {
-                name: asking.name.clone(),
-                adds_mac: asking.adds_mac,
-                problem: asking.link.clone().err(),
-            }),
+            asking: self
+                .ui()
+                .asking
+                .as_ref()
+                .map(|asking| AskingView { name: asking.name.clone(), problem: asking.link.clone().err() }),
             idle: self.candidates().iter().filter(|c| c.status.can_take_jobs()).count() as u32,
-            is_main: connections.is_main(),
-            my_macs: connections.my_macs().into_iter().filter_map(my_mac).collect(),
-            adding: connections
-                .mac_link()
-                .map(|(link, until)| AddingView { link: self.whole_link(&link), until: ms(until) }),
-            joining: connections.joining().map(waiting),
         }
     }
 

@@ -1,14 +1,10 @@
-//! A person's card: their name and which Macs are theirs (SPEC-connections). The person signs it,
-//! and every Mac on it has signed that it's theirs, so nobody can put somebody else's Mac on one.
-
-use std::collections::HashSet;
+//! A person's card: their name and their Mac (SPEC-connections). The person signs it, and the Mac has
+//! signed that it's theirs, so nobody can put somebody else's Mac on one.
 
 use serde::{Deserialize, Serialize};
 
 use crate::identity::{Id, Key, Signed};
 
-/// As many as fit in one message.
-pub const MOST_MACS: usize = 6;
 const LONGEST_NAME: usize = 40;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,10 +14,10 @@ pub struct Card {
     pub name: String,
     /// The highest one counts.
     pub number: u64,
-    pub macs: Vec<CardMac>,
+    pub mac: CardMac,
 }
 
-/// One Mac, with an ID for each of the two programs that others meet.
+/// A Mac, with an ID for each of the two programs that others meet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardMac {
@@ -58,13 +54,12 @@ impl Card {
     /// None unless it's in order, whoever sent it.
     pub fn check(signed: &Signed) -> Option<Self> {
         let card: Self = serde_json::from_str(&signed.text).ok()?;
-        let ids = card.macs.iter().flat_map(|mac| [mac.lends, mac.uses]).chain([card.person]);
-        let all_different = ids.collect::<HashSet<_>>().len() == card.macs.len() * 2 + 1;
+        let CardMac { lends, uses, .. } = card.mac;
+        let all_different = lends != uses && ![lends, uses].contains(&card.person);
         let good = signed.is_by(&card.person, "card")
             && tidy_name(&card.name).as_deref() == Some(card.name.as_str())
-            && (1..=MOST_MACS).contains(&card.macs.len())
             && all_different
-            && card.macs.iter().all(|mac| mac.belongs_to(&card.person));
+            && card.mac.belongs_to(&card.person);
         good.then_some(card)
     }
 }

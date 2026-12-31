@@ -1133,12 +1133,12 @@ fn two_people_connect_from_the_page() {
 
     rahul.app.open_link(&link.replace("https://example.test/connect/", "postlab://connect"));
     wait_until("it asks", || {
-        shown!(rahul, Network).asking == Some(AskingView { name: "Srujan".into(), adds_mac: false, problem: None })
+        shown!(rahul, Network).asking == Some(AskingView { name: "Srujan".into(), problem: None })
     });
     act(rahul, says("connect")).unwrap();
     wait_until("you're connected, and see his Mac", || {
         let view = shown!(you, Network);
-        view.people.len() == 1 && view.idle == 1 && view.people[0].macs == [shown!(you, Hosts)[0].id.clone()]
+        view.people.len() == 1 && view.idle == 1 && view.people[0].mac.as_ref() == Some(&shown!(you, Hosts)[0].id)
     });
     wait_until("so does he", || shown!(rahul, Network).people.iter().any(|person| person.name == "Srujan"));
     let view = shown!(rahul, Network);
@@ -1181,49 +1181,6 @@ fn two_people_connect_from_the_page() {
     rahul.app.open_link(&link);
     act(rahul, says("connect")).unwrap();
     wait_until("he's told", || shown!(rahul, Network).waiting.iter().any(|w| w.problem.is_some()));
-}
-
-/// One person's two Macs, as their pages have it.
-#[test]
-fn another_mac_is_added_from_the_page() {
-    let (_wire, pages) = wired(&[Some("Srujan"), None]);
-    let [main, mini] = &pages[..] else { panic!() };
-    act(main, says("addMac")).unwrap();
-    wait_until("there's a link", || shown!(main, Network).adding.is_some());
-    let AddingView { link, until } = shown!(main, Network).adding.unwrap();
-    assert!(link.starts_with("https://example.test/connect/#mac1.") && until > 1.7e12, "{link}");
-    main.app.open_link(&link);
-    wait_until("not here", || {
-        let asking = shown!(main, Network).asking;
-        asking.is_some_and(|asking| asking.problem == Some("Open this link on your other Mac.".into()))
-    });
-
-    mini.app.open_link(&link);
-    wait_until("it asks", || shown!(mini, Network).asking.is_some_and(|asking| asking.adds_mac));
-    act(mini, says("connect")).unwrap(); // without a name
-    wait_until("the main Mac has it", || {
-        let view = shown!(main, Network);
-        view.adding.is_none() && view.my_macs.len() == 1 && view.idle == 1
-    });
-    let mac = shown!(main, Network).my_macs[0].clone();
-    assert_eq!(mac.host, shown!(main, Hosts)[0].id);
-    let person = mac.person.unwrap();
-    wait_until("and macOS can say so", || {
-        let news = shown!(main, Menu).network;
-        news.len() == 1 && news[0].id == person && news[0].title.ends_with("is now one of your Macs")
-    });
-    wait_until("it follows the main Mac", || {
-        let view = shown!(mini, Network);
-        !view.is_main && view.joining.is_none() && view.my_macs.len() == 1 && view.idle == 1
-    });
-    let view = shown!(mini, Network);
-    assert!(view.my_macs[0].person.is_none() && view.name == "Srujan");
-    assert!(shown!(mini, Menu).network.is_empty());
-    assert!(mini.app.invite().unwrap_err().contains("main Mac"));
-
-    act(main, about("removeMac", &person)).unwrap();
-    wait_until("it's gone", || shown!(main, Network).my_macs.is_empty() && shown!(main, Hosts).is_empty());
-    wait_until("and on its own", || shown!(mini, Network).is_main && shown!(mini, Hosts).is_empty());
 }
 
 #[test]

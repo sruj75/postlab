@@ -10,7 +10,7 @@ const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.1
 const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
 const DAY = 864e5;
 
-const link = (name = "Srujan Rao", kind = "1") => [kind, "A".repeat(43), "b".repeat(43), "c-_".repeat(14) + "d", Buffer.from(name).toString("base64url")].join(".");
+const link = (name = "Srujan Rao") => ["1", "A".repeat(43), "b".repeat(43), "c-_".repeat(14) + "d", Buffer.from(name).toString("base64url")].join(".");
 
 /** The page as a browser with this in its storage shows it. */
 function open(after, { agent = MAC, touch = 0, kept, now = Date.now(), share, noStorage = false } = {}) {
@@ -49,15 +49,9 @@ test("a name is only text, in any script", () => {
   for (const name of ["<img src=x onerror=alert(1)>", "सृजन 🏴‍☠️"]) assert.equal(open(link(name)).title, `${name} invites you to connect`);
 });
 
-test("a link for another Mac says whose it has to be", () => {
-  const page = open(link("Srujan", "mac1"));
-  assert.equal(page.title, "Make this one of Srujan's Macs?");
-  assert.match(page.about, /Only if you made this link yourself/);
-});
-
 test("a link that isn't whole is said to be, and nothing is kept or can be opened", () => {
   const good = link();
-  const bad = [good.slice(0, 100), good.slice(1), good.replace("1.", "2."), `${good}.x`, good.replace("AAA", "A A"), good.replace(/\.[^.]*$/, "."), good.replace(/\.[^.]*$/, ".____"), "javascript:alert(1)"];
+  const bad = [good.slice(0, 100), good.slice(1), good.replace("1.", "2."), good.replace("1.", "mac1."), `${good}.x`, good.replace("AAA", "A A"), good.replace(/\.[^.]*$/, "."), good.replace(/\.[^.]*$/, ".____"), "javascript:alert(1)"];
   for (const text of bad) {
     const page = open(text);
     assert.equal(page.title, "This link isn't complete", text);
@@ -90,12 +84,10 @@ test("PostLab's first start hands the invitation over once", () => {
   assert.equal(first.storage, null);
 });
 
-test("it's kept for 7 days, and one for another Mac for 10 minutes", () => {
-  for (const [kind, lasts] of [["1", 7 * DAY], ["mac1", 6e5]]) {
-    const { storage } = open(link("Srujan", kind), { now: DAY });
-    assert.equal(open("first-start", { kept: storage, now: DAY + lasts - 1 }).opened.length, 1);
-    assert.equal(open("first-start", { kept: storage, now: DAY + lasts }).opened.length, 0);
-  }
+test("it's kept for 7 days", () => {
+  const { storage } = open(link(), { now: DAY });
+  assert.equal(open("first-start", { kept: storage, now: DAY + 7 * DAY - 1 }).opened.length, 1);
+  assert.equal(open("first-start", { kept: storage, now: DAY + 7 * DAY }).opened.length, 0);
 });
 
 test("a first start without an invitation, or with nonsense, says so", () => {

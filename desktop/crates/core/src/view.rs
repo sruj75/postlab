@@ -137,14 +137,6 @@ pub struct NetworkView {
     pub asking: Option<AskingView>,
     /// Macs that could take a run right now.
     pub idle: u32,
-    /// People are invited and Macs added here. On my other Macs there's only what this one says.
-    pub is_main: bool,
-    /// My Macs other than this one.
-    pub my_macs: Vec<MyMacView>,
-    /// The link for one more, until it's used.
-    pub adding: Option<AddingView>,
-    /// This Mac opened such a link, and waits for the main one.
-    pub joining: Option<WaitingView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -169,31 +161,12 @@ pub struct InvitationView {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
-pub struct MyMacView {
-    /// By the ID of the host.
-    pub host: String,
-    /// What to remove it by. None where it can't be.
-    pub person: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
-pub struct AddingView {
-    pub link: String,
-    /// In milliseconds since 1970.
-    pub until: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
-#[serde(rename_all = "camelCase")]
 pub struct PersonView {
     pub person: String,
     pub name: String,
-    /// Their Macs, by the IDs of the hosts.
-    pub macs: Vec<String>,
-    /// A run of the user's that's on one of them, and would end.
+    /// Their Mac, by the ID of the host.
+    pub mac: Option<String>,
+    /// A run of the user's that's on it, and would end.
     pub your_run: Option<String>,
 }
 
@@ -212,8 +185,6 @@ pub struct WaitingView {
 #[serde(rename_all = "camelCase")]
 pub struct AskingView {
     pub name: String,
-    /// It makes this Mac one of theirs.
-    pub adds_mac: bool,
     /// The link that was opened is no good, and why.
     pub problem: Option<String>,
 }

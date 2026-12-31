@@ -25,8 +25,9 @@ fn list(who: &PostLab) -> &Connections {
     who.app.connections()
 }
 
-fn id(who: &PostLab) -> Id {
-    list(who).me_and_name().unwrap().0
+/// Of somebody that `who` is connected with.
+fn id(who: &PostLab, name: &str) -> Id {
+    list(who).connections().into_iter().find(|c| c.card.name == name).unwrap().card.person
 }
 
 fn hosts(who: &PostLab) -> Vec<HostView> {
@@ -130,17 +131,16 @@ fn your_people_and_nobody_elses() {
     });
     assert!(place.starts_with("You"), "{place}");
     let run = rahul.job().session_id.unwrap();
-    let macs = |who: &PostLab| id(who).to_string();
     for (mine, others) in [(&rahul, &priya), (&priya, &rahul)] {
         let name = if std::ptr::eq(others, &rahul) { "Rahul" } else { "Priya" };
-        for secret in [macs(others), name.to_string()] {
+        for secret in [id(&you, name).to_string(), name.to_string()] {
             assert_eq!(files_with(&mine.dir.0, &secret), Vec::<String>::new(), "{secret}");
         }
     }
     assert_eq!(files_with(&priya.dir.0, &run), Vec::<String>::new());
     say("nothing of Rahul's reached Priya, or the other way round");
 
-    list(&you).disconnect(&id(&priya)).unwrap();
+    list(&you).disconnect(&id(&you, "Priya")).unwrap();
     within(5, "Priya is gone, and knows", || hosts(&you).len() == 1 && hosts(&priya).is_empty());
     assert!(list(&priya).connections().is_empty());
     assert!(ready(&rahul, 1), "and Rahul noticed nothing");

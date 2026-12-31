@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::files::write_atomic;
 use crate::hosts::SavedHost;
@@ -15,27 +15,37 @@ use crate::sync::LockExt;
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
-    NewJob,
-    Jobs,
     #[default]
-    Hosts,
+    Start,
+    Jobs,
+    #[serde(alias = "hosts")]
+    Network,
     Share,
-    SelfTest,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SettingsData {
-    /// The first question ("Where do you want to start?") was answered.
+    /// It was installed completely once.
     pub started: bool,
+    #[serde(deserialize_with = "known_page")]
     pub page: Page,
-    /// Basic or Advanced (SPEC-design). It changes what's shown, never what runs.
-    pub advanced: bool,
     /// As saved; read it with `memory_cap_percent()`, which keeps it in range.
     pub memory_cap_percent: u32,
     pub only_on_power: bool,
+    /// Sharing is left on: it starts again with PostLab.
+    pub sharing: bool,
+    /// The page behind the links was opened once, for the invitation somebody came here by.
+    pub looked_for_invitation: bool,
+    /// Opening at login was turned on once. After that it's the user's to change.
+    pub login_offered: bool,
     pub lid_notice_shown: bool,
     pub hosts: Vec<SavedHost>,
+}
+
+/// A page this version doesn't have opens Start, and the other settings stay as they are.
+fn known_page<'de, D: Deserializer<'de>>(saved: D) -> Result<Page, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(saved)?).unwrap_or_default())
 }
 
 impl Default for SettingsData {
@@ -43,9 +53,11 @@ impl Default for SettingsData {
         Self {
             started: false,
             page: Page::default(),
-            advanced: false,
             memory_cap_percent: 75,
             only_on_power: true,
+            sharing: true, // until somebody is connected, that lets nobody in
+            looked_for_invitation: false,
+            login_offered: false,
             lid_notice_shown: false,
             hosts: Vec::new(),
         }
@@ -73,16 +85,20 @@ struct Inner {
 }
 
 impl Settings {
-    /// Reads `path`, or starts from `first_time` when there's no file yet. A file that can't be
-    /// read is kept beside the new one rather than overwritten: it lists the paired hosts.
-    pub fn open(path: PathBuf, first_time: impl FnOnce() -> SettingsData) -> Self {
+    /// Reads `path`. A file that can't be read is kept beside the new one rather than overwritten:
+    /// it knows the limits this Mac was given, and that sharing was turned off, for example.
+    pub fn open(path: PathBuf) -> Self {
         let read = fs::read(&path).ok();
         let saved = read.as_deref().map(serde_json::from_slice::<SettingsData>);
         let first = saved.is_none();
-        if let Some(Err(_)) = saved {
+        let broken = matches!(saved, Some(Err(_)));
+        if broken {
             let _ = fs::rename(&path, path.with_extension("json.broken"));
         }
-        let data = saved.and_then(Result::ok).unwrap_or_else(first_time);
+        let mut data = saved.and_then(Result::ok).unwrap_or_default();
+        if broken {
+            (data.started, data.sharing, data.looked_for_invitation) = (true, false, true);
+        }
         let settings = Self(Arc::new(Inner { path: Some(path), data: Mutex::new(data) }));
         if first {
             settings.update(|_| {});
@@ -106,7 +122,7 @@ impl Settings {
             && let Ok(json) = serde_json::to_vec_pretty(&*data)
             && let Err(e) = write_atomic(path, &json)
         {
-            eprintln!("couldn't save {}: {e}", path.display());
+            crate::applog::note(&format!("couldn't save {}: {e}", path.display()));
         }
         result
     }

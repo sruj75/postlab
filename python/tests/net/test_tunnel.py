@@ -10,7 +10,7 @@ import httpx
 import iroh
 import pytest
 
-from postlab.net import endpoint
+from postlab.net import accept, endpoint
 from postlab.net.dial import Dialer
 
 from .conftest import eventually
@@ -123,15 +123,6 @@ def test_two_hosts_at_once(tunnel, make_host):
     assert second != port and _ok(port) and _ok(second)
 
 
-def test_path_is_reported_when_connected_and_when_lost(tunnel):
-    host, dialer, port = tunnel
-    assert _ok(port)
-    assert eventually(lambda: dialer.seen and dialer.seen[-1]["kind"] == "direct")
-    host.stop()
-    assert eventually(lambda: dialer.seen[-1]["kind"] == "none")
-    assert all(p["id"] == host.id for p in dialer.seen)
-
-
 # Limits on strangers: a raw iroh client, with no Dialer in between.
 
 
@@ -185,6 +176,19 @@ def test_a_huge_header_is_closed(make_host, upstream):
     assert upstream.requests == []
 
 
+def test_a_huge_header_that_comes_in_one_piece_isnt_waited_for():
+    class OnePiece:
+        async def read(self, _):
+            if self.pieces:
+                return self.pieces.pop()
+            await asyncio.Event().wait()
+
+    recv = OnePiece()
+    recv.pieces = [b"GET /" + b"a" * 200_000]
+    with pytest.raises(ConnectionError):
+        asyncio.run(asyncio.wait_for(accept.Acceptor._header(recv), 1))
+
+
 def test_a_33rd_stream_is_refused(make_host, upstream):
     host = make_host()
 
@@ -201,7 +205,8 @@ def test_a_33rd_stream_is_refused(make_host, upstream):
     endpoint.run(go()).result(30)
 
 
-def test_a_ninth_connection_replaces_the_idlest_but_never_a_busy_one(make_host, upstream):
+def test_one_too_many_replaces_the_idlest_but_never_a_busy_one(make_host, upstream, monkeypatch):
+    monkeypatch.setattr(accept, "MAX_CONNECTIONS", 8)
     host = make_host()
 
     async def go():

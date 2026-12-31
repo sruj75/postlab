@@ -8,7 +8,7 @@ use std::time::Duration;
 use common::*;
 use postlab_core::keyfile;
 use postlab_core::process::{Command, ProcessRunner};
-use postlab_core::secrets::{Keychain, MemorySecrets, Secrets};
+use postlab_core::secrets::{Keychain, MemorySecrets, SecretError, Secrets, load_or_create};
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -66,7 +66,7 @@ fn a_key_file_goes_however_its_child_ends() {
 fn the_sweep_removes_leftover_key_files_only() {
     let dir = TempDir::new();
     let key = keyfile::write("k", &dir.0).unwrap();
-    let other = dir.join("selftest-job");
+    let other = dir.join("a-folder");
     fs::create_dir(&other).unwrap();
     keyfile::sweep(&dir.0);
     assert!(!key.exists() && other.exists());
@@ -115,4 +115,32 @@ fn keychain_services_are_separate() {
     let seen = b.get("k");
     a.delete("k").unwrap();
     assert_eq!(seen.unwrap(), None);
+}
+
+/// Answers as slowly as the Keychain can.
+#[derive(Default)]
+struct Slow(MemorySecrets);
+
+impl Secrets for Slow {
+    fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+        let found = self.0.get(account);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        found
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        self.0.set(account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), SecretError> {
+        self.0.delete(account)
+    }
+}
+
+#[test]
+fn two_that_need_a_new_secret_at_once_get_the_same_one() {
+    let keys = Slow::default();
+    let made: Vec<String> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..3).map(|_| scope.spawn(|| load_or_create(&keys, "link-identity").unwrap())).collect();
+        threads.into_iter().map(|thread| thread.join().unwrap()).collect()
+    });
+    assert!(made.iter().all(|secret| *secret == made[0]));
 }

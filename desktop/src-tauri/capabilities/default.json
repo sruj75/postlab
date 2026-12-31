@@ -10,11 +10,13 @@
     "core:window:allow-internal-toggle-maximize",
     "allow-view",
     "allow-act",
-    "allow-choose-dataset",
     "allow-save-adapter",
     "allow-show-job",
     "allow-show-log",
-    "allow-copy-code",
-    "allow-log-tail"
+    "allow-copy-text",
+    "allow-log-tail",
+    "allow-report",
+    "allow-answers",
+    "allow-update-now"
   ]
 }

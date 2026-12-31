@@ -6,7 +6,8 @@
 #   scripts/release.sh --dry-run     # steps 1-6 and 9, no notarization: safe to run often
 #
 # --notary-profile and --identity can also come from POSTLAB_NOTARY_PROFILE and
-# POSTLAB_SIGN_IDENTITY, e.g. in the git-ignored .env.release. Without an identity, the first
+# POSTLAB_SIGN_IDENTITY, e.g. in the git-ignored .env.release, as can the update key:
+# TAURI_SIGNING_PRIVATE_KEY_PATH and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Without an identity, the first
 # valid "Developer ID Application" one is used. The version comes from python/pyproject.toml;
 # --version only checks it.
 set -euo pipefail
@@ -22,7 +23,7 @@ IDENTITY="${POSTLAB_SIGN_IDENTITY:-}"
 WANT_VERSION=""
 DRY_RUN=0
 
-usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --notary-profile) PROFILE="${2:?--notary-profile needs a value}"; shift 2 ;;
@@ -69,13 +70,21 @@ grep -qF -- "$IDENTITY" <<<"$IDENTITIES" ||
   fail "signing identity $IDENTITY isn't a valid codesigning identity here"
 echo "signing identity: $(grep -F -- "$IDENTITY" <<<"$IDENTITIES" | head -1 | sed 's/^ *[0-9]*) //')"
 if (( ! DRY_RUN )); then
+  NOTES="$(awk -v version="$VERSION" '/^## /{on = ($2 == version); next} on' "$REPO/CHANGELOG.md")"
+  [[ "$NOTES" == *[![:space:]]* && "$NOTES" != *"Not released yet"* ]] ||
+    fail "CHANGELOG.md needs a few lines about $VERSION, with its date"
   [[ -n "$PROFILE" ]] || fail "no notary profile: pass --notary-profile or set POSTLAB_NOTARY_PROFILE"
   xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null ||
     fail "notary profile '$PROFILE' doesn't work (xcrun notarytool store-credentials $PROFILE)"
   echo "notary profile: $PROFILE"
+  [[ -f "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]] ||
+    fail "no update key: set TAURI_SIGNING_PRIVATE_KEY_PATH (without it, installed apps can't take this version)"
+  export TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 fi
 echo "tests: core, interface and Python…"
 npm --prefix "$REPO/desktop" ci --silent || fail "npm ci failed"
+# Everything the tests need (PyTorch, pytest), once, before two test runs share it.
+uv sync --quiet --project "$REPO/python" --locked --all-extras || fail "the Python environment failed"
 LOGS="$(mktemp -d)"
 PIDS=() NAMES=()
 check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=("$name"); }
@@ -83,8 +92,8 @@ check() { local name="$1"; shift; "$@" >"$LOGS/$name" 2>&1 & PIDS+=($!); NAMES+=
 check core env -C "$REPO/desktop" cargo test --workspace
 check interface npm --prefix "$REPO/desktop" test
 PYTESTS="$REPO/python/tests"
-check engine uv run --project "$REPO/python" pytest -q "$PYTESTS/engine"
-check python uv run --project "$REPO/python" pytest -q "$PYTESTS" --ignore "$PYTESTS/engine"
+check engine uv run --no-sync --project "$REPO/python" pytest -q "$PYTESTS/engine"
+check python uv run --no-sync --project "$REPO/python" pytest -q "$PYTESTS" --ignore "$PYTESTS/engine"
 FAILED=""
 for i in "${!PIDS[@]}"; do wait "${PIDS[$i]}" || FAILED+=" ${NAMES[$i]}"; done
 [[ -z "$FAILED" ]] || fail "these tests failed:$FAILED (see $LOGS)"
@@ -170,8 +179,16 @@ else
     fail "syspolicy_check distribution found a problem (above)"
 fi
 
-# 10. Output -----------------------------------------------------------------------------
+# 10. What installed apps update from: the stapled app, signed with the update key --------
+if (( ! DRY_RUN )); then
+  step "10. the update"
+  "$REPO/scripts/pack-update.sh" "$APP" "$VERSION" "$DIST" \
+    "https://github.com/sruj75/postlab/releases/download/v$VERSION"
+fi
+
+# 11. Output -----------------------------------------------------------------------------
 (cd "$DIST" && shasum -a 256 "$NAME.dmg" > "$NAME.sha256")
 step "done in $(( (SECONDS - START) / 60 )) min $(( (SECONDS - START) % 60 )) s"
 echo "$DMG"
 cat "$DIST/$NAME.sha256"
+(( DRY_RUN )) || echo "Nobody has it yet: scripts/publish.sh $VERSION sends it to every Mac."

@@ -4,7 +4,7 @@
 use std::process::Command;
 
 use postlab_core::keyfile;
-use postlab_core::platform::{SystemPower, SystemSleep, charge_percent, chip, memory_gb, power_state};
+use postlab_core::platform::{SystemPower, SystemSleep, charge_percent, chip, device_name, memory_gb, power_state};
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 
 fn pmset(what: &str) -> String {
@@ -57,8 +57,22 @@ fn the_mac_is_kept_awake_only_while_asked() {
     assert!(!pmset("assertions").contains(&name));
 }
 
+/// The real thing needs a lid; this is that the system takes us on, and what each message means.
+#[test]
+fn sleep_and_wake_are_heard_of() {
+    use postlab_core::platform::{SleepNews, sleep_news};
+    assert_eq!(sleep_news(0xE000_0270), Some(SleepNews::MayIt));
+    assert_eq!(sleep_news(0xE000_0280), Some(SleepNews::Sleeps));
+    assert_eq!(sleep_news(0xE000_0290), None); // it stays awake after all
+    assert_eq!(sleep_news(0xE000_0320), None); // waking, still without a network
+    assert_eq!(sleep_news(0xE000_0300), Some(SleepNews::Awake));
+    assert!(postlab_core::platform::watch_sleep(Box::new(|_| {})));
+}
+
 #[test]
 fn this_mac_reports_a_chip_and_memory() {
     assert!(chip().starts_with("Apple"), "{}", chip());
-    assert!(memory_gb() >= 8.0);
+    let scutil = Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().unwrap();
+    assert_eq!(device_name(), Some(String::from_utf8(scutil.stdout).unwrap().trim_end().to_string()));
+    assert!(memory_gb() >= 4.0); // a cloud Mac has 7, a virtual one 4
 }

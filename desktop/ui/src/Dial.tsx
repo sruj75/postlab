@@ -1,7 +1,15 @@
 const MARKS = Array.from({ length: 72 }, (_, i) => i);
 
 /** How far along, as a ring of marks around the step. */
-export function Dial({ step, total }: { step: number; total: number }) {
+export function Dial({ step, total, running }: { step: number; total: number | null; running: boolean }) {
+  if (total == null)
+    return (
+      <section className="panel dial" aria-label="Progress">
+        <span className="cap">Step</span>
+        <b className="big">{step || "–"}</b>
+        {running && <p className="cap">Only your script knows how many are left.</p>}
+      </section>
+    );
   const part = total > 0 ? Math.min(1, step / total) : 0;
   return (
     <section className="panel dial" aria-label="Progress">

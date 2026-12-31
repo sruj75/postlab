@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from postlab._keys import read_identity
-from postlab.net import endpoint, host
+from postlab.net import endpoint, host, network
 
 from .conftest import eventually
 
@@ -79,6 +79,33 @@ def test_the_engine_is_reached_by_its_id_and_still_wants_the_key(start_engine, d
     assert httpx.get(f"{url}/info", headers=right).json()["busy"] is False
 
 
+def test_with_connections_only_named_macs_get_in_and_without_the_key(
+    start_engine, dialer, make_dialer
+):
+    proc, events = start_engine("--connections")
+    here = {
+        "base_url": f"http://127.0.0.1:{events['engine_ready']['port']}/v1",
+        "headers": {"Authorization": f"Bearer {KEY}"},
+    }
+    friend = make_dialer(identity=endpoint.new_identity())
+    mac = str(endpoint.run(friend.endpoint()).result(10).id())
+    with httpx.Client(**here) as app:
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{reach(friend, events['network'])}/health")
+        assert app.put("/people", json={"macs": {mac: "rahul-id"}}).is_success
+        url = reach(friend, events["network"])
+        assert httpx.get(f"{url}/info").json()["busy"] is False
+        assert httpx.put(f"{url}/people", json={"macs": {}}).status_code == 404
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{reach(dialer, events['network'])}/health", headers=here["headers"])
+        assert app.put("/people", json={"macs": {}}).is_success
+        with pytest.raises(httpx.TransportError):
+            httpx.get(f"{url}/info")
+    proc.terminate()
+    out, err = proc.communicate(timeout=10)
+    assert "rahul-id" not in out + err and mac not in out + err
+
+
 def test_same_identity_same_id_after_a_restart(start_engine):
     first, events = start_engine()
     first.terminate()
@@ -91,8 +118,10 @@ def test_stopping_the_engine_tells_the_renter_at_once(start_engine, dialer):
     proc, events = start_engine()
     url = reach(dialer, events["network"])
     assert httpx.get(f"{url}/health").status_code == 200
+    conn = dialer._links[events["network"]["endpoint_id"]].conn
+    assert conn.close_reason() is None
     proc.send_signal(signal.SIGTERM)
-    assert eventually(lambda: dialer.seen[-1]["kind"] == "none", 3)
+    assert eventually(lambda: conn.close_reason() is not None, 3)
     proc.wait(5)
 
 
@@ -164,9 +193,9 @@ def test_losing_the_network_is_said_even_while_iroh_calls_its_relay_connected(
         changes.append(1)
 
     monkeypatch.setattr(host.iroh.Endpoint, "network_change", network_change)
-    monkeypatch.setattr(host, "LOOK_S", 0.02)
+    monkeypatch.setattr(network, "LOOK_S", 0.02)
     path = ["10.0.0.5"]
-    monkeypatch.setattr(host, "routes", lambda: tuple(path))
+    monkeypatch.setattr(network, "routes", lambda: tuple(path))
     seen = []
     h = host.Host(
         endpoint.new_identity(),
@@ -185,7 +214,7 @@ def test_losing_the_network_is_said_even_while_iroh_calls_its_relay_connected(
 
 
 def test_routes_are_this_macs_own_addresses():
-    for address in host.routes():
+    for address in network.routes():
         assert not ipaddress.ip_address(address).is_loopback
         assert not ipaddress.ip_address(address).is_link_local
 

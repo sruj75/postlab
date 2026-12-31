@@ -57,8 +57,10 @@ async def pump(
         if clean:
             writer.close()
         else:
-            writer.transport.abort()
-            await cut(bi)
+            try:
+                await cut(bi)
+            finally:  # last, so nothing is awaited once the local port is free again
+                writer.transport.abort()
 
 
 async def cut(bi: iroh.BiStream) -> None:

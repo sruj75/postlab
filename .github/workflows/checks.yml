@@ -1,0 +1,106 @@
+# Every pull request, and main after it: does everything still work? Tests that need the real engine, a real model or
+# several Macs aren't here: docs/cloud-macs.md, tasks/todo.md.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.part }}/6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run: { working-directory: python }
+    env: { OMP_NUM_THREADS: 1 } # a test has several engines, and each would take all cores
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: true, cache-dependency-glob: python/uv.lock }
+      # The versions in uv.lock, but PyTorch without its gigabytes for graphics cards.
+      - run: |
+          uv venv --python 3.11
+          uv export --quiet --frozen --all-extras --no-hashes --no-emit-project | grep -vE '^(nvidia|cuda|triton)' >"$RUNNER_TEMP/needs.txt"
+          uv pip install --torch-backend cpu --requirement "$RUNNER_TEMP/needs.txt" --editable .
+      - run: .venv/bin/python -m pytest -q --durations 10 --stuck-after 240 --shard ${{ matrix.part }}/6 -m "not slow and not relay and not mac"
+
+  web:
+    name: Pages, style and documents
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: "*/package-lock.json" }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: npm --prefix desktop ci && npm --prefix desktop run build && npm --prefix desktop test
+      - run: npm --prefix page ci && npm --prefix page test
+      - if: always()
+        run: python3 scripts/check-docs.py
+      - if: always()
+        working-directory: python
+        run: |
+          ruff="ruff@$(sed -n '/^name = "ruff"$/{n;s/version = "\(.*\)"/\1/p;}' uv.lock)"
+          uvx "$ruff" check . ../examples ../scripts && uvx "$ruff" format --check . ../examples ../scripts
+
+  # Only a Mac can run these. GitHub has few, so main doesn't wait for it: look at it all the same.
+  mac:
+    name: Rust and the app (Mac)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: desktop, shared-key: checks }
+      - run: npm --prefix desktop ci && npm --prefix desktop run build
+      - working-directory: desktop
+        run: cargo fmt --all --check
+      - working-directory: desktop
+        run: cargo test --workspace
+      - name: Every licence goes with ours
+        run: python3 scripts/licences.py >/dev/null
+      - name: The page's types are those of the Rust code
+        run: git diff --exit-code desktop/ui/src/core.ts
+      - name: The app builds
+        working-directory: desktop
+        run: npx tauri build --debug --no-bundle
+      - name: The app starts
+        working-directory: desktop
+        run: |
+          export CFFIXED_USER_HOME="$RUNNER_TEMP/home" POSTLAB_DEV_PYTHON_PROJECT="$PWD/../python"
+          target/debug/PostLab & app=$!
+          sleep 15
+          kill -0 $app
+          cat "$CFFIXED_USER_HOME"/Library/Logs/PostLab/postlab.app-*.log | tee "$RUNNER_TEMP/log"
+          grep -q "opened by hand" "$RUNNER_TEMP/log" && ! grep -q '!!!' "$RUNNER_TEMP/log"
+          kill $app
+
+  # The one that main asks for (Settings: Rules).
+  checks:
+    name: Checks
+    if: always()
+    needs: [python, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - if: needs.python.result != 'success' || needs.web.result != 'success'
+        run: exit 1
+      - run: echo "All green"

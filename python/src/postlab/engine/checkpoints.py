@@ -3,13 +3,15 @@
 Layout, under the sessions root (``~/Library/Application Support/PostLab/host/sessions``)::
 
     <sid>/last_used                       mtime = when the session was last used
+    <sid>/owner                           whose it is: a person's ID, or empty for this Mac's own
     <sid>/weights/<name>/                 save_state: adapter + optimizer
     <sid>/sampler_weights/<name>/         save_weights_for_sampler: adapter only
 
-Every adapter folder holds ``adapters.safetensors`` and ``adapter_config.json`` in mlx-lm's
-format. Renters refer to checkpoints by ``postlab://<sid>/<kind>/<name>``. Every path is
-checked against strict patterns and then resolved, and must stay inside its session folder.
-Files are only safetensors and JSON, so loading a checkpoint never runs code.
+Every adapter folder holds ``adapter_model.safetensors`` and ``adapter_config.json`` in PEFT's
+format, and ``postlab.json``, the create request, which isn't part of the download. Renters refer
+to checkpoints by ``postlab://<sid>/<kind>/<name>``. Every path is checked against strict
+patterns and then resolved, and must stay inside its session folder. Files are only safetensors
+and JSON, so loading a checkpoint never runs code.
 """
 
 from __future__ import annotations
@@ -23,21 +25,27 @@ import secrets
 import shutil
 import tarfile
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-import mlx.core as mx
+import torch
+from safetensors.torch import load_file, save_file
 
 from postlab.engine.errors import APIError
 from postlab.engine.session import Session
 
-ADAPTER_WEIGHTS = "adapters.safetensors"
+ADAPTER_WEIGHTS = "adapter_model.safetensors"
 ADAPTER_CONFIG = "adapter_config.json"
 ADAPTER_FILES = (ADAPTER_CONFIG, ADAPTER_WEIGHTS)
 OPTIMIZER = "optimizer.safetensors"
+CREATE_REQUEST = "postlab.json"
 LAST_USED = "last_used"
+OWNER = "owner"
+HERE = ""  # a program on this Mac, which may see everything
 KINDS = ("weights", "sampler_weights")
 TTL_SECONDS = 24 * 3600
+REMEMBERED = 64
 
 _NAME = re.compile(r"[\w.-]{1,64}", re.ASCII)
 _SESSION_ID = re.compile(r"s_[0-9a-f]{6,32}")
@@ -75,6 +83,7 @@ class Store:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(root, 0o700)
         self.root = root.resolve()
+        self._were: OrderedDict[str, str] = OrderedDict()  # whose the deleted ones were
 
     # --- paths ---
 
@@ -104,10 +113,23 @@ class Store:
 
     # --- session folders ---
 
-    def open_session(self, session_id: str) -> None:
+    def open_session(self, session_id: str, owner: str = HERE) -> None:
         d = self.session_dir(session_id)
         d.mkdir(mode=0o700, exist_ok=True)
+        (d / OWNER).write_text(owner)
         self.touch(session_id)
+
+    def owner(self, session_id: str) -> str | None:
+        """None: there's no such session, or it's from before they had owners."""
+        try:
+            return (self.session_dir(session_id) / OWNER).read_text()
+        except OSError:
+            return self._were.get(session_id)
+
+    def owned(self) -> dict[str, str]:
+        """The sessions of other people, with whose they are."""
+        ids = [d.name for d in self.root.iterdir() if is_session_id(d.name)]
+        return {sid: owner for sid in ids if (owner := self.owner(sid))}
 
     def touch(self, session_id: str) -> None:
         marker = self.session_dir(session_id) / LAST_USED
@@ -118,8 +140,15 @@ class Store:
         d = self.session_dir(session_id)
         if not d.is_dir():
             return False
+        if owner := self.owner(session_id):  # so they can still be told that it was stopped
+            self._were[session_id] = owner
+            while len(self._were) > REMEMBERED:
+                self._were.popitem(last=False)
         shutil.rmtree(d)
         return True
+
+    def delete_state(self, path: str) -> None:
+        shutil.rmtree(self.existing(path).dir)
 
     def cleanup(self, keep: set[str], now: float | None = None) -> list[str]:
         """Delete session folders unused for 24 hours, except those in ``keep``."""
@@ -145,11 +174,12 @@ class Store:
         tmp = parent / f".tmp-{name}-{secrets.token_hex(4)}"
         tmp.mkdir(mode=0o700)
         try:
-            mx.save_safetensors(str(tmp / ADAPTER_WEIGHTS), session.adapter_weights())
+            save_file(session.adapter_weights(), tmp / ADAPTER_WEIGHTS)
             (tmp / ADAPTER_CONFIG).write_text(json.dumps(session.adapter_config(), indent=2))
+            (tmp / CREATE_REQUEST).write_text(session.request.model_dump_json())
             state = session.optimizer_state() if kind == "weights" else None
             if state is not None:
-                mx.save_safetensors(str(tmp / OPTIMIZER), state)
+                save_file(state, tmp / OPTIMIZER)
             old = None
             if ref.dir.exists():
                 old = parent / f".old-{name}-{secrets.token_hex(4)}"
@@ -166,28 +196,31 @@ class Store:
     def read_request(self, path: str) -> tuple[CheckpointRef, dict]:
         """The checkpoint and the create request saved with it (for ``from_state``)."""
         ref = self.existing(path)
-        if ref.kind != "weights":
-            raise APIError(
-                422, "invalid_request", "from_state needs a save_state path (postlab://…/weights/…)"
-            )
-        config = json.loads((ref.dir / ADAPTER_CONFIG).read_text())
         try:
-            return ref, config["postlab"]["create_request"]
-        except (KeyError, TypeError):
+            return ref, json.loads((ref.dir / CREATE_REQUEST).read_text())
+        except (OSError, ValueError):
             raise APIError(422, "invalid_request", "checkpoint has no PostLab metadata") from None
 
-    def read_adapter(self, path: str) -> tuple[dict, dict[str, mx.array]]:
+    def read_adapter(self, path: str) -> tuple[dict, dict[str, torch.Tensor]]:
         """Any checkpoint's adapter config and weights (for sampling with ``model_path``)."""
         ref = self.existing(path)
         config = json.loads((ref.dir / ADAPTER_CONFIG).read_text())
-        weights = mx.load(str(ref.dir / ADAPTER_WEIGHTS))
+        weights = load_file(ref.dir / ADAPTER_WEIGHTS)
         self.touch(ref.session_id)
         return config, weights
 
     def restore(self, session: Session, ref: CheckpointRef, with_optimizer: bool) -> None:
-        session.load_adapter_weights(mx.load(str(ref.dir / ADAPTER_WEIGHTS)))
+        """A session with some of the layers takes its own from a state of the whole model."""
+        whole = session.held.is_whole
+        weights = load_file(ref.dir / ADAPTER_WEIGHTS)
+        session.load_adapter_weights(
+            {k: v for k, v in weights.items() if whole or k in session.params}
+        )
         if with_optimizer and (ref.dir / OPTIMIZER).is_file():
-            session.load_optimizer_state(mx.load(str(ref.dir / OPTIMIZER)))
+            state = load_file(ref.dir / OPTIMIZER)
+            session.load_optimizer_state(
+                {k: v for k, v in state.items() if whole or k.rpartition("/")[0] in session.params}
+            )
         self.touch(ref.session_id)
 
     def archive(self, path: str) -> tuple[str, bytes]:

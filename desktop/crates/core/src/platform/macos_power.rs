@@ -1,7 +1,7 @@
 //! IOKit: the power source, and the assertion that keeps the Mac awake.
 
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
 
 use core_foundation::array::{CFArray, CFArrayRef};
@@ -26,6 +26,14 @@ unsafe extern "C" {
     ) -> CFRunLoopSourceRef;
     fn IOPMAssertionCreateWithName(kind: CFStringRef, level: u32, name: CFStringRef, id: *mut u32) -> i32;
     fn IOPMAssertionRelease(id: u32) -> i32;
+    fn IORegisterForSystemPower(
+        context: *mut c_void,
+        port: *mut *mut c_void,
+        callback: extern "C" fn(*mut c_void, u32, u32, *mut c_void),
+        notifier: *mut u32,
+    ) -> u32;
+    fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> CFRunLoopSourceRef;
+    fn IOAllowPowerChange(root: u32, change: isize) -> i32;
 }
 
 /// From `IOPSGetProvidingPowerSourceType`: "AC Power", "Battery Power" or "Off Line".
@@ -115,6 +123,71 @@ impl PowerSource for SystemPower {
             CFRunLoop::run_current();
         });
     }
+
+    fn watch_sleep(&self, told: Box<dyn Fn(bool) + Send + Sync>) {
+        watch_sleep(told);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SleepNews {
+    /// Nobody has used it for a while: may it sleep?
+    MayIt,
+    /// It does, as soon as we've answered, or after 30 seconds.
+    Sleeps,
+    Awake,
+}
+
+/// From IOKit/IOMessage.h. Of the others none is for us.
+pub fn sleep_news(message: u32) -> Option<SleepNews> {
+    match message {
+        0xE000_0270 => Some(SleepNews::MayIt),
+        0xE000_0280 => Some(SleepNews::Sleeps),
+        0xE000_0300 => Some(SleepNews::Awake),
+        _ => None,
+    }
+}
+
+/// On a thread of its own, for as long as the app runs. False if the system won't tell us.
+pub fn watch_sleep(told: Box<dyn Fn(bool) + Send + Sync>) -> bool {
+    struct Watcher {
+        told: Box<dyn Fn(bool) + Send + Sync>,
+        root: OnceLock<u32>,
+    }
+    extern "C" fn notify(context: *mut c_void, _: u32, message: u32, change: *mut c_void) {
+        // SAFETY: the leaked watcher below.
+        let watcher = unsafe { &*context.cast::<Watcher>() };
+        match sleep_news(message) {
+            Some(SleepNews::Awake) => return (watcher.told)(false),
+            Some(SleepNews::Sleeps) => (watcher.told)(true),
+            Some(SleepNews::MayIt) => {} // whoever minds holds an assertion
+            None => return,
+        }
+        if let Some(root) = watcher.root.get() {
+            // SAFETY: the connection these messages come from, and the number that came with this one.
+            unsafe { IOAllowPowerChange(*root, change as isize) };
+        }
+    }
+    let (say, taken_on) = mpsc::channel();
+    thread::spawn(move || {
+        let watcher: &'static Watcher = Box::leak(Box::new(Watcher { told, root: OnceLock::new() }));
+        let (mut port, mut notifier) = (std::ptr::null_mut(), 0);
+        // SAFETY: the watcher is never freed. Messages only come once the loop below runs, on this
+        // thread, so `root` is set by then. The port, and so its source, is never destroyed.
+        unsafe {
+            let context = std::ptr::from_ref(watcher).cast_mut().cast();
+            let root = IORegisterForSystemPower(context, &mut port, notify, &mut notifier);
+            let _ = say.send(root != 0);
+            if root == 0 {
+                return;
+            }
+            let _ = watcher.root.set(root);
+            let source = CFRunLoopSource::wrap_under_get_rule(IONotificationPortGetRunLoopSource(port));
+            CFRunLoop::get_current().add_source(&source, kCFRunLoopDefaultMode);
+        }
+        CFRunLoop::run_current();
+    });
+    taken_on.recv().unwrap_or(false)
 }
 
 /// Keeps the Mac from sleeping when nobody uses it. `pmset -g assertions` shows it by its name.

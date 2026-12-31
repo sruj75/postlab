@@ -1,4 +1,4 @@
-"""Key files: written by the app with mode 0600, read by the engine and the recipes."""
+"""Key files: written by the app with mode 0600, read by the engine and what the app starts."""
 
 import base64
 import stat
@@ -16,7 +16,7 @@ def read_key(path: Path) -> str:
 
 
 def read_identity(path: Path) -> bytes:
-    """A host's iroh secret key: 32 random bytes as URL-safe base64, like the pairing key."""
+    """A host's iroh secret key: 32 random bytes as URL-safe base64."""
     try:
         raw = base64.b64decode(read_key(path) + "=", altchars=b"-_", validate=True)
     except ValueError:

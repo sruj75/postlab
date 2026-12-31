@@ -2,64 +2,34 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::Duration;
 
 use common::*;
 use postlab_core::events::ProgressEvent;
 use postlab_core::hosts::HostConnection;
 use postlab_core::jobs::*;
-use postlab_core::process::ProcessRunner;
+use postlab_core::run_page;
 use postlab_core::tryit::TryItTarget;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-const MODEL: &str = "mlx-community/Qwen2.5-0.5B-Instruct-4bit";
+const MODEL: &str = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit";
 
 fn host() -> HostConnection {
     HostConnection { endpoint_id: "f".repeat(64), port: 50_001, key: "renter-key-0123456789abcdef".into() }
 }
 
-fn request() -> JobRequest {
-    JobRequest {
-        host: host(),
-        host_name: "Studio".into(),
-        dataset: "/data/pirate toy.jsonl".into(),
-        base_model: MODEL.into(),
-        settings: TrainSettings { steps: 3, ..TrainSettings::default() },
-    }
-}
-
 struct Fixture {
     jobs: Jobs,
-    runner: ProcessRunner,
     dir: TempDir,
 }
 
-fn setup_with(env: &[(&str, &str)], grace: Duration) -> Fixture {
+fn setup(env: &[(&str, &str)]) -> Fixture {
     let dir = TempDir::new();
     let helpers = fake_helpers(&dir, env);
-    let runner = helpers.runner.clone();
-    Fixture { jobs: Jobs::with_grace(helpers, dir.join("jobs"), unwatched(), grace), runner, dir }
-}
-
-fn setup(env: &[(&str, &str)]) -> Fixture {
-    setup_with(env, Duration::from_secs(5))
+    Fixture { jobs: Jobs::new(helpers, dir.join("jobs"), unwatched()), dir }
 }
 
 impl Fixture {
-    fn start(&self) -> String {
-        self.jobs.start(&request()).unwrap().expect("no other job is running")
-    }
-
-    fn wait_for_end(&self) {
-        wait_until("the job is over", || self.jobs.current().is_none() && self.runner.pids().is_empty());
-    }
-
-    fn wait_for_step_2(&self) {
-        wait_until("it's at step 2", || self.jobs.current().is_some_and(|job| job.points.len() == 2));
-    }
-
     fn phase(&self, id: &str) -> Phase {
         self.jobs.job(id).unwrap().phase
     }
@@ -149,7 +119,7 @@ fn an_unplugged_host_makes_the_job_wait_then_it_carries_on() {
     assert_eq!((job.waiting.as_deref(), job.eta(), job.tokens_per_second()), (Some("on_battery"), None, None));
     assert_eq!(job.progress_text(), "Waiting at step 4 of 10");
     job.apply(event(r#"{"event":"resumed","from_step":2}"#));
-    assert_eq!((job.waiting.as_deref(), job.resumed_from, job.waited), (None, Some(2), true));
+    assert_eq!((job.waiting.as_deref(), job.resumed_from), (None, Some(2)));
     assert_eq!(job.progress_text(), "Step 2 of 10");
 }
 
@@ -205,190 +175,32 @@ fn a_job_cut_off_by_quitting_is_stopped_and_a_cancelled_one_cancelled() {
 }
 
 #[test]
-fn the_adapters_download_is_shown() {
-    // Through a relay this takes 20 minutes, after the last step.
-    let download = |done: u64, total: u64| ProgressEvent::Download { done_bytes: done, total_bytes: total };
-    let mut job = started(2);
-    job.apply(step(1, 1.0, 1.0));
-    job.apply(step(2, 2.0, 1.0));
-    let shown = |job: &Job| (job.progress_text(), job.downloaded());
-    assert_eq!(shown(&job), ("Step 2 of 2".into(), None));
-    job.apply(download(0, 70_000_000));
-    assert_eq!(shown(&job), ("Downloading the adapter: 0 of 70 MB".into(), Some(0.0)));
-    job.apply(download(35_000_000, 70_000_000));
-    assert_eq!(shown(&job), ("Downloading the adapter: 35 of 70 MB".into(), Some(0.5)));
-    assert_eq!(job.eta(), None);
-    job.apply(event(r#"{"event":"adapter","dir":"/tmp/adapter"}"#));
-    assert_eq!(shown(&job), ("Step 2 of 2".into(), None));
-    // Of unknown or tiny size it's still readable.
-    let mut job = Job::new("j");
-    job.apply(download(1, 0));
-    assert_eq!(job.downloaded(), None);
-    job.apply(download(200_000, 400_000));
-    assert_eq!(job.progress_text(), "Downloading the adapter: 0.2 of 0.4 MB");
-}
-
-// Running jobs, with the fake recipe
-
-#[test]
-fn a_job_runs_the_recipe_with_the_forms_settings() {
-    let f = setup(&[]);
-    let id = f.start();
-    f.wait_for_end();
-    let args = recorded(&f.dir, "");
-    let folder = f.dir.join("jobs").join(&id);
-    for part in [
-        "--host http://127.0.0.1:50001",
-        "--data /data/pirate toy.jsonl",
-        &format!("--base-model {MODEL}"),
-        "--steps 3 --batch-size 4 --lr 0.0001 --rank 32",
-        &format!("--out {} --job-id {id}", folder.display()),
-    ] {
-        assert!(args.contains(part), "missing {part} in {args}");
-    }
-    assert!(!args.contains("--close-at-end")); // Try it needs the session; Finish ends it
-    assert!(!args.contains(&host().key));
-    assert_eq!(recorded(&f.dir, ".recipe-key"), host().key);
-    assert_eq!(fs::read_dir(f.dir.join("run")).unwrap().count(), 0); // no key file is left
-    let job = f.jobs.job(&id).unwrap();
-    assert_eq!((job.phase.clone(), steps(&job)), (Phase::Done, vec![1, 2, 3]));
-    // job.json says which host by its ID, so Try it and Finish find it after a rename or a restart.
-    let meta = JobMeta::read(&folder).unwrap();
-    assert_eq!((meta.host_id, meta.dataset_name.as_str()), (Some(host().endpoint_id), "pirate toy.jsonl"));
-    assert_eq!((meta.batch_size, meta.learning_rate, meta.rank), (Some(4), Some(1e-4), Some(32)));
-    assert_eq!(f.jobs.past()[0].host_id, Some(host().endpoint_id));
-}
-
-#[test]
-fn one_job_at_a_time_listed_as_soon_as_it_starts() {
-    let f = setup(&[("FAKE_HANG", "1")]);
-    let first = f.start();
-    assert_eq!(f.statuses(), [(first.clone(), "Running")]); // before any progress
-    f.wait_for_step_2();
-    assert_eq!(f.jobs.start(&request()).unwrap(), None);
-    assert!(f.jobs.delete(&first).is_err()); // not while it runs
-    f.jobs.cancel();
-    f.wait_for_end();
-    assert_eq!(f.phase(&first), Phase::Cancelled);
-    let second = f.start();
-    assert_ne!(second, first);
-    f.jobs.cancel(); // at once, before its first line
-    f.wait_for_end();
-    assert_eq!(f.phase(&second), Phase::Cancelled);
-}
-
-#[test]
-fn cancel_waits_for_the_recipe_to_close_its_session() {
-    // The recipe gets longer than the runner's usual 0.5 s to free the host.
-    let f = setup(&[("FAKE_HANG", "1"), ("FAKE_CANCEL_DELAY", "1")]);
-    let id = f.start();
-    f.wait_for_step_2();
-    f.jobs.cancel();
-    thread::sleep(Duration::from_millis(700));
-    let job = f.jobs.current().expect("still closing, not killed");
-    assert!(job.cancelling && job.phase.is_running());
-    f.wait_for_end();
-    assert_eq!(f.statuses(), [(id, "Cancelled")]); // read back from progress.jsonl
-}
-
-#[test]
-fn a_recipe_that_ignores_cancel_is_killed_after_the_grace() {
-    let f = setup_with(&[("FAKE_HANG", "1"), ("FAKE_IGNORE_TERM", "1")], Duration::from_millis(300));
-    let id = f.start();
-    f.wait_for_step_2();
-    f.jobs.cancel();
-    f.wait_for_end();
-    assert_eq!(f.phase(&id), Phase::Cancelled);
-}
-
-#[test]
-fn a_recipe_error_fails_the_job() {
-    let f = setup(&[("FAKE_RECIPE_FAIL", "1")]);
-    let id = f.start();
-    f.wait_for_end();
-    let why = f.jobs.job(&id).unwrap().failure_text().unwrap();
-    assert_eq!(why, "The host doesn't have enough memory for this model. Try a smaller one.");
-}
-
-#[test]
 fn the_list_never_calls_an_ended_job_running() {
-    let dir = TempDir::new();
-    let mut helpers = fake_helpers(&dir, &[]);
-    helpers.command = std::sync::Arc::new(|_, _| sh("exit 1"));
-    let jobs = Jobs::new(helpers, dir.join("jobs"), unwatched());
-    let (done, other) = (std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), jobs.clone());
+    let f = setup(&[]);
+    let failed = r#"{"event":"error","code":"unavailable","message":"x"}"#;
+    let (jobs, other) = (f.jobs.clone(), f.jobs.clone());
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop = done.clone();
     // As opening a page does, at any moment.
     let pages = std::thread::spawn(move || {
         while !stop.load(std::sync::atomic::Ordering::Relaxed) {
             other.reload();
-            std::thread::sleep(Duration::from_micros(200)); // lets the others have the lock
+            std::thread::sleep(std::time::Duration::from_micros(200)); // lets the others have the lock
         }
     });
     for _ in 0..30 {
-        let id = jobs.start(&request()).unwrap().unwrap();
-        let end = std::time::Instant::now() + Duration::from_secs(5);
-        while jobs.current().is_some() {
-            assert!(std::time::Instant::now() < end, "it's still running");
-            std::hint::spin_loop();
-        }
+        let folder = write_run(&f, "j_run", "a1", "");
+        jobs.run_changed("j_run");
+        fs::write(folder.join("progress.jsonl"), failed).unwrap(); // the gateway writes it first
+        jobs.run_event("j_run", event(failed));
+        assert!(jobs.current().is_none());
         for _ in 0..200 {
             assert!(jobs.past().iter().all(|job| job.status == "Failed"));
         }
-        jobs.delete(&id).unwrap();
+        jobs.delete("j_run").unwrap();
     }
     done.store(true, std::sync::atomic::Ordering::Relaxed);
     pages.join().unwrap();
-}
-
-#[test]
-fn a_recipe_that_crashes_or_never_starts_says_why() {
-    let crash = |command: fn() -> postlab_core::process::Command| {
-        let dir = TempDir::new();
-        let mut helpers = fake_helpers(&dir, &[]);
-        helpers.command = std::sync::Arc::new(move |_, _| command());
-        let jobs = Jobs::new(helpers, dir.join("jobs"), unwatched());
-        let id = jobs.start(&request()).unwrap().unwrap();
-        wait_until("it's over", || jobs.current().is_none());
-        assert_eq!(jobs.past()[0].status, "Failed");
-        jobs.job(&id).unwrap().failure_text().unwrap()
-    };
-    let text = crash(|| sh("printf 'Traceback:\\nModuleNotFoundError: httpx\\n\\n' >&2; exit 1"));
-    assert_eq!(text, "Something went wrong: ModuleNotFoundError: httpx.");
-    let text = crash(|| sh("exit 0"));
-    assert_eq!(text, "Something went wrong: The job ended without a result.");
-    let text = crash(|| postlab_core::process::Command { program: "/nonexistent".into(), ..Default::default() });
-    assert!(text.contains("No such file"), "{text}");
-}
-
-#[test]
-fn checking_a_dataset() {
-    let f = setup(&[]);
-    let data = f.dir.join("x.jsonl");
-    fs::write(&data, "one").unwrap();
-    let good = f.jobs.check(&data, "mlx-community/m");
-    assert_eq!(good, DatasetCheck::Ok { examples: 120, tokens: 31045, truncated: 2 });
-    assert_eq!(good.summary(), "120 examples · 31k tokens · 2 truncated");
-    let args = recorded(&f.dir, "");
-    assert_eq!(args.trim(), format!("--validate-only --data {} --base-model mlx-community/m", data.display()));
-    // A passed check holds until the file or the model changes.
-    let checked_again = |model: &str| {
-        let _ = fs::remove_file(f.dir.join("args"));
-        assert_eq!(f.jobs.check(&data, model), good);
-        !recorded(&f.dir, "").is_empty()
-    };
-    assert!(!checked_again("mlx-community/m"));
-    assert!(checked_again("mlx-community/other"));
-    fs::write(&data, "changed").unwrap();
-    assert!(checked_again("mlx-community/other"));
-
-    let f = setup(&[("FAKE_VALIDATE_FAIL", "1")]);
-    let bad = DatasetCheck::Problem("line 3: not valid JSON".into());
-    for _ in 0..2 {
-        let _ = fs::remove_file(f.dir.join("args"));
-        assert_eq!(f.jobs.check(Path::new("/data/x.jsonl"), "m"), bad);
-        assert!(!recorded(&f.dir, "").is_empty()); // a problem may be fixed by now
-    }
 }
 
 // The list
@@ -409,10 +221,14 @@ fn write_job(f: &Fixture, id: &str, host_id: &str, last_line: &str, hours_ago: i
         batch_size: None,
         learning_rate: None,
         rank: None,
+        source: None,
+        name: None,
+        freed_at: None,
+        more: serde_json::Map::new(),
     }
     .write(&folder)
     .unwrap();
-    fs::write(folder.join("adapter/adapters.safetensors"), "weights").unwrap();
+    fs::write(folder.join("adapter/adapter_model.safetensors"), "weights").unwrap();
     fs::write(folder.join("progress.jsonl"), last_line).unwrap();
     f.jobs.reload();
     folder
@@ -423,19 +239,20 @@ const DONE: &str = r#"{"event":"done","first_loss":4.0,"final_loss":1.0,"session
 #[test]
 fn past_jobs_are_read_back_from_their_folders() {
     let f = setup(&[]);
-    let done = f.start();
-    f.wait_for_end();
+    write_job(&f, "j_done", "a1", DONE, 1, false);
     let old = f.dir.join("jobs/j_old");
     resumed_job(&old);
     // As 0.2 wrote it: no host_id.
     let meta = r#"{"job_id":"j_old","base_model":"m","host_name":"friend","dataset_name":"pirate_toy.jsonl","steps":30,"created_at":"2026-12-21T10:00:00Z"}"#;
     fs::write(old.join("job.json"), meta).unwrap();
     fs::create_dir_all(f.dir.join("jobs/not-a-job")).unwrap();
+    fs::create_dir_all(f.dir.join("run")).unwrap();
     f.jobs.reload();
     let past = f.jobs.past();
-    assert_eq!(past.iter().map(|j| &j.id).collect::<Vec<_>>(), [&done, "j_old"]); // newest first, junk skipped
+    assert_eq!(past.iter().map(|j| &j.id).collect::<Vec<_>>(), ["j_done", "j_old"]); // newest first, junk skipped
     assert_eq!((past[1].host_name.as_str(), past[1].status, past[1].host_id.as_ref()), ("friend", "Done", None));
     assert_eq!(past[1].final_loss, Some(1.5455904555046696));
+    assert_eq!((past[1].glance.step, past[1].glance.curve.len()), (30, 30));
     assert_eq!(f.jobs.meta("j_old").unwrap().finished_at, None);
 
     // Done today, but 0.4 can't reach a 0.2 host: there's nothing to open it for.
@@ -453,20 +270,6 @@ fn past_jobs_are_read_back_from_their_folders() {
     }
     assert!(f.dir.join("run").exists() && f.dir.join("jobs/not-a-job").exists());
     assert!(f.jobs.job("../run").is_none());
-}
-
-#[test]
-fn job_json_keeps_its_date_format() {
-    let f = setup(&[]);
-    let id = f.start();
-    f.wait_for_end();
-    let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(f.dir.join("jobs").join(&id).join("job.json")).unwrap()).unwrap();
-    let date = json["created_at"].as_str().unwrap();
-    assert!(date.len() == 20 && date.ends_with('Z'), "{date}"); // whole seconds, in UTC
-    // The ID starts with the local time, like the ones before it.
-    let clock = std::process::Command::new("/bin/date").arg("+%Y%m%d-%H").output().unwrap().stdout;
-    assert!(id.starts_with(&format!("j_{}", String::from_utf8(clock).unwrap().trim())), "{id}");
 }
 
 #[test]
@@ -488,9 +291,9 @@ fn saving_the_adapter_copies_it() {
     let folder = write_job(&f, "j_open", "a1", DONE, 1, false);
     let target = f.dir.join("saved");
     f.jobs.save_adapter("j_open", &target).unwrap();
-    let file = target.join("adapters.safetensors");
+    let file = target.join("adapter_model.safetensors");
     assert_eq!(fs::read_to_string(&file).unwrap(), "weights");
-    assert!(folder.join("adapter/adapters.safetensors").exists()); // the job keeps its own
+    assert!(folder.join("adapter/adapter_model.safetensors").exists()); // the job keeps its own
     // Saving over an earlier copy (the panel asked) replaces it, also after Finder looked at it.
     fs::write(&file, "old").unwrap();
     fs::write(target.join(".DS_Store"), "").unwrap();
@@ -541,6 +344,9 @@ fn finish_closes_the_session_and_remembers_it() {
     assert!(!args.contains(&host().key));
     let meta = JobMeta::read(&folder).unwrap();
     assert!(meta.finished_at.is_some() && meta.base_model == "m"); // the rest is kept
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("job.json")).unwrap()).unwrap();
+    let date = json["finished_at"].as_str().unwrap();
+    assert!(date.len() == 20 && date.ends_with('Z'), "{date}"); // whole seconds, in UTC, as 0.2 wrote it
     assert!(f.jobs.unfinished_job(&host().endpoint_id).is_none());
 }
 
@@ -573,4 +379,173 @@ fn a_job_whose_folder_was_moved_away_can_still_be_finished() {
     assert_eq!(f.jobs.finish("j_open", &target()), Finished::Deleted);
     assert!(f.jobs.meta("j_open").unwrap().finished_at.is_some());
     assert!(!folder.exists());
+}
+
+/// From the clean VM: PostLab was killed mid-job, and the only host stayed "Busy with a job" for 30
+/// minutes. A failed job did the same: nobody closes its session.
+#[test]
+fn a_job_that_was_cut_off_or_failed_says_which_session_it_left() {
+    let f = setup(&[]);
+    let opened = r#"{"event":"session","session_id":"s_old"}
+{"event":"session","session_id":"s_new"}
+"#;
+    let error = r#"{"event":"error","code":"not_finite","message":"x"}"#;
+    let left = |id: &str| f.jobs.past().into_iter().find(|job| job.id == id).unwrap().left_session;
+    write_job(&f, "j_cut", "a1", opened, 1, false);
+    write_job(&f, "j_failed", "a2", &format!("{opened}{error}"), 1, false);
+    assert_eq!((left("j_cut").as_deref(), left("j_failed").as_deref()), (Some("s_new"), Some("s_new")));
+    assert!(f.jobs.uses("a1") && f.jobs.unfinished_job("a1").is_none()); // nothing there to try or finish
+    write_job(&f, "j_cancelled", "a3", &format!("{opened}{}", r#"{"event":"cancelled","step":1}"#), 1, false);
+    write_job(&f, "j_done", "a4", &format!("{opened}{DONE}"), 1, false);
+    write_job(&f, "j_closed", "a5", opened, 1, true);
+    write_job(&f, "j_long_ago", "a6", opened, 25, false);
+    write_job(&f, "j_refused", "a7", error, 1, false);
+    for id in ["j_cancelled", "j_done", "j_closed", "j_long_ago", "j_refused"] {
+        assert_eq!(left(id), None, "{id}");
+    }
+    let summary = |id: &str| f.jobs.past().into_iter().find(|job| job.id == id).unwrap();
+    assert_eq!(f.jobs.free(&summary("j_cut"), &host(), "s_new"), Finished::Deleted);
+    assert_eq!(left("j_cut"), None);
+    assert!(!recorded(&f.dir, ".close").contains("--keep-saved"));
+}
+
+// Runs from code
+
+/// As the gateway writes it.
+fn write_run(f: &Fixture, id: &str, host_id: &str, lines: &str) -> PathBuf {
+    let folder = f.dir.join("jobs").join(id);
+    fs::create_dir_all(&folder).unwrap();
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap().format(&Rfc3339).unwrap();
+    let about = serde_json::json!({
+        "job_id": id, "source": "code", "created_at": now, "name": "my first", "base_model": "Qwen/Qwen3-8B",
+        "rank": 32, "seed": 7, "run_id": "run-1", "from_state": null, "host_name": "Studio", "host_id": host_id,
+    });
+    fs::write(folder.join("job.json"), about.to_string()).unwrap();
+    fs::write(folder.join("progress.jsonl"), lines).unwrap();
+    folder
+}
+
+const RUN: &str = r#"{"event":"started","job_id":"j_run","host":{"chip":"Apple M1 Pro","memory_gb":16.0}}
+{"event":"session","session_id":"s_1"}
+{"event":"held_out","step":0,"loss":2.33,"tokens":604}
+{"event":"step","step":1,"loss":2.0,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":1.0}
+{"event":"step","step":2,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":2.0}
+"#;
+
+#[test]
+fn a_run_from_code_is_followed() {
+    let f = setup(&[]);
+    write_run(&f, "j_run", "a1", "");
+    assert!(f.jobs.run_changed("j_run"));
+    assert!(!f.jobs.run_changed("j_run")); // it has a Mac now
+    assert_eq!(f.statuses(), [("j_run".into(), "Running")]);
+    assert!(f.jobs.delete("j_run").is_err()); // not while it runs
+    RUN.lines().for_each(|line| f.jobs.run_event("j_run", event(line)));
+    let job = f.jobs.current().unwrap();
+    let glance = f.jobs.past().remove(0).glance; // as it is now, though nothing is on disk
+    assert_eq!((glance.step, glance.loss, glance.curve.len()), (2, job.points[0].loss, 1));
+    assert_eq!((job.total_steps, job.eta(), job.progress_text().as_str()), (None, None, "Step 2"));
+    assert_eq!((job.held_out.as_slice(), job.points[1].loss), ([(0, 2.33)].as_slice(), None));
+    write_run(&f, "j_second", "a2", "");
+    f.jobs.run_changed("j_second");
+    assert_eq!((f.jobs.running_count(), f.jobs.current().unwrap().id.as_str()), (2, "j_second"));
+    f.jobs.stopping("j_run"); // the gateway's to do
+    assert!(f.jobs.job("j_run").is_some_and(|job| job.cancelling && job.phase.is_running()));
+    f.jobs.run_event("j_second", event(DONE));
+    f.jobs.run_event("j_run", event(r#"{"event":"cancelled","step":2,"why":"You stopped this run in PostLab."}"#));
+    assert_eq!((f.jobs.current(), f.phase("j_run")), (None, Phase::Cancelled));
+}
+
+/// As `gateway/runs.py` says it.
+#[test]
+fn a_run_that_waits_moves_and_lends_its_mac() {
+    let mut job = Job::new("j_run");
+    let mut say = |line: &str| {
+        job.apply(event(line));
+        let (status, _) = run_page::status(&job, false);
+        (status, run_page::notes(&job, "Studio"))
+    };
+    let (status, notes) = say(r#"{"event":"waiting","reason":"no_mac","why":"Studio: busy with a job."}"#);
+    assert_eq!(status, "Waiting for a Mac");
+    assert_eq!(notes, ["Studio: busy with a job. This starts by itself once one is free. Keep PostLab open."]);
+    assert_eq!(say(r#"{"event":"started","job_id":"j","host":{"chip":"Apple M2","memory_gb":8.0}}"#).1, [""; 0]);
+    assert_eq!(say(r#"{"event":"step","step":1,"loss":2.0,"tokens":9,"lr":0.1,"elapsed_s":1.0}"#).0, "Training");
+    let (_, notes) = say(r#"{"event":"cant_move","step":1}"#);
+    assert_eq!(notes, ["Can't move: slow connection. If Studio leaves, another Mac has to do this run's steps again."]);
+    let (status, notes) = say(r#"{"event":"waiting","reason":"moving","why":"Studio can't be reached."}"#);
+    assert_eq!(status, "Moving to another Mac");
+    assert_eq!(notes[0], "Studio can't be reached. This goes on at another Mac, from where it was.");
+    assert_eq!(say(r#"{"event":"waiting","reason":"no_mac","why":"None."}"#).0, "Waiting for a Mac");
+    let moved =
+        "Moved to Apple M1 Pro at step 1, 1 step done again. Tiny rounding differences are normal between chips.";
+    let host = r#""host":{"chip":"Apple M1 Pro","memory_gb":16.0}}"#;
+    assert_eq!(say(&format!(r#"{{"event":"moved","step":1,"again":1,{host}"#)), ("Training", vec![moved.into()]));
+    // Lent and had back isn't a move.
+    let (status, notes) = say(r#"{"event":"waiting","reason":"lent","why":"Another run."}"#);
+    assert_eq!((status, notes[1].as_str()), ("Its script uses another run", "Another run."));
+    say(r#"{"event":"waiting","reason":"no_mac","why":"None."}"#);
+    assert_eq!(say(&format!(r#"{{"event":"moved","step":1,"again":0,{host}"#)), ("Training", vec![moved.into()]));
+    let (_, notes) = say(r#"{"event":"done","first_loss":2.0,"final_loss":1.0}"#);
+    assert_eq!(notes, [moved]);
+}
+
+#[test]
+fn a_run_whose_gateway_stopped_is_stopped_and_its_mac_freed_without_losing_what_it_saved() {
+    let f = setup(&[]);
+    let folder = write_run(&f, "j_run", "a1", RUN);
+    f.jobs.run_changed("j_run");
+    f.jobs.runs_gone();
+    assert_eq!(f.statuses(), [("j_run".into(), "Stopped")]);
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.left_session.as_deref(), run.name.as_deref()), (Some("s_1"), Some("my first")));
+    assert_eq!(f.jobs.free(&run, &host(), "s_1"), Finished::Deleted);
+    assert!(recorded(&f.dir, ".close").contains("--session s_1 --keep-saved"));
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.left_session, run.saved_states), (None, true));
+    assert!(f.jobs.uses("a1")); // so its Mac stays in PostLab
+    let about: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("job.json")).unwrap()).unwrap();
+    assert_eq!((&about["seed"], &about["run_id"]), (&7.into(), &"run-1".into())); // nothing is lost
+    assert!(about["finished_at"].is_null() && about["freed_at"].is_string());
+}
+
+#[test]
+fn a_run_that_is_carried_on_keeps_its_steps() {
+    let f = setup(&[]);
+    let lost = r#"{"event":"error","code":"unavailable","message":"It can't be reached."}"#;
+    write_run(&f, "j_run", "a1", &format!("{RUN}{lost}"));
+    assert!(f.jobs.run_changed("j_run")); // the gateway opened it again
+    f.jobs.run_event("j_run", event(r#"{"event":"started","job_id":"j_run","steps":4}"#));
+    f.jobs.run_event("j_run", event(r#"{"event":"resumed","from_step":1}"#));
+    let job = f.jobs.current().unwrap();
+    assert_eq!((job.phase.clone(), job.progress_text().as_str()), (Phase::Running, "Step 1 of 4"));
+    assert_eq!((job.points.len(), job.held_out.len()), (1, 1));
+}
+
+#[test]
+fn the_running_one_is_on_top_and_a_long_curve_is_short_in_the_list() {
+    let f = setup(&[]);
+    let steps: String = (1..=10_000)
+        .map(|step| {
+            format!(
+                "{{\"event\":\"step\",\"step\":{step},\"loss\":2.0,\"tokens\":10,\"lr\":1e-4,\"elapsed_s\":{step}}}\n"
+            )
+        })
+        .collect();
+    write_run(&f, "j_long", "a1", &steps);
+    write_run(&f, "j_new", "a1", RUN);
+    f.jobs.run_changed("j_long");
+    let past = f.jobs.past();
+    assert_eq!((past[0].id.as_str(), past[0].status), ("j_long", "Running"));
+    assert_eq!((past[0].glance.step, past[0].glance.curve.len()), (10_000, 40));
+}
+
+#[test]
+fn a_done_run_doesnt_hold_its_mac() {
+    let f = setup(&[]);
+    let done = r#"{"event":"done","session_id":"s_1","why":"The script ended."}"#;
+    write_run(&f, "j_run", "a1", &format!("{RUN}{done}"));
+    f.jobs.reload();
+    let run = f.jobs.past().remove(0);
+    assert_eq!((run.status, run.data_on_host, run.saved_states, run.final_loss), ("Done", false, true, None));
+    assert!(f.jobs.unfinished_job("a1").is_none());
 }

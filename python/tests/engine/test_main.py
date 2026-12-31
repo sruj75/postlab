@@ -2,16 +2,26 @@
 
 import json
 import os
+import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 import httpx
 import pytest
+import uvicorn
 
+from postlab import _types as types
 from postlab._keys import read_key
+from postlab.engine.__main__ import _Server
+from postlab.engine.app import create_app
+
+from .conftest import datum, tiny_factory
 
 KEY = "k" * 32
+BASE = "unsloth/tiny-bnb-4bit"
 
 
 def write_key(tmp_path, mode=0o600, key=KEY):
@@ -137,7 +147,16 @@ def test_flags_reach_the_engine_and_binding_is_local(tmp_path):
         ready = read_ready(proc)
         assert ready["addresses"] == ["127.0.0.1"]
         # Nothing else on this port: only the tunnel reaches it from outside.
-        lsof = ["/usr/sbin/lsof", "-nP", "-a", "-p", str(ready["pid"]), "-iTCP", "-sTCP:LISTEN"]
+        path = f"{os.environ['PATH']}:/usr/sbin"
+        lsof = [
+            shutil.which("lsof", path=path),
+            "-nP",
+            "-a",
+            "-p",
+            str(ready["pid"]),
+            "-iTCP",
+            "-sTCP:LISTEN",
+        ]
         found = subprocess.run([*lsof, "-Fn"], capture_output=True, text=True).stdout
         listening = [line[1:] for line in found.splitlines() if line.startswith("n")]
         assert listening == [f"127.0.0.1:{ready['port']}"]
@@ -171,7 +190,7 @@ def test_a_taken_port_gives_one_clear_line(tmp_path):
 def test_exits_when_the_app_dies_and_its_stdout_pipe_is_gone():
     """A crashed app takes the read end of our stdout with it: the goodbye log line then fails
     with BrokenPipeError, and that must not stop us exiting (it once left an engine running).
-    The engine and the recipes share this watcher."""
+    The engine and what the app starts share this watcher."""
     app = subprocess.Popen(["/bin/sleep", "30"])  # stands in for the app
     r, w = os.pipe()
     code = (
@@ -192,3 +211,32 @@ def test_exits_when_the_app_dies_and_its_stdout_pipe_is_gone():
     finally:
         app.kill()
         proc.kill()
+
+
+def test_it_ends_while_it_waits_for_another_mac(tmp_path):
+    """Whoever quits PostLab doesn't wait for a run that several Macs train."""
+    sock = socket.create_server(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    app = create_app(KEY, tiny_factory(), sessions_dir=tmp_path)
+    server = _Server(uvicorn.Config(app, log_level="warning"), port)
+    running = threading.Thread(target=server.run, args=([sock],), daemon=True)
+    running.start()
+    here = {"headers": {"Authorization": f"Bearer {KEY}"}, "timeout": 30}
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}/v1", **here) as http:
+        made = http.post("/sessions", json={"base_model": BASE, "rank": 4}).json()
+        url = f"/sessions/{made['session_id']}"
+        other = {"session_id": "s_other", "mac": "other"}
+        ask = types.PartRequest(
+            group="g1", layers=(1, 2), data=[datum([1, 2, 3], 1)], loss_fn="cross_entropy"
+        ).model_dump(mode="json") | {"before": other}
+        said = []
+        asking = threading.Thread(target=lambda: said.append(http.post(f"{url}/part", json=ask)))
+        asking.start()
+        until = time.monotonic() + 10
+        while not (team := app.state.engine.together) or not team.mailbox._wanted:
+            assert time.monotonic() < until and not said, said and said[0].text
+            time.sleep(0.02)
+        server.should_exit = True
+        running.join(10)
+        asking.join(10)
+    assert not running.is_alive() and said[0].json()["error"]["code"] == "called_off"

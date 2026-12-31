@@ -1,39 +1,64 @@
-import { act, type View } from "./api";
-import type { AppView, Page } from "./core";
+import { useEffect, useRef } from "react";
+import { act, updateNow, type View } from "./api";
+import type { AppView, Page, Tone } from "./core";
+import { nameOf } from "./format";
 import { Icon } from "./icons";
-import { Hosts } from "./pages/Hosts";
 import { JobPage } from "./pages/Job";
 import { Jobs } from "./pages/Jobs";
-import { NewJob } from "./pages/NewJob";
-import { SelfTest } from "./pages/SelfTest";
-import { Broken, Setup, Welcome } from "./pages/Setup";
+import { AskToConnect } from "./pages/Connect";
+import { Network } from "./pages/Network";
+import { Broken, Setup, Updating } from "./pages/Setup";
+import { Report } from "./pages/Report";
 import { Share } from "./pages/Share";
-import { Confirm } from "./ui";
+import { Start } from "./pages/Start";
+import { Confirm, Note } from "./ui";
 
 const PAGES: { page: Page; name: string; title: string }[] = [
-  { page: "newJob", name: "Fine-tune", title: "New fine-tune" },
+  { page: "start", name: "Start", title: "Start training" },
   { page: "jobs", name: "Jobs", title: "Jobs" },
-  { page: "hosts", name: "Hosts", title: "Hosts" },
+  { page: "network", name: "Network", title: "Network" },
   { page: "share", name: "Share", title: "Share this Mac" },
-  { page: "selfTest", name: "Self-test", title: "Self-test" },
 ];
+const titleOf = (page: Page) => PAGES.find((p) => p.page === page)?.title;
 
 const show = (page: Page) => void act({ do: "showPage", page });
 
 export function App({ view }: { view: View }) {
+  return (
+    <>
+      <Shown view={view} />
+      {view.app.ask === "report" && <Report />}
+    </>
+  );
+}
+
+function Shown({ view }: { view: View }) {
   const { app } = view;
+  if (app.updating) return <Updating />;
   if (app.broken) return <Broken why={app.broken} />;
-  if (app.screen === "welcome") return <Welcome />;
-  if (app.screen === "setup" && app.setup) return <Setup setup={app.setup} />;
+  if (app.screen !== "home" && app.setup) return <Setup setup={app.setup} network={view.network} first={app.screen === "welcome"} />;
   return <Home view={view} />;
 }
 
 function Home({ view }: { view: View }) {
   const { app, job } = view;
   const open = app.page === "jobs" ? job : null;
+  const page = useRef<HTMLDivElement>(null);
+  const focused = useRef<Element | null>(null);
+  useEffect(() => {
+    const keep = () => {
+      focused.current = document.activeElement;
+    };
+    document.addEventListener("focusin", keep);
+    return () => document.removeEventListener("focusin", keep);
+  }, []);
+  // What had the focus may be gone, like a link that was cancelled. The next Tab goes on from here.
+  useEffect(() => {
+    if (document.activeElement === document.body && focused.current?.isConnected === false) page.current?.focus({ preventScroll: true, focusVisible: false });
+  });
   return (
     <div className="window">
-      <Rail app={app} />
+      <Rail app={app} tone={view.share.tone} />
       <main>
         <header data-tauri-drag-region>
           {open && (
@@ -41,16 +66,23 @@ function Home({ view }: { view: View }) {
               All jobs
             </button>
           )}
-          <h1 data-tauri-drag-region>{open ? open.dataset : PAGES.find((p) => p.page === app.page)?.title}</h1>
-          <div className="seg" role="group" aria-label="Detail">
-            {[false, true].map((on) => (
-              <button type="button" key={String(on)} aria-pressed={app.advanced === on} onClick={() => act({ do: "setAdvanced", on })}>
-                {on ? "Advanced" : "Basic"}
-              </button>
-            ))}
-          </div>
+          <h1 data-tauri-drag-region>
+            {open ? nameOf(open) : titleOf(app.page)}
+            {open?.isCode && <span className="cap"> From your code</span>}
+          </h1>
         </header>
-        <div className="page" key={open?.id ?? app.page} tabIndex={0} role="region" aria-label="Page">
+        {app.update && (
+          <Note
+            action={
+              <button type="button" disabled={!app.update.can} onClick={updateNow}>
+                Update now
+              </button>
+            }
+          >
+            PostLab {app.update.version} is ready. {app.update.text}
+          </Note>
+        )}
+        <div className="page" ref={page} key={open?.id ?? app.page} tabIndex={0} role="region" aria-label="Page">
           <Current view={view} />
         </div>
       </main>
@@ -60,27 +92,23 @@ function Home({ view }: { view: View }) {
 }
 
 function Current({ view }: { view: View }) {
-  const { app, hosts, draft, jobs, job, chat, share, selfTest } = view;
-  const { advanced } = app;
+  const { app, network, hosts, jobs, job, chat, share } = view;
   switch (app.page) {
-    case "newJob":
-      return <NewJob draft={draft} hosts={hosts} advanced={advanced} />;
+    case "start":
+      return <Start app={app} />;
     case "jobs":
-      return job ? <JobPage job={job} hosts={hosts} chat={chat} advanced={advanced} /> : <Jobs jobs={jobs} />;
-    case "hosts":
-      return <Hosts hosts={hosts} advanced={advanced} />;
+      return job ? <JobPage job={job} hosts={hosts} chat={chat} /> : <Jobs jobs={jobs} />;
+    case "network":
+      return <Network network={network} hosts={hosts} />;
     case "share":
-      return <Share share={share} selfTest={selfTest} advanced={advanced} />;
-    case "selfTest":
-      return <SelfTest test={selfTest} advanced={advanced} />;
+      return <Share share={share} network={network} />;
   }
 }
 
-function Rail({ app }: { app: AppView }) {
+function Rail({ app, tone }: { app: AppView; tone: Tone }) {
   const badges: Partial<Record<Page, string | null>> = {
     jobs: app.jobRunning ? "Running" : null,
     share: app.shareBadge,
-    selfTest: app.selfTestRunning ? "Running" : null,
   };
   return (
     <nav aria-label="Pages" data-tauri-drag-region>
@@ -88,15 +116,15 @@ function Rail({ app }: { app: AppView }) {
         <button type="button" key={page} aria-current={app.page === page ? "page" : undefined} onClick={() => show(page)}>
           <Icon name={page} />
           {name}
-          {badges[page] && <span className="tag">{badges[page]}</span>}
+          {badges[page] && <span className={`tag ${page === "share" && tone !== "plain" ? tone : ""}`}>{badges[page]}</span>}
         </button>
       ))}
     </nav>
   );
 }
 
-/** What the menu bar or the switch wants a yes for. */
-function Asked({ view: { app, share } }: { view: View }) {
+/** What a link, the menu bar or the switch wants a yes for. */
+function Asked({ view: { app, network, share } }: { view: View }) {
   const close = () => void act({ do: "stopAsking" });
   if (app.ask === "stopSharing")
     return (
@@ -110,5 +138,6 @@ function Asked({ view: { app, share } }: { view: View }) {
         They'll see that you stopped it. This Mac stays shared and can take another job.
       </Confirm>
     );
+  if (network.asking) return <AskToConnect asking={network.asking} />;
   return null;
 }

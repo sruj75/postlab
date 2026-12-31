@@ -7,15 +7,17 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
-use postlab_core::pairing::PairingCode;
+use postlab_core::habits::Habits;
 use postlab_core::power::PowerState;
 use postlab_core::process::ProcessRunner;
 use postlab_core::secrets::{MemorySecrets, Secrets};
 use postlab_core::settings::Settings;
-use postlab_core::sharing::{EngineClient, LocalEngine, Parts, Reach, Sharing, Snapshot, Status, StopReason};
+use postlab_core::sharing::{
+    EngineClient, ForConnections, Icon, LocalEngine, Offer, Parts, People, Reach, Sharing, Snapshot, Status, StopReason,
+};
 
 /// A Mac with 16 GB that shares itself through a fake engine.
 struct Mac {
@@ -26,6 +28,7 @@ struct Mac {
     client: Arc<FakeEngine>,
     power: Arc<FakePower>,
     sleep: Arc<FakeSleep>,
+    spare: Arc<FakeSpare>,
     /// How often the interface was told to redraw.
     changes: Arc<AtomicU32>,
     dir: TempDir,
@@ -48,10 +51,10 @@ impl Mac {
         let dir = TempDir::new();
         let helpers = fake_helpers(&dir, env);
         let runner = helpers.runner.clone();
-        let settings = Settings::open(dir.join("settings.json"), Default::default);
+        let settings = Settings::open(dir.join("settings.json"));
         let (client, sleep, changes) =
             (Arc::<FakeEngine>::default(), Arc::<FakeSleep>::default(), Arc::new(AtomicU32::new(0)));
-        let counted = changes.clone();
+        let (counted, spare) = (changes.clone(), Arc::<FakeSpare>::default());
         let sharing = Sharing::new(Parts {
             helpers,
             keys: keys.clone(),
@@ -60,12 +63,16 @@ impl Mac {
             client: client.clone(),
             power: power.clone(),
             sleep: sleep.clone(),
+            spare: spare.clone(),
+            habits: Habits::new(dir.join("habits.json")),
+            look_every: Duration::from_millis(50),
             offline_after,
+            connections: ForConnections { people: Arc::new(People::new) },
             changed: Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),
         });
-        Self { sharing, runner, settings, keys, client, power, sleep, changes, dir }
+        Self { sharing, runner, settings, keys, client, power, sleep, spare, changes, dir }
     }
 
     fn now(&self) -> Snapshot {
@@ -159,7 +166,7 @@ fn an_engine_that_cannot_start_shows_its_last_line() {
     let mac = Mac::new(&[("FAKE_ENGINE_FAIL", "1")]);
     mac.sharing.set_on(true);
     // Only the last line: a traceback's opening lines mean nothing in a menu.
-    let why = "The engine stopped (exit code 1): ModuleNotFoundError: No module named 'mlx'";
+    let why = "The engine stopped (exit code 1): ModuleNotFoundError: No module named 'torch'";
     mac.wait_for(Status::Error(why.into()));
 }
 
@@ -174,7 +181,7 @@ fn the_current_job_comes_from_engine_lines() {
     let job = now.job.unwrap();
     assert_eq!(now.status, Status::Training);
     assert_eq!(job.session_id, "s_abc123");
-    assert_eq!(job.base_model, "mlx-community/Qwen2.5-0.5B-Instruct-4bit");
+    assert_eq!(job.base_model, "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit");
     assert_eq!((job.tokens, job.loss, job.memory_gb), (1600, Some(3.3), 1.3));
 }
 
@@ -184,6 +191,18 @@ fn a_session_ending_goes_back_to_available() {
     mac.turn_on(Status::Training);
     mac.wait_for(Status::Available);
     assert_eq!(mac.now().job, None);
+}
+
+/// The renter's Finish frees this Mac. Until then the owner should know it isn't working any more.
+#[test]
+fn a_trained_job_only_waits_for_the_friend() {
+    let mac = Mac::new(&[JOB, ("FAKE_ENGINE_JOB_DONE", "1")]);
+    mac.turn_on(Status::Trained);
+    assert!(mac.now().job.is_some_and(|job| job.trained && job.step == 2));
+    assert!(mac.sleep.held()); // the friend may still be downloading it
+    std::fs::write(mac.dir.join("args.more"), "").unwrap(); // a script that trains on
+    mac.wait("step 3", |s| s.job.as_ref().is_some_and(|job| job.step == 3));
+    assert_eq!(mac.now().status, Status::Training);
 }
 
 #[test]
@@ -246,54 +265,23 @@ fn stopping_tells_the_engine_why() {
     }
 }
 
-// The code
-
+/// Connections know this Mac by it.
 #[test]
-fn a_new_key_restarts_the_engine() {
-    let mac = Mac::new(&[]);
-    mac.turn_on(Status::Available);
-    let old = mac.key();
-    mac.sharing.new_key();
-    wait_until("the engine has the new key", || mac.key() != old && recorded(&mac.dir, ".engine-key") == mac.key());
-    mac.wait_for(Status::Available);
-    assert_eq!(mac.runner.pids().len(), 1);
-}
-
-#[test]
-fn a_new_key_while_off_starts_nothing() {
-    let mac = Mac::new(&[]);
-    mac.keys.set("host-key", "old-key-0123456789abc").unwrap();
-    mac.sharing.new_key();
-    wait_until("a new key", || mac.key() != "old-key-0123456789abc");
-    thread::sleep(Duration::from_millis(50));
-    assert!(mac.now().status == Status::Off && mac.runner.pids().is_empty());
-}
-
-#[test]
-fn the_code_stays_the_same_until_new_key() {
+fn its_id_stays_the_same_for_good() {
     let keys = Arc::<MemorySecrets>::default();
     let start = || {
         let mac = Mac::build(&[], plugged_in(), keys.clone(), Duration::from_secs(15));
-        assert!(mac.sharing.pairing_code().is_none() && !mac.now().has_code && mac.now().reach.is_none());
+        assert!(mac.now().endpoint_id.is_none() && mac.now().reach.is_none());
         mac.sharing.set_on(true);
-        mac.wait("a code", |s| s.has_code);
+        mac.wait("an ID", |s| s.endpoint_id.is_some());
         mac
     };
     let mac = start();
-    let code = mac.sharing.pairing_code().unwrap();
-    assert_eq!(PairingCode::check(&code.text()).unwrap(), code);
-    assert_eq!(code.key, mac.key());
+    let identity = recorded(&mac.dir, ".engine-identity");
     mac.turn_off();
-    assert!(mac.sharing.pairing_code().is_none() && mac.now().reach.is_none());
-
-    // PostLab was quit and opened again.
-    let again = start();
-    assert_eq!(again.sharing.pairing_code().unwrap(), code);
-    let identity = keys.get("host-identity").unwrap();
-    again.sharing.new_key();
-    wait_until("a new code", || again.sharing.pairing_code().is_some_and(|c| c.key != code.key));
-    assert_eq!(again.sharing.pairing_code().unwrap().endpoint_id, code.endpoint_id);
-    assert_eq!(keys.get("host-identity").unwrap(), identity);
+    assert!(mac.now().endpoint_id.is_none() && mac.now().reach.is_none());
+    let again = start(); // PostLab was quit and opened again
+    assert_eq!(recorded(&again.dir, ".engine-identity"), identity);
 }
 
 #[test]
@@ -303,15 +291,12 @@ fn sharing_says_whether_a_friend_can_reach_this_mac() {
     let wait_for = |reach| mac.wait(&format!("{reach:?}"), |s| s.reach == Some(reach));
     mac.sharing.set_on(true);
     wait_for(Reach::Reachable);
-    let code = mac.sharing.pairing_code();
-    assert!(code.is_some());
     std::fs::write(&wifi_off, "").unwrap();
     wait_for(Reach::Connecting); // changing networks takes a moment: not an alarm yet
     wait_for(Reach::Offline);
-    assert!(mac.sharing.pairing_code() == code && mac.now().status == Status::Available); // the code outlives the network
+    assert_eq!(mac.now().status, Status::NoInternet);
     std::fs::remove_file(&wifi_off).unwrap();
     wait_for(Reach::Reachable);
-    assert_eq!(mac.sharing.pairing_code(), code);
 }
 
 #[test]
@@ -319,7 +304,20 @@ fn an_engine_that_never_gets_online_is_offline() {
     let mac = Mac::build(&[("FAKE_ENGINE_OFFLINE", "1")], plugged_in(), Arc::default(), Duration::from_millis(200));
     mac.sharing.set_on(true);
     mac.wait("offline", |s| s.reach == Some(Reach::Offline));
-    assert!(mac.now().has_code);
+    // It said "Ready for a job" right above "nobody can reach this Mac".
+    assert_eq!(mac.sharing.snapshot().status.title(), "No internet connection");
+    assert!(mac.now().endpoint_id.is_some());
+}
+
+#[test]
+fn its_ready_only_once_others_can_find_it() {
+    let mac = Mac::new(&[("FAKE_ENGINE_ID_LATER", "1")]);
+    mac.sharing.set_on(true);
+    mac.wait("the engine answers", |s| s.reach == Some(Reach::Connecting));
+    assert_eq!((mac.now().status, mac.sharing.for_own_runs()), (Status::Starting, None));
+    std::fs::write(mac.dir.join("args.id"), "").unwrap();
+    mac.wait_for(Status::Available);
+    assert!(mac.sharing.for_own_runs().is_some());
 }
 
 // Keep awake
@@ -391,6 +389,18 @@ fn unplugging_mid_job_stops_it_once_per_unplug() {
     mac.power.set(PowerState::Ac, 100);
     mac.power.set(PowerState::Battery, 100); // the first stop may have failed: this one is sent too
     wait_until("it's stopped again", || mac.client.reasons() == [StopReason::OnBattery; 2]);
+}
+
+/// The engine took the job while plugged in, then the cord went before the model had loaded.
+#[test]
+fn unplugged_while_the_model_loads_pauses_the_job_once_it_starts() {
+    let mac = Mac::new(&[("FAKE_ENGINE_JOB_AFTER_UNPLUG", "1")]);
+    mac.sharing.set_on(true);
+    mac.wait("it's loading", |s| s.loading);
+    mac.power.set(PowerState::Battery, 100);
+    assert_eq!(mac.client.reasons(), []); // there's no job to pause yet
+    std::fs::write(mac.dir.join("args.loaded"), "").unwrap();
+    wait_until("it's paused", || mac.client.reasons() == [StopReason::OnBattery]);
 }
 
 /// Sharing on battery, allowed to.
@@ -529,16 +539,60 @@ fn changed_settings_while_off_just_wait() {
 #[test]
 fn every_state_reads_in_words() {
     use Status::*;
-    let all = [Off, Starting, Available, Training, Paused, LowBattery, Error("Port in use".into())];
+    let all = [Off, Starting, Available, Training, Trained, Paused, LowBattery, Error("Port in use".into())];
     let titles: std::collections::HashSet<_> = all.iter().map(Status::title).collect();
     assert_eq!(titles.len(), all.len());
     assert!(all.iter().all(|s| !s.title().is_empty() && !s.detail().is_empty()));
-    assert_eq!(all[6].detail(), "Port in use");
-    // Beside the menu bar icon, only what the owner should notice.
-    let (on, paused) = (Some("On"), Some("Paused"));
-    assert_eq!(all.each_ref().map(Status::badge), [None, on, on, Some("Training"), paused, paused, Some("Error")]);
-    assert_eq!(
-        all.each_ref().map(Status::menu_bar_text),
-        [None, None, None, Some("Training"), paused, paused, Some("Error")]
-    );
+    assert_eq!(all[7].detail(), "Port in use");
+    let (on, paused, busy, done) = (Some("On"), Some("Paused"), Some("Training"), Some("Done"));
+    assert_eq!(all.each_ref().map(Status::badge), [None, on, on, busy, done, paused, paused, Some("Error")]);
+    // The menu bar icon is bright only while this Mac takes jobs. A finished job needs no sign.
+    let (online, away) = (Icon::Online, Icon::Away);
+    assert_eq!(all.each_ref().map(Status::icon), [away, away, online, Icon::Training, online, away, away, Icon::Error]);
+    assert_eq!([WhileAway, NoInternet, Helping].each_ref().map(Status::icon), [away, away, Icon::Training]);
+}
+
+// Its owner
+
+#[test]
+fn others_have_it_only_while_its_owner_is_away() {
+    let mac = Mac::new(&[]);
+    mac.spare.quiet_for(Duration::from_secs(60));
+    mac.spare.free(5.2);
+    mac.turn_on(Status::WhileAway);
+    assert_eq!(mac.now().offer, Offer { available: false, room_gb: 5.0 });
+    // The owner's own runs can.
+    wait_until("it's free for them", || mac.sharing.for_own_runs().is_some_and(|(_, free)| free));
+    mac.spare.quiet_for(Duration::from_secs(301));
+    mac.wait_for(Status::Available);
+    mac.spare.free(3.9);
+    mac.wait("less is free", |now| now.offer == Offer { available: true, room_gb: 3.5 });
+    let told = mac.client.offers.lock().unwrap().clone();
+    assert_eq!(told, [(false, 5.0), (true, 5.0), (true, 3.5)].map(|(available, room_gb)| Offer { available, room_gb }));
+}
+
+#[test]
+fn an_engine_that_keeps_somebodys_run_is_ended_when_the_owner_is_back() {
+    let mac = Mac::new(&[JOB]);
+    std::fs::write(mac.dir.join("args.owner"), "a-friend").unwrap();
+    mac.turn_on(Status::Training);
+    let first = mac.runner.pids();
+    mac.spare.quiet_for(Duration::ZERO);
+    let start = Instant::now();
+    wait_until("it's told", || mac.client.offers.lock().unwrap().last().is_some_and(|offer| !offer.available));
+    std::thread::sleep(Duration::from_secs(6));
+    assert_eq!(mac.runner.pids(), first); // there's time for the group that it's computing
+    wait_until("it's ended", || mac.runner.pids().iter().all(|pid| !first.contains(pid)));
+    assert!((6..10).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    assert!(mac.client.reasons().is_empty()); // the engine ends their run itself, once it's told
+}
+
+#[test]
+fn the_owners_own_run_stays() {
+    let mac = Mac::new(&[JOB]);
+    mac.turn_on(Status::Training);
+    let first = mac.runner.pids();
+    mac.spare.quiet_for(Duration::ZERO);
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(mac.runner.pids(), first);
 }

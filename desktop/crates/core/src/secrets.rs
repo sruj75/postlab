@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
 
+use crate::keyfile;
 use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,19 @@ pub trait Secrets: Send + Sync {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError>;
     /// Removing one that isn't there is not an error.
     fn delete(&self, account: &str) -> Result<(), SecretError>;
+}
+
+/// The secret kept for `account`; the first time, 32 new random bytes.
+pub fn load_or_create(keys: &dyn Secrets, account: &str) -> Result<String, SecretError> {
+    // One at a time: the helper and the connections both want this Mac's ID at the very first start.
+    static MAKING: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = MAKING.locked();
+    if let Some(secret) = keys.get(account)?.filter(|s| !s.is_empty()) {
+        return Ok(secret);
+    }
+    let secret = keyfile::generate();
+    keys.set(account, &secret)?;
+    Ok(secret)
 }
 
 pub struct Keychain {

@@ -32,8 +32,7 @@ one it used. The Keychain has 3 identical identities.
 3. **Bundle:** assemble `build/PostLab.app`:
    - Info.plist: `CFBundleIdentifier=com.srujan.postlab`, `LSMinimumSystemVersion=15.0`,
      and the version and build number;
-   - `uv` (pinned version, SHA-256 checked), the wheel, the lock file, and the pirate
-     dataset.
+   - `uv` (pinned version, SHA-256 checked), the wheel and the lock file.
 4. **Sign, inside out**, with `codesign --force --options runtime --timestamp --sign
    <identity>`: first `Contents/Helpers/uv` (with `--identifier com.srujan.postlab.uv`), then the app.
    (Changed at T24: there's no `app.entitlements` file, since there are no entitlements to
@@ -58,20 +57,28 @@ one it used. The Keychain has 3 identical identities.
      `source=Notarized Developer ID`;
    - `xcrun stapler validate` passes for the app and the `.dmg`;
    - `syspolicy_check distribution` passes for the app inside the `.dmg`.
+   For a real release, step 1 also looks for a few lines about this version in `CHANGELOG.md`, with a date.
 10. Output: `dist/PostLab-<version>.dmg` plus `dist/PostLab-<version>.sha256`.
 
-## Risk to check first (T1: passed locally on 2026-12-20, friend's Mac pending)
+## Before anything is merged or published
 
-The Python runtime and the packages that `uv` downloads on first launch, including MLX's
-compiled `.so` files, are **not inside the notarized bundle**. They should run fine,
-because:
+`.github/workflows/checks.yml` runs for every pull request, and for `main` after it. `main` takes a change only if **Checks** is green: the Python tests (on Linux, in parts), the
+pages' tests, the code's style, and the links in the documents. A Mac of GitHub's also runs the Rust tests, builds the app and starts it. GitHub has few Macs, so that one doesn't
+hold anything up: look at it all the same.
+
+Signing stays on the user's Mac, so the certificates and the update key never leave it.
+
+## Licences
+
+PostLab is under Apache 2.0. `scripts/licences.py` collects the licences of everything inside the app into `Resources/licences.txt`. The build stops if one doesn't go with ours, or if a
+package says nothing.
+
+## What isn't in the notarized bundle
+
+The Python runtime and the packages that `uv` downloads on first launch, with PyTorch's compiled files. They run fine (checked on 2026-12-20 on two Macs), because:
 - files that `uv` downloads don't get the quarantine flag, so Gatekeeper doesn't check
   them;
 - they run as separate processes, so the app's hardened runtime doesn't apply to them.
-
-This is the biggest unknown in V1. The **first task** in the plan is a throwaway check:
-notarize a minimal app that runs `uv` → Python → `import mlx`, install it on a Mac that's
-never had it, and confirm it works.
 
 ## Testing strategy
 
@@ -92,7 +99,7 @@ never had it, and confirm it works.
 3. Opening the `.dmg` on a fresh Mac shows **at most** macOS's standard "downloaded from the Internet,
    are you sure you want to open it?" confirmation. That prompt is normal for every notarized app. It
    must never show the blocking "cannot be opened" or "Apple could not verify" dialog. Then
-   onboarding, runtime setup and Self-test pass.
+   onboarding and runtime setup pass, and `chat.py` trains on this Mac.
 
 ## Boundaries
 
@@ -102,8 +109,8 @@ never had it, and confirm it works.
 
 ## Out of scope (deferred)
 
-- CI-driven releases (GitHub Actions with signing secrets).
-- Sparkle auto-update feeds and delta updates.
+- Releases made by GitHub, with the signing secrets there.
+- Delta updates. Whole ones are in [SPEC-auto-update](SPEC-auto-update.md).
 
 ## Resolved questions
 

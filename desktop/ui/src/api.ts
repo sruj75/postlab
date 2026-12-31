@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
-import type { Action, LogName, Part } from "./core";
+import type { Action, AnswersView, LogName, Part } from "./core";
 
 /** Every part by its name, as the core sent it last. */
 export type View = { [P in Part as P["part"]]: P["view"] };
@@ -30,7 +30,8 @@ function subscribe(changed: () => void) {
   return () => watchers.delete(changed);
 }
 
-const complete = (v: Partial<View>): v is View => "selfTest" in v && "app" in v;
+const PARTS: Record<Part["part"], true> = { app: true, network: true, hosts: true, jobs: true, job: true, chat: true, share: true };
+const complete = (v: Partial<View>): v is View => Object.keys(PARTS).every((part) => part in v);
 
 /** Null until the core has sent everything. */
 export function useView(): View | null {
@@ -47,9 +48,13 @@ export function act(action: Action): Promise<void> {
   return next;
 }
 
-export const chooseDataset = () => invoke<void>("choose_dataset");
 export const saveAdapter = (id: string) => invoke<string | null>("save_adapter", { id });
 export const showJob = (id: string) => invoke<void>("show_job", { id });
 export const showLog = () => invoke<void>("show_log");
-export const copyCode = () => invoke<void>("copy_code");
+export const updateNow = () => invoke<void>("update_now");
+export const copyText = (text: string) => invoke<void>("copy_text", { text });
+/** Some of the answers a run learned from, at one step or the newest. */
+export const answersOf = (id: string, step: number | null) => invoke<AnswersView>("answers", { id, step });
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });
+/** For whoever helps with a problem. Nothing is sent. */
+export const report = () => invoke<string>("report");

@@ -3,54 +3,57 @@
 
 use serde::Deserialize;
 
-use crate::app::{App, DraftChange};
+use crate::app::{App, Ask};
 use crate::settings::Page;
 
-// Not Debug: AddHost carries a key.
+// Not Debug: a link's secret mustn't get into a log.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Action {
-    /// Answers the first question.
-    Begin {
-        page: Page,
-    },
     ShowPage {
         page: Page,
     },
-    SetAdvanced {
-        on: bool,
-    },
     RetrySetup,
-    /// The question from the menu bar was answered with no.
+    /// Shows what "Copy report" copies.
+    ShowReport,
+    /// The question from the menu bar was answered with no, or that was closed.
     StopAsking,
 
-    /// `code` as pasted. `replacing` is a host from 0.2 that's paired again.
-    AddHost {
-        code: String,
-        name: String,
-        replacing: Option<String>,
+    /// Makes sure that there's a link to send.
+    Invite,
+    /// One more, for so many days and Macs. Null: without an end, and for as many as press it.
+    NewLink {
+        days: Option<u32>,
+        places: Option<u32>,
     },
-    /// An empty name goes back to its chip and memory.
-    RenameHost {
-        id: String,
-        name: String,
-    },
-    RemoveHost {
+    /// Nobody can use that link any more. Those who have stay connected.
+    CancelInvitation {
         id: String,
     },
-
-    ChangeDraft {
-        change: DraftChange,
+    /// A link was opened, and the answer to "Connect with …?" is yes.
+    Connect,
+    /// Or no.
+    CloseLink,
+    /// Takes that back, or clears it away once it has failed.
+    StopWaiting {
+        person: String,
     },
-    UseSample,
-    Train,
+    Disconnect {
+        person: String,
+    },
 
     /// Null shows the list.
     OpenJob {
         id: Option<String>,
     },
-    CancelJob,
+    CancelJob {
+        id: String,
+    },
+    /// The model is too big for the others alone, and the run asked.
+    UseThisMac {
+        id: String,
+    },
     DeleteJob {
         id: String,
     },
@@ -72,17 +75,17 @@ pub enum Action {
         sure: bool,
     },
     StopFriendsJob,
-    NewKey,
+    /// For the user's own scripts. The old one stops working.
+    NewScriptKey,
     DismissLidNotice,
     SetLimits {
         memory_cap_percent: u32,
         only_on_power: bool,
     },
 
-    StartSelfTest {
-        steps: u32,
+    SetOpenAtLogin {
+        on: bool,
     },
-    CancelSelfTest,
 }
 
 impl App {
@@ -90,22 +93,22 @@ impl App {
     /// problems in the view instead.
     pub fn act(&self, action: Action) -> Result<(), String> {
         match action {
-            Action::Begin { page } => self.begin(page),
             Action::ShowPage { page } => self.show_page(page),
-            Action::SetAdvanced { on } => self.set_advanced(on),
             Action::RetrySetup => self.start_setup(),
+            Action::ShowReport => self.ask(Ask::Report),
             Action::StopAsking => self.stop_asking(),
 
-            Action::AddHost { code, name, replacing } => return self.add_host(&code, &name, replacing.as_deref()),
-            Action::RenameHost { id, name } => self.rename_host(&id, &name),
-            Action::RemoveHost { id } => self.remove_host(&id),
-
-            Action::ChangeDraft { change } => self.change_draft(change),
-            Action::UseSample => self.use_sample(),
-            Action::Train => self.train(),
+            Action::Invite => return self.invite().map(drop),
+            Action::NewLink { days, places } => return self.new_link(days, places).map(drop),
+            Action::CancelInvitation { id } => return self.cancel_invitation(&id),
+            Action::Connect => return self.connect(),
+            Action::CloseLink => self.close_link(),
+            Action::StopWaiting { person } => return self.stop_waiting(&person),
+            Action::Disconnect { person } => return self.disconnect(&person),
 
             Action::OpenJob { id } => self.open_job(id),
-            Action::CancelJob => self.cancel_job(),
+            Action::CancelJob { id } => self.cancel_job(&id),
+            Action::UseThisMac { id } => self.use_this_mac(&id),
             Action::DeleteJob { id } => return self.delete_job(&id),
             Action::FinishJob { id } => self.finish_job(&id),
             Action::OpenChat { id } => return self.open_chat(&id),
@@ -116,14 +119,13 @@ impl App {
                 self.set_sharing(on, sure);
             }
             Action::StopFriendsJob => self.stop_friends_job(),
-            Action::NewKey => self.new_key(),
+            Action::NewScriptKey => return self.new_script_key(),
             Action::DismissLidNotice => self.dismiss_lid_notice(),
             Action::SetLimits { memory_cap_percent, only_on_power } => {
                 self.set_limits(memory_cap_percent, only_on_power);
             }
 
-            Action::StartSelfTest { steps } => self.start_self_test(steps),
-            Action::CancelSelfTest => self.cancel_self_test(),
+            Action::SetOpenAtLogin { on } => return self.set_open_at_login(on),
         }
         Ok(())
     }

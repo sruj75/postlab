@@ -13,7 +13,7 @@ from .conftest import tiny_factory
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
 WIRE = Path(__file__).resolve().parents[3] / "spec" / "fixtures" / "wire"
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ import numpy as np
 import pydantic
 import pytest
 
-from postlab import types
+from postlab import _types as types
 
 FIXTURES = Path(__file__).resolve().parents[2] / "spec" / "fixtures"
 
@@ -50,8 +50,6 @@ def test_model_input_helpers():
     mi = types.ModelInput.from_ints([5, 6, 7])
     assert mi.to_ints() == [5, 6, 7]
     assert mi.length == 3
-    assert mi.append_int(8).to_ints() == [5, 6, 7, 8]
-    assert types.ModelInput.empty().length == 0
 
 
 def test_datum_coerces_lists_by_key_like_tinker():
@@ -78,7 +76,6 @@ def test_tensor_data_numpy_round_trip():
     td = types.TensorData.from_numpy(arr)
     assert td.shape == [2, 3]
     np.testing.assert_array_equal(td.to_numpy(), arr)
-    assert td.tolist() == arr.tolist()
 
 
 def test_tensor_data_rejects_shape_mismatch():
@@ -91,16 +88,16 @@ def test_datum_rejects_unknown_loss_input_key():
         types.Datum(model_input=types.ModelInput.from_ints([1]), loss_fn_inputs={"bogus": [1]})
 
 
-def test_v1_accepts_only_cross_entropy():
+def test_a_loss_that_does_not_exist_is_refused():
     raw = json.loads((FIXTURES / "wire" / "forward_backward_request.json").read_text())
-    raw["loss_fn"] = "ppo"
+    raw["loss_fn"] = "no_such_loss"
     with pytest.raises(pydantic.ValidationError):
         types.ForwardBackwardRequest.model_validate(raw)
 
 
 def test_sample_request_needs_exactly_one_model():
     raw = json.loads((FIXTURES / "wire" / "sample_request.json").read_text())
-    raw["base_model"] = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
+    raw["base_model"] = "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"
     with pytest.raises(pydantic.ValidationError):
         types.SampleRequest.model_validate(raw)
     raw["model_path"] = raw["base_model"] = None

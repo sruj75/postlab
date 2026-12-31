@@ -4,41 +4,38 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import socket
 from collections.abc import Callable
 
 import iroh
 
-from postlab.net import endpoint
+from postlab.net import endpoint, network
 from postlab.net.accept import Acceptor
+from postlab.net.people import People
 from postlab.net.tunnel import ERRORS
+from postlab.net.ways import Ways
 
 RETRY_S = 5.0
-LOOK_S = 2.0  # how often to look whether this Mac still has a network
 OnNetwork = Callable[..., None]  # on_network(endpoint_id=, online=, relay=, addresses=)
 
 
-def routes() -> tuple[str, ...]:
-    """This Mac's own addresses towards the internet, or nothing without a network. Connecting a
-    UDP socket only picks a route: it sends nothing."""
-    found = []
-    for family, somewhere in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
-        with contextlib.suppress(OSError), socket.socket(family, socket.SOCK_DGRAM) as s:
-            s.connect((somewhere, 9))
-            found.append(s.getsockname()[0])
-    # macOS always has link-local routes, through interfaces of its own that lead nowhere.
-    return tuple(a for a in found if not a.startswith(("fe80:", "169.254.", "127.", "::1")))
-
-
 class Host:
-    def __init__(self, identity: bytes, port: int, relay: str, on_network: OnNetwork):
-        self._identity, self._port, self._relay = identity, port, relay
-        self._on_network = on_network
+    def __init__(
+        self,
+        identity: bytes,
+        port: int,
+        relay: str,
+        on_network: OnNetwork,
+        people: People | None = None,
+        ways: Ways | None = None,
+    ):
+        self._identity, self._port, self._relay, self._people = identity, port, relay, people
+        self._on_network, self._ways = on_network, ways
         self._id = str(iroh.SecretKey.from_bytes(identity).public())
         self._acceptor: Acceptor | None = None
         self._task = None
 
     def start(self) -> None:
+        endpoint.allow_many_files()
         self._task = endpoint.run(self._run())
 
     def stop(self, timeout: float = 2.0) -> None:
@@ -55,24 +52,28 @@ class Host:
         said_offline = False
         while True:
             try:
-                ep = await endpoint.bind(identity=self._identity, relay=self._relay, accept=True)
+                ep = await endpoint.bind(
+                    identity=self._identity, relay=self._relay, alpns=[endpoint.ALPN]
+                )
                 break
             except ERRORS:
                 if not said_offline:
                     self._say(None)
                 said_offline = True
                 await asyncio.sleep(RETRY_S)
-        self._acceptor = Acceptor(ep, self._port)
+        if self._ways is not None:
+            self._ways.begin(ep)
+        self._acceptor = Acceptor(ep, self._port, people=self._people)
         await self._watch_relay(ep)
 
     async def _watch_relay(self, ep: iroh.Endpoint) -> None:
         said: list[str | None] = []
-        path = routes()
+        there = bool(network.routes())
 
         def check() -> None:
             # iroh can go on calling its relay connected for a minute after the network is gone.
             up = (s.url for s in ep.home_relay_status() if s.is_connected)
-            relay = next(up, None) if path else None
+            relay = next(up, None) if there else None
             if said != [relay]:
                 said[:] = [relay]
                 self._say(ep, relay)
@@ -82,13 +83,9 @@ class Host:
                 check()
 
         async def look() -> None:
-            nonlocal path
-            while True:
-                await asyncio.sleep(LOOK_S)
-                if (now := routes()) != path:
-                    path = now
-                    with contextlib.suppress(*ERRORS):
-                        await ep.network_change()  # so it reconnects now, not when it notices
+            nonlocal there
+            async for routes in network.watch(ep):
+                there = bool(routes)
                 check()
 
         handle = ep.watch_home_relay(Callback())

@@ -1,34 +1,28 @@
 mod common;
 
-use std::collections::HashSet;
-
 use common::*;
 use postlab_core::events::{EngineEvent, ProgressEvent};
-use postlab_core::keyfile;
-use postlab_core::pairing::{PairingCode, PairingProblem};
-use postlab_core::pirate;
-use postlab_core::words::{MODELS, error_text};
-use serde_json::Value;
+use postlab_core::words::{MODELS, error_text, model_name};
 
 #[test]
 fn every_line_of_the_shared_progress_fixture_is_read() {
     let text = shared_fixture("progress.jsonl");
     let events: Vec<_> = text.lines().map(|l| ProgressEvent::parse(l).unwrap_or_else(|| panic!("{l}"))).collect();
-    assert_eq!(events.len(), 12);
+    assert_eq!(events.len(), 17);
     let name = |e: &ProgressEvent| format!("{e:?}").split([' ', '(']).next().unwrap().to_lowercase();
     let names: Vec<_> = events.iter().map(name).collect();
     assert_eq!(
         names.join(" "),
-        "validated started step checkpoint waiting resumed download adapter compare done error cancelled"
+        "started session step wrote trained heldout numbers checkpoint waiting waiting resumed download adapter compare done error cancelled"
     );
-    assert_eq!(events[11], ProgressEvent::Cancelled { step: 12 });
+    assert_eq!(events[16], ProgressEvent::Cancelled { step: 12 });
 }
 
 #[test]
 fn progress_values_and_optional_fields() {
     let line = r#"{"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}"#;
     let Some(ProgressEvent::Step(s)) = ProgressEvent::parse(line) else { panic!() };
-    assert_eq!((s.step, s.loss, s.tokens, s.elapsed_s), (7, 1.84, 912, 3.1));
+    assert_eq!((s.step, s.loss, s.tokens, s.elapsed_s), (7, Some(1.84), 912, 3.1));
     let line = r#"{"event":"done","first_loss":2.0,"final_loss":1.0}"#;
     assert!(matches!(ProgressEvent::parse(line), Some(ProgressEvent::Done(d)) if d.session_id.is_none()));
     let line = r#"{"event":"started","job_id":"j","steps":5,"examples":3}"#;
@@ -52,6 +46,12 @@ fn engine_lines() {
         relay: relay.map(str::to_string),
     };
     let step = |loss, memory_gb| EngineEvent::TrainStep { session: "s_1".into(), step: 3, tokens: 90, loss, memory_gb };
+    let started = |owner: Option<&str>, helping| EngineEvent::SessionStarted {
+        session: "s_1".into(),
+        base_model: "m".into(),
+        owner: owner.map(Into::into),
+        helping,
+    };
     let ended = EngineEvent::SessionEnded { session: "s_1".into() };
     for (line, event) in [
         (r#"{"event":"engine_ready","port":8790,"addresses":["127.0.0.1"]}"#, EngineEvent::Ready { port: 8790 }),
@@ -63,9 +63,18 @@ fn engine_lines() {
             r#"{"event":"network","endpoint_id":"ab12","online":false,"relay":null,"addresses":[]}"#,
             network(false, None),
         ),
+        (r#"{"event":"session_started","session":"s_1","base_model":"m"}"#, started(None, false)),
         (
-            r#"{"event":"session_started","session":"s_1","base_model":"m"}"#,
-            EngineEvent::SessionStarted { session: "s_1".into(), base_model: "m".into() },
+            r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12"}"#,
+            started(Some("ab12"), false),
+        ),
+        (
+            r#"{"event":"session_started","session":"s_1","base_model":"m","owner":"ab12","helping":true}"#,
+            started(Some("ab12"), true),
+        ),
+        (
+            r#"{"event":"session_loading","base_model":"m","helping":true}"#,
+            EngineEvent::SessionLoading { helping: true, owner: None },
         ),
         (
             r#"{"event":"train_step","session":"s_1","step":3,"tokens":90,"loss":1.5,"memory_gb":1.25}"#,
@@ -83,79 +92,30 @@ fn engine_lines() {
 }
 
 #[test]
-fn pairing_codes_follow_the_shared_fixture() {
-    let cases: Value = serde_json::from_str(&shared_fixture("pairing_codes.json")).unwrap();
-    let text = |v: &Value, name: &str| v[name].as_str().unwrap().to_string();
-    let good = cases["good"].as_array().unwrap();
-    assert!(good.len() >= 3);
-    for c in good {
-        let expected = PairingCode { endpoint_id: text(c, "id"), key: text(c, "key") };
-        assert_eq!(PairingCode::check(&text(c, "code")), Ok(expected), "{c}");
-    }
-    let made = PairingCode { endpoint_id: text(&cases["text"], "id"), key: text(&cases["text"], "key") };
-    assert_eq!(made.text(), text(&cases["text"], "code"));
-    assert!(!format!("{made:?}").contains(&made.key));
-
-    let mut seen = HashSet::new();
-    for c in cases["bad"].as_array().unwrap() {
-        let problem = PairingCode::check(&text(c, "code")).unwrap_err();
-        assert_eq!(problem.code(), text(c, "problem"), "{c}");
-        seen.insert(problem);
-    }
-    assert_eq!(seen.len(), PairingProblem::ALL.len());
-}
-
-#[test]
-fn a_generated_key_makes_a_good_code() {
-    let code = PairingCode { endpoint_id: "0a".repeat(32), key: keyfile::generate() };
-    assert_eq!(PairingCode::check(&code.text()), Ok(code));
-}
-
-#[test]
-fn every_pairing_problem_has_a_plain_message() {
-    for p in PairingProblem::ALL {
-        let text = p.message();
-        assert!(text.len() > 20 && text.ends_with('.') && !text.contains("  "), "{text}");
-        assert!(!["None", "URL", "endpoint"].iter().any(|word| text.contains(word)), "{text}");
-    }
-    assert!(PairingProblem::NotAPairingCode.message().contains("postlab://pair"));
-    assert!(PairingProblem::OlderPostLab.message().contains("Update PostLab on the other Mac"));
-}
-
-#[test]
-fn the_pirate_rule_matches_the_recipes() {
-    let cases: Value = serde_json::from_str(&shared_fixture("pirate_cases.json")).unwrap();
-    let cases = cases.as_array().unwrap();
-    assert!(cases.len() >= 15);
-    for c in cases {
-        assert_eq!(pirate::is_pirate(c["text"].as_str().unwrap()), c["pirate"].as_bool().unwrap(), "{c}");
-    }
-    assert_eq!(pirate::MARKERS, ["arr", "matey", "ahoy", "ye", "aye", "me hearties"]);
-}
-
-#[test]
 fn models_on_offer_and_whether_they_fit() {
-    assert_eq!(
-        MODELS.map(|m| m.id.rsplit('/').next().unwrap()),
-        ["Qwen2.5-0.5B-Instruct-4bit", "Qwen2.5-1.5B-Instruct-4bit", "Qwen2.5-7B-Instruct-4bit",]
-    );
-    assert_eq!(MODELS.map(|m| m.approx_gb()), [1, 2, 6]);
+    let listed: serde_json::Value = serde_json::from_str(&shared_fixture("models.json")).unwrap();
+    let ours = MODELS.map(|m| {
+        let tinkers = listed.as_array().unwrap().iter().find(|l| l["file"] == m.id).unwrap()["name"].as_str().unwrap();
+        assert_eq!((model_name(tinkers), model_name(m.id)), (m.name, m.name)); // both names are said the same
+        serde_json::json!({"name": tinkers, "file": m.id, "need_gb": m.need_gb})
+    });
+    assert_eq!(serde_json::json!(ours), listed);
+    assert_eq!(model_name("unsloth/Other-bnb-4bit"), "Other-bnb-4bit");
     let host = host_info("info_idle.json");
     for (limit, fits) in [
-        (6.0, [true, true, true]), // an 8 GB Mac at 75%: the engine allows need <= limit
-        (5.9, [true, true, false]),
-        (1.21, [true, true, false]), // exactly the estimate still fits
-        (1.2, [true, false, false]),
-        (0.3, [false, false, false]),
+        (12.0, 11), // a 16 GB Mac at 75%: the engine allows need <= limit
+        (6.0, 8),   // an 8 GB Mac
+        (2.1, 4),   // exactly the estimate still fits
+        (1.0, 0),
     ] {
         let host = postlab_core::hosts::HostInfo { max_model_gb: limit, ..host.clone() };
-        assert_eq!(MODELS.map(|m| m.fits(&host)), fits, "{limit}");
+        assert_eq!(MODELS.iter().filter(|m| m.fits(&host)).count(), fits, "{limit}");
     }
 }
 
 #[test]
 fn every_error_code_has_a_plain_message() {
-    // Every engine code in SPEC-engine (`409 busy`), plus the ones the recipe and client add.
+    // Every engine code in SPEC-engine (`409 busy`), plus the ones that Python adds on this Mac.
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../spec/SPEC-engine.md");
     let spec = std::fs::read_to_string(path).unwrap();
     let errors = &spec[spec.find("**Errors**").unwrap()..spec.find("## Behavior").unwrap()];
@@ -166,14 +126,7 @@ fn every_error_code_has_a_plain_message() {
         .map(|(_, code)| code)
         .collect();
     assert!(codes.len() >= 8, "{codes:?}"); // the named ones; 401 has no name in the spec
-    codes.extend([
-        "unauthorized",
-        "unavailable",
-        "http_error",
-        "invalid_dataset",
-        "invalid_eval_prompts",
-        "nothing_to_resume",
-    ]);
+    codes.extend(["unauthorized", "unavailable", "http_error", "invalid_dataset", "disk_full"]);
     for code in codes {
         let text = error_text(code, "detail");
         assert_ne!(text, error_text("zzz_unknown", "detail"), "no message for {code}");

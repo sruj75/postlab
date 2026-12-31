@@ -1,0 +1,27 @@
+# Puts page/index.html online as https://sruj75.github.io/postlab/connect/, where invite links lead.
+# Only by hand: gh workflow run page.yml. It has to be on main for that, with Pages set to "GitHub Actions".
+name: Invite page
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: { group: pages }
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: npm --prefix page ci && npm --prefix page test
+      - run: mkdir -p site/connect && cp page/index.html site/connect/
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with: { path: site }
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

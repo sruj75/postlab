@@ -1,21 +1,14 @@
-"""PostLab: Tinker-style LoRA post-training on Apple Silicon Macs.
+"""PostLab: train models on your friends' Macs.
 
-import postlab as tinker
-service = tinker.ServiceClient(base_url=..., api_key=...)
+Scripts train with the ``tinker`` package, and are started with ``postlab start``. This one adds
+what only PostLab has:
+
+    postlab.log(reward=0.4)  # any number of your own, on the run's page
 """
 
-from . import types, weights
-from ._client import APIError, SamplingClient, ServiceClient, TrainingClient
-from ._futures import APIFuture
+from importlib.metadata import version as _version
 
-__version__ = "0.2.1"
-__all__ = [
-    "APIError",
-    "APIFuture",
-    "SamplingClient",
-    "ServiceClient",
-    "TrainingClient",
-    "types",
-    "weights",
-    "__version__",
-]
+from ._log import log
+
+__version__ = _version("postlab")
+__all__ = ["__version__", "log"]

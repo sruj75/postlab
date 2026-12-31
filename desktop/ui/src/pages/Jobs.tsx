@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { act, showJob } from "../api";
 import type { JobRow } from "../core";
-import { dateTime, loss } from "../format";
+import { Spark } from "../Curve";
+import { dateTime, loss, nameOf } from "../format";
 import { Confirm, Panel, Problem, useProblem } from "../ui";
 
 export function Jobs({ jobs }: { jobs: JobRow[] }) {
@@ -9,10 +10,10 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
   const [problem, attempt] = useProblem();
   if (!jobs.length)
     return (
-      <Panel title="No fine-tunes yet" className="empty">
+      <Panel title="Nothing trained yet" className="empty">
         <p className="soft">What you train shows up here, with its result.</p>
-        <button type="button" className="primary" onClick={() => act({ do: "showPage", page: "newJob" })}>
-          New fine-tune
+        <button type="button" className="primary" onClick={() => act({ do: "showPage", page: "start" })}>
+          Start training
         </button>
       </Panel>
     );
@@ -23,20 +24,28 @@ export function Jobs({ jobs }: { jobs: JobRow[] }) {
         {jobs.map((job) => (
           <li className="panel entry" key={job.id}>
             <button type="button" className="open" onClick={() => act({ do: "openJob", id: job.id })}>
-              <b>{job.dataset}</b>
+              <b>{nameOf(job)}</b>
               <span className="cap">
-                {job.model} on {job.host} · {dateTime(job.createdAt)}
+                {job.isCode && "From your code · "}
+                {job.model}
+                {job.host && ` on ${job.host}`} · {dateTime(job.createdAt)}
               </span>
               {job.unfinished && <span className="cap yellow">Its data is still on {job.host}. Open it to finish.</span>}
             </button>
+            <Spark values={job.curve} />
             <div className="end">
               <b className={job.tone}>{job.status}</b>
-              {job.finalLoss != null && <span className="cap">loss {loss(job.finalLoss)}</span>}
+              {job.step > 0 && (
+                <span className="cap">
+                  Step {job.step}
+                  {job.reward != null ? `, reward ${loss(job.reward)}` : job.loss != null && `, loss ${loss(job.loss)}`}
+                </span>
+              )}
             </div>
-            <button type="button" aria-label={`Show ${job.dataset} in Finder`} onClick={() => showJob(job.id)}>
-              Show
+            <button type="button" aria-label={`Show in Finder: ${nameOf(job)}`} onClick={() => showJob(job.id)}>
+              Show in Finder
             </button>
-            <button type="button" className="danger" aria-label={`Delete ${job.dataset}`} disabled={job.status === "Running"} onClick={() => setDeleting(job)}>
+            <button type="button" className="danger" aria-label={`Delete ${nameOf(job)}`} disabled={job.running} onClick={() => setDeleting(job)}>
               Delete…
             </button>
           </li>

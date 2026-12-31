@@ -12,6 +12,8 @@ from postlab.net import endpoint
 from postlab.net.accept import Acceptor
 from postlab.net.dial import Dialer
 
+from ..conftest import SLOW
+
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -73,7 +75,7 @@ class Host:
 
     def start(self):
         self.endpoint = endpoint.run(
-            endpoint.bind(identity=self.identity, relay="off", accept=True)
+            endpoint.bind(identity=self.identity, relay="off", alpns=[endpoint.ALPN])
         ).result(10)
         self.id = str(self.endpoint.id())
         self.addresses = self.endpoint.addr().direct_addresses()
@@ -98,12 +100,21 @@ def make_host(upstream):
 
 
 @pytest.fixture
-def dialer():
-    seen = []
-    d = Dialer(relay="off", on_path=lambda **path: seen.append(path))
-    d.seen = seen
-    yield d
-    endpoint.run(d.shutdown()).result(10)
+def make_dialer():
+    dialers = []
+
+    def make(**how):
+        dialers.append(Dialer(relay="off", **how))
+        return dialers[-1]
+
+    yield make
+    for d in dialers:
+        endpoint.run(d.shutdown()).result(10)
+
+
+@pytest.fixture
+def dialer(make_dialer):
+    return make_dialer()
 
 
 @pytest.fixture
@@ -115,7 +126,7 @@ def tunnel(make_host, dialer):
 
 
 def eventually(check, timeout=5.0):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout * SLOW
     while time.monotonic() < deadline:
         if check():
             return True

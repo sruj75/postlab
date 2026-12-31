@@ -1,11 +1,12 @@
 //! What the page can call. Everything PostLab does is an `Action`; the rest needs the system:
 //! dialogs, the Finder and the clipboard. No file path or key passes through the page.
 
+use crate::updates::Updates;
 use postlab_core::action::Action;
 use postlab_core::app::{App, LogName};
 use postlab_core::platform;
-use postlab_core::view::Part;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use postlab_core::view::{AnswersView, Part};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -20,15 +21,6 @@ pub fn view(core: Core) -> Vec<Part> {
 #[tauri::command(async)]
 pub fn act(core: Core, action: Action) -> Result<(), String> {
     core.act(action)
-}
-
-#[tauri::command(async)]
-pub fn choose_dataset(core: Core, window: WebviewWindow) {
-    let dialog = window.dialog().file().set_parent(&window).set_title("Choose examples to learn from");
-    let chosen = dialog.add_filter("Examples (.jsonl)", &["jsonl", "json", "txt"]).blocking_pick_file();
-    if let Some(file) = chosen.and_then(|file| file.into_path().ok()) {
-        core.use_dataset(file);
-    }
 }
 
 /// The name it was saved under, or None if the dialog was closed.
@@ -56,17 +48,31 @@ pub fn show_log(core: Core) {
     }
 }
 
+/// A link again, and code and commands from the start page.
 #[tauri::command(async)]
-pub fn copy_code(app: AppHandle) -> Result<(), String> {
-    copy_pairing_code(&app)
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| format!("Couldn't copy it: {e}"))
 }
 
-pub fn copy_pairing_code(app: &AppHandle) -> Result<(), String> {
-    let code = app.state::<App>().pairing_code().ok_or("There's no code yet. Turn on sharing first.")?;
-    app.clipboard().write_text(code).map_err(|e| format!("Couldn't copy the code: {e}"))
+/// Although the window is open. Never during a job.
+#[tauri::command(async)]
+pub fn update_now(updates: State<Updates>) {
+    updates.now();
+}
+
+/// Some of the answers a run learned from, at one step or the newest.
+#[tauri::command(async)]
+pub fn answers(core: Core, id: String, step: Option<u32>) -> AnswersView {
+    core.answers(&id, step)
 }
 
 #[tauri::command(async)]
 pub fn log_tail(core: Core, name: LogName) -> String {
     core.log_tail(name)
+}
+
+/// What "Copy report" shows, and copies.
+#[tauri::command(async)]
+pub fn report(core: Core) -> String {
+    core.report()
 }

@@ -7,48 +7,92 @@ import { clock, dateTime, loss, rate, roughly } from "../format";
 import { HostCard } from "../HostCard";
 import { ModelText } from "../ModelText";
 import { Confirm, Note, Panel, Problem, Reading, Readings, useNow, useProblem } from "../ui";
+import { Together } from "./Together";
+import { LearnedFrom, WhoWrites } from "./Written";
+import { ReportButton } from "./Report";
+import { AllNumbers, latest, SavedStates, WhereTheTimeWent } from "./Numbers";
 
-type Props = { job: JobView; hosts: HostView[]; chat: ChatView | null; advanced: boolean };
+type Props = { job: JobView; hosts: HostView[]; chat: ChatView | null };
 
-export function JobPage({ job, hosts, chat, advanced }: Props) {
+export function JobPage({ job, hosts, chat }: Props) {
   const host = hosts.find((h) => h.id === job.hostId);
   return (
     <div className="grid job">
-      {chat?.jobId === job.id ? <TryIt chat={chat} /> : <Hero job={job} advanced={advanced} />}
+      {chat?.jobId === job.id ? <TryIt chat={chat} /> : <Hero job={job} />}
       <div className="stack wide">
-        {job.done ? <Result job={job} trying={chat?.jobId === job.id} /> : <Telemetry job={job} advanced={advanced} />}
+        {job.done ? <Result job={job} trying={chat?.jobId === job.id} /> : <Telemetry job={job} />}
         {job.answers.length > 0 && <Answers answers={job.answers} />}
-        {advanced && <Details job={job} />}
+        {job.team && <Together team={job.team} />}
+        {job.writing && <WhoWrites job={job} writing={job.writing} />}
+        {job.learnsWith && <LearnedFrom key={job.id} job={job} learnsWith={job.learnsWith} />}
+        {job.isCode && job.step > 0 && <WhereTheTimeWent time={job.time} />}
+        <AllNumbers job={job} />
+        <SavedStates job={job} />
+        <Details job={job} />
       </div>
-      <HostCard name={job.hostName} host={host} advanced={advanced} />
-      <Dial step={job.step} total={job.totalSteps ?? job.settings.steps ?? 0} />
+      {job.hostName ? (
+        <HostCard name={job.hostName} host={host} />
+      ) : (
+        <section className="panel stack" aria-label="Host: none">
+          <h2>{job.running ? "No Mac yet" : "No Mac"}</h2>
+          <p className="cap">{job.status === "Waiting for a Mac" ? "It takes the first one that's free." : job.running ? "PostLab picks one once this run is ready to train." : "This run ended before a Mac took it."}</p>
+        </section>
+      )}
+      <Dial step={job.step} total={job.totalSteps ?? job.settings.steps} running={job.running} />
     </div>
   );
 }
 
-function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
+function Hero({ job }: { job: JobView }) {
   const now = useNow(job.running);
   const seconds = job.running ? (now - job.createdAt) / 1000 : job.seconds;
-  const total = job.totalSteps ?? job.settings.steps ?? 0;
+  const { rewards } = job;
+  const { points, heldOut } = rewards ?? job;
+  const [name, held] = rewards ? ["Reward", "Held-out reward"] : ["Loss", "Held-out loss"];
+  const [first, last] = rewards ? [points[0]?.[1], points.at(-1)?.[1]] : [job.firstLoss, job.loss];
   return (
-    <section className="panel hero" aria-label="Loss">
-      <Curve points={job.points} total={total} checkpoints={advanced ? job.checkpoints : []} left={214} top={76} />
+    <section className="panel hero" aria-label={name}>
+      <Curve
+        points={points}
+        heldOut={heldOut}
+        names={[name, held]}
+        total={job.totalSteps ?? job.settings.steps}
+        checkpoints={job.checkpoints}
+        resumedFrom={job.resumedFrom}
+        cutAt={job.cutAt}
+        moves={job.moves}
+        left={214}
+        top={76}
+      />
+      {heldOut.length > 0 && (
+        <ul className="plain key legend">
+          <li className="cap">
+            <span className="swatch" /> {name}
+          </li>
+          <li className="cap">
+            <span className="swatch held" /> {held}
+          </li>
+        </ul>
+      )}
       <div className="side">
-        <span className="pill">{job.model}</span>
+        <div>
+          <span className="pill">{job.model}</span>
+          {job.isCode && <p className="cap">4-bit version</p>}
+        </div>
         <dl className="stack">
           <div>
-            <dt className="cap">{job.running ? "Loss now" : "Last loss"}</dt>
-            <dd className="big yellow">{job.loss == null ? "–" : loss(job.loss)}</dd>
+            <dt className="cap">{job.running ? `${name} now` : `Last ${name.toLowerCase()}`}</dt>
+            <dd className="big yellow">{last == null ? "–" : loss(last)}</dd>
           </div>
-          <Reading name="Started at" value={job.firstLoss == null ? "–" : loss(job.firstLoss)} />
+          <Reading name="Started at" value={first == null ? "–" : loss(first)} />
         </dl>
-        <p className={`val ${job.trendTone}`}>{job.trend}</p>
-        <p className="cap">{advanced ? "Mean loss per weighted token" : "Lower means fewer mistakes on your examples."}</p>
+        {(rewards || !job.learnsWith) && <p className={`val ${job.trendTone}`}>{job.trend}</p>}
+        <p className="cap">{whatItMeans(job)}</p>
       </div>
       <div className="corner">
         {job.running && (
-          <button type="button" className="danger" disabled={job.cancelling} onClick={() => act({ do: "cancelJob" })}>
-            Cancel
+          <button type="button" className="danger" disabled={job.cancelling} onClick={() => act({ do: "cancelJob", id: job.id })}>
+            Stop
           </button>
         )}
         <div className="state">
@@ -63,41 +107,70 @@ function Hero({ job, advanced }: { job: JobView; advanced: boolean }) {
   );
 }
 
-function Telemetry({ job, advanced }: { job: JobView; advanced: boolean }) {
+/** The curve, in words. */
+function whatItMeans(job: JobView): string {
+  if (job.rewards) return `Higher means better answers, by your own scoring.${job.rewards.heldOut.length ? " Held-out questions are never trained on." : ""}`;
+  if (job.learnsWith) return "Learning from its own answers, the loss doesn't say how good they are. With postlab.log(reward=…) in your script, your reward is here instead.";
+  return `Lower means fewer mistakes on your examples.${job.heldOut.length ? " Held-out examples are never trained on." : ""}`;
+}
+
+function Telemetry({ job }: { job: JobView }) {
   const { settings } = job;
+  // Only the script knows how many steps there will be. Some older jobs say it.
+  const known = job.totalSteps != null || !job.isCode;
   const left = job.running && job.secondsLeft != null ? `about ${roughly(job.secondsLeft)}` : "–";
   return (
     <Panel>
       {job.failure && (
         <div role="alert">
-          <h2 className="bad">It stopped: {job.failure.text}</h2>
-          {advanced && <p className="cap">Error code: {job.failure.code}</p>}
+          <h2 className={job.tone}>It stopped: {job.failure.text}</h2>
+          <p className="cap">Error code: {job.failure.code}</p>
+        </div>
+      )}
+      {job.failure && (
+        <div className="buttons">
+          <ReportButton />
         </div>
       )}
       <Readings>
         <Reading name="Progress" value={job.progress} />
-        <Reading name="Time left" value={left} />
-        <Reading name="Examples" value={job.examples ?? "–"} />
-        <Reading name="Dataset" value={job.dataset} />
-        {advanced && (
+        {known && job.running && <Reading name="Time left" value={left} />}
+        {known && <Reading name="Examples" value={job.examples ?? "–"} />}
+        {job.dataset && <Reading name="Dataset" value={job.dataset} />}
+        {!known && (job.rewards ? <Reading name="Reward" value={latest(job, "reward")} /> : <Reading name="Loss" value={latest(job, "loss")} />)}
+        <Reading name="Speed" value={job.tokensPerSecond == null ? "–" : `${Math.round(job.tokensPerSecond)} tok/s`} />
+        <Reading name="Time per step" value={latest(job, "secondsPerStep", " s")} />
+        {job.isCode ? (
           <>
-            <Reading name="Speed" value={job.tokensPerSecond == null ? "–" : `${Math.round(job.tokensPerSecond)} tok/s`} />
-            <Settings settings={settings} />
+            <Reading name="Learning rate" value={latest(job, "lr")} />
+            <Reading name="Examples per step" value={latest(job, "examples")} />
           </>
+        ) : (
+          <Settings settings={settings} />
         )}
       </Readings>
-      {job.downloaded != null && <progress value={job.downloaded} aria-label="Adapter download" />}
       {job.notes.map((note) => (
-        <Note key={note}>{note}</Note>
+        <Note
+          key={note}
+          action={
+            job.asksForThisMac && (
+              <button type="button" className="primary" onClick={() => act({ do: "useThisMac", id: job.id })}>
+                Use this Mac too
+              </button>
+            )
+          }
+        >
+          {note}
+        </Note>
       ))}
       <hr />
       <div className="row">
         <p className="cap">
-          {job.running ? "You can close this window. Training carries on while PostLab is open." : `Started ${dateTime(job.createdAt)}`}
+          {job.running ? "You can close this window. Training carries on while PostLab and your script are open." : `Started ${dateTime(job.createdAt)}`}
         </p>
         {!job.running && (
-          <button type="button" onClick={() => act({ do: "showPage", page: "newJob" })}>
-            New fine-tune
+          <button type="button" onClick={() => act({ do: "showPage", page: "start" })}>
+            Start training
           </button>
         )}
       </div>
@@ -121,14 +194,27 @@ function Result({ job, trying }: { job: JobView; trying: boolean }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [problem, attempt] = useProblem();
   const { result } = job;
-  const change = job.firstLoss != null && job.loss != null ? `: loss ${loss(job.firstLoss)} → ${loss(job.loss)}` : "";
+  const checks = job.rewards ? job.rewards.heldOut : job.heldOut;
+  const [before, after] = [checks[0], checks.at(-1)];
+  const heldOut = before && after && before !== after;
+  const better = heldOut && (job.rewards ? after[1] > before[1] : after[1] < before[1]);
+  const change = heldOut
+    ? `: held-out ${job.rewards ? "reward" : "loss"} ${loss(before[1])} → ${loss(after[1])}`
+    : job.learnsWith
+      ? ""
+      : job.firstLoss != null && job.loss != null
+      ? `: loss ${loss(job.firstLoss)} → ${loss(job.loss)}`
+      : "";
+  const kept = !job.isCode || job.hasAdapter;
   const ready = result?.reachable && !result.finishing;
   return (
-    <Panel title={`Your model is ready${change}`}>
+    <Panel title={`${kept ? "Your model is ready" : "The run is over"}${change}`}>
+      {heldOut && <p className="soft">Held-out {job.rewards ? "questions" : "examples"} are ones it never saw while training, so {better ? "it really learned something." : "it didn't learn anything that helps with new ones."}</p>}
+      {!kept && <p className="soft">The script saved no weights to try, so there's no model here.</p>}
       {result && <p className="cap">{result.text}</p>}
       <div className="buttons">
         {result && !result.finished && (
-          <button type="button" className="primary" disabled={!ready || trying} onClick={() => attempt(act({ do: "openChat", id: job.id }))}>
+          <button type="button" className="primary" disabled={!result.canTry || !ready || trying} onClick={() => attempt(act({ do: "openChat", id: job.id }))}>
             Try it
           </button>
         )}
@@ -241,7 +327,14 @@ function Details({ job }: { job: JobView }) {
   return (
     <Panel title="Details">
       <Readings>
-        {job.done && <Settings settings={settings} />}
+        {job.isCode ? (
+          <>
+            <Reading name="LoRA rank" value={settings.rank ?? "–"} />
+            <Reading name="Seed" value={job.seed ?? "–"} />
+          </>
+        ) : (
+          job.done && <Settings settings={settings} />
+        )}
         <Reading name="Checkpoints" value={job.checkpoints.join(", ") || "–"} />
         <Reading name="Session" value={job.sessionId ?? "–"} />
         {job.download && <Reading name="Adapter download" value={job.download} />}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel, requirements.lock
-# and the Self-test dataset, then sign (Developer ID, hardened runtime).
+# Build build/PostLab.app, the Tauri app: compile, bundle the pinned uv, the postlab wheel and requirements.lock,
+# then sign (Developer ID, hardened runtime).
 # Not notarized; scripts/release.sh does that.
 #
 #   scripts/build-app.sh [--debug]
@@ -25,6 +25,22 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/python/pyproject.toml")"
 #   POSTLAB_BUNDLE_ID=com.srujan.postlab.check scripts/build-app.sh
 #   open --env CFFIXED_USER_HOME=<empty folder> build/PostLab.app
 BUNDLE_ID="${POSTLAB_BUNDLE_ID:-com.srujan.postlab}"
+# Where the app looks for new versions, and the public half of the key they're signed with. Check
+# builds have neither, so they never replace themselves; a test can give them its own:
+#   POSTLAB_UPDATE_URL=http://127.0.0.1:8000/latest.json POSTLAB_UPDATE_PUBKEY=<key> …
+UPDATE_URL="${POSTLAB_UPDATE_URL:-}"
+UPDATE_PUBKEY="${POSTLAB_UPDATE_PUBKEY:-}"
+if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$UPDATE_URL" ]]; then
+  UPDATE_URL="https://github.com/sruj75/postlab/releases/latest/download/latest.json"
+  UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-auto-update" >&2; exit 1; }
+fi
+# What opens links. Another one for check builds, or a click could open the wrong PostLab.
+SCHEME=postlab
+[[ "$BUNDLE_ID" == com.srujan.postlab ]] || SCHEME=postlab-check
+ENDPOINTS="[]"
+[[ -n "$UPDATE_URL" ]] && ENDPOINTS="[\"$UPDATE_URL\"]"
+INSECURE=false
+[[ "$UPDATE_URL" == http://127.0.0.1:* ]] && INSECURE=true
 OUT="$REPO/build"
 APP="$OUT/PostLab.app"
 
@@ -56,19 +72,25 @@ awk '
 ' "$PY/requirements.lock"
 WHEEL="$(ls "$PY"/postlab-"$VERSION"-py3-none-any.whl)"
 
+step "licences"
+[[ -d "$REPO/desktop/node_modules" ]] || npm --prefix "$REPO/desktop" ci --silent
+python3 "$REPO/scripts/licences.py" >"$OUT/licences.txt"
+
 step "tauri build ($CONFIG, version $VERSION)"
 CLI="$REPO/desktop/node_modules/.bin/tauri"
-[[ -x "$CLI" ]] || npm --prefix "$REPO/desktop" ci --silent
 BUILD_NUMBER="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$OUT/tauri.json" <<JSON
 {
   "version": "$VERSION",
   "identifier": "$BUNDLE_ID",
+  "plugins": { "updater": {
+    "endpoints": $ENDPOINTS, "pubkey": "$UPDATE_PUBKEY", "dangerousInsecureTransportProtocol": $INSECURE
+  }, "deep-link": { "desktop": { "schemes": ["$SCHEME"] } } },
   "bundle": { "macOS": { "bundleVersion": "$BUILD_NUMBER", "files": {
     "Helpers/uv": "$OUT/uv/x/uv-aarch64-apple-darwin/uv",
     "Resources/python/$(basename "$WHEEL")": "$WHEEL",
     "Resources/python/requirements.lock": "$PY/requirements.lock",
-    "Resources/pirate_toy.jsonl": "$REPO/python/src/postlab/recipes/data/pirate_toy.jsonl"
+    "Resources/licences.txt": "$OUT/licences.txt"
   } } }
 }
 JSON
@@ -81,8 +103,10 @@ rm -rf "$APP"
 ditto "$TARGET/$CONFIG/bundle/macos/PostLab.app" "$APP"
 
 step "sign (inside out, hardened runtime)"
-codesign --force --options runtime --timestamp --identifier "$BUNDLE_ID.uv" \
+STAMP=--timestamp
+[[ "$POSTLAB_SIGN_IDENTITY" == - ]] && STAMP=--timestamp=none # on a cloud Mac there's no certificate
+codesign --force --options runtime "$STAMP" --identifier "$BUNDLE_ID.uv" \
   --sign "$POSTLAB_SIGN_IDENTITY" "$APP/Contents/Helpers/uv"
-codesign --force --options runtime --timestamp --sign "$POSTLAB_SIGN_IDENTITY" "$APP"
+codesign --force --options runtime "$STAMP" --sign "$POSTLAB_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 step "done: $APP"

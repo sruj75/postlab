@@ -1,23 +1,29 @@
 """Engine guards: /info, limits, allowlist, memory cap, battery, idle unload, auth, binding."""
 
+import json
+import math
 import re
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
+import torch
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from postlab._client import _FINAL_5XX
 from postlab.engine import app as engine_app
 from postlab.engine import guards
 from postlab.engine.app import create_app
+from postlab.engine.errors import APIError
 from postlab.engine.guards import Guards
 
 from .conftest import datum, tiny_factory
 
 KEY = "test-key-0123456789"
 AUTH = {"Authorization": f"Bearer {KEY}"}
-CREATE = {"base_model": "mlx-community/tiny", "rank": 4, "seed": 1}
+CREATE = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4, "seed": 1}
 FB = {"data": [datum([1, 5, 9, 13], 1).model_dump(mode="json")], "loss_fn": "cross_entropy"}
 SPEC = Path(__file__).resolve().parents[3] / "spec" / "SPEC-engine.md"
 
@@ -43,10 +49,14 @@ def code(r):
 
 def sample_body(**params):
     return {
-        "base_model": "mlx-community/tiny",
+        "base_model": "unsloth/tiny-bnb-4bit",
         "prompt": {"chunks": [{"type": "encoded_text", "tokens": [1, 2]}]},
         "sampling_params": {"temperature": 0.0, **params},
     }
+
+
+def gpu_hangs(*_):
+    raise torch.AcceleratorError("MPS command buffer execution failed: Caused GPU Hang Error")
 
 
 # --- every error code in the spec ---
@@ -68,18 +78,79 @@ def test_every_error_code_in_the_spec_is_produced(tmp_path, monkeypatch):
     seen.add(code(c.post("/v1/sessions", json={"base_model": "Qwen/Qwen2.5"}, headers=AUTH)))
     sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
     seen.add(code(c.post("/v1/sessions", json=CREATE, headers=AUTH)))
-    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)))
+    seen.add(code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)))
+    with monkeypatch.context() as m:
+        m.setattr(
+            "postlab.engine.session.Session.loss",
+            lambda *_: (torch.tensor(math.nan), torch.zeros(1, 1), {}),
+        )
+        seen.add(code(c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)))
+    with monkeypatch.context() as m:
+        m.setattr("postlab.engine.sampling.answer", gpu_hangs)
+        seen.add(code(c.post("/v1/sample", json=sample_body(), headers=AUTH)))
     big, _ = client(tmp_path / "b", max_model_gb=1.0, model_bytes=lambda m: 2**30)
     seen.add(code(big.post("/v1/sessions", json=CREATE, headers=AUTH)))
     battery, _ = client(tmp_path / "c", only_on_power=True, on_battery=lambda: True)
     seen.add(code(battery.post("/v1/sessions", json=CREATE, headers=AUTH)))
     low, _ = client(tmp_path / "d", on_battery=lambda: True, battery_percent=lambda: 20)
     seen.add(code(low.post("/v1/sessions", json=CREATE, headers=AUTH)))
+    # Its owner is there. In test_owners it's an answer; here it's enough that it's this one.
+    with pytest.raises(APIError) as back:
+        Guards(available=False).check_available(own=False)
+    seen.add((back.value.status, back.value.code))
     c.delete(f"/v1/sessions/{sid}", params={"reason": "stopped_by_host"}, headers=AUTH)
     seen.add(code(c.post(f"/v1/sessions/{sid}/optim_step", json={}, headers=AUTH)))
     missing = spec_error_codes() - seen
     assert not missing, f"no test produces {missing}"
     assert len(spec_error_codes()) >= 9
+
+
+def test_a_gpu_that_gives_up_says_so_once(tmp_path, monkeypatch, capsys):
+    """From the clean VM: its memory was full, the GPU hung, and the run ended with
+    "Internal Server Error"."""
+    c, _ = client(tmp_path)
+    c.post("/v1/sessions", json=CREATE, headers=AUTH)
+    monkeypatch.setattr("postlab.engine.sampling.answer", gpu_hangs)
+    r = c.post("/v1/sample", json=sample_body(), headers=AUTH)
+    assert code(r) == (500, "gpu_failed") and "memory" in r.json()["error"]["message"]
+    assert "Caused GPU Hang" in capsys.readouterr().err  # the log keeps the real reason
+    assert "gpu_failed" in _FINAL_5XX  # trying again for a minute would only delay the news
+
+
+def test_memory_kept_for_training_is_given_back_once_it_is_trained(tmp_path, monkeypatch):
+    c, _ = client(tmp_path)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    freed = []
+    monkeypatch.setattr("postlab.engine.device.free_unused", lambda: freed.append(1))
+    c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    for route, times in [("save_state", 0), ("save_weights_for_sampler", 1)]:
+        r = c.post(f"/v1/sessions/{sid}/{route}", json={"name": "x"}, headers=AUTH)
+        assert r.status_code == 200 and len(freed) == times, route
+
+
+def test_only_the_last_weights_say_that_its_over(tmp_path, capsys):
+    """From GitHub's Macs: every fourth step their owners read "Done: waiting for your friend to
+    finish", as a script saves weights to ask the model."""
+    c, _ = client(tmp_path)
+    sid = c.post("/v1/sessions", json=CREATE, headers=AUTH).json()["session_id"]
+    c.post(f"/v1/sessions/{sid}/forward_backward", json=FB, headers=AUTH)
+    said = []
+    for route, name in [
+        ("save_state", "final"),
+        ("save_weights_for_sampler", "iter_0000004"),
+        ("save_weights_for_sampler", "final"),
+    ]:
+        capsys.readouterr()
+        assert c.post(f"/v1/sessions/{sid}/{route}", json={"name": name}, headers=AUTH).is_success
+        lines = map(json.loads, capsys.readouterr().out.splitlines())
+        said += [line["last"] for line in lines if line["event"] == "checkpoint_saved"]
+    assert said == [False, False, True]
+
+
+def test_health_says_the_version_it_is(tmp_path):
+    """It said 0.2.1 until 0.5.0: the number was written down twice."""
+    project = tomllib.loads((SPEC.parents[1] / "python" / "pyproject.toml").read_text())["project"]
+    assert client(tmp_path)[0].get("/v1/health").json()["version"] == project["version"]
 
 
 # --- auth ---
@@ -144,7 +215,7 @@ def test_default_body_limit_is_32_mb():
 def test_sample_limits(tmp_path):
     c, _ = client(tmp_path)
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
-    assert code(c.post("/v1/sample", json=sample_body(max_tokens=1025), headers=AUTH)) == (
+    assert code(c.post("/v1/sample", json=sample_body(max_tokens=4097), headers=AUTH)) == (
         413,
         "too_large",
     )
@@ -170,17 +241,19 @@ def test_sequence_length_limit(tmp_path):
     "name",
     [
         "Qwen/Qwen2.5-0.5B",
-        "mlx-community/../x",
-        "mlx-community/..",
-        "mlx-community/a/b",
-        "mlx-community/",
-        "./mlx-community/x",
-        "/tmp/mlx-community/x",
-        "mlx-community/x\n",
-        "MLX-community/x",
+        "unsloth/Qwen2.5-0.5B-Instruct",
+        "unsloth/../x-bnb-4bit",
+        "unsloth/a/b-bnb-4bit",
+        "unsloth/-bnb-4bit",
+        "unsloth/..-bnb-4bit",
+        "./unsloth/x-bnb-4bit",
+        "/tmp/unsloth/x-bnb-4bit",
+        "unsloth/x-bnb-4bit\n",
+        "Unsloth/x-bnb-4bit",
+        "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
     ],
 )
-def test_models_outside_mlx_community_are_refused(tmp_path, name):
+def test_only_unsloths_4bit_models_are_accepted(tmp_path, name):
     factory = Counting()
     c, _ = client(tmp_path, factory)
     r = c.post("/v1/sessions", json={**CREATE, "base_model": name}, headers=AUTH)
@@ -188,9 +261,9 @@ def test_models_outside_mlx_community_are_refused(tmp_path, name):
     assert factory.calls == 0
 
 
-def test_mlx_community_model_is_allowed(tmp_path):
+def test_a_4bit_model_is_allowed(tmp_path):
     c, _ = client(tmp_path)
-    body = {**CREATE, "base_model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"}
+    body = {**CREATE, "base_model": "unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit"}
     assert c.post("/v1/sessions", json=body, headers=AUTH).status_code == 200
 
 
@@ -201,7 +274,7 @@ def test_load_failure_is_a_clear_422(tmp_path):
     c, _ = client(tmp_path, broken)
     r = c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert code(r) == (422, "invalid_request")
-    assert "mlx-community/tiny" in r.json()["error"]["message"]
+    assert "unsloth/tiny-bnb-4bit" in r.json()["error"]["message"]
 
 
 # --- memory cap ---
@@ -210,15 +283,15 @@ def test_load_failure_is_a_clear_422(tmp_path):
 def test_memory_estimate_over_the_cap_is_507_and_loads_nothing(tmp_path):
     factory = Counting()
     gib = 2**30
-    c, _ = client(tmp_path, factory, max_model_gb=3.0, model_bytes=lambda m: 2 * gib + 1)
+    c, _ = client(tmp_path, factory, max_model_gb=3.5, model_bytes=lambda m: 2 * gib + 1)
     r = c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert code(r) == (507, "insufficient_memory")
-    assert "3.0" in r.json()["error"]["message"]
+    assert "3.5" in r.json()["error"]["message"]
     assert factory.calls == 0
 
 
 def test_memory_estimate_under_the_cap_loads(tmp_path):
-    c, _ = client(tmp_path, max_model_gb=3.0, model_bytes=lambda m: 2 * 2**30)  # 3.0 exactly
+    c, _ = client(tmp_path, max_model_gb=3.5, model_bytes=lambda m: 2 * 2**30)  # 3.5 exactly
     assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
 
 
@@ -314,16 +387,22 @@ def test_info(tmp_path):
         "chip",
         "memory_gb",
         "macos",
-        "mlx_version",
+        "engine",
         "busy",
         "on_battery",
         "only_on_power",
         "battery_low",
         "max_model_gb",
+        "version",
+        "yours",
+        "helping",
+        "available",
     }
-    assert info["chip"].startswith("Apple") and info["memory_gb"] >= 8
+    assert info["chip"].startswith("Apple") or not guards.IS_MAC
+    assert info["memory_gb"] >= 8
+    assert info["engine"] == f"torch {torch.__version__}"
     assert info["max_model_gb"] == 6.0 and info["busy"] is False
-    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", info["macos"])
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", info["macos"]) or not guards.IS_MAC
     c.post("/v1/sessions", json=CREATE, headers=AUTH)
     assert c.get("/v1/info", headers=AUTH).json()["busy"] is True
     assert c.get("/v1/info").status_code == 401
@@ -368,3 +447,24 @@ def test_every_kind_of_use_counts_as_activity(tmp_path):
     engine.session.last_used -= 3600
     c.post(f"/v1/sessions/{sid}/save_weights_for_sampler", json={"name": "x"}, headers=AUTH)
     assert engine.unload_idle(now=time.monotonic() + 60) is False
+
+
+def test_a_loading_model_already_makes_the_host_busy(tmp_path, capsys):
+    """PostLab reads this before it updates itself, and renters before they pick a host."""
+    seen = []
+
+    def factory(name):
+        seen.append(state.info().busy)
+        if len(seen) == 1:
+            raise OSError("no network")
+        return tiny_factory()(name)
+
+    c, state = client(tmp_path, factory)
+    with c:
+        assert code(c.post("/v1/sessions", json=CREATE, headers=AUTH)) == (422, "invalid_request")
+        assert not state.info().busy
+        assert c.post("/v1/sessions", json=CREATE, headers=AUTH).status_code == 200
+        assert seen == [True, True] and state.info().busy
+    out = capsys.readouterr().out
+    events = [e for e in ("session_loading", "session_load_failed", "session_started") if e in out]
+    assert events == ["session_loading", "session_load_failed", "session_started"]

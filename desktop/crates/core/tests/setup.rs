@@ -170,6 +170,18 @@ fn a_failing_step_shows_itself_and_the_last_50_lines() {
     }
 }
 
+/// What uv 0.14.0 printed on a clean Mac, first without internet and then with a full disk.
+#[test]
+fn no_internet_and_a_full_disk_are_said_in_plain_words() {
+    let offline = "error: Failed to install cpython-3.11.18-macos-aarch64-none\n  cause: error sending request for url (https://github.com/x)\n  cause: operation timed out";
+    let full = "error: Failed to write to the client cache\n  cause: failed to write to file `/x/.tmp`: No space left on device (os error 28)";
+    for (output, words) in [(offline, "internet"), (full, "disk is full")] {
+        let (_, phase) = Fixture::new().run(vec![step("one", format!("echo '{output}'; exit 2"))]);
+        let Phase::Failed { step: 0, message } = phase else { panic!("{phase:?}") };
+        assert!(message.contains(words) && !message.contains("exited"), "{message}");
+    }
+}
+
 #[test]
 fn trying_again_starts_from_the_first_step() {
     let f = Fixture::new();
@@ -236,7 +248,7 @@ fn the_plan_runs_the_bundled_uv_pinned_and_apart() {
     let paths = AppPaths::new(Path::new("/Users/me"));
     let steps = plan(&layout, &bundle, &paths, "f00d");
     let titles: Vec<_> = steps.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles, ["Install Python 3.11", "Create the environment", "Install PostLab and MLX"]);
+    assert_eq!(titles, ["Install Python 3.11", "Create the environment", "Install PostLab and PyTorch"]);
     let env = [
         ("HOME", "/Users/me".to_string()),
         ("PATH", "/usr/bin:/bin".into()),
@@ -263,4 +275,26 @@ fn the_plan_runs_the_bundled_uv_pinned_and_apart() {
     let expected = format!("httpx==0.28.1 \\\n    --hash=sha256:aaa\npostlab @ file://{wheel} --hash=sha256:f00d\n");
     assert_eq!(std::fs::read_to_string(wanted).unwrap(), expected);
     assert!(platform::is_executable(&uv));
+}
+
+/// After an update nobody may be there to press Retry.
+#[test]
+fn a_failed_setup_tries_again_by_itself() {
+    let f = Fixture::new();
+    make_program(&f.layout.venv_python());
+    // The environment is removed first, so the step that works puts an interpreter back.
+    let python = f.layout.venv_python();
+    let script = format!(
+        "echo x >> '{tries}'; [ $(wc -l < '{tries}') -ge 3 ] || exit 2; mkdir -p '{dir}'; cp /bin/sh '{python}'",
+        tries = f.path("tries"),
+        dir = python.parent().unwrap().display(),
+        python = python.display(),
+    );
+    let steps = vec![step("Install", script)];
+    let pace = Duration::from_millis(20);
+    let log = f.dir.join("logs/setup.log");
+    let setup = Setup::with_pace(f.runner.clone(), f.layout.clone(), expected(), steps, log, unwatched(), pace);
+    setup.start();
+    wait_until("the third try worked", || setup.phase() == Phase::Ready);
+    assert_eq!(f.read("tries").lines().count(), 3);
 }

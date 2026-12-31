@@ -1,7 +1,8 @@
 """Host-side guards (SPEC-engine: Loading, Limits, Listening address) and facts about this Mac.
 
 macOS facts come from system calls through ctypes (sysctl, getifaddrs, IOKit), so asking
-for them is cheap and never runs another program.
+for them is cheap and never runs another program. PostLab lends only Macs so far; other systems get
+plain answers, so that the engine and its tests run there.
 """
 
 from __future__ import annotations
@@ -9,8 +10,11 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import functools
+import math
+import os
 import platform
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,8 +22,9 @@ from pathlib import Path
 from postlab.engine.errors import APIError
 
 MEMORY_FACTOR = 1.5  # estimated peak memory = weights size × this
+MEMORY_EXTRA_GB = 0.5  # plus this: what training takes even for the smallest (docs/models.md)
 DEFAULT_CAP_FRACTION = 0.75
-_MODEL = re.compile(r"mlx-community/([\w.-]+)", re.ASCII)
+_MODEL = re.compile(r"unsloth/([\w.-]+)-bnb-4bit", re.ASCII)
 _GIB = 2**30
 # Hosts that take jobs on battery (no --only-on-power) refuse new ones below 40%. The app
 # stops a running job at 30%, so a new job doesn't start only to stop minutes later.
@@ -29,6 +34,7 @@ START_FROM_PERCENT = 40
 # --- facts about this Mac ---
 
 
+IS_MAC = sys.platform == "darwin"
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 
 
@@ -43,6 +49,9 @@ def _sysctl(name: str) -> bytes:
 
 
 def host_info() -> dict:
+    if not IS_MAC:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return {"chip": platform.machine(), "memory_gb": memory / _GIB, "macos": ""}
     return {
         "chip": _sysctl("machdep.cpu.brand_string").rstrip(b"\0").decode(),
         "memory_gb": int.from_bytes(_sysctl("hw.memsize"), "little") / _GIB,
@@ -112,6 +121,8 @@ def _cf_int(cf: ctypes.CDLL, ref: int | None) -> int | None:
 
 def on_battery() -> bool:
     """True when the Mac runs on battery (IOKit's providing power source)."""
+    if not IS_MAC:
+        return False
     iokit, cf = _power_libs()
     blob = iokit.IOPSCopyPowerSourcesInfo()
     if not blob:
@@ -125,6 +136,8 @@ def on_battery() -> bool:
 
 def battery_percent() -> int | None:
     """The internal battery's charge in percent; None on a Mac without one."""
+    if not IS_MAC:
+        return None
     iokit, cf = _power_libs()
     blob = iokit.IOPSCopyPowerSourcesInfo()
     if not blob:
@@ -157,7 +170,7 @@ def check_model(base_model: str) -> None:
     m = _MODEL.fullmatch(base_model)
     if m is None or not m[1].strip("."):
         raise APIError(
-            422, "invalid_request", "base_model must be an mlx-community/<name> model in V1"
+            422, "invalid_request", "base_model must be an unsloth/<name>-bnb-4bit model"
         )
 
 
@@ -168,12 +181,11 @@ def weights_bytes(folder: Path) -> int:
 def hf_model_bytes(base_model: str) -> int | None:
     """Size of the model's weights: from the local Hugging Face cache, else from the Hub."""
     from huggingface_hub import HfApi, snapshot_download
-    from mlx_lm.utils import DEFAULT_ALLOW_PATTERNS
+
+    from postlab.engine.session import MODEL_FILES
 
     try:
-        path = snapshot_download(
-            base_model, local_files_only=True, allow_patterns=DEFAULT_ALLOW_PATTERNS
-        )
+        path = snapshot_download(base_model, local_files_only=True, allow_patterns=MODEL_FILES)
         return weights_bytes(Path(path)) or None
     except Exception:  # not cached yet: ask the Hub below
         pass
@@ -185,8 +197,24 @@ def hf_model_bytes(base_model: str) -> int | None:
     return sum(sizes) or None
 
 
+NOT_AVAILABLE = "This Mac isn't available right now."
+
+
 def _unknown_size(base_model: str) -> int | None:
     return None
+
+
+def _unknown_part(base_model: str, layers: tuple[int, int]) -> int | None:
+    return None
+
+
+def part_bytes(base_model: str, layers: tuple[int, int]) -> int | None:
+    from postlab.engine import part_file
+
+    try:
+        return part_file.bytes_of(base_model, layers)
+    except (OSError, ValueError, KeyError):  # loading will report the real error
+        return None
 
 
 def _no_battery() -> int | None:
@@ -201,7 +229,12 @@ class Guards:
     only_on_power: bool = False
     on_battery: Callable[[], bool] = on_battery
     battery_percent: Callable[[], int | None] = _no_battery
+    # What its owner's app says, again and again (SPEC-planner: What a laptop offers). For others:
+    # the owner's own runs are the owner's choice.
+    available: bool = True
+    room_gb: float = math.inf  # that's free now
     model_bytes: Callable[[str], int | None] = _unknown_size
+    part_bytes: Callable[[str, tuple[int, int]], int | None] = _unknown_part
 
     def battery_low(self) -> bool:
         """Taking jobs on battery, but below START_FROM_PERCENT: new jobs are refused."""
@@ -222,15 +255,23 @@ class Guards:
                 "This host's battery is low; it takes jobs again once it's charged.",
             )
 
-    def check_memory(self, base_model: str) -> None:
-        size = self.model_bytes(base_model)
+    def check_available(self, own: bool) -> None:
+        if not own and not self.available:
+            raise APIError(503, "not_available", NOT_AVAILABLE)
+
+    def check_memory(
+        self, base_model: str, layers: tuple[int, int] | None = None, own: bool = True
+    ) -> None:
+        size = self.part_bytes(base_model, layers) if layers else self.model_bytes(base_model)
         if size is None:
             return
-        need = size * MEMORY_FACTOR / _GIB
+        need = size * MEMORY_FACTOR / _GIB + MEMORY_EXTRA_GB
         if need > self.max_model_gb:
+            what = f"Layers {layers[0]} to {layers[1]} of {base_model}" if layers else base_model
             raise APIError(
                 507,
                 "insufficient_memory",
-                f"{base_model} needs about {need:.1f} GB; this host allows "
-                f"{self.max_model_gb:.1f} GB.",
+                f"{what} needs about {need:.1f} GB; this host allows {self.max_model_gb:.1f} GB.",
             )
+        if not own and need > self.room_gb:
+            raise APIError(503, "not_available", "This Mac has too little free memory right now.")

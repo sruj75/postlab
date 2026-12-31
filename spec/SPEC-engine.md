@@ -1,6 +1,6 @@
 # Spec: engine — V1
 
-Status: **approved** 2026-12-20. Moved from MLX to PyTorch 2026-12-24 ([SPEC-torch](SPEC-torch.md)). Module id: `engine` (see `capability-map.md`).
+Status: **approved** 2026-12-20. On PyTorch since 2026-12-24 (MLX before). Module id: `engine` ([map](capability-map.md)).
 
 ## Objective
 
@@ -23,8 +23,10 @@ sampling_params)`. Field names and defaults on the wire match Tinker's types.
 
 - Python 3.11+ (the app-managed env), `torch` 2.16, `transformers` 5, `peft` 0.22, `bitsandbytes`
   0.51 for 4-bit layers, and `kernels` for their Metal versions on macOS 26.
-- **New dependencies (need approval):** `fastapi`, `uvicorn`, `pydantic` v2. They give
-  request validation and typed models with very little code.
+- **One engine for every kind of machine,** so that all train the same 4-bit weights: another library rounds them differently.
+- **The Metal kernels are native code from the Hugging Face Hub.** The exact commit is pinned, and fetched (1 MB) with the model before a job starts. If that fails, or before macOS
+  26, it trains without them: the same results, more slowly.
+- `fastapi`, `uvicorn` and `pydantic` v2, for request validation and typed models with very little code.
 - Package: `postlab`, with an engine extra: `pip install postlab[engine]`.
 
 ## HTTP API (`/v1`, JSON)
@@ -150,8 +152,7 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
   renter input. Only `cross_entropy` is accepted in V1.
 - **Listening address:** `127.0.0.1` only. Renters come in through the engine's iroh endpoint
   (`--identity-file`, SPEC-network), which is encrypted end to end and forwards to that port.
-  Without `--identity-file` nothing outside this Mac can reach the engine. (Before 0.3 it also
-  listened on this Mac's Tailscale address, or everywhere with `--bind-lan`.)
+  Without `--identity-file` nothing outside this Mac can reach the engine.
 - **Progress:** each request writes one structured JSON log line (route, status, ms) to
   stdout. Each `optim_step` also writes `{"event":"train_step", session, step, tokens,
   loss, memory_gb}`: `step` counts optimizer steps, `tokens` is the running total of model
@@ -286,7 +287,3 @@ An M2 with 8 GB in normal use, 118 examples, batch 4, rank 32. It's why the engi
 - Hugging Face models that aren't already in 4 bits: four times the download, and time to convert.
 - Sessions with several models, or several renters at once.
 
-## Resolved questions
-
-1. The new dependencies `fastapi`, `uvicorn` and `pydantic` are approved.
-2. How renters reach the engine: iroh since 0.3 (SPEC-network). Tailscale and "Allow LAN" before.

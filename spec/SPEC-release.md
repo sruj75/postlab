@@ -60,18 +60,12 @@ one it used. The Keychain has 3 identical identities.
    - `syspolicy_check distribution` passes for the app inside the `.dmg`.
 10. Output: `dist/PostLab-<version>.dmg` plus `dist/PostLab-<version>.sha256`.
 
-## Risk to check first (T1: passed locally on 2026-12-20, friend's Mac pending)
+## What isn't in the notarized bundle
 
-The Python runtime and the packages that `uv` downloads on first launch, including MLX's
-compiled `.so` files, are **not inside the notarized bundle**. They should run fine,
-because:
+The Python runtime and the packages that `uv` downloads on first launch, with PyTorch's compiled files. They run fine (checked on 2026-12-20 on two Macs), because:
 - files that `uv` downloads don't get the quarantine flag, so Gatekeeper doesn't check
   them;
 - they run as separate processes, so the app's hardened runtime doesn't apply to them.
-
-This is the biggest unknown in V1. The **first task** in the plan is a throwaway check:
-notarize a minimal app that runs `uv` → Python → `import mlx`, install it on a Mac that's
-never had it, and confirm it works.
 
 ## Testing strategy
 
@@ -103,7 +97,7 @@ never had it, and confirm it works.
 ## Out of scope (deferred)
 
 - CI-driven releases (GitHub Actions with signing secrets).
-- Sparkle auto-update feeds and delta updates.
+- Delta updates. Whole ones are in [SPEC-auto-update](SPEC-auto-update.md).
 
 ## Resolved questions
 

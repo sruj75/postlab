@@ -1,6 +1,6 @@
 # Spec: models — V1
 
-Status: **approved** 2026-12-28 with [plan-0.6](../tasks/plan-0.6.md). Module id: `models` ([map](capability-map-0.6.md)). Changes the model list in
+Status: **approved** 2026-12-28. Module id: `models` ([map](capability-map.md)). Changes the model list in
 [SPEC-engine](SPEC-engine.md) and the app's `words.rs`. Everything not named here is inherited.
 
 ## Objective

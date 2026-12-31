@@ -1,7 +1,7 @@
 # Spec: ready-runs (recipes) — V1, second draft
 
 Status: **approved** 2026-12-29 (part 1; part 2 is a draft). The first draft was approved on 2026-12-28 and its part 1 mostly built. This one replaces it, because
-the user corrected what a recipe is. What changes is listed at the end. Module id: `ready-runs` ([map](capability-map-0.6.md)). Builds on
+the user corrected what a recipe is. What changes is listed at the end. Module id: `ready-runs` ([map](capability-map.md)). Builds on
 [SPEC-gateway](SPEC-gateway.md) and, for the later recipes, [SPEC-rl](SPEC-rl.md).
 
 ## Objective

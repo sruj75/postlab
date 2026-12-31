@@ -1,6 +1,6 @@
 # Spec: dashboard — V1
 
-Status: **approved** 2026-12-28 with [plan-0.6](../tasks/plan-0.6.md). Module id: `dashboard` ([map](capability-map-0.6.md)). Changes the pages of
+Status: **approved** 2026-12-28. Module id: `dashboard` ([map](capability-map.md)). Changes the pages of
 [SPEC-desktop](SPEC-desktop.md); its look, technology and Basic/Advanced switch stay.
 **Changed, approved 2026-12-29:** the start page, for [recipes as templates](SPEC-ready-runs.md).
 

@@ -1,7 +1,7 @@
 # Spec: connections — V1
 
-Status: **approved** 2026-12-29, part of 0.6 ([plan-0.6](../tasks/plan-0.6.md), Phases 5 and 5b). Module id: `connections` ([map](capability-map-0.6.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
-Accept, and the first page asks nothing. Replaces the earlier draft `networks` and the one list for everybody in [SPEC-group](SPEC-group.md). Tech stack and code style as in
+Status: **approved** 2026-12-29, part of 0.6. Module id: `connections` ([map](capability-map.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
+Accept, and the first page asks nothing. Replaces the earlier draft `networks` and the one list for everybody of 0.5. Tech stack and code style as in
 [SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
 
 ## Objective
@@ -132,6 +132,12 @@ Replaces Hosts. **Invite someone**, then people, each with their Macs:
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
 - With no connections, the page shows **Invite someone** and your Macs. This Mac then lends to nobody, and Self-test still works.
 - **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.
+
+## Which Mac a run gets
+
+- **Your script:** the planner decides ([SPEC-planner](SPEC-planner.md)), and a run that has started can move ([SPEC-movable-runs](SPEC-movable-runs.md)).
+- **A job from the form** goes to one Mac: of those that can take it, the one with the most memory for jobs, never your own. If it refuses before the first step, the next
+  one is tried and it stays the same job. If none is left, the page says why for each.
 
 ## Who sees what
 

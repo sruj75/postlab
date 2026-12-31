@@ -1,8 +1,8 @@
 # Spec: gateway — V1 (0.6)
 
-Status: **approved** 2026-12-28 with [plan-0.6](../tasks/plan-0.6.md). Module id: `gateway` ([map](capability-map-0.6.md)). Tech stack, code style and
-everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md),
-[SPEC-group](SPEC-group.md) and [SPEC-desktop](SPEC-desktop.md).
+Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md)). Tech stack, code style and
+everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md)
+and [SPEC-desktop](SPEC-desktop.md).
 
 **Changed, approved 2026-12-29:** "Connecting code", so that own code needs no outside name and no settings to copy. The rest of this spec is built and stays.
 

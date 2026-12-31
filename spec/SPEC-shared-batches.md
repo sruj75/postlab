@@ -1,6 +1,6 @@
 # Spec: shared-batches — V1
 
-Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `shared-batches` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `shared-batches` ([map](capability-map.md)). Builds on
 [SPEC-movable-runs](SPEC-movable-runs.md).
 
 ## Objective

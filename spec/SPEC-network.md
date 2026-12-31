@@ -1,23 +1,11 @@
-# Spec delta: network over iroh (0.3)
+# Spec: network over iroh
 
-Status: **approved** 2026-12-22. Module id: `network`. Changes SPEC-engine (Listening address),
-SPEC-sdk (constructor), SPEC-app-host (pairing) and SPEC-app-window (Connect a friend). Everything
-not named here is inherited.
-
-**Since 0.6 people are connected instead of Macs being paired** ([SPEC-connections](SPEC-connections.md)). This file is still right about the tunnel, losing the network, resumed
-downloads and costs. Gone are pairing codes, **Add host** and **Connect a friend**, and what's marked (0.6) here has changed. How Macs know who's online, and the messages between
-them, are in SPEC-connections: *From Mac to Mac*.
+Status: **approved** 2026-12-22, built for 0.3. Module id: `network` ([map](capability-map.md)). How people connect, who may in, how Macs know who's online and the messages between them are in
+[SPEC-connections](SPEC-connections.md). This file is about the tunnel, losing the network, downloads that resume, and what it costs.
 
 ## Objective
 
-A renter pastes a code and reaches the host from any network. Nobody installs Tailscale, picks a
-network, or sees an IP address, and the key never travels unencrypted.
-
-## Current behavior
-
-The engine listens on `127.0.0.1` plus the Mac's Tailscale address, or on every interface with
-`--bind-lan`. The code is `postlab://pair?h=<ip>:<port>&k=<key>`. It stops working when the address
-changes, and over Wi-Fi the key travels in the clear.
+One Mac reaches another from any network. Nobody installs anything else, picks a network or sees an IP address, and nothing travels unencrypted.
 
 ## New behavior
 
@@ -32,7 +20,7 @@ recipe / app ──HTTP──▶ 127.0.0.1:p  link ══iroh, encrypted══�
 keys don't change, and the HTTP API gains only resumable downloads (below).
 
 **Host side (`postlab.engine`)**
-- Listens on `127.0.0.1` only. `--bind-lan` and Tailscale detection are deleted.
+- Listens on `127.0.0.1` only.
 - `--identity-file <path>` turns iroh on. Without it (Self-test, tests) there is no outside access.
 - The identity is a 32-byte secret key, made once and kept in the Keychain (account
   `host-identity`), passed as a `0600` key file. Its public half is the host's
@@ -57,7 +45,7 @@ any change it tells iroh, which then reconnects at once.
 - Loopback ports change between launches, so a job's `job.json` records the host's endpoint ID, and
   Try it and Finish find the host by that instead of by address.
 - If the helper itself dies, the app restarts it and asks for the same port back.
-- It has a lasting identity of its own (Keychain account `link-identity`), and hosts recognise this Mac by it (0.6; before, by the pairing key).
+- It has a lasting identity of its own (Keychain account `link-identity`), and hosts recognise this Mac by it.
 
 **Direct or through a relay** (0.6): `peer` events say which, and Network shows it.
 
@@ -82,14 +70,7 @@ event, `download {done_bytes, total_bytes}`, lets the app show it.
   no uptime promise. Measured on 2026-12-22: about 61 KB/s, against about 16 MB/s direct. Training sends little,
   so it still works, but a rank 32 adapter (70 MB) takes about 20 minutes. If the friend's network
   can't connect directly, our own relay is worth reconsidering.
-- **One new dependency:** `iroh==2.0.0`, hash-pinned, about 6 MB. It came out on 2026-12-21, wrapping
-  the Rust 1.7.0 release. If the spike finds it unstable, 1.2.0 is the fallback.
-
-## Also fixed here: macOS 14
-
-PostLab 0.2.1 says it runs on macOS 14, but its pinned `mlx==0.33.0` has no build for it, so runtime
-setup can't succeed there (resolving for macOS 14 fails, for 15 works). **0.3 requires macOS 15**:
-`LSMinimumSystemVersion` and the docs.
+- **One dependency:** `iroh==2.0.0`, hash-pinned, about 6 MB.
 
 ## Measured on one Mac (2026-12-22)
 
@@ -104,7 +85,7 @@ Both ends on an M2 with 8 GB, in separate processes, `iroh==2.0.0`. This is why 
 | Direct | Under 1 ms added per request, 15–18 MB/s |
 | Through a public relay | About 100 ms per request, **61 KB/s both ways**. The connection itself managed 71 Mbps, so that's the relay's limit |
 
-## Commands (new)
+## Commands
 
 ```
 uv run --project python python -m postlab.link                         # renter helper, JSON lines on stdin
@@ -128,16 +109,14 @@ python/src/postlab/link.py            the helper process
   streams at once, half-close, wrong key gives `401`, unknown ALPN refused, connection killed
   mid-request then retried once, the limits above.
 - **The existing SDK and engine tests** also run through the tunnel, by a fixture.
-- **By hand:** [the sheet for real Macs](../docs/two-mac-0.6.md).
+- **By hand:** [the sheet for real Macs](../docs/two-mac.md).
 
 ## Success criteria
 
 1. Two connected Macs on different networks (one on a phone hotspot): train 50 steps, download, Try it, Finish.
 2. The host moves from Wi-Fi to a hotspot while idle, and is still there.
 3. A 30 s network drop mid-job doesn't fail the job.
-4. On one Wi-Fi with a direct path, the 50-step job takes at most 10% longer than over 0.2.1's LAN.
-5. From another machine on the network, no PostLab TCP port is open.
-6. No "Tailscale", "LAN" or `--bind-lan` left in code or interface.
+4. From another machine on the network, no PostLab TCP port is open.
 
 ## Boundaries
 

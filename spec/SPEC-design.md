@@ -55,13 +55,13 @@ One switch at the top of every page, remembered. Basic is the default.
 ## Not in the mockup
 
 The jobs list (Jobs opens the running job, otherwise the list), first launch and runtime setup, the menu
-bar item, dialogs, and error states. They use the same panels and the wording 0.3 already has.
+bar item, dialogs, and error states. They use the same panels.
 
 ## Success criteria
 
-1. In Basic, someone new to fine-tuning goes from a paired host to a running job with the sample data
+1. In Basic, someone new to fine-tuning goes from a connected Mac to a running job with the sample data
    in 4 clicks or fewer.
-2. In Advanced, every option 0.2.1 has is there.
+2. In Advanced, every option is there.
 3. Switching mid-job or mid-form loses nothing.
 4. An automated accessibility check finds no serious problems on any page.
 5. The user has approved the mockup.

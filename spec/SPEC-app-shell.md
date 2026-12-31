@@ -15,7 +15,7 @@ Host- or Rent-specific:
 
 ## Tech stack
 
-- macOS 15+ (since 0.3: mlx 0.33.0 has no build for 14) on Apple Silicon.
+- macOS 15+ on Apple Silicon.
 - Bundled resources:
   - a pinned `uv` binary (0.14.0, SHA-256 `9f29a3f2…6b63fb1`) at `Contents/Helpers/uv`, checked by SHA-256 when the build downloads it;
   - the `postlab` wheel, at `Contents/Resources/python/`;
@@ -62,12 +62,10 @@ and every command runs as `uv run --project $POSTLAB_DEV_PYTHON_PROJECT python -
 Python edits then take effect on the next run without rebuilding the app. That's the
 main developer experience.
 
-**`ProcessRunner`** is an actor:
-- `run(module:args:) -> AsyncThrowingStream<ProgressEvent>` launches
-  `<venv>/bin/python -I -m <module> …`. It starts from a clean environment and keeps
-  only `HOME`, `PATH` and `HF_HOME`, plus `TRANSFORMERS_NO_ADVISORY_WARNINGS=1` (it silences
-  "PyTorch was not found", which is noise because we use MLX on purpose).
-- Stdout is parsed line by line into `ProgressEvent`, an enum matching the
+**The process runner** (`process.rs`, `launcher.rs`):
+- It launches `<venv>/bin/python -I -m <module> …`. It starts from a clean environment and keeps
+  only `HOME`, `PATH` and `HF_HOME`, plus `TRANSFORMERS_NO_ADVISORY_WARNINGS=1` (advice that would only be noise in the log).
+- Stdout is parsed line by line into an enum matching the
   recipes progress protocol. A line that doesn't parse is logged, not dropped silently.
 - Stderr goes to `~/Library/Logs/PostLab/<module>-<date>.log`.
 - Blocking reads and `waitUntilExit()` run on one dedicated thread per child, and pipe fds are close-on-exec. Both were needed: T7 caught one child's
@@ -82,8 +80,8 @@ main developer experience.
   `host-identity` (what others know this Mac by, for using theirs and for lending), and `host-key` (for programs on this Mac).
 - When a child needs a key, the app writes a key file in `…/PostLab/run/` (folder `0700`)
   just before launch. Each child gets its own file, created `0600` by `open(O_CREAT|O_EXCL)` so
-  it is never readable by anyone else, even briefly. `Command.deleteAfterExit` makes
-  `ProcessRunner` delete it once that child has exited, however it ended (exit, failure, stop
+  it is never readable by anyone else, even briefly. It's deleted once that child
+  has exited, however it ended (exit, failure, stop
   or failed launch). At launch the app sweeps any `*.key` left by a crash.
 - Keys never appear on the command line or in logs.
 
@@ -105,13 +103,13 @@ main developer experience.
 
 ## Testing strategy
 
-- **Manual checklist**, kept in `docs/manual-test.md`: onboarding, setup failure and
+- **By hand**, before a release: onboarding, setup failure and
   retry with Wi-Fi off (simulated by running the app under `sandbox-exec` with outbound network denied), Self-test passes, quitting the app leaves no Python processes
   (`pgrep -f postlab` is empty).
 
 ## Boundaries
 
-- **Always:** keep all Python work behind `ProcessRunner`; run the core, interface and Python
+- **Always:** keep all Python work behind the process runner; run the core, interface and Python
   fast tests before committing.
 - **Ask first:** turning on App Sandbox; changing the runtime location.
 - **Never:** pass keys as command-line arguments or environment variables; run Python
@@ -129,6 +127,5 @@ main developer experience.
 
 ## Out of scope (deferred)
 
-- Auto-update (Sparkle) and launch at login.
 - Fully offline install, with Python bundled in the `.app`.
 - Localization.

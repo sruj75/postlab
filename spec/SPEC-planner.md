@@ -1,6 +1,6 @@
 # Spec: planner — V1
 
-Status: **approved** 2026-12-30 ("i approve them for the same 0.7"), tasks E1–E6 of [todo-0.7](../tasks/todo-0.7.md). Written 2026-12-29. Module id: `planner` ([map](capability-map-0.6.md)). Builds on
+Status: **approved** 2026-12-30 ("i approve them for the same 0.7"), built. Written 2026-12-29. Module id: `planner` ([map](capability-map.md)). Builds on
 [SPEC-connections](SPEC-connections.md) and [SPEC-movable-runs](SPEC-movable-runs.md). It replaces the choice of Macs in
 [SPEC-shared-batches](SPEC-shared-batches.md) and [SPEC-split-model](SPEC-split-model.md); how those two move numbers between Macs stays.
 
@@ -133,7 +133,7 @@ in RL, where answers get longer or shorter as the model learns.
 
 | | Where |
 |---|---|
-| RL: its losses, many answers at once, rewards | `rl`: built, with two recipes. The larger tests are open (B6 in [todo-0.7](../tasks/todo-0.7.md)) |
+| RL: its losses, many answers at once, rewards | `rl`: built, with two recipes. The larger tests are open ([to do](../tasks/todo.md)) |
 | Writing with a model that's split, and so RL on one | Not yet, see SPEC-split-model |
 | Several runs on one loaded model | `shared-models` |
 | All weights | `full-training`, small models only |
@@ -235,12 +235,9 @@ are twice as fast, every link carries 10 MB/s each way. One step has 51,200 toke
 **Not known, and it can change this spec:** real links between homes, whether free memory can be judged well enough, speeds of 4B and up, and how many laptops are really idle at once. The trial's search is also
 too slow for 8 laptops; it has to take under a second.
 
-## Order of building
+## Still to come
 
-In [plan-0.7](../tasks/plan-0.7.md): `movable-runs`, `rl`, sharing and splitting as one mechanism, `parity`, and then what's left of this spec (E1–E6 of
-[todo-0.7](../tasks/todo-0.7.md)). Windows and Linux come after that: offers for NVIDIA GPUs, and the same result across kinds.
-
-The rough try in SPEC-split-model on real Macs is still open. Until then, the criteria for real Macs are too.
+Windows and Linux: offers for NVIDIA GPUs, and the same result across kinds. The rough try in SPEC-split-model on real Macs is still open. Until then, the criteria for real Macs are too.
 
 ## Testing
 

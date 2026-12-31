@@ -1,6 +1,6 @@
 # Spec: parity — V1
 
-Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `parity` ([map](capability-map-0.6.md)). Everything in the Tinker SDK that no other module covers, and
+Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `parity` ([map](capability-map.md)). Everything in the Tinker SDK that no other module covers, and
 the one table that says what works.
 
 ## Objective

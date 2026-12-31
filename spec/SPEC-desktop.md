@@ -1,13 +1,11 @@
-# Spec: desktop — the Tauri app (0.4)
+# Spec: desktop — the Tauri app
 
-Status: **approved** 2026-12-22. Module id: `desktop`. Depends on `network` (built for 0.3, which ships inside 0.4) and
-`design`. It replaces the SwiftUI app. Behavior in SPEC-app-shell, -host, -rent and -window carries
-over unless this file or SPEC-design changes it.
+Status: **approved** 2026-12-22, built for 0.4, where it replaced the Swift app. Module id: `desktop` ([map](capability-map.md)). How the app is built. What it does is in SPEC-app-shell, -host, -rent and -window,
+and how it looks in SPEC-design.
 
 ## Objective
 
-The app does everything 0.3 does, from a codebase that can later build for Windows and Linux. Someone
-updating from 0.3 keeps their hosts, keys, jobs and settings, and doesn't pair again.
+One codebase that can later build for Windows and Linux.
 
 ## Tech stack
 
@@ -22,15 +20,14 @@ updating from 0.3 keeps their hosts, keys, jobs and settings, and doesn't pair a
 ```
 desktop/
   ui/                  pages, components; no logic beyond display
-  crates/core/         port of PostLabCore; doesn't know Tauri exists; most tests live here
+  crates/core/         all the logic; doesn't know Tauri exists; most tests live here
     src/platform/      the only OS-specific code: secrets, power, sleep, paths; macos.rs only, for now
   src-tauri/           window, tray, commands, capabilities
-python/                unchanged
 ```
 
 ## How the parts talk
 
-- **Core ⇄ Python:** as today. Child processes, JSON lines, `0600` key files, `--parent-pid`, SIGTERM
+- **Core ⇄ Python:** child processes, JSON lines, `0600` key files, `--parent-pid`, SIGTERM
   then SIGKILL after 5 s. The same fixtures in `spec/fixtures/` test Rust and Python.
 - **Interface ⇄ core:** about 25 typed commands, plus one `state` event per model. The core owns all
   state; the page can reload mid-job and lose nothing. TypeScript types are generated from Rust.
@@ -51,23 +48,16 @@ A web page now sits next to code that starts processes, so:
 - Only our own commands, each listed in the capability file. No shell or general file access for the page.
 - Keys never reach the page. An invite link does: it's there to be copied.
 
-## Carrying over from 0.3
+## Mac behavior
 
-- Same bundle ID (`com.srujan.postlab`), signing team, data folder, and Keychain service.
-- On first launch, settings and hosts are read once from the old preferences into `settings.json`.
-  The old ones are left alone, so going back to 0.3 works.
-- **To check early:** whether macOS lets the new app read the old Keychain items without a prompt.
-
-## Mac behavior to keep
-
-Menu bar item with state, Share, Copy code and Stop job; closing the window keeps sharing on; Quit asks
+Menu bar item with state, Share and Stop job; closing the window keeps sharing on; Quit asks
 if a job would be lost; the Mac stays awake during a job; battery rules (30% and 40%); one instance;
 no Python left after quit, including a crash.
 
 ## Release
 
 `tauri build` makes the unsigned `.app`, with `uv` placed at `Contents/Helpers/uv` by Tauri's
-`bundle.macOS.files`. Then today's `scripts/release.sh` signs, notarizes, staples and checks. We keep
+`bundle.macOS.files`. Then `scripts/release.sh` signs, notarizes, staples and checks. We keep
 our script because it uses the existing notary profile in the Keychain, which Tauri's docs don't
 list as an option.
 
@@ -83,21 +73,18 @@ scripts/build-app.sh && scripts/release.sh
 
 ## Testing
 
-- **Core:** every test of the Swift app was ported, or dropped with a reason (in git history, `desktop/DROPPED-TESTS.md`).
+- **Core:** most tests live here; Python and other Macs are played by fakes, and the slow ones use the real ones.
 - **Interface:** each page in Basic and Advanced, for every state, from recorded data; plus the
   accessibility check.
 - **Real app:** Self-test, and quitting mid-job leaves no processes.
-- **Gate:** the two-Mac sheet, with 0.4 on both.
+- **Real Macs:** [two-mac.md](../docs/two-mac.md).
 
 ## Success criteria
 
 1. The two-Mac test passes on notarized builds with no terminal.
-2. Updating from 0.2.1 or a 0.3 build keeps hosts, keys, jobs and settings. A 0.2.1 host says "Pair again".
-3. *(Dropped 2026-12-22: 0.3 isn't released on its own, so there are no 0.3 Macs to work with.)*
-4. Self-test passes on the 8 GB dev Mac. The idle app, including its web view, uses less than 300 MB (Python not counted).
-5. A dataset or model answer containing HTML and script is shown as plain text.
-6. `cargo check` of `crates/core` passes for Windows and Linux with stub `platform/` files.
-7. The Swift app is gone. (Deleted 2026-12-23 at the user's request, before the two-Mac gate.)
+2. Self-test passes on the 8 GB dev Mac. The idle app, including its web view, uses less than 300 MB (Python not counted).
+3. A dataset or model answer containing HTML and script is shown as plain text.
+4. `cargo check` of `crates/core` passes for Windows and Linux with stub `platform/` files.
 
 ## Boundaries
 
@@ -107,4 +94,4 @@ scripts/build-app.sh && scripts/release.sh
 
 ## Out of scope (deferred)
 
-Windows and Linux builds; auto-update; launch at login; App Store.
+Windows and Linux builds; App Store.

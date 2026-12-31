@@ -1,6 +1,6 @@
 # Spec: rl — V1
 
-Status: **approved** 2026-12-30 ("implement the remaining specs"), being built. Module id: `rl` ([map](capability-map-0.6.md)). Builds on [SPEC-connections](SPEC-connections.md) and
+Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `rl` ([map](capability-map.md)). Builds on [SPEC-connections](SPEC-connections.md) and
 [SPEC-movable-runs](SPEC-movable-runs.md). Replaces "only SFT".
 
 ## Objective

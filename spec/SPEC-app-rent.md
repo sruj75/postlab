@@ -14,7 +14,7 @@ original model.
 
 Where the pages are: [SPEC-app-window](SPEC-app-window.md).
 
-**Other people's Macs** are on the Network page (0.6, [SPEC-connections](SPEC-connections.md)); nothing is paired, added or asked for by hand.
+**Other people's Macs** are on the Network page (0.6, [SPEC-connections](SPEC-connections.md)); nothing is added or asked for by hand.
 - `LinkModel` runs `postlab.link` as long as PostLab is open, and gives each of their Macs a port on `127.0.0.1`, which jobs, Try it and Finish use. If the helper dies
   it's started again with the same ports, so a running job carries on.
 - **Statuses:** Idle, "Idle (on battery)" (it takes jobs on battery), Training ("Your run" if it's ours, with **Open job** if a done one of ours still holds it), On battery (not taking jobs),
@@ -26,8 +26,7 @@ Where the pages are: [SPEC-app-window](SPEC-app-window.md).
 - **Form:**
   - Train on: "Any free Mac", or one of them in Advanced;
   - Base model: a text field with suggestions, each showing about how much memory it
-    needs: `mlx-community/Qwen2.5-0.5B-Instruct-4bit` (~1 GB),
-    `…Qwen2.5-1.5B-Instruct-4bit` (~2 GB), `…Qwen2.5-7B-Instruct-4bit` (~6 GB). Models
+    needs: see [SPEC-models](SPEC-models.md). Models
     that won't fit in the host's memory cap are greyed out;
   - Dataset (a `.jsonl` file picker, or **Use sample**: the bundled pirate examples);
   - Steps (default 100).
@@ -98,7 +97,7 @@ the SDK's 60 seconds of retries are over (SPEC-sdk).
     points, ETA and final state;
   - every error code maps to a plain-language message;
   - the Try it model matches answers to requests by `id`.
-- **Manual** (`docs/manual-test.md`): the full two-Mac flow in success criterion 1;
+- **By hand** ([two-mac.md](../docs/two-mac.md)): the full two-Mac flow in success criterion 1;
   turning Wi-Fi off for 30 seconds mid-job leaves the chart paused, then it continues;
   cancelling mid-job and then running a new job works.
 

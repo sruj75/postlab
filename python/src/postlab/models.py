@@ -55,7 +55,7 @@ class Shape:
 
     def kept(self, layers: int) -> tuple[float, float]:
         """Bytes that training keeps for each token: with all layers' work kept, and with only what
-        goes into each layer. Measured on Qwen 3 0.6B, 1.7B and 4B; see tasks/todo-0.6.md."""
+        goes into each layer. Measured on Qwen 3 0.6B, 1.7B and 4B; see docs/models.md."""
         layer = self.inner + 3 * self.width
         return 14.0 * layers * layer, 4.0 * layers * self.width + 28.0 * layer
 

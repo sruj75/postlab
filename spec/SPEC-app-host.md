@@ -12,12 +12,7 @@ mode", "the toggle" and "the menu" below mean sharing, its switch, and that page
 
 ## Behavior
 
-**Menu bar icon states:** the current ones are in [SPEC-app-window](SPEC-app-window.md). Before them:
-Off, Available, Training (animated), Done (0.5), Paused (on battery, or
-battery low), and Error. The symbols: `cpu` (Off), `cpu.fill` (starting or Available), `powerplug` (Paused),
-`exclamationmark.triangle` (Error), and Training alternates `bolt.horizontal.circle.fill`
-and `bolt.horizontal.circle` once a second. Not `TimelineView`: inside a status item it
-re-rendered without end (70% CPU, 8 GB, and the menu bar item vanished).
+**Menu bar icon:** in [SPEC-app-window](SPEC-app-window.md).
 
 **Errors:** if the engine exits on its own, the toggle goes off and the menu shows "The
 engine stopped (exit code N): <last stderr line>". The full stderr is in
@@ -29,7 +24,7 @@ exits (and at quit). So does the Mac's **identity** (account `host-identity`), w
 the endpoint ID others know it by. Since 0.6 the key is only for programs on this Mac.
 
 **The controls:**
-- **Share this Mac** (switch; "Available for jobs" before 0.2.0). On starts the engine through `ProcessRunner`:
+- **Share this Mac** (switch; "Available for jobs" before 0.2.0). On starts the engine:
   `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
   --identity-file … [--only-on-power] --parent-pid <pid>`. `--only-on-power` is passed when
   "Only on power adapter" is on. Off stops it, and any running session is ended.
@@ -84,7 +79,7 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
 - **Lid closed:** closing the lid sleeps a MacBook even with the assertion. When the
   toggle is turned on, the app shows a one-time notice: "Keep the lid open, or use an
   external display." It shows on the page, not as an alert, until dismissed. Only on Macs with an internal battery; remembered in
-  UserDefaults (`host.lidNoticeShown`).
+  the settings.
 - **Settings take effect** by restarting the engine, since they're its start flags: at once
   when no job is running, otherwise when the job ends ("Changes apply when the current job
   ends."). Nothing restarts if the flags didn't actually change. The slider applies once it
@@ -101,7 +96,7 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   - the low-battery cutoff: 45% → 31% leaves the job running, 30% stops it once with
     `low_battery`, below 40% is Paused until plugged in, and a Mac without a battery is
     never low.
-- **Manual** (`docs/manual-test.md`): pull the power cord during a job, and the job stops
+- **By hand** ([two-mac.md](../docs/two-mac.md)): pull the power cord during a job, and the job stops
   cleanly with the renter seeing `on_battery`; the Mac stays awake through a 20-minute job
   with the display sleep timer at 2 minutes (checked with `pmset -g assertions`).
 
@@ -115,7 +110,5 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
 
 ## Out of scope (deferred)
 
-- Pausing when the owner starts using the Mac (idle detection).
 - Earnings display, scheduling ("available nights only"), and temperature-based
   throttling.
-- Launch at login: since 0.5, [SPEC-auto-update](SPEC-auto-update.md).

@@ -43,4 +43,4 @@ The two are played by [people.sh](../scripts/cloud/people.sh), which does only w
 Then a Mac that joins `shares` takes a minute or more to copy the weights, and the run stands still for so long, or PostLab says that a second Mac wouldn't help and `shares` fails: try it again
 with a new pair. Which it was is in the engine's log (`mail …, was slow`).
 
-**What this doesn't show:** a lid, a cord, Wi-Fi, two homes' routers, models that need over 10 GB, and how it looks and feels: [two-mac-0.6.md](two-mac-0.6.md) is for those.
+**What this doesn't show:** a lid, a cord, Wi-Fi, two homes' routers, models that need over 10 GB, and how it looks and feels: [two-mac.md](two-mac.md) is for those.

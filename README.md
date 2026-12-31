@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/sruj75/postlab/actions/workflows/checks.yml"><img src="https://github.com/sruj75/postlab/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
+  <a href="#tinker-compatible"><img src="https://img.shields.io/badge/Tinker-compatible-ffd84d?labelColor=1c1c1e" alt="Tinker-compatible"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache_2.0-ffd84d?labelColor=1c1c1e" alt="Licence: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/macOS_15+-Apple_Silicon-ffd84d?labelColor=1c1c1e" alt="macOS 15 or later, Apple Silicon">
   <img src="https://img.shields.io/badge/Python-3.11+-ffd84d?labelColor=1c1c1e" alt="Python 3.11 or later">
@@ -17,21 +18,23 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-You write the training loop in Python and start it on your own Mac. PostLab finds idle Macs among the people you're connected with, trains there, and brings the LoRA adapter back.
+**PostLab is an open-source, Tinker-compatible training stack that runs on your friends' Macs.** You write the training loop with the `tinker` SDK and start it on your own Mac. PostLab finds idle Macs among the people you're connected with, trains there, and brings the LoRA adapter back.
 
 ```python
-import postlab
+import tinker
 
-trainer = postlab.ServiceClient().create_lora_training_client("Qwen/Qwen3-0.6B", rank=32).result()
+trainer = tinker.ServiceClient().create_lora_training_client("Qwen/Qwen3-0.6B", rank=32).result()
 
 for batch in batches:
-    trainer.forward_backward(batch, "cross_entropy")                        # on your friends' Macs
-    trainer.optim_step(postlab.AdamParams(learning_rate=1e-4)).result()
+    trainer.forward_backward(batch, "cross_entropy")                       # on your friends' Macs
+    trainer.optim_step(tinker.AdamParams(learning_rate=1e-4)).result()
 
-trainer.save_weights_for_sampler("mine").result()                           # back on yours
+trainer.save_weights_for_sampler("mine").result()                          # back on yours
 ```
 
-Scripts written for the `tinker` SDK run unchanged.
+```sh
+postlab start my_script.py     # the same script, no changes
+```
 
 It works on Macs with Apple Silicon today. **Windows and Linux are [next](spec/capability-map.md#not-specified-yet).**
 
@@ -72,7 +75,13 @@ Both scripts are in [examples/](examples), and they're yours to change.
 | A teacher model | The teacher's likelihoods, as targets or as rewards |
 | A loss of your own | `forward_backward_custom`: it's worked out on your Mac |
 
-[Every call, and the test that shows it works](docs/tinker-parity.md)
+## Tinker-compatible
+
+- **Scripts run as they are.** Six of the Tinker cookbook's own training scripts [run unchanged](docs/tinker-parity.md#tinkers-cookbook): chat, maths, DPO, two kinds of distillation, and rubrics.
+- **The numbers are right.** Next to the same training with transformers, PEFT and PyTorch, the loss per token is [never more than 0.004 apart](docs/tinker-parity.md#the-same-numbers-as-without-postlab).
+- **Nothing is left out quietly.** [Every call is listed](docs/tinker-parity.md) with the test that shows it works. The few that can't work here say so.
+
+PostLab is independent: it isn't made or endorsed by Thinking Machines Lab, who make Tinker.
 
 ## Models
 

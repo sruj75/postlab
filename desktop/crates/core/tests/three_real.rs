@@ -83,13 +83,13 @@ fn your_people_and_nobody_elses() {
     });
     say("all three are reachable");
 
-    let links = [you.app.invite().unwrap(), you.app.invite().unwrap()];
+    let links = [you.app.new_link(Some(1), Some(1)).unwrap(), you.app.new_link(None, None).unwrap()];
     for (name, friend, link) in [("Rahul", &rahul, &links[0]), ("Priya", &priya, &links[1])] {
         let pressed = Instant::now();
         if name == "Priya" {
-            list(friend).connect(&links[0]).unwrap(); // the one that Rahul used
+            list(friend).connect(&links[0]).unwrap(); // for one person, and Rahul was it
             within(20, "she's told", || list(friend).waiting()[0].failed == Some(Taken::Used));
-            println!("  {:5.1} s  until Priya knows that a link was used", pressed.elapsed().as_secs_f64());
+            println!("  {:5.1} s  until Priya knows that a link is full", pressed.elapsed().as_secs_f64());
             assert!(hosts(friend).is_empty() && list(&you).connections().len() == 1);
         }
         let pressed = Instant::now();

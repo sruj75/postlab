@@ -224,9 +224,9 @@ fn two_friends_macs_train_one_run() {
     assert_eq!(team.unwrap().macs.len(), 2);
 }
 
-// (docs/cloud-macs.md) Your Mac asks, and two others lend, First and Second. With `POSTLAB_LINKS`, a folder with invite
-// links of each, they're GitHub's. Without it, they're two more PostLabs on this Mac, with tiny models. Each part is on
-// its own: a new PostLab of yours, with new links.
+// (docs/cloud-macs.md) Your Mac asks, and two others lend, First and Second. With `POSTLAB_LINKS`, a folder with an
+// invite link of each, they're GitHub's. Without it, they're two more PostLabs on this Mac, with tiny models. Each part is on
+// its own: a new PostLab of yours, so somebody new to the two.
 
 /// Your PostLab, and the two that lend if they're on this Mac too.
 struct Three {
@@ -255,7 +255,7 @@ impl Three {
         you.app.set_sharing(false, true);
         for (i, who) in WHO.iter().enumerate() {
             let link = match &links {
-                Some(folder) => unused_link(&folder.join(who)),
+                Some(folder) => std::fs::read_to_string(folder.join(who)).unwrap().trim().to_owned(),
                 None => {
                     within(60, "it's reachable", || {
                         let reach = shown!(three.lend[i], Share).and_then(|share| share.reach);
@@ -310,15 +310,6 @@ impl Drop for Three {
             postlab.app.shut_down();
         }
     }
-}
-
-/// One line of the file. Each link works only once.
-fn unused_link(file: &Path) -> String {
-    let links = std::fs::read_to_string(file).unwrap();
-    let (link, others) = links.trim().split_once('\n').unwrap_or((links.trim(), ""));
-    assert!(!link.is_empty(), "{} has no link left", file.display());
-    std::fs::write(file, others).unwrap();
-    link.to_owned()
 }
 
 #[test]

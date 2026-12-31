@@ -3,7 +3,7 @@
 # the window, press its buttons, and pull the plug. Whoever asks is on your own Mac (ask.sh).
 #
 #   people.sh open APP     install PostLab, open it, wait until it's set up, and call yourself $WHO
-#   people.sh invite FILE  copy invite links into a file, one per line: each part of the test uses one
+#   people.sh invite FILE  copy the invite link into a file. Everybody who asks presses the same one
 #   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a run of $MOVES starts on crashes in
 #                          the middle, comes back, and later leaves. From the crash on it's a run of $MOVED: the Mac that
 #                          has it then does the first steps again, and mustn't take it for the beginning
@@ -16,7 +16,6 @@ BIN="$TEMP/postlab-cloud"
 SEEN="$TEMP/seen" # what the workflow keeps
 APP=/Applications/PostLab.app
 MOVES="Asker moving" MOVED="Asker moved" CRASH_AT=16 LEAVE_AT=28 AWAY_S=900
-LINKS=12 # all parts, and all again
 export POSTLAB_BUNDLE_ID=com.srujan.postlab.check
 mkdir -p "$BIN" "$SEEN"
 
@@ -64,15 +63,12 @@ case "${1:-}" in
   invite)
     page Network
     mkdir -p "$(dirname "$2")"
-    for _ in $(seq $LINKS); do
-      printf '' | pbcopy
-      ui press "Copy invite link"
-      for _ in $(seq 20); do [[ "$(pbpaste)" == *"#1."* ]] && break; sleep 0.5; done
-      [[ "$(pbpaste)" == *"#1."* ]] || fail "no link was copied"
-      printf '%s\n' "$(pbpaste)" >>"$2"
-    done
-    [[ "$(sort -u "$2" | wc -l)" -eq $LINKS ]] || fail "the links aren't all different"
-    say "copied $LINKS links" ;;
+    printf '' | pbcopy
+    ui press "Copy invite link"
+    for _ in $(seq 20); do [[ "$(pbpaste)" == *"#1."* ]] && break; sleep 0.5; done
+    [[ "$(pbpaste)" == *"#1."* ]] || fail "no link was copied"
+    printf '%s\n' "$(pbpaste)" >"$2"
+    say "copied the link" ;;
   lend)
     page Share
     did=nothing mine=no left_at=0

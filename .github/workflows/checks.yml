@@ -36,7 +36,7 @@ jobs:
           uv venv --python 3.11
           uv export --quiet --frozen --all-extras --no-hashes --no-emit-project | grep -vE '^(nvidia|cuda|triton)' >"$RUNNER_TEMP/needs.txt"
           uv pip install --torch-backend cpu --requirement "$RUNNER_TEMP/needs.txt" --editable .
-      - run: .venv/bin/python -m pytest -q --durations 10 -o faulthandler_timeout=400 --shard ${{ matrix.part }}/6 -m "not slow and not relay and not mac"
+      - run: .venv/bin/python -m pytest -q --durations 10 --stuck-after 240 --shard ${{ matrix.part }}/6 -m "not slow and not relay and not mac"
 
   web:
     name: Pages, style and documents

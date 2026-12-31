@@ -16,6 +16,7 @@ from postlab.engine.app import create_app
 from postlab.engine.guards import IS_MAC
 
 from .engine.conftest import datum, tiny_factory
+from .stuck import Watch
 
 KEY = "test-key-0123456789"
 SLOW = 1 if IS_MAC else 4  # GitHub's computers do other people's work too: they get more time
@@ -49,6 +50,22 @@ def write_key(tmp_path):
 
 def pytest_addoption(parser):
     parser.addoption("--shard", default="1/1", help="2/6: the second of six parts")
+    parser.addoption("--stuck-after", type=int, help="seconds, after which a test is ended")
+
+
+def pytest_configure(config):
+    seconds = config.getoption("--stuck-after")
+    config.watch = Watch(seconds) if seconds else None
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    timer = item.config.watch and item.config.watch(item.nodeid)
+    try:
+        return (yield)
+    finally:
+        if timer:
+            timer.cancel()
 
 
 def pytest_collection_modifyitems(config, items):

@@ -53,7 +53,14 @@ case "${1:-}" in
     ui press "Change your name"
     ui set "Your name" "$WHO"
     ui press Save
-    ui wait "They see you as $WHO" 10 ;;
+    ui wait "They see you as $WHO" 10
+    # So little that the 1.7B model fits neither Mac alone, but both together. It's 2.1 GB of 7.
+    page Share
+    ui press Advanced
+    ui slide "Memory for jobs" 30
+    ui wait "Memory for jobs: 30%" 10
+    ui press Basic
+    ui wait "Ready for a job" 60 ;;
   invite)
     page Network
     mkdir -p "$(dirname "$2")"

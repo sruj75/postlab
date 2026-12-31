@@ -6,6 +6,7 @@
 //   ui page NAME            one of the pages on the left
 //   ui press NAME           the button, switch or choice with that name
 //   ui set FIELD VALUE      type into a field
+//   ui slide NAME VALUE     move a slider there
 //   ui wait TEXT SECONDS    until the window shows TEXT
 //   ui value NAME           the line after NAME ("Steps done" -> 12)
 //   ui watch FILE           write down every change, with the time; also power, Wi-Fi and sleep
@@ -143,6 +144,20 @@ case "set" where args.count == 3:
   if result != .success { fail("typing into “\(item.name)” failed (\(result.rawValue))") }
   AXUIElementSetAttributeValue(item.element, kAXFocusedAttribute as CFString, kCFBooleanFalse)
   print("set “\(item.name)”")
+case "slide" where args.count == 3:
+  guard let item = items().last(where: { $0.role == "AXSlider" && $0.name.hasPrefix(args[1]) }), let goal = Double(args[2])
+  else { fail("no slider “\(args[1])”") }
+  func at() -> Double {
+    var value: CFTypeRef?
+    AXUIElementCopyAttributeValue(item.element, kAXValueAttribute as CFString, &value)
+    return (value as? NSNumber)?.doubleValue ?? Double(value as? String ?? "") ?? .nan
+  }
+  for _ in 0..<100 where at() != goal {
+    AXUIElementPerformAction(item.element, (at() > goal ? kAXDecrementAction : kAXIncrementAction) as CFString)
+    Thread.sleep(forTimeInterval: 0.1)
+  }
+  if at() != goal { fail("“\(item.name)” stays at \(at())") }
+  print("slid “\(args[1])” to \(args[2])")
 case "wait" where args.count == 3:
   let end = Date().addingTimeInterval(Double(args[2]) ?? 60)
   repeat {

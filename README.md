@@ -7,7 +7,7 @@ Two people connect once: one sends a link, the other presses it. From then on ea
 There's no server of ours in between: the Macs talk to each other directly.
 Training from Python and connecting by link are new in 0.6, which isn't released yet.
 
-**Status:** 0.5.0, not released yet. New in it: the PyTorch engine, Macs that find each other, and updates by
+**Status:** 0.5.0 is [released](https://github.com/sruj75/postlab/releases/latest). New in it: the PyTorch engine, Macs that find each other, and updates by
 themselves. With 0.4, jobs between two Macs worked, also on different networks, and carried on after a network drop
 ([results](docs/two-mac-0.4.md)). What 0.5 still has to show on two Macs is in [this list](docs/two-mac-0.5.md).
 

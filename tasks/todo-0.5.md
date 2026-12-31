@@ -20,7 +20,7 @@
 ### U6: Release files
 - [x] `pack-update.sh` makes the signed archive and `latest.json`: used for U7's test
 - [x] `release.sh` as a whole (2026-12-25)
-- [ ] `publish.sh`, which is separate and asks: written, not run yet (it needs the repository public)
+- [x] `publish.sh`, which is separate and asks: 0.5.0 is out (2026-12-25), and downloads signed out as it was built
 ### U7: An old signed build replaces itself with a new one
 - [x] Two signed debug builds, 2026-12-24: 0.5.1 → 0.5.2 in the background in 33 s, same Keychain items with no prompt,
   sharing back on and on the list, the front app stayed in front
@@ -68,4 +68,6 @@
 - [ ] Steps 9 and 11–13: the host changes networks, key, sharing and lid
 - [ ] Retest 1–3: a real unplug, Wi-Fi off for 30 s, speed on one Wi-Fi
 ### R4: Public
-- [ ] History searched for secrets, licence chosen, repository public, service closed to new Macs, 0.5.1 arrives by itself
+- [x] History searched for secrets (none, 2026-12-25), repository public
+- [ ] Service closed to new Macs, once the user's and the friend's Macs are on 0.5.0 (sooner would turn them away too)
+- [ ] Licence chosen; 0.5.1 arrives by itself

@@ -43,7 +43,7 @@ pub struct JobMeta {
     /// When Finish deleted this job's data on the host (None: still there, or expired).
     #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<OffsetDateTime>,
-    /// Only jobs of 0.5's form say the first two.
+    /// Only jobs of 0.5 say the first two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_size: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -49,6 +49,7 @@ fn main() {
             commands::show_log,
             commands::copy_text,
             commands::log_tail,
+            commands::report,
             commands::answers,
             commands::update_now,
         ])

@@ -380,9 +380,9 @@ fn sharing_stops_for_an_update_and_returns_if_it_fails() {
 
 // Fine-tuning
 
-/// Nobody can start one any more, but what 0.5 trained is still there.
+/// What 0.5 trained is still there.
 #[test]
-fn a_job_of_the_old_form_still_opens() {
+fn a_job_of_an_older_version_still_opens() {
     let (page, _) = Window::done(&[]);
     let host = shown!(page, Hosts)[0].clone();
     assert_eq!((host.name.as_str(), host.status, host.tone), ("Asha's Air", "Idle", Tone::Good));
@@ -705,6 +705,48 @@ fn no_key_ever_reaches_the_page() {
     {
         assert!(!all.contains(secret.as_str()));
     }
+}
+
+/// Every log has all that must stay here in it.
+#[test]
+fn a_report_says_what_happened_and_nothing_private() {
+    let page = Window::with_friend(&[]);
+    page.trains();
+    page.run_goes('a', &[r#"{"event":"error","code":"not_finite","message":"x"}"#]);
+    wait_until("it's over", || page.job().is_some_and(|job| job.status == "Failed" && !job.running));
+    let paths = AppPaths::new(&page.dir.join("home"));
+    let link = page.app.invite().unwrap();
+    let private = [
+        paths.home.display().to_string(),
+        page.keys.get("host-identity").unwrap().unwrap(),
+        link.split_once('#').unwrap().1.into(),
+        page.mac('a'),
+        "Asha's Air".into(),
+        page.app.connections().name(),
+    ];
+    std::fs::create_dir_all(&paths.logs).unwrap();
+    for module in ["postlab.app", "postlab.gateway", "postlab.engine", "postlab.link"] {
+        let log = format!("{module} began\n{}\n{link}\n", private.join(" and "));
+        std::fs::write(paths.log(module), log).unwrap();
+    }
+    act(&page, says("showReport")).unwrap();
+    wait_until("it's shown, where the page was", || shown!(page, App).ask == Some(Ask::Report));
+    assert_eq!(shown!(page, App).page, Page::Jobs);
+    let report = page.app.report();
+    for there in [
+        "PostLab 0.5.0, macOS 26.5.2, Apple M2, 8 GB",
+        "Connections: 1",
+        "It stopped: ",
+        "(not_finite)",
+        "postlab.engine began",
+    ] {
+        assert!(report.contains(there), "{there} isn't in\n{report}");
+    }
+    for secret in &private {
+        assert!(!report.contains(secret), "{secret} is in\n{report}");
+    }
+    page.app.open_job(None);
+    assert!(page.app.report().contains("(not_finite)")); // the newest run, though none is open
 }
 
 /// Changes are sent together, and nothing is sent when nothing changed.

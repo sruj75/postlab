@@ -12,7 +12,7 @@ from postlab import _weights as weights
 
 tinker = pytest.importorskip("tinker")  # dev extra only
 
-# What the app's form uses, under Tinker's names (SPEC-sdk).
+# What a script uses, under Tinker's names (SPEC-sdk).
 postlab = SimpleNamespace(**{**vars(_client), "types": types, "weights": weights})
 SPEC = Path(__file__).resolve().parents[3] / "spec" / "SPEC-sdk.md"
 POSTLAB_ONLY = {

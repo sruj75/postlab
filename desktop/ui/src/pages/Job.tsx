@@ -9,6 +9,7 @@ import { ModelText } from "../ModelText";
 import { Confirm, Note, Panel, Problem, Reading, Readings, useNow, useProblem } from "../ui";
 import { Together } from "./Together";
 import { LearnedFrom, WhoWrites } from "./Written";
+import { ReportButton } from "./Report";
 import { AllNumbers, latest, SavedStates, WhereTheTimeWent } from "./Numbers";
 
 type Props = { job: JobView; hosts: HostView[]; chat: ChatView | null };
@@ -115,7 +116,7 @@ function whatItMeans(job: JobView): string {
 
 function Telemetry({ job }: { job: JobView }) {
   const { settings } = job;
-  // Only the script knows how many steps there will be. Jobs from the form of before say it.
+  // Only the script knows how many steps there will be. Some older jobs say it.
   const known = job.totalSteps != null || !job.isCode;
   const left = job.running && job.secondsLeft != null ? `about ${roughly(job.secondsLeft)}` : "–";
   return (
@@ -124,6 +125,11 @@ function Telemetry({ job }: { job: JobView }) {
         <div role="alert">
           <h2 className={job.tone}>It stopped: {job.failure.text}</h2>
           <p className="cap">Error code: {job.failure.code}</p>
+        </div>
+      )}
+      {job.failure && (
+        <div className="buttons">
+          <ReportButton />
         </div>
       )}
       <Readings>

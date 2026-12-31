@@ -133,7 +133,19 @@ describe("what can be pressed", () => {
     expect(read("welcome")).toContain("People you connect with can use this Mac while it's plugged in");
     expect(read("setup")).toContain("Setting up PostLab");
     expect(read("setup")).not.toContain("Welcome");
-    for (const name of ["welcome failed", "setup failed"]) expect(buttons(name)).toEqual(["Retry", "Show full log"]);
+    for (const name of ["welcome failed", "setup failed"]) expect(buttons(name)).toEqual(["Retry", "Show full log", "Copy report…"]);
+  });
+});
+
+describe("a report", () => {
+  test("is offered where something failed", () => {
+    const offered = Object.keys(states).filter((name) => buttons(name).includes("Copy report…"));
+    expect(offered).toEqual(expect.arrayContaining(["setup failed", "job failed"]));
+    expect(offered).not.toContain("network");
+  });
+  test("is shown before it's copied", () => {
+    expect(read("report asked for")).toContain("Read it before you send it");
+    expect(draw(states["report asked for"])).not.toContain("Copy the report"); // not before it's there
   });
 });
 

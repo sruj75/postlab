@@ -26,6 +26,7 @@ pub mod pick;
 pub mod platform;
 pub mod power;
 pub mod process;
+pub mod report;
 pub mod run_page;
 pub mod secrets;
 pub mod settings;

@@ -306,5 +306,6 @@ export const states: Record<string, View> = {
   "share failed": on("share", { share: { ...share, title: "Sharing stopped", detail: "The engine stopped: out of disk space.", tone: "bad", reach: null } }, { shareBadge: "Error" }),
   "share trained": on("share", { share: { ...share, title: "Done: waiting for your friend to finish", detail: "The training is over. This Mac is free once your friend presses Finish, or after 30 minutes without use.", job: { ...friendsJob, step: 50, trained: true } } }, { shareBadge: "Done" }),
   "share asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopSharing" }),
+  "report asked for": on("start", {}, { ask: "report" }),
   "job asked to stop": on("share", { share: { ...share, job: friendsJob } }, { ask: "stopJob" }),
 };

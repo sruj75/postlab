@@ -11,7 +11,7 @@ Scripts written for the `tinker` SDK run unchanged.
    and send it to a friend: they press it, and you're connected.
 2. Install PostLab for your Python (3.11 or later): copy the command from **Start** in the app.
 
-Scripts find PostLab by themselves. There's no key to copy.
+Scripts find PostLab by themselves. There's no key to copy. If one doesn't, or a run doesn't start: [if something goes wrong](help.md).
 
 ## Start from a script
 

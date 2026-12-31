@@ -53,6 +53,29 @@ fn a_version_that_did_not_close_is_named_with_the_systems_report() {
 }
 
 #[test]
+fn logs_go_after_two_weeks_and_nothing_else_does() {
+    let dir = TempDir::new();
+    let files = [
+        "postlab.app-2026-12-17.log",    // 14 days
+        "postlab.engine-2026-12-18.log", // 13
+        "postlab.engine-2026-12-16.log", // 15
+        "postlab.gone.module-2025-01-01.log",
+        "setup.log",
+        "postlab.engine-2026-12-16.txt",
+        "notes-2020-01-01.log",
+        "postlab.engine-somewhere.log",
+        "é-2020-01-01.log",
+    ];
+    for file in files {
+        fs::write(dir.join(file), "x").unwrap();
+    }
+    applog::delete_old(&dir.0, time::macros::date!(2026 - 12 - 31));
+    let gone: Vec<_> = files.into_iter().filter(|file| !dir.join(file).exists()).collect();
+    assert_eq!(gone, ["postlab.engine-2026-12-16.log", "postlab.gone.module-2025-01-01.log"]);
+    applog::delete_old(&dir.join("nowhere"), time::macros::date!(2026 - 12 - 31));
+}
+
+#[test]
 fn a_crash_in_any_thread_is_written_down() {
     let dir = TempDir::new();
     let (_, text) = log(&dir);

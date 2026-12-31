@@ -6,6 +6,8 @@ adapter back. Begin with [chat.py](examples/chat.py), which learns from a file o
 Two people connect once: one sends a link, the other presses it. From then on each can use the other's idle Macs, and sees at once who's online. Nobody else can.
 There's no server of ours in between: the Macs talk to each other directly.
 
+Something doesn't work? [Look here](docs/help.md).
+
 **Status:** what's here is 0.7, which isn't released yet. [0.5.0](https://github.com/sruj75/postlab/releases/latest) is, and it's older than this page: no connecting by link and no training from
 Python. What's [open](tasks/todo.md), and what real Macs [still have to show](docs/two-mac.md).
 
@@ -20,7 +22,7 @@ Python. What's [open](tasks/todo.md), and what real Macs [still have to show](do
 | `scripts/` | Build the app, and make a signed, notarized `.dmg` |
 | `spec/` | What each part does and why. Start with the [map](spec/capability-map.md) |
 | `tasks/` | [What's open](tasks/todo.md) |
-| `docs/` | [Training from code](docs/training-from-code.md), [models](docs/models.md) with their results, and the tests on real Macs |
+| `docs/` | [Training from code](docs/training-from-code.md), [what to do if something goes wrong](docs/help.md), [models](docs/models.md) with their results, and the tests on real Macs |
 
 ## Develop
 

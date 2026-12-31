@@ -3,6 +3,7 @@ import { act, showLog } from "../api";
 import type { NetworkView, SetupView } from "../core";
 import { Problem } from "../ui";
 import { AskToConnect } from "./Connect";
+import { ReportButton } from "./Report";
 
 /** Before the pages: the one-time download, and a copy that can't work. */
 function Alone({ title, children }: { title: string; children: ReactNode }) {
@@ -67,6 +68,7 @@ export function Setup({ setup, network, first }: { setup: SetupView; network: Ne
           <button type="button" onClick={showLog}>
             Show full log
           </button>
+          <ReportButton />
         </div>
       )}
       {first && (
@@ -85,6 +87,9 @@ export function Broken({ why }: { why: string }) {
     <Alone title="PostLab can't start">
       <p role="alert">This copy of PostLab is damaged: {why}.</p>
       <p className="soft">Download it again and replace this one. Your jobs and connections stay.</p>
+      <div className="buttons">
+        <ReportButton />
+      </div>
     </Alone>
   );
 }

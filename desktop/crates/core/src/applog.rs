@@ -10,12 +10,15 @@ use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{Date, Duration, OffsetDateTime};
 
 use crate::files::write_atomic;
-use crate::paths::AppPaths;
+use crate::paths::{AppPaths, DAY};
 use crate::platform;
+
+/// Days that a log is kept.
+const KEPT: i64 = 14;
 
 static LOG: OnceLock<AppLog> = OnceLock::new();
 
@@ -30,6 +33,7 @@ pub fn note(line: &str) {
 /// Starts the log of this process, and has crashes written to it.
 pub fn start(paths: &AppPaths, version: &str, how: &str) {
     let log = LOG.get_or_init(|| AppLog::new(paths));
+    delete_old(&paths.logs, OffsetDateTime::now_utc().date());
     log.opened(version, how);
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |crash| {
@@ -124,4 +128,38 @@ impl AppLog {
 
 fn now() -> String {
     OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()
+}
+
+/// One of PostLab's own logs: `<module>-<year>-<month>-<day>.log`.
+pub struct Dated {
+    pub path: PathBuf,
+    pub module: String,
+    /// In this form, later days are greater.
+    pub day: String,
+}
+
+pub fn dated(logs: &Path) -> Vec<Dated> {
+    let files = fs::read_dir(logs).into_iter().flatten().flatten().map(|file| file.path());
+    files
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?.strip_suffix(".log")?;
+            let (module, day) = name.split_at_checked(name.len().checked_sub(11)?)?;
+            let day = day.strip_prefix('-')?;
+            let is_day =
+                day.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+            (is_day && module.starts_with("postlab.")).then(|| Dated {
+                module: module.into(),
+                day: day.into(),
+                path: path.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Only PostLab's own logs of a day. The setup's has none, and stays.
+pub fn delete_old(logs: &Path, today: Date) {
+    let first = today.saturating_sub(Duration::days(KEPT)).format(DAY).unwrap_or_default();
+    for log in dated(logs).into_iter().filter(|log| log.day < first) {
+        let _ = fs::remove_file(log.path);
+    }
 }

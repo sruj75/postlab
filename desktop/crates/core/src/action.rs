@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use crate::app::App;
+use crate::app::{App, Ask};
 use crate::settings::Page;
 
 // Not Debug: a link's secret mustn't get into a log.
@@ -15,7 +15,9 @@ pub enum Action {
         page: Page,
     },
     RetrySetup,
-    /// The question from the menu bar was answered with no.
+    /// Shows what "Copy report" copies.
+    ShowReport,
+    /// The question from the menu bar was answered with no, or that was closed.
     StopAsking,
 
     /// Makes sure that there's a link to send.
@@ -93,6 +95,7 @@ impl App {
         match action {
             Action::ShowPage { page } => self.show_page(page),
             Action::RetrySetup => self.start_setup(),
+            Action::ShowReport => self.ask(Ask::Report),
             Action::StopAsking => self.stop_asking(),
 
             Action::Invite => return self.invite().map(drop),

@@ -2,8 +2,6 @@
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -34,6 +32,7 @@ use crate::pick::{self, Candidate, Cant, Need};
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessRunner;
+use crate::report::{self, Names, Part as ReportPart};
 use crate::run_page::{self, thinned};
 use crate::secrets::{Keychain, Secrets};
 use crate::settings::{Page, Settings};
@@ -181,6 +180,8 @@ fn setup_config(layout: &Layout, bundle: Option<Bundle>, paths: &AppPaths, versi
 pub enum Ask {
     StopSharing,
     StopJob,
+    /// Not a question: what "Copy report" copies.
+    Report,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -582,7 +583,9 @@ impl App {
 
     /// Asked from the menu bar: the page shows the question.
     pub fn ask(&self, ask: Ask) {
-        self.0.settings.update(|s| s.page = Page::Share);
+        if ask != Ask::Report {
+            self.0.settings.update(|s| s.page = Page::Share);
+        }
         self.change(|ui| ui.ask = Some(ask));
     }
 
@@ -592,20 +595,61 @@ impl App {
 
     /// The end of today's log, as the helpers wrote it.
     pub fn log_tail(&self, name: LogName) -> String {
-        const LINES: usize = 40;
-        let module = match name {
+        report::end_of(&self.0.paths.log(match name {
             LogName::Job => "postlab.gateway",
             LogName::Engine => "postlab.engine",
-        };
-        let mut end = Vec::new();
-        let read = File::open(self.0.paths.log(module)).and_then(|mut file| {
-            let size = file.metadata()?.len();
-            file.seek(SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
-            file.read_to_end(&mut end)
+        }))
+    }
+
+    /// For whoever helps with a problem. It's shown first, and only the user sends it.
+    pub fn report(&self) -> String {
+        let Inner { version, macos, chip, memory_gb, jobs, hosts, connections, paths, .. } = &*self.0;
+        let job = self.job_view().or_else(|| {
+            let id = jobs.past().into_iter().next()?.id;
+            Some(self.view_of(id.clone(), jobs.job(&id)?))
         });
-        let text = read.map(|_| String::from_utf8_lossy(&end)).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().collect();
-        lines[lines.len().saturating_sub(LINES)..].join("\n")
+        let people = connections.connections();
+        let mut called: Vec<_> = people.iter().map(|c| c.card.name.clone()).collect();
+        called.extend(connections.waiting().into_iter().map(|w| w.name));
+        called.extend(jobs.past().into_iter().map(|job| job.host_name));
+        called
+            .extend(job.iter().flat_map(|job| job.team.iter().flat_map(|team| &team.macs)).map(|mac| mac.name.clone()));
+        let names = Names::new(&paths.home, &connections.name(), called);
+        let app = self.app_view();
+        let setup = app.setup.and_then(|setup| setup.problem);
+        let setup_failed = setup.is_some();
+        let trouble = [app.broken, setup, app.scripts.problem, self.network_view().problem];
+        let mut lines = vec![
+            format!("PostLab {version}, macOS {macos}, {chip}, {memory_gb:.0} GB"),
+            format!("Sharing: {}", self.0.sharing.snapshot().status.title()),
+            format!(
+                "Connections: {}, {} online",
+                people.len(),
+                hosts.all().iter().filter(|h| self.is_online(h)).count()
+            ),
+        ];
+        lines.extend(trouble.into_iter().flatten().map(|why| format!("Problem: {why}")));
+        let mut parts = vec![ReportPart { title: "This Mac".into(), lines }];
+        parts.extend(job.map(|job| ReportPart { title: "The run".into(), lines: about_run(&job) }));
+        for (title, module) in [
+            ("App", "postlab.app"),
+            ("Scripts", "postlab.gateway"),
+            ("Lending", "postlab.engine"),
+            ("Network", "postlab.link"),
+        ] {
+            parts.push(ReportPart {
+                title: format!("{title}, the end of its log"),
+                lines: report::end_of_log(&paths.logs, module),
+            });
+        }
+        if setup_failed {
+            let log = report::end_of(&paths.setup_log());
+            parts.push(ReportPart {
+                title: "Setup, the end of its log".into(),
+                lines: log.lines().map(Into::into).collect(),
+            });
+        }
+        report::write(&parts, &names)
     }
 
     /// Some of the answers that a run learned from at one step, or the newest.
@@ -1218,9 +1262,9 @@ impl App {
     }
 
     fn job_view(&self) -> Option<JobView> {
-        let Inner { jobs, hosts, .. } = &*self.0;
+        let jobs = &self.0.jobs;
         let live = jobs.running();
-        let (id, mut job) = {
+        let (id, job) = {
             let mut ui = self.ui();
             let id = ui.open_job.clone()?;
             if let Some(job) = live.into_iter().find(|job| job.id == id) {
@@ -1230,6 +1274,11 @@ impl App {
             }
             (id, ui.replay.clone()?)
         };
+        Some(self.view_of(id, job))
+    }
+
+    fn view_of(&self, id: String, mut job: Job) -> JobView {
+        let Inner { jobs, hosts, .. } = &*self.0;
         let meta = jobs.meta(&id);
         let host_id = meta.as_ref().and_then(|meta| meta.host_id.clone());
         let host = host_id.as_deref().and_then(|endpoint_id| hosts.with_endpoint_id(endpoint_id));
@@ -1251,7 +1300,7 @@ impl App {
         let (status, tone) = if is_code {
             run_page::status(&job, settings.is_some_and(|meta| meta.only_asks()))
         } else {
-            // The form's, long over.
+            // An older version's, long over.
             let tone = match job.phase {
                 Phase::Done => Tone::Good,
                 Phase::Failed { .. } => Tone::Bad,
@@ -1259,7 +1308,7 @@ impl App {
             };
             (job.phase.word(), tone)
         };
-        Some(JobView {
+        JobView {
             model: meta.as_ref().map_or_else(|| "?".into(), |meta| model_name(&meta.base_model).into()),
             dataset: meta.as_ref().map_or_else(|| "?".into(), |meta| dataset_name(&meta.dataset_name)),
             created_at: meta.as_ref().map_or(0.0, |meta| millis(meta.created_at)),
@@ -1321,7 +1370,7 @@ impl App {
             checkpoints: job.checkpoints,
             answers: job.compares,
             id,
-        })
+        }
     }
 
     /// A done job's data on its host, and what can be done about it.
@@ -1575,4 +1624,13 @@ fn follow_name(connections: &Arc<Connections>, device: &DeviceName) {
 
 fn dataset_name(file: &str) -> String {
     if file == "pirate_toy.jsonl" { "Pirate sample".into() } else { file.into() }
+}
+
+fn about_run(job: &JobView) -> Vec<String> {
+    let mut lines = vec![format!("{}, {}: {}, {}", job.id, job.model, job.status, job.progress)];
+    lines.extend(job.failure.iter().map(|why| format!("It stopped: {} ({})", why.text, why.code)));
+    lines.extend(job.team.iter().map(|team| format!("On {} Macs: {}", team.macs.len(), team.text)));
+    lines.extend(job.moves.iter().map(|moved| format!("Step {}: {}", moved.step, moved.text)));
+    lines.extend(job.notes.iter().cloned());
+    lines
 }

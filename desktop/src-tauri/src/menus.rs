@@ -3,9 +3,10 @@
 use std::sync::Mutex;
 
 use postlab_core::app::{App, Ask};
+use postlab_core::platform;
 use postlab_core::settings::Page;
 use postlab_core::view::MenuView;
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, HELP_SUBMENU_ID, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::{AppHandle, Manager};
 
 use crate::icon::MenuBarIcon;
@@ -19,6 +20,9 @@ const PAGES: [(&str, &str, Page); 4] = [
     ("page4", "Share this Mac", Page::Share),
 ];
 
+const HELP: [(&str, &str); 2] = [("help", "If something goes wrong"), ("report", "Copy report…")];
+const HELP_PAGE: &str = "https://github.com/sruj75/postlab/blob/main/docs/help.md";
+
 /// Settings… (⌘,) opens the page with this Mac's settings; ⌘1 to ⌘4 switch pages.
 pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
@@ -26,6 +30,10 @@ pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         if index == 0 {
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
             submenu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+        } else if submenu.id() == HELP_SUBMENU_ID {
+            for (id, title) in HELP {
+                submenu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?;
+            }
         } else if submenu.text()? == "View" {
             submenu.insert(&PredefinedMenuItem::separator(app)?, 0)?;
             for (index, (id, title, _)) in PAGES.iter().enumerate().rev() {
@@ -51,6 +59,11 @@ pub fn chosen(app: &AppHandle, event: &MenuEvent) {
         }
         "stop" => {
             core.ask(Ask::StopJob);
+            open_window(app);
+        }
+        "help" => platform::open_page(HELP_PAGE),
+        "report" => {
+            core.ask(Ask::Report);
             open_window(app);
         }
         "open" => open_window(app),

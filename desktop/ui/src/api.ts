@@ -56,3 +56,5 @@ export const copyText = (text: string) => invoke<void>("copy_text", { text });
 /** Some of the answers a run learned from, at one step or the newest. */
 export const answersOf = (id: string, step: number | null) => invoke<AnswersView>("answers", { id, step });
 export const logTail = (name: LogName) => invoke<string>("log_tail", { name });
+/** For whoever helps with a problem. Nothing is sent. */
+export const report = () => invoke<string>("report");

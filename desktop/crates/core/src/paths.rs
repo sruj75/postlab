@@ -3,9 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use time::OffsetDateTime;
+use time::format_description::BorrowedFormatItem;
 use time::macros::format_description;
 
 use crate::platform;
+
+/// In a log's name.
+pub const DAY: &[BorrowedFormatItem] = format_description!("[year]-[month]-[day]");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppPaths {
@@ -56,7 +60,7 @@ impl AppPaths {
     /// One log per Python module and day.
     pub fn log(&self, module: &str) -> PathBuf {
         let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-        let day = now.format(format_description!("[year]-[month]-[day]")).unwrap_or_default();
+        let day = now.format(DAY).unwrap_or_default();
         self.logs.join(format!("{module}-{day}.log"))
     }
 }

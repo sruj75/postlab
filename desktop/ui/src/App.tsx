@@ -8,6 +8,7 @@ import { Jobs } from "./pages/Jobs";
 import { AskToConnect } from "./pages/Connect";
 import { Network } from "./pages/Network";
 import { Broken, Setup, Updating } from "./pages/Setup";
+import { Report } from "./pages/Report";
 import { Share } from "./pages/Share";
 import { Start } from "./pages/Start";
 import { Confirm, Note } from "./ui";
@@ -23,6 +24,15 @@ const titleOf = (page: Page) => PAGES.find((p) => p.page === page)?.title;
 const show = (page: Page) => void act({ do: "showPage", page });
 
 export function App({ view }: { view: View }) {
+  return (
+    <>
+      <Shown view={view} />
+      {view.app.ask === "report" && <Report />}
+    </>
+  );
+}
+
+function Shown({ view }: { view: View }) {
   const { app } = view;
   if (app.updating) return <Updating />;
   if (app.broken) return <Broken why={app.broken} />;

@@ -70,3 +70,9 @@ pub fn answers(core: Core, id: String, step: Option<u32>) -> AnswersView {
 pub fn log_tail(core: Core, name: LogName) -> String {
     core.log_tail(name)
 }
+
+/// What "Copy report" shows, and copies.
+#[tauri::command(async)]
+pub fn report(core: Core) -> String {
+    core.report()
+}

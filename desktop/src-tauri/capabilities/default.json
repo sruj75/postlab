@@ -15,6 +15,7 @@
     "allow-show-log",
     "allow-copy-text",
     "allow-log-tail",
+    "allow-report",
     "allow-answers",
     "allow-update-now"
   ]

@@ -72,6 +72,7 @@ file. The app shows the same run live, under Jobs.
 - **The script was cut off:** start it again with the same command. Both scripts save as they go, and go
   on after the last state.
 - **It ended with an error:** tell the user in its words. "No Mac" isn't fixed by trying again at once.
+  What each sentence means and what to do: https://github.com/sruj75/postlab/blob/main/docs/help.md
 - Don't stop a run that you didn't start without asking.
 
 ## Asking the trained model

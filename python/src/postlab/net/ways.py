@@ -50,6 +50,19 @@ class Ways:
         """This Mac's, for those who can't look it up."""
         return self._dialer.addresses() if self._dialer else []
 
+    def about(self, to: types.Member) -> str:
+        """For the log. No addresses, and not who it is."""
+        conn = self._dialer.connected(to.mac) if self._dialer else None
+        if conn is None:
+            return "Not connected"
+        paths = [
+            f"{'relay' if p.is_relay else 'direct'}{' (used)' if p.is_selected else ''}"
+            f" {p.rtt_ms} ms, {p.stats.udp_tx_bytes} bytes out, {p.stats.lost_packets} of"
+            f" {p.stats.udp_tx_datagrams} lost, {p.stats.cwnd} at once, {p.stats.current_mtu} each"
+            for p in conn.paths()
+        ]
+        return "; ".join(paths) or "No path"
+
     def keep(self, macs: Collection[str]) -> Future:
         """And no others."""
         return endpoint.run(self._keep(set(macs)))

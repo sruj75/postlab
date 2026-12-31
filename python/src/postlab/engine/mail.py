@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import sys
 import time
 from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ RATE_FROM = 256 * 1024  # with less, it's mostly the wait for the answer
 MOST_BYTES = 512 * 2**20  # that nobody here has asked for yet
 REACH = "reach"  # the name of mail that's only sent to see how fast it is
 TRY_BYTES = 2**20
+SLOW_S = 5.0  # worth a line in the log
 WAITS = (0.05, 0.2, 0.5, 1.0)  # between tries, the last one again and again
 _COUNT = 4  # bytes that say in how many pieces something comes
 _AS = {torch.bfloat16: torch.int16}  # NumPy doesn't know it: the same bits by another name
@@ -113,6 +115,7 @@ class Ways(Protocol):
     async def url(self, to: types.Member) -> str: ...
     def addresses(self) -> list[str]: ...
     def keep(self, macs: Collection[str]) -> object: ...
+    def about(self, to: types.Member) -> str: ...
 
 
 class Post:
@@ -166,14 +169,25 @@ class Post:
             began = time.monotonic()
             try:
                 r = await self._put(to, name, data)
+                went = f"answered {r.status_code}"
                 if r.status_code < 400:
-                    self.sent.append((len(data), time.monotonic() - began))
+                    took = time.monotonic() - began
+                    self.sent.append((len(data), took))
+                    if took > SLOW_S:
+                        self._note(to, name, data, took, "was slow")
                     return
                 if r.status_code < 500:
                     raise APIError(409, "not_taken", f"Another Mac didn't take the work: {r.text}")
-            except NO_WAY:
-                pass  # there was one, so there may be again
+            except NO_WAY as e:  # there was a way, so there may be again
+                went = type(e).__name__
+            self._note(to, name, data, time.monotonic() - began, went)
             await asyncio.sleep(next(waits))
+
+    def _note(self, to: types.Member, name: str, data: bytes, took: float, went: str) -> None:
+        """In the engine's log: why a run stood still can't be seen anywhere else."""
+        way = self._ways.about(to) if self._ways is not None else ""
+        said = f"mail {name}, {len(data)} bytes, {took:.1f} s: {went}. {way}"
+        print(time.strftime("%H:%M:%S"), said, file=sys.stderr, flush=True)
 
 
 async def together(*work: Coroutine[Any, Any, Any]) -> list[Any]:

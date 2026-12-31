@@ -197,3 +197,25 @@ def test_a_relay_only_for_tests_and_only_once_no_direct_way_was_found(owner, len
     monkeypatch.setenv("POSTLAB_THROUGH_RELAY", "1")
     looked.clear()
     assert len(asyncio.run(reach())) == 3 and len(looked) == 1
+
+
+def test_the_log_says_why_mail_was_late_but_not_whose_it_was(owner, lent, monkeypatch, capfd):
+    a, b, _ = lent
+    monkeypatch.setattr("postlab.engine.mail.SLOW_S", 0.0)
+
+    async def go():
+        team = await begin(owner, [a, b], [None] * 2)
+        await team.batch(batch(0, 12), False)
+        b.engine.together.mailbox.put = lambda *_: 1 / 0  # it's wrong there, for a moment
+        step = asyncio.create_task(team.optim_step(ADAM))
+        await asyncio.sleep(1)
+        del b.engine.together.mailbox.put
+        await step
+        await team.end()
+        await team.close()
+
+    asyncio.run(asyncio.wait_for(go(), 60))
+    lines = [line for line in capfd.readouterr().err.splitlines() if " mail " in line]
+    assert any("answered 500. direct (used)" in line for line in lines)
+    assert any("was slow. direct (used)" in line and " lost" in line for line in lines)
+    assert not any(secret in line for line in lines for secret in (a.id, b.id, "127.0.0.1", "192."))

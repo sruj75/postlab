@@ -24,6 +24,7 @@ pub struct PostLab {
     pub app: App,
     pub seen: Arc<Mutex<Vec<Part>>>,
     pub power: Arc<FakePower>,
+    pub spare: Arc<FakeSpare>,
     pub runner: ProcessRunner,
     pub dir: TempDir,
     pub python: PathBuf,
@@ -85,7 +86,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         command
     };
     let runner = ProcessRunner::new(Duration::from_secs(3));
-    let power = FakePower::new(PowerState::Ac, Some(80));
+    let (power, spare) = (FakePower::new(PowerState::Ac, Some(80)), Arc::<FakeSpare>::default());
     let config = Config {
         helpers: Helpers { runner: runner.clone(), command: Arc::new(command), run_dir: paths.run() },
         paths,
@@ -100,7 +101,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),
-        spare: Arc::<FakeSpare>::default(),
+        spare: spare.clone(),
         chip: "Apple M2".into(),
         macos: "26.5.2".into(),
         memory_gb: 8.0,
@@ -114,7 +115,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         seen.retain(|old| std::mem::discriminant(old) != std::mem::discriminant(&part));
         seen.push(part);
     });
-    PostLab { app, seen, power, runner, dir, python, env }
+    PostLab { app, seen, power, spare, runner, dir, python, env }
 }
 
 macro_rules! shown {

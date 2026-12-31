@@ -138,6 +138,10 @@ class Dialer:
         """After ``open``."""
         return await self._links[host_id].connection()
 
+    def connected(self, host_id: str) -> iroh.Connection | None:
+        link = self._links.get(host_id)
+        return link.conn if link is not None else None
+
     def addresses(self) -> list[str]:
         return self._using.addr().direct_addresses() if self._using is not None else []
 

@@ -175,10 +175,12 @@ fn mine(renter: &PostLab, steps: u32) -> PathBuf {
     folder
 }
 
-fn assert_same(calm: &(Losses, Losses), disturbed: &(Losses, Losses)) {
+/// `apart`: 0.01 is 1%. On one chip they're the same. Between Macs of GitHub's, rounding differs, and it's never known
+/// at which step a second one joins, also in the run that nobody disturbs. A step more or less would be 10% and more.
+fn assert_same(calm: &(Losses, Losses), disturbed: &(Losses, Losses), apart: f64) {
     println!("not disturbed: {calm:?}\ndisturbed:     {disturbed:?}");
     let same = |a: &[(u32, f64)], b: &[(u32, f64)]| {
-        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() <= 1e-6 * a.1)
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() <= apart * a.1)
     };
     assert!(calm.0.len() >= STEPS as usize);
     assert!(same(&calm.0, &disturbed.0) && same(&calm.1, &disturbed.1));
@@ -199,7 +201,7 @@ fn a_recipe_and_a_script_train_on_a_friends_mac() {
     let disturbed = recipe(&renter, &folder, STEPS, |id, say| disturb(&renter, &host, id, say));
     host.app.shut_down();
     renter.app.shut_down();
-    assert_same(&calm, &disturbed);
+    assert_same(&calm, &disturbed, 1e-6);
 }
 
 /// (SPEC-movable-runs) Two friends. The one whose Mac has the run quits PostLab in the middle.
@@ -231,7 +233,7 @@ fn a_recipe_goes_on_at_another_friends_mac() {
     for postlab in [&asha, &ben, &renter] {
         postlab.app.shut_down();
     }
-    assert_same(&calm, &moved);
+    assert_same(&calm, &moved, 1e-6);
 }
 
 #[test]
@@ -426,10 +428,20 @@ fn losses_of(folder: &Path) -> Vec<f64> {
 #[ignore = "scripts/cloud/ask.sh runs it"]
 fn three_macs_split() {
     let three = Three::connected("Asker");
-    let team = trains_together(&three.you, &mine(&three.you, STEPS), "Qwen/Qwen3-8B", (3, 4, 32));
+    let folder = mine(&three.you, STEPS);
+    let team = trains_together(&three.you, &folder, "Qwen/Qwen3-8B", (3, 4, 32));
     let team = team.expect("it's split");
     three.say(&format!("{} {:?}", team.text, team.macs));
     assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_some()));
+    if three.is_here() {
+        // Either could hold this one, but not with what's free now.
+        three.lend.iter().for_each(|mac| mac.spare.free(3.3));
+        std::thread::sleep(Duration::from_secs(5)); // they look every 2 seconds
+        let team = trains_together(&three.you, &folder, "Qwen/Qwen3-4B-Instruct-2507", (3, 4, 32));
+        let team = team.expect("it's split");
+        three.say(&format!("{} {:?}", team.text, team.macs));
+        assert!(team.macs.len() == 2 && team.macs.iter().all(|mac| mac.layers.is_some()));
+    }
 }
 
 /// The same run twice. In the second, the Mac it's on crashes after step 16, comes back 45 seconds later, and leaves
@@ -481,7 +493,7 @@ fn three_macs_moves() {
     three.say(&format!("moved: {moves:?}"));
     assert!(!moves.is_empty() && you.job().host_name != first, "it's where it began: {first}");
     within(120, "one Mac is left", || three.macs().len() == 1);
-    assert_same(&calm, &moved);
+    assert_same(&calm, &moved, if three.is_here() { 1e-6 } else { 0.03 });
 }
 
 /// A script that trains `model` for so many steps of so many examples of so many tokens. Who trained the last step.
@@ -489,11 +501,12 @@ fn trains_together(you: &PostLab, folder: &Path, model: &str, size: (u32, u32, u
     let (steps, examples, tokens) = size;
     // Two Macs' losses are compared with one's then. With more, rounding alone changes them.
     let rate = if examples == 128 { 1e-4 } else { 1e-3 };
-    let smaller = if model.ends_with("-8B") { "Qwen/Qwen3-4B-Instruct-2507" } else { "" };
+    let too_big = if model.ends_with("-8B") { "True" } else { "False" };
     let code = format!(
         r#"
 import json
 import random
+import re
 import tinker
 
 def client_for(model):
@@ -504,10 +517,12 @@ def client_for(model):
 try:
     client = client_for("{model}")
 except tinker.RequestFailedError as e:
-    if "all Macs together have room for" not in str(e) or not "{smaller}":
+    room = re.search(r"all Macs together have room for ([\d.]+) GB", str(e))
+    if room is None or not {too_big}:
         raise
     print(e)
-    client = client_for("{smaller}")
+    # One of GitHub's Macs often has 2 GB free. The next smaller one that a Mac like that can't hold alone.
+    client = client_for("Qwen/Qwen3-4B-Instruct-2507" if float(room[1]) >= 6 else "Qwen/Qwen3-1.7B")
 pick = random.Random(0)
 words = [pick.randrange(1000, 9000) for _ in range(6)]
 losses = []

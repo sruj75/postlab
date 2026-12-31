@@ -4,7 +4,7 @@
 use std::process::Command;
 
 use postlab_core::keyfile;
-use postlab_core::platform::{SystemPower, SystemSleep, charge_percent, chip, memory_gb, power_state};
+use postlab_core::platform::{SystemPower, SystemSleep, charge_percent, chip, device_name, memory_gb, power_state};
 use postlab_core::power::{PowerSource, PowerState, SleepBlocker};
 
 fn pmset(what: &str) -> String {
@@ -72,5 +72,7 @@ fn sleep_and_wake_are_heard_of() {
 #[test]
 fn this_mac_reports_a_chip_and_memory() {
     assert!(chip().starts_with("Apple"), "{}", chip());
+    let scutil = Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().unwrap();
+    assert_eq!(device_name(), Some(String::from_utf8(scutil.stdout).unwrap().trim_end().to_string()));
     assert!(memory_gb() >= 4.0); // a cloud Mac has 7, a virtual one 4
 }

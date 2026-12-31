@@ -75,11 +75,11 @@ fn names(f: &Fixture) -> Vec<String> {
     f.hosts.all().iter().map(SavedHost::display_name).collect()
 }
 
-/// Asha's Mac, a, or somebody else's.
+/// a is called Air, and every other one Mini.
 fn mac(letter: char) -> TheirMac {
-    let owner = if letter == 'a' { "Asha" } else { "Ben" };
+    let name = if letter == 'a' { "Air" } else { "Mini" };
     let uses = Key::of(&BASE64.encode([letter as u8; 32])).unwrap().id();
-    TheirMac { id: id(letter).parse().unwrap(), uses, owner: owner.into() }
+    TheirMac { id: id(letter).parse().unwrap(), uses, name: name.into() }
 }
 
 /// I'm connected with whoever has these.
@@ -96,14 +96,15 @@ fn a_connections_macs_are_hosts_also_after_a_restart() {
     f.is_idle('a');
     let hosts = follow(&f, "ab");
     assert_eq!(f.links.kept.locked().len(), 2);
-    assert_eq!(names(&f), ["Asha's Mac", "Ben's Mac"]);
     f.hosts.look();
-    assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
+    assert_eq!(names(&f), ["Air", "Mini"]);
+    let kinds = |f: &Fixture| f.hosts.all().into_iter().map(|host| host.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&f), [Some("Apple M2, 8 GB".into()), None]);
     let connection = f.hosts.connection(&hosts[0].id).unwrap();
     assert_eq!((&connection.endpoint_id, connection.base_url()), (&id('a'), "http://127.0.0.1:50001".into()));
     assert!(!format!("{connection:?}").contains(&connection.key));
     let again = fixture_with(open());
-    assert_eq!(names(&again), ["Asha's Apple M2, 8 GB", "Ben's Mac"]);
+    assert_eq!((names(&again), kinds(&again)), (names(&f), kinds(&f)));
     // Nothing new changes nothing.
     let before = again.settings.get();
     follow(&again, "ab");
@@ -118,9 +119,9 @@ fn a_mac_goes_with_its_connection_and_returns_as_it_was() {
     f.hosts.look();
     follow(&f, "b");
     assert_eq!(*f.links.kept.locked(), [id('b')].into());
-    assert!(f.hosts.status(&a.id).is_none() && f.hosts.connection(&a.id).is_none() && names(&f) == ["Ben's Mac"]);
+    assert!(f.hosts.status(&a.id).is_none() && f.hosts.connection(&a.id).is_none() && names(&f) == ["Mini"]);
     let back = follow(&f, "ab").into_iter().find(|h| h.id == a.id).unwrap();
-    assert_eq!(back.display_name(), "Asha's Apple M2, 8 GB");
+    assert_eq!((back.display_name(), back.kind.as_deref()), ("Air".into(), Some("Apple M2, 8 GB")));
     // After a month away it's forgotten.
     follow(&f, "b");
     f.settings.update(|s| s.hosts.iter_mut().filter(|h| h.id == a.id).for_each(|h| h.away_since = Some(1.0)));
@@ -129,15 +130,18 @@ fn a_mac_goes_with_its_connection_and_returns_as_it_was() {
 }
 
 #[test]
-fn two_of_the_same_kind_are_numbered_only_if_theyre_the_same_persons() {
+fn two_called_the_same_are_told_apart_by_what_they_are() {
     let f = new_fixture();
     "abc".chars().for_each(|letter| f.is_idle(letter));
-    for letters in ["a", "ab", "abc"] {
-        follow(&f, letters);
-        f.hosts.look();
-    }
-    assert_eq!(names(&f), ["Asha's Apple M2, 8 GB", "Ben's Apple M2, 8 GB", "Ben's Apple M2, 8 GB (2)"]);
-    assert_eq!(f.hosts.all()[2].mac(), "Apple M2, 8 GB (2)");
+    follow(&f, "ab");
+    f.hosts.look();
+    assert_eq!(names(&f), ["Air", "Mini"]);
+    follow(&f, "abc");
+    assert_eq!(names(&f), ["Air", "Mini (Apple M2, 8 GB)", "Mini"]); // it hasn't said what it is
+    f.hosts.look();
+    assert_eq!(names(&f), ["Air", "Mini (Apple M2, 8 GB)", "Mini (Apple M2, 8 GB)"]);
+    follow(&f, "ab");
+    assert_eq!(names(&f), ["Air", "Mini"]);
 }
 
 #[test]

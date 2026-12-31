@@ -1,4 +1,4 @@
-// The link that connects people with the user, how long it works and for how many.
+// The link that connects others with the user, how long it works and for how many.
 import { useEffect, useRef, useState } from "react";
 import { act } from "../api";
 import type { InvitationView, NetworkView } from "../core";
@@ -70,7 +70,7 @@ export function InviteLink({ network: { name, invitations }, open }: { network: 
       )}
       <hr />
       <div className="row soft">
-        <Name name={name} />
+        <p>They see this Mac as {name}</p>
         {newest && (
           <button type="button" className="plain-link" onClick={() => open("all")}>
             All links ({invitations.length})
@@ -81,14 +81,14 @@ export function InviteLink({ network: { name, invitations }, open }: { network: 
   );
 }
 
-const people = (places: number) => (places === 1 ? "1 person" : `${places} people`);
+const macs = (places: number) => (places === 1 ? "1 Mac" : `${places} Macs`);
 
 function Terms({ link: { until, places, used } }: { link: InvitationView }) {
   const now = useNow(false);
   const taken = places != null && used > 0 ? `, ${used} joined` : "";
   return (
     <span>
-      {until == null ? "Never ends" : `Ends in ${left(until, now)}`}, for {places == null ? "any number of people" : people(places)}
+      {until == null ? "Never ends" : `Ends in ${left(until, now)}`}, for {places == null ? "any number of Macs" : macs(places)}
       {taken}
     </span>
   );
@@ -112,7 +112,7 @@ export function Settings({ now, done }: { now?: InvitationView; done: () => void
       }}
     >
       <Pills label="Ends after" options={DAYS} value={days} choose={setDays} first />
-      <Pills label="How many people" options={PLACES} value={places} choose={setPlaces} />
+      <Pills label="How many Macs" options={PLACES} value={places} choose={setPlaces} />
       <p className="soft" role="status">
         {forEver ? "Anyone who ever gets this link can connect with you, until you cancel it." : "You get a new link. The one you sent before keeps working."}
       </p>
@@ -169,7 +169,7 @@ export function AllLinks({ network }: { network: NetworkView }) {
                 <b>{whoJoined(link, network)}</b>
                 <p className="cap">
                   Made {made} · {link.until == null ? "never ends" : `ends in ${left(link.until, now)}`}
-                  {link.places != null && ` · for ${people(link.places)}`}
+                  {link.places != null && ` · for ${macs(link.places)}`}
                 </p>
               </div>
               <button type="button" className="plain-link danger" aria-label={`Cancel link made ${made}`} onClick={() => attempt(act({ do: "cancelInvitation", id: link.id }))}>
@@ -182,50 +182,5 @@ export function AllLinks({ network }: { network: NetworkView }) {
       <Problem>{problem}</Problem>
       <p className="cap">{network.invitations.length ? "Cancelling a link disconnects nobody." : "No link of yours works any more."}</p>
     </>
-  );
-}
-
-/** Saved when it's done, not at every key: everybody connected is told. */
-function Name({ name }: { name: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const [problem, attempt] = useProblem();
-  const change = useRef<HTMLButtonElement>(null);
-  const was = useRef(false);
-  useEffect(() => {
-    if (was.current && text == null) change.current?.focus(); // the field it was in is gone
-    was.current = text != null;
-  }, [text]);
-  if (text == null)
-    return (
-      <p>
-        {`They see you as ${name}`} ·{" "}
-        <button type="button" className="plain-link" ref={change} onClick={() => setText(name)}>
-          Change name
-        </button>
-      </p>
-    );
-  return (
-    <form
-      className="stack"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (await attempt(act({ do: "setName", name: text }).then(() => true))) setText(null);
-      }}
-      onKeyDown={(e) => e.key === "Escape" && setText(null)}
-    >
-      <label className="field">
-        <span>Your name</span>
-        <input autoFocus autoComplete="off" maxLength={40} value={text} onChange={(e) => setText(e.target.value)} />
-      </label>
-      <Problem>{problem}</Problem>
-      <div className="buttons">
-        <button type="submit" disabled={!text.trim()}>
-          Save
-        </button>
-        <button type="button" onClick={() => setText(null)}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { act } from "../api";
 import type { HostView, NetworkView, PersonView, WaitingView } from "../core";
 import { gb, lastSeen, shortId } from "../format";
+import { Icon } from "../icons";
 import { Dialog, Menu, Note, Problem, useNow, useProblem } from "../ui";
 import { InviteDialog, InviteLink, type InviteStep } from "./Invite";
 
@@ -33,7 +34,7 @@ function People({ network, hosts, invite }: { network: NetworkView; hosts: HostV
   const [leaving, setLeaving] = useState<PersonView | null>(null);
   const [problem, attempt] = useProblem();
   return (
-    <section className="stack" aria-label="People">
+    <section className="stack" aria-label="Connections">
       <div className="row">
         <p className="soft" role="status">
           {idle > 0 ? (
@@ -70,11 +71,12 @@ function People({ network, hosts, invite }: { network: NetworkView; hosts: HostV
   );
 }
 
+/** One Mac: whoever has two is there twice. */
 function Row({ name, menu, children }: { name: string; menu: ReactNode; children: ReactNode }) {
   return (
     <li>
       <span className="face" aria-hidden="true">
-        {[...name][0]}
+        <Icon name="mac" />
       </span>
       <div className="who">
         <h3>{name}</h3>
@@ -125,7 +127,7 @@ function Waiting({ asked: { person, name, problem }, attempt }: { asked: Waiting
   );
   return (
     <Row name={name} menu={problem ? remove : <Menu name={name} items={[["Stop connecting", stop]]} />}>
-      <p className={problem ? "warn" : "dim"}>{problem ?? "You're connected as soon as both your Macs are on."}</p>
+      <p className={problem ? "warn" : "dim"}>{problem ?? "You're connected as soon as both Macs are on."}</p>
     </Row>
   );
 }
@@ -136,7 +138,7 @@ export function Leave({ person: { person, name, yourRun }, attempt, close }: { p
       <p className="soft">You can't use each other's Macs any more, and the links you've sent stop working for {name}. To connect again, send a new one.</p>
       {yourRun && (
         <p className="problem">
-          Your run “{yourRun}” is on {name}'s Mac and ends.
+          Your run “{yourRun}” is on {name} and ends.
         </p>
       )}
       <div className="buttons end">

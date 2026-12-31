@@ -28,7 +28,7 @@ fn run(host: &PostLab, renter: &PostLab, folder: &std::path::Path, disturb: bool
         let frozen = Instant::now();
         within(20, "the renter says it's out of reach", || !renter.job().notes.is_empty());
         say(&format!("no answer for {:.1} s: {}", frozen.elapsed().as_secs_f64(), renter.job().notes.concat()));
-        assert!(renter.job().notes.concat().contains("Can't reach Asha's "));
+        assert!(renter.job().notes.concat().contains("Can't reach Asha "));
         // Longer than iroh waits (30 s), so the connection breaks and the gateway has to try again.
         std::thread::sleep(Duration::from_secs(35).saturating_sub(frozen.elapsed()));
         host.freeze(false);

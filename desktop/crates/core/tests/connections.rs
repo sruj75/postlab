@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::*;
 use people::{connect, *};
-use postlab_core::card::{Card, CardMac, tidy_name};
+use postlab_core::card::{Card, CardMac, fitting_name, tidy_name};
 use postlab_core::connections::{Connections, Problem, Taken};
 use postlab_core::identity::{Key, Signed};
 use postlab_core::keyfile;
@@ -19,7 +19,7 @@ const DAY: i64 = 24 * 3600;
 #[test]
 fn pressing_a_link_connects_both() {
     let world = World::new();
-    let (you, rahul) = (world.person("Srujan"), world.person("  Rahul   K "));
+    let (you, rahul) = (world.person("Srujan"), world.person("  Rahul's   Air "));
     let link = you.link();
     assert_eq!(you.list.invitations().len(), 1);
     let opened = rahul.list.read_link(&link).unwrap();
@@ -30,7 +30,7 @@ fn pressing_a_link_connects_both() {
     assert!(!rahul.knows(&you)); // your Mac decides
     rahul.send(&you);
     assert!(you.knows(&rahul) && you.list.invitations().is_empty());
-    assert_eq!(you.list.connections()[0].card.name, "Rahul K");
+    assert_eq!(you.list.connections()[0].card.name, "Rahul's Air");
     you.send(&rahul);
     assert!(rahul.knows(&you) && rahul.list.waiting().is_empty());
     assert_eq!(rahul.list.connections()[0].card.name, "Srujan");
@@ -261,16 +261,30 @@ fn links_that_dont_work() {
 }
 
 #[test]
-fn a_mac_has_a_name_before_anybody_says_one() {
+fn a_mac_is_called_what_macos_calls_it() {
     let world = World::new();
-    let open = |account| Connections::open(None, Arc::<MemorySecrets>::default(), world.clock(), unwatched(), account);
-    let called = |account| open(account).name();
-    assert_eq!((called(Some(" Srujan  Rao\n")).as_str(), called(Some(" \n")).as_str()), ("Srujan Rao", "My Mac"));
-    let (you, sam) = (open(Some("Srujan Rao")), world.person("Sam"));
+    let open = |called| Connections::open(None, Arc::<MemorySecrets>::default(), world.clock(), unwatched(), called);
+    assert_eq!(
+        (open(Some(" Asha\u{2019}s  Air\n")).name(), open(None).name()),
+        ("Asha\u{2019}s Air".into(), "Mac".into())
+    );
+    let (you, sam) = (open(Some("Asha's Air")), world.person("Sam"));
     let link = whole(&you.invite().unwrap());
-    assert_eq!(sam.list.read_link(&link).unwrap().name, "Srujan Rao");
-    you.set_name("Srujan").unwrap();
-    assert_eq!(you.name(), "Srujan");
+    assert_eq!(sam.list.read_link(&link).unwrap().name, "Asha's Air");
+}
+
+#[test]
+fn only_a_new_name_is_told() {
+    let world = World::new();
+    let (you, rahul) = (world.person("Air"), world.person("Rahul"));
+    connect(&rahul, &you);
+    for same in ["Air", " Air\n", "A\u{200b}ir"] {
+        you.list.set_name(same).unwrap();
+        assert!(you.list.letters().is_empty());
+    }
+    you.list.set_name("Studio").unwrap();
+    assert_eq!(you.send(&rahul).len(), 1);
+    assert_eq!((rahul.list.macs()[0].name.as_str(), you.list.name()), ("Studio", "Studio".into()));
 }
 
 #[test]
@@ -354,6 +368,18 @@ fn names() {
     assert_eq!(tidy_name(" Zoë  \n 李 ").as_deref(), Some("Zoë 李"));
     for bad in ["", "  ", "a\u{202e}b", "a\u{0}b", &"x".repeat(41)] {
         assert_eq!(tidy_name(bad), None, "{bad:?}");
+    }
+    let long = format!("{} end", "x".repeat(39)); // cut where a space would be last
+    for (called, name) in [
+        (" Zoë  \n 李 ", "Zoë 李"),
+        ("a\u{202e}b\u{0}c", "abc"),
+        (&"x".repeat(41), &"x".repeat(40)),
+        (&long, &"x".repeat(39)),
+        ("", "Mac"),
+        ("\u{200b} \n", "Mac"),
+    ] {
+        assert_eq!(fitting_name(called), name, "{called:?}");
+        assert_eq!(tidy_name(&fitting_name(called)).as_deref(), Some(name));
     }
 }
 
@@ -555,7 +581,7 @@ fn the_list_is_kept_and_private_and_holds_no_key() {
     }
     // On another Mac's Keychain it's somebody else's list.
     let stranger = open(&Arc::new(MemorySecrets::default()));
-    stranger.list.set_name("You").unwrap();
+    stranger.list.set_name("Theirs").unwrap();
     assert!(stranger.list.connections().is_empty() && stranger.list.invitations().is_empty());
     std::fs::write(&path, "{").unwrap();
     assert!(open(&keys).list.connections().is_empty() && dir.join("connections.json.broken").exists());

@@ -948,8 +948,6 @@ dialog::backdrop {
   background: #3a3a3d;
   display: grid;
   place-items: center;
-  font-size: 14px;
-  font-weight: 600;
 }
 .who {
   flex: 1;

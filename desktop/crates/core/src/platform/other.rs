@@ -53,7 +53,7 @@ pub fn reopen(_bundle: &Path, _args: &[&str]) -> io::Result<()> {
     Err(io::Error::other("PostLab can't restart itself on this system yet"))
 }
 
-pub fn account_name() -> Option<String> {
+pub fn device_name() -> Option<String> {
     None
 }
 

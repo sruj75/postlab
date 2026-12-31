@@ -106,7 +106,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         package: project.clone(),
         version: "0.5.0".into(),
         link_page: "https://example.test/connect/".into(),
-        account: Some("Srujan Rao".into()),
+        device: Arc::new(|| Some("Srujan's Air".into())),
         engine: Arc::new(LocalEngine),
         power: power.clone(),
         sleep: Arc::<FakeSleep>::default(),
@@ -254,8 +254,8 @@ pub fn within(seconds: u64, what: &str, condition: impl FnMut() -> bool) {
 /// Asha's Mac and the user's, connected.
 pub fn two() -> (PostLab, PostLab) {
     let (host, renter) = (open(false), open(true));
-    host.app.set_name("Asha").unwrap();
-    renter.app.set_name("You").unwrap();
+    host.app.connections().set_name("Asha").unwrap();
+    renter.app.connections().set_name("You").unwrap();
     host.app.show_page(Page::Share);
     host.app.set_sharing(true, true);
     within(60, "the host is reachable", || {

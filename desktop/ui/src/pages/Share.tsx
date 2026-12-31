@@ -65,7 +65,7 @@ function FriendsJob({ job }: { job: FriendsJobView }) {
   return (
     <Panel title="Current job">
       <dl className="stack">
-        {job.owner && <Stat name="Whose" value={job.owner} />}
+        {job.owner && <Stat name="From" value={job.owner} />}
         <Stat name="Model" value={job.model} />
         <Stat name="Steps done" value={job.step} />
         <Stat name={job.step === 0 ? "Started" : "Last step"} value={ago(job.lastActivity, now)} />
@@ -75,7 +75,7 @@ function FriendsJob({ job }: { job: FriendsJobView }) {
       </dl>
       {!job.trained && (
         <p className="cap">
-          No new steps for a while? The job is probably done, and {job.owner ?? "your friend"} still needs to finish it in PostLab. If they don't, this Mac is freed after 30 minutes.
+          No new steps for a while? The job is probably done, and still has to be finished in PostLab on {job.owner ?? "your friend's Mac"}. If it isn't, this Mac is freed after 30 minutes.
         </p>
       )}
       <div className="buttons">
@@ -84,7 +84,7 @@ function FriendsJob({ job }: { job: FriendsJobView }) {
         </button>
       </div>
       {sure && (
-        <Confirm title={`Stop ${job.owner ?? "your friend"}'s job?`} yes="Stop job" close={() => setSure(false)} confirm={() => act({ do: "stopFriendsJob" })}>
+        <Confirm title={job.owner ? `Stop the job from ${job.owner}?` : "Stop your friend's job?"} yes="Stop job" close={() => setSure(false)} confirm={() => act({ do: "stopFriendsJob" })}>
           They'll see that you stopped it. This Mac stays shared and can take another job.
         </Confirm>
       )}

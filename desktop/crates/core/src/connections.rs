@@ -15,7 +15,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use serde::{Deserialize, Serialize};
 
 use crate::applog;
-use crate::card::{Card, CardMac, tidy_name};
+use crate::card::{Card, CardMac, fitting_name, tidy_name};
 use crate::files::write_private;
 use crate::helpers::Changed;
 use crate::identity::{Id, Key, Signed};
@@ -46,7 +46,6 @@ pub fn system_clock() -> Clock {
 pub enum Problem {
     /// The Keychain wouldn't open, and why.
     Keys(String),
-    BadName,
     NotALink,
     OwnLink,
     /// Already, with this one.
@@ -57,7 +56,6 @@ impl Problem {
     pub fn words(&self) -> String {
         match self {
             Self::Keys(why) => format!("Couldn't read this Mac's keys: {why}"),
-            Self::BadName => "That name can't be used. Take 1 to 40 letters.".into(),
             Self::NotALink => "This link isn't complete. Copy the whole link.".into(),
             Self::OwnLink => "That's your own link. Send it to somebody else.".into(),
             Self::Connected(name) => format!("You're connected with {name} already."),
@@ -89,6 +87,7 @@ pub enum Taken {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
     pub person: Id,
+    /// Their Mac's, as in all that follows.
     pub name: String,
 }
 
@@ -111,7 +110,7 @@ pub struct TheirMac {
     pub id: Id,
     /// What it's known by.
     pub uses: Id,
-    pub owner: String,
+    pub name: String,
 }
 
 /// A link I made. Whoever presses it is connected with me, and not with the others who did.
@@ -189,7 +188,8 @@ impl Letter {
 struct Book {
     /// Whose list this is. With another key in the Keychain, nobody on it knows us.
     me: Option<Id>,
-    name: Option<String>,
+    /// What this Mac is called, as others were told.
+    name: String,
     card: Option<Card>,
     /// Full ones stay until they'd have ended, to be able to say so.
     links: Vec<Invitation>,
@@ -253,8 +253,6 @@ pub struct Connections {
     keys: Arc<dyn Secrets>,
     clock: Clock,
     changed: Changed,
-    /// Until the user changes it.
-    called: String,
     me: Mutex<Option<Arc<Me>>>,
     book: Mutex<Book>,
     /// What's in `book` isn't on the disk yet: it didn't fit, for example.
@@ -262,7 +260,8 @@ pub struct Connections {
 }
 
 impl Connections {
-    /// Without a `path` it's kept in memory only. `called`: the name of this Mac's account.
+    /// Without a `path` it's kept in memory only. `called`: what macOS
+    /// calls this Mac.
     pub fn open(
         path: Option<PathBuf>,
         keys: Arc<dyn Secrets>,
@@ -270,7 +269,6 @@ impl Connections {
         changed: Changed,
         called: Option<&str>,
     ) -> Self {
-        let called = called.and_then(tidy_name).unwrap_or_else(|| "My Mac".into());
         let read = path.as_ref().and_then(|path| std::fs::read(path).ok());
         let book = read.map(|bytes| serde_json::from_slice::<Book>(&bytes));
         if let (Some(path), Some(Err(e))) = (&path, &book) {
@@ -278,8 +276,12 @@ impl Connections {
             applog::note(&format!("the list of connections can't be read ({e})"));
             let _ = std::fs::rename(path, path.with_extension("json.broken"));
         }
-        let book = Mutex::new(book.and_then(Result::ok).unwrap_or_default());
-        Self { path, keys, clock, changed, called, me: Mutex::default(), book, unsaved: AtomicBool::new(false) }
+        let mut book = book.and_then(Result::ok).unwrap_or_default();
+        if book.name.is_empty() {
+            book.name = fitting_name(called.unwrap_or_default());
+        }
+        let book = Mutex::new(book);
+        Self { path, keys, clock, changed, me: Mutex::default(), book, unsaved: AtomicBool::new(false) }
     }
 
     /// Reads the keys once. It can ask the user, so never on a thread that mustn't wait.
@@ -301,7 +303,7 @@ impl Connections {
         let me = self.me()?;
         let result = {
             let mut book = self.book.locked();
-            let result = Writer::on(&me, &mut book, (self.clock)(), &self.called).write_with(change);
+            let result = Writer::on(&me, &mut book, (self.clock)()).write_with(change);
             self.save(&book);
             result
         };
@@ -323,13 +325,17 @@ impl Connections {
 
     /// What the others see.
     pub fn name(&self) -> String {
-        self.book.locked().my_name(&self.called)
+        self.book.locked().name.clone()
     }
 
+    /// What macOS calls this Mac now. If that's something new, everybody I'm connected with hears it.
     pub fn set_name(&self, name: &str) -> Result<(), Problem> {
-        let name = tidy_name(name).ok_or(Problem::BadName)?;
+        let name = fitting_name(name);
+        if self.name() == name {
+            return Ok(());
+        }
         self.change(|w| {
-            w.book.name = Some(name);
+            w.book.name = name;
             w.my_card();
             // It's in the links too. Those that were sent already go on working.
             let links = w.book.links.iter().map(|i| w.link(&i.secret)).collect::<Vec<_>>();
@@ -414,7 +420,7 @@ impl Connections {
         {
             let mut book = self.book.locked();
             let mut taken = Taken::Ended;
-            let _ = Writer::on(&me, &mut book, (self.clock)(), &self.called).write_with(|w| {
+            let _ = Writer::on(&me, &mut book, (self.clock)()).write_with(|w| {
                 taken = w.receive(message);
                 Ok(())
             });
@@ -446,7 +452,7 @@ impl Connections {
     /// The Macs I may use.
     pub fn macs(&self) -> Vec<TheirMac> {
         let book = self.book.locked();
-        let mac = |Card { mac, name, .. }: &Card| TheirMac { id: mac.lends, uses: mac.uses, owner: name.clone() };
+        let mac = |Card { mac, name, .. }: &Card| TheirMac { id: mac.lends, uses: mac.uses, name: name.clone() };
         book.connections.iter().map(|c| mac(&c.card)).collect()
     }
 
@@ -478,12 +484,8 @@ impl Connections {
 impl Book {
     fn belongs_to(&mut self, me: &Id) {
         if self.me != Some(*me) {
-            *self = Self { me: Some(*me), name: self.name.take(), ..Self::default() };
+            *self = Self { me: Some(*me), name: std::mem::take(&mut self.name), ..Self::default() };
         }
-    }
-
-    fn my_name(&self, called: &str) -> String {
-        self.name.clone().unwrap_or_else(|| called.into())
     }
 
     fn open_links(&self, now: i64) -> impl DoubleEndedIterator<Item = &Invitation> {
@@ -503,13 +505,12 @@ struct Writer<'a> {
     me: &'a Me,
     book: &'a mut Book,
     now: i64,
-    called: &'a str,
 }
 
 impl<'a> Writer<'a> {
-    fn on(me: &'a Me, book: &'a mut Book, now: i64, called: &'a str) -> Self {
+    fn on(me: &'a Me, book: &'a mut Book, now: i64) -> Self {
         book.belongs_to(&me.person.id());
-        Self { me, book, now, called }
+        Self { me, book, now }
     }
 
     fn write_with<T>(mut self, change: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
@@ -523,7 +524,7 @@ impl<'a> Writer<'a> {
 impl Writer<'_> {
     /// Mine as it is now. If it changed, everybody I'm connected with is sent the new one.
     fn my_card(&mut self) -> (u64, Signed) {
-        let name = self.book.my_name(self.called);
+        let name = self.book.name.clone();
         let person = self.me.person.id();
         let old = self.book.card.take();
         let same = old.as_ref().is_some_and(|old| old.name == name && old.mac == self.me.mac);
@@ -547,7 +548,7 @@ impl Writer<'_> {
 
     fn link(&self, secret: &str) -> String {
         let [person, mac] = [self.me.person.id(), self.me.mac.uses].map(|id| BASE64.encode(id.bytes()));
-        format!("{LINK}.{person}.{mac}.{secret}.{}", BASE64.encode(self.book.my_name(self.called)))
+        format!("{LINK}.{person}.{mac}.{secret}.{}", BASE64.encode(&self.book.name))
     }
 
     fn new_link(&mut self, days: Option<u32>, places: Option<u32>) -> String {

@@ -23,7 +23,7 @@ use two::*;
 fn what_is_seen_of_a_mac_in_a_vm() {
     let folder = PathBuf::from(std::env::var("POSTLAB_VM_FOLDER").unwrap());
     let postlab = open(false);
-    postlab.app.set_name("Asha").unwrap();
+    postlab.app.connections().set_name("Asha").unwrap();
     postlab.app.show_page(Page::Network);
     postlab.app.set_sharing(true, true);
     within(60, "reachable", || {

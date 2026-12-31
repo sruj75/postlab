@@ -168,7 +168,7 @@ fn a_friends_mac_trains_your_scripts() {
 fn a_run_goes_on_at_another_friends_mac() {
     let (asha, renter) = two();
     let ben = open(false);
-    ben.app.set_name("Ben").unwrap();
+    ben.app.connections().set_name("Ben").unwrap();
     ben.app.show_page(Page::Share);
     ben.app.set_sharing(true, true);
     connect(ben.app.connections(), renter.app.connections());
@@ -209,7 +209,7 @@ fn a_script_learns_from_its_answers() {
 fn two_friends_macs_train_one_run() {
     let (asha, renter) = two();
     let ben = open(false);
-    ben.app.set_name("Ben").unwrap();
+    ben.app.connections().set_name("Ben").unwrap();
     ben.app.show_page(Page::Share);
     ben.app.set_sharing(true, true);
     connect(ben.app.connections(), renter.app.connections());
@@ -241,7 +241,7 @@ impl Three {
         let links = std::env::var("POSTLAB_LINKS").ok().map(PathBuf::from);
         let open_one = |name: &&str| {
             let postlab = open_tiny();
-            postlab.app.set_name(name).unwrap();
+            postlab.app.connections().set_name(name).unwrap();
             postlab.app.show_page(Page::Share);
             postlab.app.set_sharing(true, true);
             postlab
@@ -250,7 +250,7 @@ impl Three {
         let lend: Vec<_> = if links.is_some() { Vec::new() } else { WHO.iter().map(open_one).collect() };
         let three = Self { you: open(true), lend, start: Instant::now() };
         let you = &three.you;
-        you.app.set_name(name).unwrap();
+        you.app.connections().set_name(name).unwrap();
         you.app.show_page(Page::Network);
         you.app.set_sharing(false, true);
         for (i, who) in WHO.iter().enumerate() {
@@ -402,7 +402,7 @@ fn three_macs_moves() {
     let you = &three.you;
     let folder = mine(you);
     let calm = learns(you, &folder, LONG, |_, _| ());
-    you.app.set_name("Asker moving").unwrap();
+    you.app.connections().set_name("Asker moving").unwrap();
     let mut first = String::new();
     let moved = learns(you, &folder, LONG, |_, say| {
         let (mut before, mut crashed) = ((String::new(), Vec::new(), 0), None);
@@ -415,7 +415,7 @@ fn three_macs_moves() {
                 say(&format!("step {} on {}: {}, {:?}", job.step, job.host_name, job.status, job.notes));
                 before = (job.status.to_owned(), job.notes, job.moves.len());
                 if job.step >= 16 {
-                    you.app.set_name("Asker moved").unwrap(); // only the Mac where it began crashes
+                    you.app.connections().set_name("Asker moved").unwrap(); // only the Mac where it began crashes
                 }
             }
             let its_mac = three.lend.iter().find(|mac| mac.share_title() == "In use");

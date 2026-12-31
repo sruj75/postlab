@@ -102,7 +102,7 @@ fn a_killed_link_leads_to_the_mac_again() {
     let hosts = Hosts::new(settings, links.clone(), unwatched());
     links.start();
     let id = endpoint_id.parse().unwrap();
-    let mac = TheirMac { id, uses: id, owner: "Asha".into() };
+    let mac = TheirMac { id, uses: id, name: "Asha".into() };
     hosts.follow_connections(&[mac]);
     let id = hosts.all()[0].id.clone();
     within(30, "it's linked", &mut || hosts.connection(&id).is_some());

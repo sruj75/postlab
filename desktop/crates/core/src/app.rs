@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::applog;
+use crate::card::fitting_name;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
 use crate::gateway::{self, CouldShare, Desk, Facts, Found, Gateway, NeedHelper, NeedMac, NotFound};
@@ -61,6 +62,8 @@ const MOST_POINTS: usize = 1000;
 /// `page/`, on GitHub Pages.
 const LINK_PAGE: &str = "https://sruj75.github.io/postlab/connect/";
 
+pub type DeviceName = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// Everything `App` is made of. Tests put fakes in.
 pub struct Config {
     pub helpers: Helpers,
@@ -73,8 +76,8 @@ pub struct Config {
     pub version: String,
     /// The page behind my links, without what comes after the `#`.
     pub link_page: String,
-    /// What the user is called until they change it, if the account has a name.
-    pub account: Option<String>,
+    /// What macOS calls this Mac, asked at the start and after every sleep.
+    pub device: DeviceName,
     pub engine: Arc<dyn EngineClient>,
     pub power: Arc<dyn PowerSource>,
     pub sleep: Arc<dyn SleepBlocker>,
@@ -133,7 +136,7 @@ impl Config {
             package,
             version: version.into(),
             link_page: LINK_PAGE.into(),
-            account: platform::account_name(),
+            device: Arc::new(platform::device_name),
             engine: Arc::new(LocalEngine),
             power: Arc::new(platform::SystemPower),
             sleep: Arc::new(platform::SystemSleep::new("PostLab training")),
@@ -250,7 +253,7 @@ struct Asking {
 impl App {
     /// `send` gets each part that has changed, on a thread of its own.
     pub fn new(config: Config, send: impl FnMut(Part) + Send + 'static) -> Self {
-        let Config { helpers, paths, settings, keys, version, memory_gb, account, .. } = config;
+        let Config { helpers, paths, settings, keys, version, memory_gb, device, .. } = config;
         keyfile::sweep(&helpers.run_dir); // left behind only if the app crashed
         let (wake, woken) = mpsc::sync_channel(1);
         let (tidy, untidy) = mpsc::sync_channel(1);
@@ -267,14 +270,22 @@ impl App {
         };
         let links = Arc::new(Links::new(helpers.clone(), keys.clone(), changed.clone()));
         let book = Some(paths.connections());
-        let called = account.as_deref();
-        let connections = Arc::new(Connections::open(book, keys.clone(), system_clock(), changed.clone(), called));
+        let called = device();
+        let connections = Connections::open(book, keys.clone(), system_clock(), changed.clone(), called.as_deref());
+        let connections = Arc::new(connections);
+        follow_name(&connections, &device);
         let carrier: Weak<dyn Carrier> = Arc::<Links>::downgrade(&links);
         let mail = Arc::new(Mail::new(connections.clone(), carrier));
         let post = Arc::downgrade(&mail);
         links.on_post(move |news| post.upgrade().into_iter().for_each(|mail| mail.take(news.clone())));
-        let for_sleep = links.clone();
-        config.power.watch_sleep(Box::new(move |asleep| if asleep { for_sleep.sleep() } else { for_sleep.wake() }));
+        let (for_sleep, for_name) = (links.clone(), connections.clone());
+        config.power.watch_sleep(Box::new(move |asleep| {
+            if asleep {
+                return for_sleep.sleep();
+            }
+            for_sleep.wake();
+            follow_name(&for_name, &device);
+        }));
         let sharing = Sharing::new(SharingParts {
             connections: for_sharing(&connections),
             helpers: helpers.clone(),
@@ -604,16 +615,12 @@ impl App {
 
     // Connections
 
-    pub fn set_name(&self, name: &str) -> Result<(), String> {
-        self.0.connections.set_name(name).map_err(|e| e.words())
-    }
-
     /// The link to send, whole: the newest that still works, or a new one.
     pub fn invite(&self) -> Result<String, String> {
         self.0.connections.invite().map(|link| self.whole_link(&link)).map_err(|e| e.words())
     }
 
-    /// One for so many days and people. None: without an end, and for as many as press it.
+    /// One for so many days and Macs. None: without an end, and for as many as press it.
     pub fn new_link(&self, days: Option<u32>, places: Option<u32>) -> Result<String, String> {
         self.0.connections.new_link(days, places).map(|link| self.whole_link(&link)).map_err(|e| e.words())
     }
@@ -1106,7 +1113,7 @@ impl App {
             person: w.person.to_string(),
             problem: w.failed.map(|why| {
                 let what = if why == Taken::Used { "is full" } else { "has ended" };
-                format!("This invitation {what}. Ask {} for a new one.", w.name)
+                format!("This invitation {what}. Ask for a new one.")
             }),
             name: w.name,
         };
@@ -1152,7 +1159,7 @@ impl App {
         HostView {
             id: host.id.clone(),
             name: host.display_name(),
-            mac: host.mac().into(),
+            mac: host.kind.clone().unwrap_or_default(),
             status: if held_by.is_some() { "Waiting for you to finish" } else { status.label() },
             tone: match &status {
                 HostStatus::Online(_) if status.can_take_jobs() => Tone::Good,
@@ -1376,10 +1383,10 @@ impl App {
             title: now.status.title(),
             detail: match (&now.status, &owner) {
                 (Status::Helping, Some(name)) => {
-                    format!("It helps with {name}'s run on another Mac. Any job can still have this Mac at once.")
+                    format!("It helps with a run from {name} on another Mac. Any job can still have this Mac at once.")
                 }
                 (Status::Training, Some(name)) => {
-                    format!("{name}'s run is on this Mac, which stays awake until it ends.")
+                    format!("A run from {name} is on this Mac, which stays awake until it ends.")
                 }
                 (status, _) => status.detail().into(),
             },
@@ -1552,6 +1559,20 @@ fn millis(date: OffsetDateTime) -> f64 {
 }
 
 /// The bundled examples by their name on the page.
+/// Everybody connected hears a new name of this Mac's. Not here: the Keychain may ask first.
+fn follow_name(connections: &Arc<Connections>, device: &DeviceName) {
+    let name = fitting_name(&device().unwrap_or_default());
+    if connections.name() == name {
+        return;
+    }
+    let connections = connections.clone();
+    thread::spawn(move || {
+        if let Err(e) = connections.set_name(&name) {
+            applog::note(&format!("nobody could be told this Mac's new name: {}", e.words()));
+        }
+    });
+}
+
 fn dataset_name(file: &str) -> String {
     if file == "pirate_toy.jsonl" { "Pirate sample".into() } else { file.into() }
 }

@@ -1,6 +1,6 @@
 //! The Macs of my connections: which there are, and how each is doing (SPEC-connections).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -203,11 +203,15 @@ pub(crate) fn loopback_agent(timeout: Duration) -> ureq::Agent {
 pub struct SavedHost {
     pub id: String,
     pub endpoint_id: String,
-    /// Its chip and memory, once it has said so.
-    pub name: Option<String>,
-    /// Whose it is.
+    /// What its owner's macOS calls it.
     #[serde(default)]
-    pub owner: String,
+    pub called: String,
+    /// Its chip and memory, once it has said so: "Apple M1 Pro, 16 GB".
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Another one is called the same.
+    #[serde(default)]
+    pub has_twin: bool,
     /// When it was last there, about, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<f64>,
@@ -220,13 +224,11 @@ pub struct SavedHost {
 const NO_KEY: &str = "connected-so-no-key-needed";
 
 impl SavedHost {
-    /// "Apple M1 Pro, 16 GB".
-    pub fn mac(&self) -> &str {
-        self.name.as_deref().unwrap_or("Mac")
-    }
-
     pub fn display_name(&self) -> String {
-        format!("{}'s {}", self.owner, self.mac())
+        match &self.kind {
+            Some(kind) if self.has_twin => format!("{} ({kind})", self.called),
+            _ => self.called.clone(),
+        }
     }
 }
 
@@ -283,7 +285,7 @@ impl Hosts {
     /// Makes the hosts exactly the Macs of my connections.
     pub fn follow_connections(&self, macs: &[TheirMac]) {
         let update = |hosts: &mut Vec<SavedHost>| {
-            for TheirMac { id, owner, .. } in macs {
+            for TheirMac { id, name, .. } in macs {
                 let id = id.to_string();
                 let known = hosts.iter().position(|h| h.endpoint_id == id);
                 let place = known.unwrap_or_else(|| {
@@ -291,7 +293,8 @@ impl Hosts {
                     hosts.len() - 1
                 });
                 let host = &mut hosts[place];
-                (host.owner, host.away_since) = (owner.clone(), None);
+                (host.called, host.away_since) = (name.clone(), None);
+                host.has_twin = macs.iter().filter(|mac| mac.name == *name).count() > 1;
             }
             for host in hosts.iter_mut().filter(|h| h.away_since.is_none()) {
                 if !macs.iter().any(|mac| mac.id.to_string() == host.endpoint_id) {
@@ -347,23 +350,16 @@ impl Hosts {
         !online.is_subset(&before)
     }
 
-    /// Its name after its chip, the first time, and that it was there just now.
+    /// What it is, the first time, and that it was there just now.
     fn note_seen(&self, id: &str, info: &HostInfo) {
-        let known = |h: &SavedHost| h.name.is_some() && h.seen.is_some_and(|seen| now() - seen < SEEN_EVERY);
+        let known = |h: &SavedHost| h.kind.is_some() && h.seen.is_some_and(|seen| now() - seen < SEEN_EVERY);
         if self.get(id).is_none_or(|host| known(&host)) {
             return;
         }
-        let base = format!("{}, {} GB", info.chip, info.memory_gb.round());
         self.settings.update(|s| {
-            let owner = s.hosts.iter().find(|h| h.id == id).map(|h| h.owner.clone());
-            let same = s.hosts.iter().filter(|h| Some(&h.owner) == owner.as_ref()); // it's called "Rahul's …"
-            let taken: HashSet<String> = same.filter_map(|h| h.name.clone()).collect();
             let Some(host) = s.hosts.iter_mut().find(|h| h.id == id) else { return };
             host.seen = Some(now());
-            if host.name.is_none() {
-                let numbered = (2..).map(|n| format!("{base} ({n})"));
-                host.name = std::iter::once(base.clone()).chain(numbered).find(|name| !taken.contains(name));
-            }
+            host.kind.get_or_insert_with(|| format!("{}, {} GB", info.chip, info.memory_gb.round()));
         });
     }
 }

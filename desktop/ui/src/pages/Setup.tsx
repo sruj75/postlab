@@ -34,7 +34,7 @@ export function Setup({ setup, network, first }: { setup: SetupView; network: Ne
       <p className="soft">{first ? "Train models on your friends' idle Macs." : "It takes a few minutes."}</p>
       {joins.map(({ person, name, problem }) => (
         <p key={person} role="status">
-          {problem ?? `You're connected with ${name} once this is done and both your Macs are on.`}
+          {problem ?? `You're connected with ${name} once this is done and both Macs are on.`}
         </p>
       ))}
       <ol className="steps panel">

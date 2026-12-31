@@ -12,6 +12,7 @@ use common::*;
 use people::wire::Wire;
 use people::{Person, World};
 use postlab_core::app::{App, Ask, Config, LogName, SetupConfig};
+use postlab_core::connections::Taken;
 use postlab_core::hosts::HostInfo;
 use postlab_core::identity::Key;
 use postlab_core::login::LoginItem;
@@ -41,6 +42,7 @@ struct Window {
     settings: Settings,
     client: Arc<FakeEngine>,
     power: Arc<FakePower>,
+    called: Arc<Mutex<String>>,
     dir: TempDir,
 }
 
@@ -89,6 +91,7 @@ impl Window {
         let (runner, keys, client) = (helpers.runner.clone(), Arc::default(), Arc::<FakeEngine>::default());
         std::fs::write(dir.join("args.state"), serde_json::to_string(&host_info("info_idle.json")).unwrap()).unwrap();
         let power = FakePower::new(PowerState::Ac, Some(80));
+        let called = Arc::new(Mutex::new("Srujan's Air".to_string()));
         let config = Config {
             helpers,
             paths: AppPaths::new(&dir.join("home")),
@@ -98,7 +101,10 @@ impl Window {
             package: "/Applications/PostLab.app/postlab.whl".into(),
             version: "0.5.0".into(),
             link_page: LINK_PAGE.into(),
-            account: Some("Srujan Rao".into()),
+            device: {
+                let called = called.clone();
+                Arc::new(move || Some(called.lock().unwrap().clone()))
+            },
             engine: client.clone(),
             power: power.clone(),
             sleep: Arc::<FakeSleep>::default(),
@@ -118,9 +124,9 @@ impl Window {
         });
         wait_until("the page was sent everything", || seen.lock().unwrap().len() == 8);
         if let Some(name) = name {
-            app.set_name(name).unwrap();
+            app.connections().set_name(name).unwrap();
         }
-        Self { app, seen, all, runner, friends: Mutex::default(), keys, settings, client, power, dir }
+        Self { app, seen, all, runner, friends: Mutex::default(), keys, settings, client, power, called, dir }
     }
 
     fn begin(&self, page: Page, share: bool) {
@@ -131,9 +137,9 @@ impl Window {
     /// Connected with Asha, Ben or Chen, who has one Mac.
     fn meets(&self, letter: char) {
         let friend = World::now().person(match letter {
-            'a' => "Asha",
-            'b' => "Ben",
-            _ => "Chen",
+            'a' => "Asha's Air",
+            'b' => "Ben's Air",
+            _ => "Chen's Air",
         });
         connect(self.app.connections(), &friend.list);
         self.friends.lock().unwrap().insert(letter, friend);
@@ -379,7 +385,7 @@ fn sharing_stops_for_an_update_and_returns_if_it_fails() {
 fn a_job_of_the_old_form_still_opens() {
     let (page, _) = Window::done(&[]);
     let host = shown!(page, Hosts)[0].clone();
-    assert_eq!((host.name.as_str(), host.status, host.tone), ("Asha's Apple M2, 8 GB", "Idle", Tone::Good));
+    assert_eq!((host.name.as_str(), host.status, host.tone), ("Asha's Air", "Idle", Tone::Good));
     assert_eq!(host.path, Some(PathView { relay: true, rtt_ms: Some(40.0) }));
     assert_eq!(shown!(page, App).page, Page::Jobs);
     let job = page.job().unwrap();
@@ -391,7 +397,7 @@ fn a_job_of_the_old_form_still_opens() {
     assert_eq!(job.answers.len(), 1);
     assert!(job.has_adapter);
     let result = job.result.unwrap();
-    assert!(result.reachable && result.text.starts_with("Asha's Apple M2, 8 GB keeps this job's data"));
+    assert!(result.reachable && result.text.starts_with("Asha's Air keeps this job's data"));
     wait_until("the list has it", || shown!(page, Jobs).first().is_some_and(|row| row.unfinished));
     // Jobs goes to the list when nothing runs.
     page.app.show_page(Page::Jobs);
@@ -521,7 +527,7 @@ fn a_running_run_says_when_its_host_is_out_of_reach() {
     let job = page.job().unwrap();
     assert_eq!((job.progress.as_str(), job.tone, job.running), ("Waiting at step 1", Tone::Warn, true));
     assert_eq!((job.seconds_left, job.tokens_per_second), (None, None));
-    assert!(job.notes[0].starts_with("Can't reach Asha's Apple M2, 8 GB right now."));
+    assert!(job.notes[0].starts_with("Can't reach Asha's Air right now."));
     page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
     assert!(shows("Training").notes.is_empty());
 }
@@ -544,7 +550,7 @@ fn trying_a_job_and_finishing_it() {
     page.app.open_job(Some(id.clone()));
     page.app.finish_job(&id);
     wait_until("it's finished", || page.job().and_then(|job| job.result).is_some_and(|r| r.finished && !r.finishing));
-    assert!(page.job().unwrap().result.unwrap().text.starts_with("Asha's Apple M2, 8 GB is free"));
+    assert!(page.job().unwrap().result.unwrap().text.starts_with("Asha's Air is free"));
     assert!(!shown!(page, Jobs)[0].unfinished);
     let copy = page.dir.join("copy");
     page.app.save_adapter(&id, &copy).unwrap();
@@ -801,15 +807,12 @@ fn a_script_gets_the_best_mac_and_the_next_when_that_one_refuses() {
     let page = Window::with_friends(&[], &['a', 'b']);
     page.has_more_room('b');
     let first = page.script_asks(1, None, None);
-    assert_eq!((&first["cmd"], &first["name"]), (&"use".into(), &"Ben's Apple M2, 8 GB".into()));
+    assert_eq!((&first["cmd"], &first["name"]), (&"use".into(), &"Ben's Air".into()));
     assert_eq!((&first["id"], &first["key"]), (&page.mac('b').into(), &"connected-so-no-key-needed".into()));
-    assert_eq!(page.script_asks(2, None, Some("busy"))["name"], "Asha's Apple M2, 8 GB");
+    assert_eq!(page.script_asks(2, None, Some("busy"))["name"], "Asha's Air");
     let last = page.script_asks(3, None, Some("on_battery"));
     assert_eq!(last["cmd"], "none");
-    assert_eq!(
-        last["why"],
-        "No Mac could take this job. Ben's Apple M2, 8 GB: busy with a job. Asha's Apple M2, 8 GB: on battery."
-    );
+    assert_eq!(last["why"], "No Mac could take this job. Ben's Air: busy with a job. Asha's Air: on battery.");
 }
 
 /// Its Mac says so a moment after the run was closed.
@@ -823,7 +826,7 @@ fn a_script_gets_the_mac_that_its_last_run_has_just_left() {
             std::thread::sleep(Duration::from_millis(400));
             page.says('a', |_| {});
         });
-        assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Apple M2, 8 GB");
+        assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Air");
     });
     // Somebody else's run isn't waited for.
     page.says('a', |mac| mac.busy = true);
@@ -837,7 +840,7 @@ fn a_script_gets_the_mac_that_its_last_run_has_just_left() {
 fn a_saved_state_is_used_on_the_mac_that_has_it() {
     let page = Window::with_friends(&[], &['a', 'b']);
     page.has_more_room('b');
-    assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Asha's Apple M2, 8 GB");
+    assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Asha's Air");
     page.gateway_says(r#"{"event":"room","ask":9}"#);
     wait_until("it knows the room", || {
         page.gateway_heard()
@@ -871,11 +874,11 @@ fn a_script_with_several_runs_waits_for_a_mac() {
         wait_until("it's answered", || answer().is_some());
         answer().unwrap()
     };
-    assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Apple M2, 8 GB");
+    assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Air");
     let busy = ask(2, &[page.mac('a')], &[]);
     assert_eq!((&busy["cmd"], &busy["wait"]), (&"none".into(), &true.into()));
     let why = busy["why"].as_str().unwrap();
-    assert!(why.contains("Asha's Apple M2, 8 GB: has another run of yours. Ben's"), "{why}");
+    assert!(why.contains("Asha's Air: has another run of yours. Ben's"), "{why}");
     let never = ask(3, &[], &[page.mac('a'), page.mac('b')]);
     assert_eq!((&never["cmd"], &never["wait"]), (&"none".into(), &false.into()));
 }
@@ -1068,13 +1071,12 @@ fn a_connections_macs_are_hosts_and_may_use_this_one_until_it_ends() {
     assert!(shown!(page, Hosts).is_empty() && told().unwrap().is_empty());
     rahul.list.connect(&link).unwrap();
     wait_until("his Mac is there", || {
-        shown!(page, Hosts).iter().any(|h| h.name == "Rahul's Apple M2, 8 GB" && h.can_take_jobs)
+        shown!(page, Hosts).iter().any(|h| h.name == "Rahul" && h.mac == "Apple M2, 8 GB" && h.can_take_jobs)
     });
-    // Somebody else's, of the same kind: it isn't "(2)" of anything.
     priya.list.connect(&page.app.invite().unwrap()).unwrap();
     wait_until("both are there", || {
         let names: Vec<_> = shown!(page, Hosts).into_iter().map(|host| host.name).collect();
-        names == ["Rahul's Apple M2, 8 GB", "Priya's Apple M2, 8 GB"]
+        names == ["Rahul", "Priya"]
     });
     connections.disconnect(&priya.id()).unwrap();
     wait_until("only his is left", || shown!(page, Hosts).len() == 1);
@@ -1166,7 +1168,7 @@ fn two_people_connect_from_the_page() {
         act(eve, says("connect")).unwrap();
         wait_until("she's told", || {
             let waiting = shown!(eve, Network).waiting;
-            let why = format!("This invitation {why}. Ask Srujan for a new one.");
+            let why = format!("This invitation {why}. Ask for a new one.");
             waiting.len() == 1 && waiting[0].problem.as_ref() == Some(&why)
         });
         act(eve, about("stopWaiting", &shown!(eve, Network).waiting[0].person)).unwrap();
@@ -1199,10 +1201,20 @@ fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
 }
 
 #[test]
-fn everybody_has_a_name_before_they_say_one() {
+fn a_mac_thats_called_something_else_says_so_once_its_awake() {
+    let page = Window::with_friends(&[], &['a']);
+    let link = page.app.invite().unwrap();
+    *page.called.lock().unwrap() = "Studio".into();
+    page.power.sleeps(true);
+    page.power.sleeps(false);
+    wait_until("the page has it", || shown!(page, Network).name == "Studio");
+    let newer = page.app.invite().unwrap();
+    let (sam, asha) = (World::now().person("Sam"), page.friends.lock().unwrap().remove(&'a').unwrap());
+    assert_eq!((sam.list.read_link(&newer).unwrap().name.as_str(), newer == link), ("Studio", false));
+    let letters = page.app.connections().letters();
+    assert_eq!((letters.len(), asha.list.receive(letters[0].sealed())), (1, Taken::Saved));
+    assert_eq!(asha.list.macs()[0].name, "Studio");
+    // And one that was just installed has it from the start.
     let page = Window::build(&[], SetupConfig::NotNeeded, Settings::in_memory(quiet()), false, None);
-    wait_until("it's the account's", || shown!(page, Network).name == "Srujan Rao");
-    page.app.invite().unwrap();
-    page.app.set_name("Srujan").unwrap();
-    wait_until("it's changed", || shown!(page, Network).name == "Srujan");
+    wait_until("it's there", || shown!(page, Network).name == "Srujan's Air");
 }

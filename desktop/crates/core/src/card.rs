@@ -1,4 +1,4 @@
-//! A person's card: their name and their Mac (SPEC-connections). The person signs it, and the Mac has
+//! A person's card: their Mac, and what it's called (SPEC-connections). The person signs it, and the Mac has
 //! signed that it's theirs, so nobody can put somebody else's Mac on one.
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ const LONGEST_NAME: usize = 40;
 #[serde(deny_unknown_fields)]
 pub struct Card {
     pub person: Id,
+    /// The Mac's.
     pub name: String,
     /// The highest one counts.
     pub number: u64,
@@ -66,10 +67,23 @@ impl Card {
 
 /// A name that can be shown on one line and doesn't play tricks with the text around it.
 pub fn tidy_name(name: &str) -> Option<String> {
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let plain = !name.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    });
-    (plain && (1..=LONGEST_NAME).contains(&name.chars().count())).then_some(name)
+    let tidy = one_line(name);
+    (!name.chars().any(is_odd) && (1..=LONGEST_NAME).contains(&tidy.chars().count())).then_some(tidy)
+}
+
+/// What macOS calls this Mac, made into such a name.
+pub fn fitting_name(name: &str) -> String {
+    let plain: String = name.chars().filter(|c| !is_odd(*c)).collect();
+    let short: String = one_line(&plain).chars().take(LONGEST_NAME).collect();
+    tidy_name(&short).unwrap_or_else(|| "Mac".into())
+}
+
+fn one_line(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_odd(c: char) -> bool {
+    !c.is_whitespace()
+        && (c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'))
 }

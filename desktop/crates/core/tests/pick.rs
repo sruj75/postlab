@@ -11,8 +11,7 @@ use postlab_core::words::MODELS;
 fn mac(letter: char, status: HostStatus) -> Candidate {
     let host = SavedHost {
         id: letter.into(),
-        name: Some(format!("Mac {letter}")),
-        owner: "Asha".into(),
+        called: format!("Mac {letter}"),
         endpoint_id: id(letter),
         ..SavedHost::default()
     };
@@ -87,7 +86,7 @@ fn only_a_macs_own_refusal_sends_a_job_on() {
     for code in ["invalid_dataset", "invalid_request", "http_error", "crashed", "stopped_by_host"] {
         assert_eq!(Cant::refusal(code), None, "{code}");
     }
-    assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Asha's Mac a: busy with a job");
+    assert_eq!(online('a', |_| {}).why_not(Cant::Busy), "Mac a: busy with a job");
 }
 
 #[test]

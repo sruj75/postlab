@@ -124,7 +124,7 @@ pub struct SetupView {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "core.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkView {
-    /// What others see.
+    /// What others see this Mac as.
     pub name: String,
     /// Why nobody can be reached right now, if that's up to this Mac.
     pub problem: Option<String>,
@@ -150,7 +150,7 @@ pub struct InvitationView {
     pub made: f64,
     /// None: until it's cancelled.
     pub until: Option<f64>,
-    /// How many people it's for. None: as many as press it.
+    /// How many Macs it's for. None: as many as press it.
     pub places: Option<u32>,
     /// How many of them are taken, also by those who have left since.
     pub used: u32,
@@ -163,6 +163,7 @@ pub struct InvitationView {
 #[serde(rename_all = "camelCase")]
 pub struct PersonView {
     pub person: String,
+    /// Their Mac's.
     pub name: String,
     /// Their Mac, by the ID of the host.
     pub mac: Option<String>,
@@ -195,7 +196,7 @@ pub struct AskingView {
 pub struct HostView {
     pub id: String,
     pub name: String,
-    /// The same without whose it is: "Apple M1 Pro, 16 GB".
+    /// What it is: "Apple M1 Pro, 16 GB". Empty until it has said so.
     pub mac: String,
     pub status: &'static str,
     pub tone: Tone,

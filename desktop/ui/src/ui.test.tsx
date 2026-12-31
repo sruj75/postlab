@@ -285,9 +285,9 @@ describe("the network", () => {
     const page = read("nobody yet");
     expect(page).toContain("Train on your friends' Macs Send this link to people you know.");
     expect(page).toContain("example.test/connect/#1.");
-    expect(page).toContain("Ends in 7 days, for any number of people");
-    expect(page).toContain("They see you as Srujan · Change name");
-    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy", "Change", "Change name", "All links (1)"]));
+    expect(page).toContain("Ends in 7 days, for any number of Macs");
+    expect(page).toContain("They see this Mac as Srujan's MacBook Air");
+    expect(buttons("nobody yet")).toEqual(expect.arrayContaining(["Copy", "Change", "All links (1)"]));
     expect(buttons("nobody yet")).not.toContain("Invite people");
     expect(read("nobody yet, no link")).toContain("Making your link…");
     expect(buttons("nobody yet, no link")).not.toContain("Copy");
@@ -301,15 +301,15 @@ describe("the network", () => {
   test("the invite window: the newest link, how long it works and for how many", () => {
     const { invitations } = states.network.network;
     expect(words(invite("link"))).toContain("Whoever presses this link is connected with you.");
-    expect(words(invite("link"))).toContain("Ends in 7 days, for any number of people Change");
+    expect(words(invite("link"))).toContain("Ends in 7 days, for any number of Macs Change");
     const terms = (n: number) => words(invite("link", { ...states.network.network, invitations: [invitations[n]] }));
-    expect(terms(1)).toContain("Ends in 12 hours, for 10 people, 4 joined");
-    expect(terms(2)).toContain("Never ends, for any number of people");
+    expect(terms(1)).toContain("Ends in 12 hours, for 10 Macs, 4 joined");
+    expect(terms(2)).toContain("Never ends, for any number of Macs");
   });
   test("every link says who joined by it, and can be cancelled", () => {
     const all = words(invite("all"));
     expect(all).toMatch(/Nobody joined yet Made \d+:\d+.*? · ends in 7 days Cancel link/);
-    expect(all).toMatch(/Asha, Ben and 2 more joined Made .*? · ends in 12 hours · for 10 people Cancel link/);
+    expect(all).toMatch(/Asha's MacBook, Ben's Mac mini and 2 more joined Made .*? · ends in 12 hours · for 10 Macs Cancel link/);
     expect(all).toContain("Cancelling a link disconnects nobody.");
   });
   test("a changed link starts as it is, and one for everybody for ever says what that means", () => {
@@ -326,34 +326,40 @@ describe("the network", () => {
   test("disconnecting says that the links stop working for them, and what ends", () => {
     const [asha, ben] = states.network.network.people;
     const dialog = (person: PersonView) => words(renderToStaticMarkup(<Leave person={person} attempt={() => {}} close={() => {}} />));
-    expect(dialog(ben)).toContain("the links you've sent stop working for Ben");
+    expect(dialog(ben)).toContain("the links you've sent stop working for Ben's Mac mini");
     expect(dialog(ben)).not.toContain("and ends");
-    expect(dialog(asha)).toContain("Your run “Qwen 2.5 · 0.5B” is on Asha's Mac and ends.");
+    expect(dialog(asha)).toContain("Your run “Qwen 2.5 · 0.5B” is on Asha's MacBook and ends.");
   });
   test("everybody's Macs, how they're reached and when they were there", () => {
     const page = read("network");
     expect(page).toContain("1 Mac idle for your runs right now");
-    expect(page).toContain("Asha Apple M1 Pro, 16 GB Waiting for you to finish Open job");
-    expect(page).toMatch(/Apple M2 Max, 64 GB Offline · last seen/);
+    expect(page).toContain("Asha's MacBook Apple M1 Pro, 16 GB Waiting for you to finish Open job");
+    expect(page).toMatch(/Studio Apple M2 Max, 64 GB Offline · last seen/);
     expect(read("network")).toContain("Direct · 18 ms · models up to 12 GB");
     expect(read("network")).toContain("Through a relay, which is slower · 96 ms");
     expect(read("network, all busy")).toContain("No Mac is idle right now");
   });
   test("whose link I pressed is there at once: offline, or why it came to nothing", () => {
-    expect(read("network")).toContain("Dina You're connected as soon as both your Macs are on.");
+    expect(read("network")).toContain("Dina's MacBook Pro You're connected as soon as both Macs are on.");
     expect(read("network")).toContain("for a new one. Remove");
     expect(read("only waiting")).toContain("No Mac is idle right now");
   });
   test("a link opened anywhere asks once, with one button", () => {
-    expect(read("link opened")).toContain("Connect with Farid? You can then use each other's Macs while they're idle. You can disconnect at any time.");
+    expect(read("link opened")).toContain("Connect with Farid's Air? You can then use each other's Macs while they're idle. You can disconnect at any time.");
     expect(buttons("link opened")).toContain("Connect");
     expect(read("link opened, no good")).toContain("This link isn't complete.");
     expect(buttons("link opened, no good")).not.toContain("Connect");
     expect(buttons("welcome, by a link")).toEqual(["Cancel", "Connect"]); // while it installs itself
-    expect(read("welcome, connecting")).toContain("You're connected with Farid once this is done and both your Macs are on.");
+    expect(read("welcome, connecting")).toContain("You're connected with Farid's Air once this is done and both Macs are on.");
   });
   test("why nobody can be reached, if it's this Mac", () => expect(read("nobody yet, no internet")).toContain("This Mac isn't connected to the internet."));
-  test("whose job is on this Mac", () => expect(read("share working")).toContain("Priya"));
+  test("whose job is on this Mac", () => {
+    expect(read("share working")).toContain("From Priya's MacBook Air");
+    expect(read("share working")).toContain("still has to be finished in PostLab on Priya's MacBook Air.");
+  });
+  test("a Mac is what it's called and what it is: nobody has a name, or Macs of their own", () => {
+    for (const name of Object.keys(states)) expect(read(name)).not.toMatch(/Your Macs|main Mac|another Mac…|Change name|Your name/);
+  });
 });
 
 describe("which Mac", () => {

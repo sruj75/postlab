@@ -38,19 +38,19 @@ const busy: HostView = { ...asha, id: "h2", name: "Ben's Mac mini", mac: "Apple 
 const offline: HostView = { ...asha, id: "h3", name: "Studio", mac: "Apple M2 Max, 64 GB", seen: NOW, status: "Offline", tone: "plain", advice: "Check that it's awake, online and sharing.", canTakeJobs: false, specs: null, path: null };
 const holding: HostView = { ...asha, status: "Waiting for you to finish", tone: "warn", canTakeJobs: false, yours: true, heldBy: "j1" };
 
-const ben: PersonView = { person: "p2", name: "Ben", mac: "h2", yourRun: null };
+const ben: PersonView = { person: "p2", name: "Ben's Mac mini", mac: "h2", yourRun: null };
 const network: NetworkView = {
-  name: "Srujan",
+  name: "Srujan's MacBook Air",
   problem: null,
   invitations: [
     { id: "i2", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.k9.U3J1amFu", made: Date.now(), until: Date.now() + 7 * 864e5, places: null, used: 0, people: [] },
     { id: "i1", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h2.U3J1amFu", made: Date.now() - 6.5 * 864e5, until: Date.now() + 0.5 * 864e5, places: 10, used: 4, people: ["p1", "p2"] },
     { id: "i0", link: "https://example.test/connect/#1.3qv0b0hT1m0c5dYkQpXw7uJ2sKfL8nRz4aEoVtGiBxM.Zp9s2LkQe7YvUa1WcXr5TnB8mJd3HgFoKiEw6RtSyDq.h1.U3J1amFu", made: Date.now() - 40 * 864e5, until: null, places: null, used: 0, people: [] },
   ],
-  people: [{ person: "p1", name: "Asha", mac: "h1", yourRun: "Qwen 2.5 · 0.5B" }, ben, { person: "p3", name: "Chen", mac: "h3", yourRun: null }],
+  people: [{ person: "p1", name: "Asha's MacBook", mac: "h1", yourRun: "Qwen 2.5 · 0.5B" }, ben, { person: "p3", name: "Studio", mac: "h3", yourRun: null }],
   waiting: [
-    { person: "p4", name: "Dina", problem: null },
-    { person: "p5", name: HTML, problem: `This invitation is full. Ask ${HTML} for a new one.` },
+    { person: "p4", name: "Dina's MacBook Pro", problem: null },
+    { person: "p5", name: HTML, problem: `This invitation is full. Ask for a new one.` },
   ],
   asking: null,
   idle: 1,
@@ -228,12 +228,12 @@ export const home: View = {
 const on = (page: View["app"]["page"], change: Partial<View>, app: Partial<View["app"]> = {}): View => ({ ...home, ...change, app: { ...home.app, page, ...app } });
 const setup = { titles: ["Python", "PyTorch and PostLab", "Check"], step: 1, problem: null, lines: ["Downloading torch (84.0MiB)"], log: "setup.log" };
 const row = { id: "j1", model: done.model, dataset: done.dataset, host: done.hostName, createdAt: NOW, status: "Done", tone: "good", step: 100, loss: 0.98, reward: null, curve: curve(100).filter(([step]) => step % 4 === 0).map(([, value]) => value), unfinished: true, isCode: false, name: null, running: false } as const;
-const friendsJob = { owner: "Priya", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
+const friendsJob = { owner: "Priya's MacBook Air", model: "Qwen 2.5 · 0.5B", sessionId: "s_9f8e7d", startedAt: NOW, lastActivity: NOW, step: 31, loss: 1.8, memoryGb: 2.1, trained: false };
 
 export const states: Record<string, View> = {
   welcome: on("start", { hosts: [], network: alone }, { screen: "welcome", setup }),
-  "welcome, by a link": on("start", { hosts: [], network: { ...alone, asking: { name: "Farid", problem: null } } }, { screen: "welcome", setup }),
-  "welcome, connecting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p7", name: "Farid", problem: null }] } }, { screen: "welcome", setup }),
+  "welcome, by a link": on("start", { hosts: [], network: { ...alone, asking: { name: "Farid's Air", problem: null } } }, { screen: "welcome", setup }),
+  "welcome, connecting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p7", name: "Farid's Air", problem: null }] } }, { screen: "welcome", setup }),
   "welcome failed": on("start", { hosts: [], network: alone }, { screen: "welcome", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
   setup: on("jobs", {}, { screen: "setup", setup }),
   "setup failed": on("jobs", {}, { screen: "setup", setup: { ...setup, problem: "exit code 2", lines: ["error: network unreachable"] } }),
@@ -294,9 +294,9 @@ export const states: Record<string, View> = {
   "nobody yet, no link": on("network", { hosts: [], network: { ...alone, invitations: [] } }),
   network: on("network", { hosts: [holding, busy, offline] }),
   "nobody yet, no internet": on("network", { hosts: [], network: { ...alone, problem: "This Mac isn't connected to the internet." } }),
-  "only waiting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p4", name: "Dina", problem: null }] } }),
+  "only waiting": on("network", { hosts: [], network: { ...alone, waiting: [{ person: "p4", name: "Dina's MacBook Pro", problem: null }] } }),
   "network, all busy": on("network", { hosts: [busy], network: { ...network, invitations: [], waiting: [], people: [ben], idle: 0 } }),
-  "link opened": on("start", { network: { ...network, asking: { name: "Farid", problem: null } } }),
+  "link opened": on("start", { network: { ...network, asking: { name: "Farid's Air", problem: null } } }),
   "link opened, no good": on("network", { network: { ...network, asking: { name: "", problem: "This link isn't complete. Copy the whole link." } } }),
 
   "share off": on("share", { share: { ...share, title: "Not sharing", detail: "Turn this on to let your connections use this Mac.", tone: "plain", on: false, reach: null, endpointId: null, relay: null } }),

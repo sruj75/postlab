@@ -1,9 +1,13 @@
+use std::ffi::c_void;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
+
+use core_foundation::base::TCFType;
+use core_foundation::string::{CFString, CFStringRef};
 
 use super::Dirs;
 
@@ -63,20 +67,19 @@ pub fn open_page(address: &str) {
     }
 }
 
-/// The full name of the user's account, if it has one.
-pub fn account_name() -> Option<String> {
-    let mut found = std::ptr::null_mut();
-    let mut buffer = [0; 4096];
-    // SAFETY: a passwd is numbers and pointers, so zeros are one.
-    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-    // SAFETY: every pointer is to something that outlives the call, and the length is the buffer's.
-    unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
-    if found.is_null() || entry.pw_gecos.is_null() {
-        return None;
+/// What macOS calls this Mac, under General and About: "Asha's MacBook Pro".
+pub fn device_name() -> Option<String> {
+    // SAFETY: neither a session nor an encoding has to be given. It's a Copy function: we own what it
+    // returns, unless it's null.
+    unsafe {
+        let name = SCDynamicStoreCopyComputerName(std::ptr::null(), std::ptr::null_mut());
+        (!name.is_null()).then(|| CFString::wrap_under_create_rule(name).to_string())
     }
-    // SAFETY: it was found, so this is a text that ends with a zero, inside the buffer.
-    let name = unsafe { std::ffi::CStr::from_ptr(entry.pw_gecos) }.to_str().ok()?;
-    name.split(',').next().filter(|name| !name.trim().is_empty()).map(Into::into) // then rooms and phones
+}
+
+#[link(name = "SystemConfiguration", kind = "framework")]
+unsafe extern "C" {
+    fn SCDynamicStoreCopyComputerName(session: *const c_void, encoding: *mut u32) -> CFStringRef;
 }
 
 /// e.g. "Apple M2".

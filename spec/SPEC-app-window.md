@@ -49,7 +49,10 @@ Turning sharing off during a job asks first.
 
 **Menu bar item**, the same whatever page is open: the state; your own running job; **Share this
 Mac**; **Copy pairing code** (off until there is one); **Stop job…** during one; Open PostLab;
-Quit. While training, paused or stopped by an error the item shows that word beside the icon.
+Quit. The icon shows the state without a word, with the mark's four corners: all bright while this Mac
+takes jobs (also once a job is done), one bright corner going round while it trains, all grey while it
+takes none (off, starting, paused, no internet), and grey with a blinking ! after an error, until sharing
+is turned on again. With Reduce Motion on, nothing moves. The words are in the menu and the tooltip.
 
 **Settings… (⌘,)** opens Share this Mac.
 

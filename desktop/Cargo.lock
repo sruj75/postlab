@@ -2898,6 +2898,8 @@ dependencies = [
 name = "postlab"
 version = "0.0.0"
 dependencies = [
+ "objc2-app-kit",
+ "objc2-foundation",
  "postlab-core",
  "serde",
  "serde_json",

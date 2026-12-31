@@ -8,6 +8,7 @@ use crate::events::Compare;
 use crate::jobs::TrainSettings;
 use crate::selftest::CheckRow;
 use crate::settings::Page;
+use crate::sharing::Icon;
 use crate::tryit::Exchange;
 use crate::window::Screen;
 
@@ -39,8 +40,7 @@ pub struct MenuView {
     pub sharing: bool,
     pub has_code: bool,
     pub friends_job: bool,
-    /// The one word worth seeing without opening the menu.
-    pub beside_icon: Option<&'static str>,
+    pub icon: Icon,
 }
 
 /// Good, worth a look, or wrong. Always next to words that say the same.

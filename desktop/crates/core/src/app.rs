@@ -950,7 +950,7 @@ impl App {
             sharing: sharing.on,
             has_code: sharing.has_code,
             friends_job: sharing.job.is_some(),
-            beside_icon: sharing.status.menu_bar_text(),
+            icon: sharing.status.icon(),
         }
     }
 

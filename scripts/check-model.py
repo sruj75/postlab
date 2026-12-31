@@ -60,7 +60,8 @@ def mean_loss(session: Session, data: list[types.Datum]) -> float:
 
 def our_words(session: Session, tok, prompt: list[int]) -> list[int]:
     greedy = types.SamplingParams(max_tokens=40, temperature=0.0)
-    answer = sampling.generate(session.model, tok, prompt, 1, greedy)
+    ask = types.Ask(prompt=prompt, sampling_params=greedy)
+    (answer,) = sampling.answer(session.model, tok, [ask])
     return list(answer.sequences[0].tokens)
 
 

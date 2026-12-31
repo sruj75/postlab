@@ -24,7 +24,7 @@ macOS may ask whether PostLab can find devices on the local network. Either answ
 3. Quit PostLab on **Yours**, then a friend presses the link and **Connect**. You're **Offline** on their page. Open PostLab again: you're connected without doing anything.
 4. Under **Invite people**, press **Change** and make a link for 1 person, and send it to two people. The second isn't connected, and is told. Disconnect the first, who presses it again: the same.
 5. Two friends who aren't connected with each other: neither sees the other or their Macs, and with a run of yours on one, the other doesn't see whose it is.
-6. Add your second Mac with **Add another Mac…**. **Note** when every friend's page shows it: at most 5 seconds.
+6. Open a friend's link on your second Mac too. **Note** when it's on their page, as a Mac of its own: at most 5 seconds.
 7. A friend closes their Mac's lid. **Note** how long until it's **Offline** for you: at most 2 seconds. They open it again: back at most 5 seconds after it has internet.
 8. A friend turns their Wi-Fi off, then on. **Offline** within 5 seconds, back within 5. Then they switch to another network: the same.
 9. A friend turns **Share this Mac** off: **Offline** for you at once, and it doesn't say why.

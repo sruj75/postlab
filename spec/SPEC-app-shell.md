@@ -74,7 +74,7 @@ main developer experience.
   (the reader threads that normally delete them may not get to run).
 
 **Secrets:**
-- Keys live in the Keychain, as generic passwords under the service `com.srujan.postlab`: `person` (who you are, on the main Mac only), `link-identity` and
+- Keys live in the Keychain, as generic passwords under the service `com.srujan.postlab`: `person` (who this Mac is to those it's connected with), `link-identity` and
   `host-identity` (what others know this Mac by, for using theirs and for lending), and `host-key` (for programs on this Mac).
 - When a child needs a key, the app writes a key file in `…/PostLab/run/` (folder `0700`)
   just before launch. Each child gets its own file, created `0600` by `open(O_CREAT|O_EXCL)` so

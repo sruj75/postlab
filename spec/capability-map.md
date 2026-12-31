@@ -45,7 +45,7 @@ One map for all versions. What each release added is in git, and in the date on 
 
 ## Many Macs, always
 
-A person has any number of connections, each with one or more Macs, all different, coming and going. Nothing may be designed for two. There are four ways to use many, and people
+A person has any number of connections, each one Mac, all different, coming and going. Nothing may be designed for two. There are four ways to use many, and people
 never choose between them:
 
 | Way | What each Mac does | Module |

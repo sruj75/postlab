@@ -2,7 +2,7 @@
 # A person who lends their Mac, on a cloud Mac, for .github/workflows/macs.yml. They only do what people can do: read
 # the window, press its buttons, and pull the plug. Whoever asks is on your own Mac (ask.sh).
 #
-#   people.sh open APP     install PostLab, open it, wait until it's set up, and call yourself $WHO
+#   people.sh open APP     install PostLab, open it, wait until it's set up. The Mac is called $WHO
 #   people.sh invite FILE  copy the invite link into a file. Everybody who asks presses the same one
 #   people.sh lend         lend this Mac until the workflow is cancelled. The Mac that a run of $MOVES starts on crashes in
 #                          the middle, comes back, and later leaves. From the crash on it's a run of $MOVED: the Mac that
@@ -41,6 +41,7 @@ case "${1:-}" in
     ditto "$2" "$APP"
     codesign --verify --deep --strict "$APP"
     ui trusted || fail "this Mac doesn't let scripts read windows"
+    sudo scutil --set ComputerName "$WHO" # what the others see
     start="$(now)"
     launch
     ui wait "Welcome to PostLab" 60
@@ -49,10 +50,7 @@ case "${1:-}" in
     # Every change in the window from now on, with its time.
     nohup "$BIN/ui" watch "$SEEN/window-story.txt" >/dev/null 2>&1 &
     page Network
-    ui press "Change name"
-    ui set "Your name" "$WHO"
-    ui press Save
-    ui wait "They see you as $WHO" 10
+    ui wait "They see this Mac as $WHO" 10
     # So little that the 1.7B model fits neither Mac alone, but both together. It's 2.1 GB of 7.
     page Share
     ui slide "Memory for jobs" 30
@@ -82,7 +80,7 @@ case "${1:-}" in
         did=nothing mine=no
       fi
       step="$(ui value "Steps done" 2>/dev/null || echo none)"
-      whose="$(ui value Whose 2>/dev/null || true)"
+      whose="$(ui value From 2>/dev/null || true)"
       if ! [[ "$step" =~ ^[0-9]+$ && ("$whose" == "$MOVES" || ("$whose" == "$MOVED" && $did == crashed)) ]]; then
         [[ $did == crashed ]] || mine=no
       elif ((step > 0 && step < CRASH_AT)); then

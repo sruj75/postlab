@@ -26,13 +26,17 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 - It's for 1, 5, 10 or 25 people, or **no limit**.
 - **No limit to connections.** It isn't tried with hundreds of Macs either: if it breaks, it's repaired then.
 
+**Also decided on 2026-12-31, to keep it simple:**
+- **One Mac is one connection.** Somebody with two opens the link on both. There's no **Add another Mac**, no main Mac, and no link that makes somebody you.
+- **Nobody has a name in PostLab.** Others see what macOS calls the Mac, and its chip and memory.
+
 ## Assumptions to correct
 
 1. A connection works both ways: each may use the other's Macs. Whoever doesn't want to lend turns sharing off, for everybody at once.
-2. A person can have several Macs, up to 6, and connects once for all of them.
-3. No accounts and no login. People are recognised by an ID their PostLab makes.
+2. PostLab doesn't know that two Macs are the same person's. To it they're two connections, and each takes a place on a link.
+3. No accounts and no login. A Mac is recognised by an ID its PostLab makes. Below, "person" means whoever is at that Mac.
 4. Whoever presses the link still presses **Connect** once in PostLab. Without it, any web page could connect you to a stranger.
-5. Your name is your Mac account's full name. You see it beside the invite button, before the first link goes out, and can change it there.
+5. The name is the one under General and About in System Settings. You see it beside the link before you send one. macOS often puts a first name in it ("Asha's MacBook Pro").
 6. Sharing is on for a new install: nobody can use the Mac until you're connected with them.
 7. The install (about 200 MB) starts by itself as soon as PostLab is opened.
 8. Your own other Macs also look offline to each other with sharing off.
@@ -45,31 +49,31 @@ anything. From then on PostLab uses each other's idle Macs by itself. You only e
 ┌─ Invite people ──────────────────────────────────────  ✕ ┐
 │ Whoever presses this link is connected with you.         │
 │ [ sruj75.github.io/postlab/connect/#1.3qv0…    [ Copy ] ]│
-│ Ends in 7 days, for any number of people          Change │
+│ Ends in 7 days, for any number of Macs            Change │
 │ ──────────────────────────────────────────────────────── │
-│ They see you as Srujan Rao · Change name   All links (2) │
+│ They see this Mac as Srujan's Air          All links (2) │
 └──────────────────────────────────────────────────────────┘
 ```
 
 - **Invite people** on the Network page opens this. While nobody is connected, the same is on the page itself, so the link is there at once.
 - **The link** is the newest that still works. If there's none, one is made, for 7 days and no limit.
-- **Change** asks for how long and for how many people, and **Get new link** makes one. The others go on working. For "Never" with "No limit" it says: "Anyone who ever gets this link can connect with
+- **Change** asks for how long and for how many Macs, and **Get new link** makes one. The others go on working. For "Never" with "No limit" it says: "Anyone who ever gets this link can connect with
   you, until you cancel it."
 - **All links** says of each who joined, when it was made and how long it works, with **Cancel link**. That disconnects nobody. A link goes from there when it's full, has run out or is cancelled.
-- When somebody has used it, macOS says "Rahul is connected", and they're on the page.
-- Your name is in the link. Change it, and your open links have the new one; those you sent already go on working, and show the old one.
+- When somebody has used it, macOS says "Rahul's Mac mini is connected", and they're on the page.
+- The Mac's name is in the link. PostLab reads it at its start and after every sleep. If it's a new one, everybody connected hears it and your open links have it; those you sent already go on working, and show the old one.
 
 ### Pressing the link, with PostLab
 
-1. The page in the browser says "Srujan Rao invites you to connect", with **Open PostLab**.
-2. PostLab asks: "Connect with Srujan Rao? You can then use each other's Macs while they're idle. You can disconnect at any time." **[Connect]**
+1. The page in the browser says "Srujan's Air invites you to connect", with **Open PostLab**.
+2. PostLab asks: "Connect with Srujan's Air? You can then use each other's Macs while they're idle. You can disconnect at any time." **[Connect]**
 3. You're on their **Network** page at once. If your Mac is on, they're connected within seconds. If not, you're **Offline** there, and it finishes by itself once both Macs are on.
 
 ### Pressing the link, without PostLab
 
 1. The same page offers **Download for Mac**, which starts the download itself instead of leading to a list of files. The page keeps the invitation in that browser.
 2. They install and open PostLab. It opens the page once more, which hands the invitation over. The browser may ask whether it may open PostLab.
-3. The welcome page asks "Connect with Srujan Rao?" while the install goes on. They needn't wait for it to finish.
+3. The welcome page asks "Connect with Srujan's Air?" while the install goes on. They needn't wait for it to finish.
 
 If that fails, for example in another browser, they press the link again.
 
@@ -81,26 +85,20 @@ The page can't install anything there. It says "Open this on your Mac", with **S
 
 | What happened | What they see |
 |---|---|
-| As many as it's for have joined | "This invitation is full. Ask Srujan for a new one." |
-| It has run out or was cancelled, or Srujan disconnected them | "This invitation has ended. Ask Srujan for a new one." |
-| Connected already | "You're connected with Srujan already." |
+| As many as it's for have joined | "This invitation is full. Ask for a new one." |
+| It has run out or was cancelled, or its maker disconnected them | "This invitation has ended. Ask for a new one." |
+| Connected already | "You're connected with Srujan's Air already." |
 | Your own link | "That's your own link. Send it to somebody else." |
 | Part of it is missing | "This link isn't complete. Copy the whole link." |
 
 Your Mac is what knows this, so they're told once both Macs are on. It then stands in your place on their **Network** page, with **Remove**.
 
-### Your other Macs
-
-**Add another Mac…** makes a link that works once, for 10 minutes. Open it on that Mac, press **Add this Mac**, and it's one of yours. Your main Mac says
-"MacBook Air is now one of your Macs", with **Remove**. Everyone you're connected with then has it too, and your own Macs can use each other. The Mac you started on is your **main
-Mac**: people are invited and Macs added or removed there. What a Mac was connected with by itself ends when it's added. It can also take itself out.
-
 ### Limits and ending it
 
 - **Both Macs have to be on at the same time** for anything to get across. Until then the Mac that has something to say keeps it, for as long as it takes.
 - Two people who invite each other are connected once. There's no limit to connections. What there is: macOS lets a program open about 10,000 files, and a Mac you're connected with takes two.
-- **Disconnecting:** either side can, at any time, without the other's agreement. Your Macs refuse them at once, stop their run and delete its data. Their Macs do the same with yours as
-  soon as they hear of it. If a run of yours is on one, PostLab says so before you disconnect.
+- **Disconnecting:** either side can, at any time, without the other's agreement. Your Mac refuses theirs at once, stops their run and deletes its data. Theirs does the same with yours as
+  soon as it hears of it. If a run of yours is on one, PostLab says so before you disconnect.
 - **Whoever you disconnect can't come back by a link that was open then.** One you make later lets them in. After installing PostLab afresh they'd be
   somebody new, and an open link would work for them: only **Cancel link** keeps them out for sure.
 - **Whoever leaves by themselves can come back** by the same link, and doesn't take a second place.
@@ -126,8 +124,8 @@ A one-time download of about 200 MB. PostLab then opens when you log in and keep
 
 ## The Network page
 
-Replaces Hosts. It's about people: one list of them, each with their Macs, and **Invite people** above it. Below are your own Macs. What can be done with somebody is behind three dots.
-(Mock: `network-invite`, approved 2026-12-31.)
+Replaces Hosts. One list of the Macs you're connected with, and **Invite people** above it. What can be done with one is behind three dots. Whether your own is shared is on **Share**.
+(Mock: `network-invite`, approved 2026-12-31. The same day the rows became Macs instead of people.)
 
 
 | Shown as | Means |
@@ -138,10 +136,11 @@ Replaces Hosts. It's about people: one list of them, each with their Macs, and *
 | Offline | Off, asleep, without internet, or its owner has sharing off. It doesn't say which. It stays on the page |
 
 - **It's live.** What changes on their Mac shows here at once, with no button to refresh.
-- Each Mac shows its chip and memory, and in small print how it's reached, versions and IDs.
+- Each Mac shows what it's called, its chip and its memory, and in small print how it's reached, versions and IDs.
+- Where two are called the same, a run says which: "MacBook Pro (Apple M4, 24 GB)".
 - **PostLab still picks the Mac.** This page is for seeing, not for choosing.
-- With no connections, the page shows your link and your Macs. This Mac then lends to nobody.
-- **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and names whose run is on it.
+- With no connections, the page shows your link. This Mac then lends to nobody.
+- **Share this Mac** says "Your connections can use this Mac" instead of "anyone who uses PostLab", and says which Mac the run on it is from.
 
 ## Which Mac a run gets
 
@@ -152,15 +151,14 @@ page says why for each.
 
 | | Your connections | Their connections | iroh's public servers |
 |---|---|---|---|
-| Your name | Yes | No | No |
-| Your Macs: chip, memory, whether they're idle | Yes, while sharing is on | No | No |
+| What your Mac is called | Yes | No | No |
+| Your Mac: chip, memory, whether it's idle | Yes, while sharing is on | No | No |
 | Who else you're connected with | No | No | They could guess it from which Macs talk |
 | Examples and models of a run | Only the owner of a Mac that works on it | Only as in "One run on many Macs" | No |
 
 **What it doesn't protect from,** said on the page:
 - **Whoever gets a link can connect,** also if it was forwarded or posted somewhere. You see who it was by a notification and on the page, and can disconnect them and cancel the link. A name can be
-  made up. That's the price of having no second yes, and why a link ends after 7 days unless you choose otherwise. A link for another Mac of yours is worth more: whoever opens it is treated as you. So that one lasts
-  10 minutes, and says so.
+  made up. That's the price of having no second yes, and why a link ends after 7 days unless you choose otherwise.
 - **The owner of a Mac that works on your run could read your examples.** They're encrypted on the way, but a Mac has to open them to train. We make it hard:
   PostLab keeps examples in memory, and never writes them to a file or log there. We say "hard to read", never "can't be read".
 - Connected Macs learn each other's internet address, and so could anybody who has a link of yours, also an old one.
@@ -182,16 +180,15 @@ Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). 
 
 ## How it's built
 
-- **IDs:** a person's ID is a key pair, kept in the main Mac's Keychain. Each Mac has two lasting ones, for lending and for using others, since those are two
+- **IDs:** a person's ID is a key pair, kept in the Keychain. Each Mac has two more that last, for lending and for using others, since those are two
   programs. Today the second is new at every start (`net/dial.py`), so a host can't recognise it.
-- **A card** says which Macs are a person's. It's signed with the person's key and numbered; the highest number counts. Every Mac on it has signed that it belongs
+- **A card** says which Mac is a person's, and what it's called. It's signed with the person's key and numbered; the highest number counts. The Mac has signed that it belongs
   there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
 - **An invitation** is a random secret, kept by the Mac that made it, with its end, its number of places, who has joined and whom it refuses. The link holds the person's ID, the ID of the Mac to reach, the secret and the name, all after the `#`, which browsers don't send.
 - **Pressing Connect** sends the same sealed, signed message as today's request. It holds the secret. If that matches an open invitation, your PostLab accepts at once and notes
   who it was.
 - **Never more than it's for, also when two press at once:** only your Mac decides, one after the other. The same person asking again, because the answer got lost, gets the same answer.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
-  Your other Macs get theirs from your main Mac, by the same sealed messages: only what changed, or everything if one hasn't read the last. They never get your key.
 - **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
 - **The app reads the cards, the engine doesn't.** The app gives it a list, Mac ID to person ID (`PUT /v1/people`). Until then nobody is let in, and
   whoever is taken off it is cut off at once.
@@ -225,8 +222,8 @@ is open. It doesn't load PyTorch. The engine keeps doing runs, and only those.
 - **A run never ends because of this.** It has its own way of waiting and carrying on.
 - **With sharing off** it says nothing about this Mac, and still hears others and takes messages.
 
-**Messages** (somebody pressed your link, the answer, a new card, a goodbye, and those between your own Macs) go the same way, to the person's main Mac:
-- They count as delivered once the app there **has saved them** and said so. Before, any of the person's Macs could take one that it can't read, and it was lost.
+**Messages** (somebody pressed your link, the answer, a new card, a goodbye) go the same way:
+- They count as delivered once the app there **has saved them** and said so.
 - They're signed and sealed as before, are kept until they're delivered, and go in order.
 
 **Strangers** reach one thing: they can hand over one message of at most 4 KB, and only an open invitation makes it count. The secret is checked first. At most 5 at a time, each with 10 seconds, and
@@ -282,6 +279,8 @@ So it's the same on battery. ("Still here" as a line of text each way took 5% wi
 |---|---|
 | Groups with owners (the draft before this) | Lets in people you didn't choose; needs signed member lists, owners and one group at a time |
 | One link that connects everybody who presses it with each other | You'd lend to people you didn't choose. It's a group again |
+| Several Macs for one person, with a main one that invites (built, and taken out on 2026-12-31) | A link takes many Macs, so the second one opens it as well. It needed a link that made whoever opened it you |
+| Names that people choose (built, and taken out on 2026-12-31) | Nobody can check them, and what the Mac is called says enough |
 | A short link, like Discord's | It needs a server of ours to look it up |
 | Taking the link from the clipboard after installing | macOS asks whether PostLab may, and it would look at what everybody last copied |
 | Opening the browser at the first start only for people who were invited | Nothing tells PostLab who was |
@@ -321,9 +320,9 @@ cargo test --manifest-path desktop/Cargo.toml --workspace
 
 ```
 desktop/crates/core/src/connections.rs   requests, cards, my connections; replaces group.rs and pairing.rs
-desktop/crates/core/src/hosts.rs         each connection's Macs and their state
+desktop/crates/core/src/hosts.rs         each connection's Mac and its state
 desktop/crates/core/src/link.rs          the helper: who's there, their state, messages
-desktop/ui/src/pages/Network.tsx         invite, people and their Macs
+desktop/ui/src/pages/Network.tsx         inviting, and the Macs I'm connected with
 python/src/postlab/net/peers.py          one connection for each Mac: state, "still here", messages, strangers
 python/src/postlab/net/accept.py         who may in, and who they are
 python/src/postlab/engine/app.py         sessions that belong to a person
@@ -338,14 +337,14 @@ page/index.html                          the page behind a link
 - **Strangers:** without an invitation, with a full one, too much, too slowly, 100 at once, and asking for anything else. Nobody is ever connected without a link you made and a Connect they pressed.
 - **Who's online,** with real iroh: starts, quits, is killed, is frozen for 10 and for 60 seconds, loses its network, both contact each other at once, the helper dies. During a training step that keeps the Mac busy,
   nobody may look offline.
-- **Messages:** the main Mac off and another on, the app gone before it saved, sent twice, months later, in the wrong order.
+- **Messages:** the other Mac off, the app gone before it saved, sent twice, months later, in the wrong order.
 - **The page:** with PostLab, without it, on a phone, at the first start with and without an invitation. It still contacts nothing.
 - **First start:** from an empty Mac to **Start** without a press; with an invitation, connected before the install is done.
 - **Disconnecting:** during a step, with the other Mac off, and both at once. Afterwards nothing gets through and no data is left.
 - **Cards:** forged, older than the one we have, or with somebody else's Mac on it.
 - **Privacy:** a run with a marked example; afterwards the mark is in no file or log of PostLab's on the host.
 - **Passes** (with the module that builds them): run out, for another run, from someone who isn't a connection, used to ask the engine for something else.
-- **Many:** 50 connections with 2 Macs each, 20 of them coming and going, simulated on one computer.
+- **Many:** 100 connections, 20 of them coming and going, simulated on one computer.
 
 ## Success criteria
 
@@ -353,8 +352,8 @@ page/index.html                          the page behind a link
    within 5 seconds of pressing **Connect** when both Macs are on, on different networks.
 2. A week later a run starts on a connection's idle Mac, and nobody has done anything in between.
 3. Someone who isn't a connection gets no answer from the engine, whatever they know.
-4. After disconnecting, your own Macs that are on refuse that person within 5 seconds.
-5. A Mac added to a person shows up for all their connections that are on within 5 seconds, without anybody doing anything.
+4. After disconnecting, your Mac refuses that person at once.
+5. A Mac that's called something else shows so for all its connections that are on within 5 seconds of PostLab's start, without anybody doing anything.
 6. **Who's online, between two homes:** a Mac that comes online or wakes shows within 5 seconds of having internet, a change within 1, quitting or sleeping within 2, a crash or lost Wi-Fi within 5.
    No request goes to a server of ours, because there is none.
 7. On the Network page, nobody can see who else a person is connected with, or whose run keeps a Mac busy.
@@ -369,9 +368,8 @@ page/index.html                          the page behind a link
 - **Never:** connect anybody without an open invitation; use the Mac of a connection's connection, except for pieces of a run it was told about; write names, links or cards to a log; read the clipboard.
 
 **Known weaknesses**
-- **Losing the main Mac** means a new ID, and connecting with everyone again.
-- **You disconnect somebody while another Mac of yours is off.** Their PostLab drops all your Macs as soon as it hears of it, and yours that was off hears of it once it's on together with your main Mac.
-  Before that it would still let them in, so only somebody who has changed their PostLab, or hasn't heard yet, could use it for that long.
+- **Losing a Mac** means a new ID, and connecting with everyone again.
+- **You disconnect somebody who has two Macs.** Only that Mac is gone: the other is a connection of its own. Two that are called the same are told apart by their chip, and if that's the same too, not at all.
 - **Two people who are never on at the same time** never get connected. They couldn't use each other's Macs either.
 
 ## Out of scope (deferred)
@@ -382,7 +380,7 @@ page/index.html                          the page behind a link
 | Signing in with X or LinkedIn, as a "verified" badge | When names people can't check become a problem |
 | Stars and standing: who lends more goes first | Module `standing`, once people wait for Macs. Knowing whose run it is, built here, is what it needs |
 | Lending to some connections and not others | When somebody asks |
-| Moving the main Mac's ID to a new Mac | Before we open to many people |
+| Moving a Mac's ID to a new Mac | Before we open to many people |
 | Stopping other programs on a host from looking into PostLab's memory | Looked into before `split-model` |
 | Profiles, a feed, search, suggested people, "6 connections" | Not planned: they need a service that knows who knows whom |
 

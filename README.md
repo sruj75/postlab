@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="PostLab: fine-tune models on your friends' Macs. A script started on your Mac sends its examples to five Macs. When one owner comes back, the others carry on." width="100%">
+  <img src="docs/images/banner.svg" alt="PostLab: fine-tune models on your friends' Macs. A script started on your Mac trains on five Macs. Some leave and come back, and its 40 steps go on." width="100%">
 </p>
 
 <p align="center">

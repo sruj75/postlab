@@ -1,10 +1,12 @@
 """Saved states, sampling from them, and an honest no for everything else."""
 
 import math
+import threading
 
 import pytest
 import tinker
 
+from ..conftest import SLOW
 from .conftest import BASE
 from .test_training import ROWS, theirs
 
@@ -55,6 +57,20 @@ def test_a_script_with_two_runs_and_one_mac_uses_them_in_turn(gateway, monkeypat
     train(two, 1)
     one.optim_step(ADAM).result()
     assert train(one, 3) == pytest.approx(alone[3:], abs=1e-5)
+
+
+@pytest.mark.parametrize("unknown", [0, 1])
+def test_two_runs_take_turns_also_if_nobody_knows_whose_script_it_is(gateway, quickly, unknown):
+    first = trainer(gateway)
+    made, script = [first], gateway.runs.script
+    if unknown == 0:
+        gateway.runs.runs[first.model_id].script.pid = None
+    else:
+        gateway.runs.script = lambda name, about, pid, project: script(name, about, None, project)
+    second = threading.Thread(target=lambda: made.append(trainer(gateway)), daemon=True)
+    second.start()
+    second.join(10 * SLOW)
+    assert len(made) == 2
 
 
 def test_a_model_that_cannot_work_is_refused_at_once(gateway):

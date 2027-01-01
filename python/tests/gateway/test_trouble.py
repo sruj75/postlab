@@ -3,6 +3,8 @@
 import asyncio
 import json
 import math
+import os
+import shutil
 import threading
 import time
 from datetime import datetime
@@ -196,6 +198,19 @@ def test_the_script_ended(gateway):
     trainer(gateway)  # the next one can start
 
 
+def test_the_process_is_looked_for_again(gateway, tmp_path, monkeypatch):
+    which, once = shutil.which, tmp_path / "once"
+    lsof = tmp_path / "lsof"
+    real = which("lsof", path="/usr/sbin:/usr/bin")
+    lsof.write_text(f'#!/bin/sh\n[ -e "{once}" ] && exec {real} "$@"\ntouch "{once}"\n')
+    lsof.chmod(0o755)
+    monkeypatch.setattr(
+        shutil, "which", lambda name, **kw: str(lsof) if name == "lsof" else which(name, **kw)
+    )
+    assert gateway.runs.runs[trainer(gateway).model_id].script.pid == os.getpid()
+    assert once.exists()
+
+
 def test_a_script_that_went_silent(gateway, monkeypatch):
     tc = trainer(gateway)
     gateway.runs.runs[tc.model_id].script.pid = None  # not every system tells
@@ -209,6 +224,7 @@ def test_starting_again_after_a_crash_is_quick(gateway, quickly, monkeypatch):
     crashed = trainer(gateway)
     gateway.runs.runs[crashed.model_id].script.pid = None
     monkeypatch.setattr(runs, "GONE_S", 0.5)
+    monkeypatch.setattr(runs, "QUIET_S", 60)  # it isn't lent: it's over
     train(trainer(gateway), 1)
 
 

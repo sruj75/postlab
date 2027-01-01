@@ -34,6 +34,7 @@ OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another
 UPDATE = "pip install -U tinker"
 WAIT_S = 40.0  # the SDK gives up on one request after 45 s, and asks again
 SAY_AGAIN_S = 10.0  # the same while a run has no Mac, so that the script hears why
+LOOK_AGAIN_S = (0.0, 0.1, 0.3)  # for a script's process: its connection isn't always listed
 
 
 class OnlyThisMac:
@@ -84,6 +85,14 @@ async def _pid(port: int) -> int | None:
     lsof = shutil.which("lsof", path="/usr/sbin:/usr/bin")
     if lsof is None:
         return None
+    for wait in LOOK_AGAIN_S:
+        await asyncio.sleep(wait)
+        if (pid := await _pid_now(lsof, port)) is not None:
+            return pid
+    return None
+
+
+async def _pid_now(lsof: str, port: int) -> int | None:
     args = ("-nP", f"-iTCP:{port}", "-sTCP:ESTABLISHED", "-Fpn")
     asked = await asyncio.create_subprocess_exec(
         lsof, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL

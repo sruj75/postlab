@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import secrets
 import shutil
-import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
@@ -15,21 +14,15 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab._refused import Refused, in_short
-from postlab.network import Network
-from postlab.network import place as places
-from postlab.network.keep import Keep
-from postlab.network.team import CANT_WRITE
+from postlab.network import CANT_WRITE, KEPT, Network
 from postlab.runs.journal import Journal, Numbers, Say
-from postlab.runs.run import KEPT, Run, shape
+from postlab.runs.run import Run, shape
 from postlab.runs.saved import Sampler, Saved, now
 from postlab.runs.script import Script
 from postlab.runs.shelf import Shelf, check_name, until
 
 KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 GONE_S = 35.0  # a script that's silent for so long is over, if another run waits for a Mac
-FULL = (
-    "This Mac's disk was full, so PostLab couldn't keep what the run needs to go on at another Mac."
-)
 STOPPED = "You stopped this run in PostLab."
 GAVE_WAY = "A run of yours needed the Mac."
 
@@ -173,10 +166,9 @@ class Runs:
         )
         run.home = run.journal.folder
         run.numbers = Numbers(run.journal, run.says("step") or 0)
-        run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
-        run.copied_at = time.monotonic()
+        run.computer.start(run.journal.folder / f"moving-{run.id.replace(':', '-')}", run.origin)
         host, _ = await self._or_finish(run, self._settle(run))
-        if run.script.only_asks and not run.computer.team.writers:
+        if run.script.only_asks and not run.computer.can_write:
             await self.finish(run, progress.Error(code="cant_write", message=CANT_WRITE))
             raise Refused(CANT_WRITE)
         run.keep()
@@ -202,7 +194,7 @@ class Runs:
         run.journal.add(progress.Moved(step=run.numbers.step, again=again, host=host))
         run.journal.add(progress.Session(session_id=run.computer.session_id))
         run.keep()
-        run.bring_soon()
+        run.computer.bring_soon()
 
     async def _or_finish(self, run: Run, work: Awaitable[Any]) -> Any:
         try:
@@ -216,8 +208,6 @@ class Runs:
             raise
 
     async def _settle(self, run: Run, moves: bool = False) -> tuple[progress.HostSummary, int]:
-        if not run.calls.whole:
-            raise Refused(FULL)
         found = await self.network.settle(run.computer, moves)
         run.numbers.clock.start(run.computer.team.worked)
         return found
@@ -264,37 +254,18 @@ class Runs:
             run.numbers.written()
         run.journal.add(how)
         run.journal.close()
-        run.calls.close()
+        run.computer.close()
         run.keep()
         if not any(r.script is run.script for r in self.going.values()):
             self.script_over(run.script.id)
-        self._soon(self._last_states(run))
-
-    async def _last_states(self, run: Run) -> None:
-        """Those that aren't here yet. The Mac keeps them for a day, and has its next job."""
-        try:
-            if run.bringing is not None:
-                await asyncio.wait([run.bringing])
-            run.bring_soon()
-            await run.bringing
-        finally:
-            run.bringing.cancel()
-            if run.computer.team is not None:
-                await run.computer.team.close()
 
     async def _bring(self, run: Run, how: Any) -> Any:
         """The newest named weights to sample from, onto this Mac."""
         newest = next((s for s in reversed(run.states) if s.kind == "sampler_weights"), None)
         if newest is None:
             return how
-        folder, team = run.journal.folder, run.computer.team
         try:
-            if newest.here is not None:
-                event = await asyncio.to_thread(places.adapter_of, newest.here, folder)
-            elif team is not None and team.has(newest.on):
-                event = await team.bring(newest.on, folder, run.journal.add)
-            else:
-                raise OSError("The Mac that had it is gone.")
+            event, path = await run.computer.result(newest, run.journal.folder)
         except (APIError, OSError, ValueError) as e:
             if not isinstance(how, progress.Done):
                 return how
@@ -302,11 +273,8 @@ class Runs:
             return progress.Error(code="not_copied", message=why)
         run.journal.add(event)
         if isinstance(how, progress.Done):
-            how.sampler_path = newest.on.get(team.hands[0].id) if team is not None else None
+            how.sampler_path = path
         return how
-
-    def soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
-        return self._soon(work)
 
     def _soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
         task = asyncio.create_task(work)

@@ -10,8 +10,8 @@ import time
 import pytest
 import tinker
 
+from postlab.network import moving
 from postlab.network.place import Place
-from postlab.runs import run as module
 from postlab.runs.runs import Runs
 
 from .conftest import BASE, until
@@ -71,15 +71,15 @@ def test_its_mac_leaves(macs, undisturbed, call, nth, moment):
 
 
 def test_a_copy_makes_the_way_short(macs, undisturbed, monkeypatch):
-    monkeypatch.setattr(module, "COPY_EVERY_S", 0.0)
+    monkeypatch.setattr(moving, "COPY_EVERY_S", 0.0)
     both = macs(2)
     tc = trainer(both)
     found = train(tc, 2)
     run = both.runs.active
-    until(lambda: run.calls.copy and run.copy is None)
-    files = list(run.calls.folder.rglob("calls-*"))
+    until(lambda: run.computer.moving.calls.copy and run.computer.moving.copy is None)
+    files = list(run.computer.moving.calls.folder.rglob("calls-*"))
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
-    assert stat.S_IMODE(run.calls.folder.stat().st_mode) == 0o700
+    assert stat.S_IMODE(run.computer.moving.calls.folder.stat().st_mode) == 0o700
     both.leave(0)
     found += train(tc, 1)
     assert found[:2] == undisturbed[:2]
@@ -88,12 +88,12 @@ def test_a_copy_makes_the_way_short(macs, undisturbed, monkeypatch):
     assert tc.model_id == run.id
     both.stop_run()
     until(lambda: not both.runs.going)
-    assert not run.calls.folder.exists()
+    assert not run.computer.moving.calls.folder.exists()
 
 
 @pytest.mark.parametrize("copies", [0.0, 600.0])
 def test_the_next_mac_leaves_too_while_the_run_gets_there(macs, undisturbed, copies, monkeypatch):
-    monkeypatch.setattr(module, "COPY_EVERY_S", copies)
+    monkeypatch.setattr(moving, "COPY_EVERY_S", copies)
     three = macs(3)
     three.leaves_at(0, "part", 4, "during")
     three.leaves_at(1, "optim_step" if copies else "from_state", 1, "after")
@@ -102,7 +102,7 @@ def test_the_next_mac_leaves_too_while_the_run_gets_there(macs, undisturbed, cop
 
 
 def test_a_copy_that_doesnt_arrive_whole_changes_nothing(macs, undisturbed, monkeypatch):
-    monkeypatch.setattr(module, "COPY_EVERY_S", 0.0)
+    monkeypatch.setattr(moving, "COPY_EVERY_S", 0.0)
     real, broken = Place.fetch_state, []
 
     async def fetch(self, path, folder):
@@ -122,7 +122,9 @@ def test_a_copy_that_doesnt_arrive_whole_changes_nothing(macs, undisturbed, monk
 def test_a_full_disk_here_and_then_the_mac_leaves(macs):
     both = macs(2)
     tc = trainer(both)
-    both.runs.active.calls._parts[-1].file.close()  # nothing can be written any more
+    both.runs.active.computer.moving.calls._parts[
+        -1
+    ].file.close()  # nothing can be written any more
 
     class Full:
         def write(self, _):
@@ -131,7 +133,7 @@ def test_a_full_disk_here_and_then_the_mac_leaves(macs):
         def close(self):
             pass
 
-    both.runs.active.calls._parts[-1].file = Full()
+    both.runs.active.computer.moving.calls._parts[-1].file = Full()
     train(tc, 1)  # the run itself isn't bothered
     both.leave(0)
     with pytest.raises(tinker.RequestFailedError, match="disk was full"):

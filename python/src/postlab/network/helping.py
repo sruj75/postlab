@@ -130,7 +130,7 @@ class Helper:
         if (path := sampler.saved.on.get(self.place.id)) is not None:
             return path  # it trained them too
         began = time.monotonic()
-        folder: Path = await self.computer.user.weights_here(sampler)
+        folder: Path = await self.computer.moving.weights_here(sampler)
         path = await self.place.send_state(folder)
         self.took_s = time.monotonic() - began
         return path

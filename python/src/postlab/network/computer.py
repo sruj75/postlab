@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from postlab import _types as types
@@ -12,8 +15,9 @@ from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._refused import Refused
 from postlab.network.answers import Answers, NotNow, Writer
 from postlab.network.helping import Helper
+from postlab.network.moving import Moving, Sampler, Saved
 from postlab.network.pick import Need
-from postlab.network.place import LOST, Place
+from postlab.network.place import LOST, TooSlow
 from postlab.network.sharing import Sharing
 from postlab.network.team import CANT_WRITE, Hand, Team
 
@@ -28,32 +32,16 @@ class User(Protocol):
     lora: dict[str, Any]
     step: int  # how many are done
     steps_left: int
+    states: list[Saved]  # the newest last. They come to this Mac by themselves
     quiet_s: float | None  # since its last call was answered. None: one is under way
 
     def need(self) -> Need: ...
-
-    def only_on(self) -> str | None:
-        """The one Mac that has the saved state it starts from."""
-
-    async def begin(self, team: Team) -> None: ...
-
-    async def do_again(self) -> int:
-        """What it did since its last copy. Returns the steps."""
-
-    async def keep_all(self) -> None:
-        """What it did on its Mac comes here, before it leaves it."""
 
     async def moves(self, e: APIError) -> None:
         """Its Mac is gone. The caller has ``order``, here and below."""
 
     async def awake(self) -> None:
         """If it lent its Mac, it needs one again."""
-
-    async def path_of(self, saved: Any, place: Place) -> str:
-        """Of a saved state on that Mac. It's brought there if need be."""
-
-    async def weights_here(self, sampler: Any) -> Any:
-        """The folder on this Mac, to hand on to others."""
 
     def belongs_with(self, other: Any) -> bool:
         """The same script has both, so if one waits for the other's Mac, it waits forever."""
@@ -63,7 +51,15 @@ class User(Protocol):
     async def gives_up(self, quiet_s: float) -> bool:
         """Ends if it's over without having said so, or was only asked, and not for so long."""
 
+    def came(self, saved: Saved) -> None:
+        """It's on this Mac now."""
+
     # For its page
+
+    def stepped(self, lr: float, worked: float | None, tokens: int) -> progress.Step:
+        """``worked``: seconds that its Macs have computed so far."""
+
+    def saved(self, saved: Saved) -> None: ...
 
     def tell(self, event: Any) -> None: ...
 
@@ -92,6 +88,7 @@ class Computer:
         self.team: Team | None = None
         self.macs: list[str] = []  # the IDs of those that it can't do without
         self.session_id = ""  # on the first of them
+        self.moving = Moving(self)
         self.sharing = Sharing(user.base_model)
         self.answers: Answers | None = None  # once some are asked for
         self.helpers: dict[str, Helper] = {}  # other Macs that work for it, by their ID
@@ -108,6 +105,10 @@ class Computer:
         if self.team is None:
             raise Refused("This run never started. See the error of the call that made it.")
         return self.team
+
+    @property
+    def can_write(self) -> bool:
+        return bool(self.there().writers)
 
     # The end
 
@@ -129,9 +130,58 @@ class Computer:
             self.team.be_patient(RETRY_BUDGET_S)
             await self.team.end()
 
+    def close(self) -> None:
+        """What the run needed to go on is deleted. Its states that aren't here yet still come."""
+        self.moving.close()
+        self.network.soon(self._last_states())
+
+    async def _last_states(self) -> None:
+        try:
+            await self.moving.bring_the_rest()
+        finally:
+            if self.team is not None:
+                await self.team.close()
+
     # Steps
 
-    async def stepped(self, step: progress.Step) -> None:
+    def start(self, folder: Path, origin: tuple[Saved, bool] | None) -> None:
+        """``folder``: for what the run needs to go on at another Mac. ``origin``: the state it
+        begins with, and whether with Adam's memory."""
+        self.moving.start(folder, origin)
+
+    async def _there(self, work: Callable[[Team], Awaitable[Any]]) -> Any:
+        """Does it on the run's Macs, or on the next one if they're gone. The caller has
+        ``order``."""
+        while True:
+            await self.user.awake()
+            team = self.there()
+            try:
+                return await work(team)
+            except APIError as e:
+                if e.code not in LOST or self.ended:
+                    raise
+                await self.user.moves(e)
+
+    async def forward_backward(
+        self, ask: types.ForwardBackwardRequest, forward_only: bool
+    ) -> types.ForwardBackwardOutput:
+        async with self.order:
+            out = await self._there(lambda team: team.batch(ask, forward_only))
+            if not forward_only:
+                self.moving.did("train", ask.model_dump_json().encode())
+            return out
+
+    async def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
+        async with self.order:
+            out = await self._there(lambda team: team.optim_step(params))
+            self.moving.did("step", params.model_dump_json().encode())
+            team = self.team
+            step = self.user.stepped(params.learning_rate, team.worked, team.last.tokens)
+            await self._stepped(step)
+            await self.moving.copy_if_due()
+            return out
+
+    async def _stepped(self, step: progress.Step) -> None:
         """Right after one. Between two, the Macs that take part may change."""
         team = self.team
         trained = self.sharing.of_step(team, step.step, self.user.base_model)
@@ -191,9 +241,61 @@ class Computer:
             self.answers.leave(helper.writer)
         self.network.soon(helper.end(), to_the_end=True)
 
+    # States
+
+    async def _save(self, saved: Saved) -> None:
+        async def work(team: Team) -> None:
+            saved.on = await team.save(saved.kind, saved.name)
+
+        await self._there(work)
+        self.moving.did("save", json.dumps({"kind": saved.kind, "name": saved.name}).encode())
+
+    async def save(self, saved: Saved) -> None:
+        async with self.order:
+            await self._save(saved)
+            self.user.saved(saved)
+            self.moving.bring_soon()
+
+    async def save_live(self, sampler: Sampler, saved: Saved) -> None:
+        """Without a name, to sample from. Only the newest few stay on the Mac."""
+        async with self.order:
+            self.moving.make_room(saved)
+            sampler.saved = saved
+            await self._save(saved)
+            self.moving.live.append(sampler)
+        for helper in self.helpers.values() if self.answers is not None else ():
+            if helper.writer in self.answers.writers and helper.is_of_use:
+                helper.bring(sampler)
+
+    async def weights_now(self) -> Path:
+        """On this Mac. The caller deletes the folder."""
+        folder = self.moving.calls.folder / "external"
+
+        async def work(team: Team) -> None:
+            on = await team.save("sampler_weights", "postlab-external")
+            await team.fetch_state(on, folder)
+
+        async with self.order:
+            try:
+                await self._there(work)
+            except TooSlow:
+                raise Refused("That Mac is too slow to bring the weights here.") from None
+        return folder
+
+    def bring_soon(self) -> None:
+        self.moving.bring_soon()
+
+    def forget(self, saved: Saved) -> None:
+        """It was deleted."""
+        if self.team is not None and self.ended is None:
+            self.network.soon(self.team.forget_state(dict(saved.on)))
+
+    async def result(self, saved: Saved, folder: Path) -> tuple[progress.Adapter, str | None]:
+        return await self.moving.result(saved, folder)
+
     # Answers
 
-    async def sample(self, sampler: Any, ask: types.Ask) -> types.SampleResponse:
+    async def sample(self, sampler: Sampler, ask: types.Ask) -> types.SampleResponse:
         if self.answers is None:
             self.answers = Answers(lambda sampler: sampler.now, self._wrote)
             self.answers.join(Writer(self._write, self._drop))
@@ -201,12 +303,6 @@ class Computer:
                 if helper.hand is not None and helper.layers is None:
                     self.answers.join(helper.writer)
         return await self.answers.ask(sampler, ask)
-
-    def may_ask(self, sampler: Any) -> None:
-        """These weights are new. Whoever wrote the last time gets them at once."""
-        for helper in self.helpers.values() if self.answers is not None else ():
-            if helper.writer in self.answers.writers and helper.is_of_use:
-                helper.bring(sampler)
 
     def _wrote(
         self, writer: Writer, used: list[types.SampledSequence], tokens: int, seconds: float
@@ -225,7 +321,9 @@ class Computer:
             raise Refused(CANT_WRITE)
         return (team.whole or team.writers)[0]
 
-    async def _write(self, sampler: Any, asks: list[types.Ask], name: str) -> types.AnswersResponse:
+    async def _write(
+        self, sampler: Sampler, asks: list[types.Ask], name: str
+    ) -> types.AnswersResponse:
         """On the first Mac that trains the run."""
         while True:
             if self.team is None and not self.ended:
@@ -242,7 +340,7 @@ class Computer:
             try:
                 which = {"base_model": models.file_for(self.user.base_model)}
                 if sampler.saved is not None:
-                    which = {"model_path": await self.user.path_of(sampler.saved, place)}
+                    which = {"model_path": await self.moving.path_of(sampler.saved, place)}
                 which |= {"session_id": hand.session_id, "id": name}
                 before = place.worked
                 out = await place.answer(types.AnswersRequest(asks=asks, **which))

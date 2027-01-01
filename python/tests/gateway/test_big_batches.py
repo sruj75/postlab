@@ -12,7 +12,6 @@ from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
 from postlab.engine.part import Relay
 from postlab.network.batches import groups
-from postlab.network.keep import Keep
 from postlab.network.place import Place
 from postlab.network.team import Hand, Team
 from postlab.runs.journal import Journal, Numbers
@@ -65,11 +64,12 @@ class Mac:
         self.run = Run(Script("s", None, {}), 0, BASE, {"rank": 4, "seed": 3})
         self.run.journal = Journal(folder / "jobs", lambda **_: None)
         self.run.numbers = Numbers(self.run.journal)
-        self.run.calls = Keep(folder / "moving")
+        self.run.computer.start(folder / "moving", None)
 
     async def start(self, at_once):
-        await self.run.begin(Team([Hand(self.place)]))
-        self.run.computer.team.hands[0].room = at_once
+        self.run.computer.team = team = Team([Hand(self.place)])
+        await self.run.computer.moving.begin(team)
+        team.hands[0].room = at_once
         return self.run
 
     @property

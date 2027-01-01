@@ -133,6 +133,11 @@ class Did:
     seconds: float | None  # that it computed
 
 
+def is_team(mac: str) -> bool:
+    """Where a saved state is: in parts, which only that team can put together."""
+    return mac.startswith("team-")
+
+
 class HandLost(APIError):
     def __init__(self, hand: Hand, why: APIError):
         super().__init__(why.status, why.code, why.message)

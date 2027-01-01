@@ -46,6 +46,9 @@ WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 SAME_MAC_S = 120.0  # a closed lid or a change of Wi-Fi is usually over by then
 LEFT_FOR_S = 31 * 60.0  # by then a Mac has freed itself of a run that left it
+FULL = (
+    "This Mac's disk was full, so PostLab couldn't keep what the run needs to go on at another Mac."
+)
 TO_THE_END = "to the end"
 LENT = "Its script is using this Mac for another run. It goes on here when it's called again."
 NO_LONGER_THERE = (
@@ -281,6 +284,8 @@ class Network:
 
     async def settle(self, c: Computer, moves: bool = False) -> tuple[progress.HostSummary, int]:
         """Gets the run a Mac, and brings it to where it was. Returns the steps done again."""
+        if not c.moving.calls.whole:
+            raise Refused(FULL)
         began, tried = time.monotonic(), {}
         while c.ended is None:
             try:
@@ -297,11 +302,12 @@ class Network:
             c.user.is_at(first.name, first.id)
             try:
                 info = await first.info()
-                await c.user.begin(team)
+                await c.moving.begin(team)
+                c.team, c.session_id = team, team.hands[0].session_id
                 if c.sharing.shape is not None:
                     team.across_bytes = 2 * c.sharing.shape.width
                 team.be_patient(SAME_MAC_S)
-                again = await c.user.do_again()
+                again = await c.moving.do_again(team)
             except (APIError, Refused) as e:
                 self._leave(c, team)
                 code = getattr(e, "code", None)
@@ -318,7 +324,7 @@ class Network:
         raise Refused(c.ended)
 
     async def _pick(self, c: Computer, tried: dict[str, APIError]) -> Team:
-        only = c.user.only_on()
+        only = c.moving.only_on()
         async with self._picking:
             need = c.user.need()
             need.taken = [mac for other in self.computers if other is not c for mac in other.macs]
@@ -368,7 +374,7 @@ class Network:
         if c.user.quiet_s is None or c.team is None or c.order.locked():
             return False
         async with c.order:
-            await c.user.keep_all()
+            await c.moving.keep_all()
             if c.team is None or c.ended:
                 return False
             c.lent = True

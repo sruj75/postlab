@@ -176,7 +176,7 @@ def test_an_adapter_for_other_programs(gateway, tmp_path):
     }
     config = json.loads((folder / "adapter_config.json").read_text())
     assert config["base_model_name_or_path"] == BASE and config["r"] == 4
-    assert not list(gateway.runs.runs[tc.model_id].calls.folder.glob("external*"))
+    assert not list(gateway.runs.runs[tc.model_id].computer.moving.calls.folder.glob("external*"))
     stock, x = tiny_factory()(BASE)[0], torch.tensor([[1, 5, 9]])
     untrained = stock(input_ids=x).logits
     assert not torch.allclose(

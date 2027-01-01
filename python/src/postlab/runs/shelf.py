@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from postlab._refused import Refused
-from postlab.network.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
+from postlab.network import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
 from postlab.runs.saved import Saved, now
 
 if TYPE_CHECKING:
@@ -116,8 +116,7 @@ class Shelf:
         run.states = [s for s in run.states if s is not saved]
         if saved.here is not None:
             shutil.rmtree(saved.here, ignore_errors=True)
-        if run.computer.team is not None and run.ended is None:
-            self.runs.soon(run.computer.team.forget_state(dict(saved.on)))
+        run.computer.forget(saved)
         saved.here, saved.on = None, {}
         if run.made_only_for_states and not run.states:
             shutil.rmtree(run.home, ignore_errors=True)  # its script may still save another

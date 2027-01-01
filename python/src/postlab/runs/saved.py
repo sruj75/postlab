@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,16 @@ class Saved:
         return f"tinker://{self.run.id}/{self.kind}/{self.name}"
 
     @property
+    def folder(self) -> Path:
+        """Where it comes to on this Mac."""
+        return self.run.folder_of(self.kind, self.name)
+
+    @property
+    def coming(self) -> asyncio.Task | None:
+        """What brings the states of its run."""
+        return self.run.computer.moving.bringing
+
+    @property
     def there(self) -> bool:
         return bool(self.on or self.here)
 
@@ -60,8 +71,3 @@ class Sampler:
     def now(self) -> Sampler:
         """Whose weights an answer that begins now is written with."""
         return self.saved.run.newest if self.newest and self.saved is not None else self
-
-
-def is_team(mac: str) -> bool:
-    """Where a saved state is: in parts, which only that team can put together."""
-    return mac.startswith("team-")

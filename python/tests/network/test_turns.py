@@ -1,6 +1,7 @@
 """Whose turn it is when there are fewer Macs than runs."""
 
 import asyncio
+import secrets
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,9 @@ class Place:
     async def info(self):
         return SimpleNamespace(chip="Apple M2", memory_gb=8)
 
+    async def create(self, _):
+        return SimpleNamespace(session_id="s", model_info={})
+
     async def end(self, _):
         pass
 
@@ -38,18 +42,6 @@ class User:
 
     def need(self):
         return Need(self.base_model)
-
-    def only_on(self):
-        return None
-
-    async def begin(self, team):
-        self.computer.team = team
-
-    async def do_again(self):
-        return 0
-
-    async def keep_all(self):
-        self.told.append("kept")
 
     def belongs_with(self, other):
         return self.script == other.script
@@ -85,12 +77,14 @@ def one_mac(tmp_path, monkeypatch):
 
 async def settles(there, user):
     there.add(user.computer)
+    user.computer.start(there.speeds.file.with_name(secrets.token_hex(4)), None)
     await there.settle(user.computer)
     return user
 
 
 async def waits(there, user):
     there.add(user.computer)
+    user.computer.start(there.speeds.file.with_name(secrets.token_hex(4)), None)
     task = asyncio.create_task(there.settle(user.computer))
     await asyncio.sleep(0.2)
     assert user.computer.waits_for == "It's busy." and user.told == ["no_mac"]
@@ -104,7 +98,7 @@ def test_a_quiet_run_lends_its_mac_to_one_it_belongs_with(one_mac):
         first.quiet_s = network.QUIET_S + 1
         await second
         assert first.computer.lent and first.computer.macs == []
-        assert first.told == ["kept", "lent"]
+        assert first.told == ["lent"]
         await one_mac.close()
 
     asyncio.run(work())

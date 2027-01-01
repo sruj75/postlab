@@ -68,7 +68,7 @@ connection", and step 3 applies. Our own relay would change that; it's a separat
 
 ## How it's built
 
-- `runs/runs.py` holds many runs; `network/keep.py` keeps copies and calls in the run's folder.
+- `runs/runs.py` holds many runs; `network/moving.py` makes copies and brings them here, and `keep.py` has them in the run's folder.
 - **Engine:** its state can be downloaded (the resumable way adapters already are) and uploaded in pieces of at most 16 MB. An upload must be
   safetensors with exactly the names and shapes that model has, and counts toward the host's 24-hour cleanup.
 - `network/pick.py` uses measured speeds.

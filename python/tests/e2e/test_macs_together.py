@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 import tinker
 
+from postlab import models
 from postlab.tunnel import endpoint
 
 from ..conftest import KEY
@@ -68,8 +69,11 @@ def postlab(tmp_path, dialer, max_gb):
     macs = [Lent(tmp_path / f"mac{i}", f"Mac {i}", renter, gb) for i, gb in enumerate(max_gb)]
     (tmp_path / "jobs").mkdir()
     helper = Helper(tmp_path / "jobs").ready()
-    about = zip(macs, max_gb, strict=True)
-    helper.hears(*(there(m.name, m.url(dialer), id=m.id, max_model_gb=gb) for m, gb in about))
+    has = {models.file_for(MODEL): models.weights_gb(MODEL)}  # both on this Mac's disk
+    about = [
+        (mac, {"max_model_gb": gb, "has_gb": has}) for mac, gb in zip(macs, max_gb, strict=True)
+    ]
+    helper.hears(*(there(m.name, m.url(dialer), id=m.id, **says) for m, says in about))
     threading.Thread(target=lambda: helper.lines.extend(helper.proc.stdout), daemon=True).start()
     try:
         yield helper, macs

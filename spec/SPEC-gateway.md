@@ -192,12 +192,13 @@ python/src/postlab/gateway/
   wire.py         → Tinker's protobuf ⇄ our types
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
 python/src/postlab/runs/
-  runs.py         → all runs: whose turn it is, and which Macs they get
+  runs.py         → all runs: which script each belongs to, how it ends, and who helps it
   run.py          → one run: its Mac, call order, batch cutting, how it ends
   shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
   journal.py      → a run's folder and its numbers
 python/src/postlab/network/
-  network.py      → which Macs are there, and finding one for a run
+  network.py      → which Macs are there, whose turn it is, and finding one for a run
+  computer.py     → the Macs of one run, and why it waits for one
   pick.py         → the rules: which Mac can do it, and which is the fastest
   speeds.py       → how fast each Mac really was
   place.py        → one engine on some Mac: calls, retries, the result's download

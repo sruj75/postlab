@@ -78,16 +78,16 @@ def test_the_mac_is_given_back(here, monkeypatch):
 
 
 def test_a_run_gets_the_mac_from_one_that_only_asks(here, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.2)
-    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.network.network.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.network.network.WAIT_S", 0.1)
     ask(here, model_path=learned(here))
     assert len(train(trainer(here), 2)) == 2
     assert not any(run.script.only_asks for run in here.runs.going.values())
 
 
 def test_a_model_of_another_shape_gets_a_mac_that_is_set_up_for_it(here, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.2)
-    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.network.network.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.network.network.WAIT_S", 0.1)
     path = learned(here)  # rank 4
     tc = trainer(here, rank=8)
     train(tc, 1)

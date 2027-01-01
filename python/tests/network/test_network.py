@@ -7,7 +7,8 @@ import pytest
 
 from postlab import models, progress
 from postlab._refused import Refused
-from postlab.network import Macs, Need, Network, NoMacNow, network
+from postlab.network import Macs, Need, Network, network
+from postlab.network.network import NoMacNow
 from postlab.network.pick import OwnMac
 from postlab.network.sharing import NotAll
 

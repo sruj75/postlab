@@ -13,6 +13,7 @@ import httpx
 import pytest
 import tinker
 
+from postlab.network import network
 from postlab.network.place import Place
 from postlab.network.team import Hand
 from postlab.runs import runs
@@ -98,7 +99,7 @@ def test_the_mac_is_unplugged_and_the_run_goes_on(gateway, quickly):
     until(lambda: gateway.runs.active is None)
     tc = trainer(gateway)
     got = train(tc, 2)
-    session = gateway.runs.active.session_id
+    session = gateway.runs.active.computer.session_id
     on_the_mac(gateway, "DELETE", f"/v1/sessions/{session}", reason="on_battery")
     assert got + train(tc, 2) == pytest.approx(expected, abs=1e-5)
     assert "on battery" in gateway.progress("waiting")[0]["why"]
@@ -108,15 +109,15 @@ def test_the_host_stops_the_run_and_isnt_asked_again(macs):
     both = macs(2)
     tc = trainer(both)
     train(tc, 1)
-    session = both.runs.active.session_id
+    session = both.runs.active.computer.session_id
     headers = {"Authorization": f"Bearer {KEY}"}
     url = f"{both.engines[0].url}/v1/sessions/{session}?reason=stopped_by_host"
     httpx.delete(url, headers=headers).raise_for_status()
     train(tc, 1)
-    assert both.runs.active.macs == ["mac-1"] and both.busy() == [1]
+    assert both.runs.active.computer.macs == ["mac-1"] and both.busy() == [1]
     both.leave(1)
     late = tc.forward_backward(BATCH, "cross_entropy")
-    until(lambda: both.runs.active.waits_for)
+    until(lambda: both.runs.active.computer.waits_for)
     time.sleep(0.5)
     assert both.busy() == [1]  # not the first one, though it's free
     both.back(1)
@@ -143,7 +144,9 @@ def test_a_state_the_mac_no_longer_has(gateway):
     until(lambda: run.states[0].here)
     gateway.stop_run()
     until(lambda: gateway.runs.active is None)
-    on_the_mac(gateway, "DELETE", f"/v1/sessions/{run.session_id}")  # Finish, or a day later
+    on_the_mac(
+        gateway, "DELETE", f"/v1/sessions/{run.computer.session_id}"
+    )  # Finish, or a day later
     again = gateway.client().create_training_client_from_state(path).result()
     assert train(again, 1) == pytest.approx(expected, abs=1e-5)  # it's on this Mac
     gateway.stop_run()
@@ -225,7 +228,7 @@ def test_starting_again_after_a_crash_is_quick(gateway, quickly, monkeypatch):
     crashed = trainer(gateway)
     gateway.runs.runs[crashed.model_id].script.pid = None
     monkeypatch.setattr(runs, "GONE_S", 0.5)
-    monkeypatch.setattr(runs, "QUIET_S", 60)  # it isn't lent: it's over
+    monkeypatch.setattr(network, "QUIET_S", 60)  # it isn't lent: it's over
     train(trainer(gateway), 1)
 
 

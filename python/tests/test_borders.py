@@ -22,7 +22,6 @@ MAY = {"gateway": {"runs", "network"}, "runs": {"network"}, "network": set()}
 # What still crosses a border, and goes as tasks/four-parts is done. Never add to it.
 STILL = {
     ("runs/run.py", "network.answers"),
-    ("runs/run.py", "network.helping"),
     ("runs/run.py", "network.keep"),
     ("runs/run.py", "network.place"),
     ("runs/run.py", "network.sharing"),

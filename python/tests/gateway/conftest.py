@@ -15,7 +15,8 @@ import tinker
 from postlab.engine.app import create_app as engine_app
 from postlab.engine.part import cut
 from postlab.gateway.api import create_app
-from postlab.network import Network, NoMacNow
+from postlab.network import Network
+from postlab.network.network import NoMacNow
 from postlab.network.place import Place
 from postlab.network.team import Hand
 from postlab.runs.runs import Runs
@@ -219,9 +220,9 @@ def until(what, seconds=10):
 @pytest.fixture
 def quickly(monkeypatch):
     """The same waits, only shorter."""
-    monkeypatch.setattr("postlab.runs.runs.SAME_MAC_S", 0.3)
-    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
-    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.5)
+    monkeypatch.setattr("postlab.network.network.SAME_MAC_S", 0.3)
+    monkeypatch.setattr("postlab.network.network.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.network.network.QUIET_S", 0.5)
     monkeypatch.setattr("postlab.network.place.RETRY_BUDGET_S", 0.3)
 
 

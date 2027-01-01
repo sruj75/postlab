@@ -11,7 +11,8 @@ from postlab._client import APIError
 from postlab._refused import Refused
 from postlab.engine import errors
 from postlab.engine.hold import Hold
-from postlab.network import NoMacNow, network
+from postlab.network import network
+from postlab.network.network import NoMacNow
 from postlab.network.place import Place
 from postlab.network.sharing import NotAll, take_all
 

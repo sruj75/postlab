@@ -40,6 +40,10 @@ JUDGED_AFTER_S = 10.0
 LORA_ALPHA = 32  # Tinker's, at every rank
 
 
+# The run is gone from that Mac, or the Mac itself is. Its owner may have wanted that, so it isn't
+# asked again.
+NOT_THERE_AGAIN = {"stopped_by_host", "unauthorized", "not_connected"}
+TOO_SMALL = {"insufficient_memory", "gpu_failed"}
 # After any of these the run can't go on there.
 LOST = {
     "gave_way",

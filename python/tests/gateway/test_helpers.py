@@ -110,7 +110,7 @@ def test_a_run_gets_the_mac_that_helps(many):
     asking = []
     writing = threading.Thread(target=lambda: asking.append(ask(sampler)))
     writing.start()
-    until(lambda: macs.runs.active.helpers["mac-1"].writer.group)
+    until(lambda: macs.runs.active.computer.helpers["mac-1"].writer.group)
     other = trainer(macs)
     train(other, 1)  # it has the Mac now
     assert macs.helping() == []
@@ -127,7 +127,7 @@ def test_helpers_come_and_go_in_the_middle(many):
     asking = []
     writing = threading.Thread(target=lambda: asking.append(ask(sampler, questions=16)))
     writing.start()
-    until(lambda: macs.runs.active.helpers["mac-1"].writer.group)
+    until(lambda: macs.runs.active.computer.helpers["mac-1"].writer.group)
     macs.leave(1)  # its lid is closed
     macs.may_help = {2, 3}
     writing.join(30)

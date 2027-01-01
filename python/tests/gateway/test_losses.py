@@ -33,7 +33,7 @@ def tc(gateway):
 @pytest.mark.parametrize("loss", HERE)
 def test_a_loss_has_the_engines_numbers(tc, gateway, loss, at_once):
     """However many examples fit on the Mac at once."""
-    gateway.runs.active.team.hands[0].room = at_once
+    gateway.runs.active.computer.team.hands[0].room = at_once
     direct = new_session(lora_alpha=32)
     data = examples(loss)
     batch = [theirs(d) for d in data]

@@ -1,5 +1,5 @@
-"""Which Macs there are, and which of them a run gets: one, several together, or one more to help
-(SPEC-connections, SPEC-planner)."""
+"""Which Macs there are, whose turn it is, and which of them a run gets: one, several together, or
+one more to help (SPEC-connections, SPEC-planner)."""
 
 from __future__ import annotations
 
@@ -7,15 +7,18 @@ import asyncio
 import contextlib
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from postlab import models, progress
+from postlab._client import APIError
 from postlab._refused import Refused
+from postlab.network.computer import Computer
 from postlab.network.pick import (
     PASSES,
     REFUSALS,
+    SAID_NO,
     Cant,
     Listed,
     Macs,
@@ -26,17 +29,27 @@ from postlab.network.pick import (
     to_help,
     why_not,
 )
-from postlab.network.place import Facts, Place
+from postlab.network.place import LOST, NOT_THERE_AGAIN, TOO_SMALL, Facts, Place
 from postlab.network.plan import Plan
 from postlab.network.sharing import Candidate, NotAll, could_hold, split
 from postlab.network.speeds import Speeds
-from postlab.network.team import Hand
+from postlab.network.team import Hand, Team
 
 T = TypeVar("T")
 # How long a run waits for the first Macs to be heard from, when PostLab has only just started.
 CONNECT_WITHIN_S = 20.0
 FREE_WITHIN_S = 3.0  # and for a Mac to say that our last run there is over
 AFTER_A_NO_S = 1.0, 6.0  # between two looks, after one of several said no: some moment in between
+WAIT_S = 2.0  # between two looks for a Mac
+WAIT_AT_MOST_S = 24 * 3600.0
+QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
+SAME_MAC_S = 120.0  # a closed lid or a change of Wi-Fi is usually over by then
+LEFT_FOR_S = 31 * 60.0  # by then a Mac has freed itself of a run that left it
+LENT = "Its script is using this Mac for another run. It goes on here when it's called again."
+NO_LONGER_THERE = (
+    "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
+    "or when PostLab is restarted there."
+)
 
 
 class NoMacNow(Refused):
@@ -67,6 +80,9 @@ class Network:
         self.macs = Macs()
         self._changed = asyncio.Event()
         self._quitting = False
+        self._computers: list[Computer] = []  # of all runs that are going
+        self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
+        self._tasks: set[asyncio.Task] = set()  # Macs that runs left
 
     def hear(self, macs: Macs) -> None:
         """What the app says: all Macs there are now."""
@@ -76,6 +92,11 @@ class Network:
     def quit(self) -> None:
         self._quitting = True
         self._wake()
+
+    async def close(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
 
     def _wake(self) -> None:
         self._changed.set()
@@ -238,3 +259,147 @@ class Network:
             return await self._heard(rooms)
         except Refused:
             return []
+
+    # Whose turn it is
+
+    def add(self, c: Computer) -> None:
+        self._computers.append(c)
+
+    def remove(self, c: Computer) -> None:
+        """Its run is over, and its Macs are free."""
+        self._computers.remove(c)
+        self.speeds.keep()
+
+    async def settle(self, c: Computer, moves: bool = False) -> tuple[progress.HostSummary, int]:
+        """Gets the run a Mac, and brings it to where it was. Returns the steps done again."""
+        began, tried = time.monotonic(), {}
+        while c.over is None:
+            try:
+                team = await self._pick(c, tried)
+            except Refused as e:
+                # Once it waits, it's no reason to give up that every Mac is offline for a moment.
+                waits = moves or c.waits_for is not None or isinstance(e, NoMacNow)
+                if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
+                    raise
+                tried = {}
+                await self._wait(c, e)
+                continue
+            first = team.hands[0].place
+            c.user.is_at(first.name, first.id)
+            try:
+                info = await first.info()
+                await c.user.begin(team)
+                team.be_patient(SAME_MAC_S)
+                again = await c.user.do_again()
+            except (APIError, Refused) as e:
+                self._leave(c, team)
+                code = getattr(e, "code", None)
+                if code not in SAID_NO | LOST and not (moves and code == "gpu_failed"):
+                    raise
+                who = team.to_blame or [first.id]
+                tried |= dict.fromkeys(who, e)
+                if code in NOT_THERE_AGAIN | TOO_SMALL:
+                    c.not_there |= dict.fromkeys(who, e.message)
+                continue
+            if c.over is None:
+                c.waits_for = None
+                return progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb), again
+        raise Refused(c.over)
+
+    async def _pick(self, c: Computer, tried: dict[str, APIError]) -> Team:
+        only = c.user.only_on()
+        async with self._picking:
+            need = c.user.need()
+            need.taken = [mac for other in self._computers if other is not c for mac in other.macs]
+            need.not_on = list(c.not_there)
+            hands = await self.find(need, only, {mac: e.code for mac, e in tried.items()})
+            team = Team(hands, c.user.lost)
+            macs = [hand.id for hand in team.hands]
+            never = next((c.not_there[mac] for mac in macs if mac in c.not_there), c.over)
+            if never or any(mac in tried for mac in macs):
+                await team.close()
+                if never:
+                    raise Refused(never)
+                raise NoMacNow(next(tried[mac].message for mac in macs if mac in tried))
+            c.macs = macs
+            return team
+
+    async def _wait(self, c: Computer, no: Refused) -> None:
+        """For a Mac: until it's worth asking again."""
+        why, wait_s = str(no), getattr(no, "wait_s", None)
+        if wait_s is None and await self._make_room(c):
+            return
+        waits = [other for other in self._computers if other.waits_for is not None or other is c]
+        waits.sort(key=lambda other: -models.need_gb(other.user.base_model))
+        if why != c.waits_for:
+            c.waits_for = why
+            c.user.tell(progress.Waiting(reason=getattr(no, "reason", "no_mac"), why=why))
+        with contextlib.suppress(TimeoutError):
+            # The one that needs the most memory asks first.
+            async with asyncio.timeout(wait_s or WAIT_S + 0.02 * waits.index(c)):
+                await c.stopped()
+
+    async def _make_room(self, c: Computer) -> bool:
+        """Another run may be over without having said so. Or it's one that this script doesn't use
+        now: a script that needs two would otherwise wait forever with one Mac."""
+        others = [other for other in self._computers if other is not c and other.over is None]
+        for other in others:
+            if await other.user.gives_up(QUIET_S):
+                return True
+        quiet = [(s, other) for other in others if (s := other.user.quiet_s) is not None]
+        for quiet_s, other in sorted(quiet, key=lambda one: -one[0]):
+            enough = quiet_s > (0 if c.user.goes_on_from(other.user) else QUIET_S)
+            if enough and c.user.belongs_with(other.user) and await self._lend(other):
+                return True
+        return False
+
+    async def _lend(self, c: Computer) -> bool:
+        if c.user.quiet_s is None or c.team is None or c.order.locked():
+            return False
+        async with c.order:
+            await c.user.keep_all()
+            if c.team is None or c.over:
+                return False
+            c.lent = True
+            self._leave(c)
+            c.user.tell(progress.Waiting(reason="lent", why=LENT))
+            return True
+
+    def gone(self, c: Computer, e: APIError) -> None:
+        """Its Mac is."""
+        why = NO_LONGER_THERE if e.code == "session_not_found" else e.message
+        if e.code in NOT_THERE_AGAIN:
+            c.not_there |= dict.fromkeys(c.team.to_blame, why)
+        c.user.tell(progress.Waiting(reason="moving", why=why))
+        self._leave(c)
+
+    def _leave(self, c: Computer, team: Team | None = None) -> None:
+        """Whenever those Macs can be reached again, they're told that they're free."""
+        team = team or c.team
+        self.speeds.keep()
+        c.team, c.macs, c.session_id = None, [], ""
+        for hand in team.hands if team is not None else []:
+            if helper := c.helpers.get(hand.id):
+                helper.hand = None if helper.why_gone else _anew(hand)
+            else:
+                self.free(hand)
+
+    def free(self, hand: Hand) -> None:
+        async def tell() -> None:
+            hand.place.patience_s = LEFT_FOR_S
+            if hand.session_id:
+                with contextlib.suppress(APIError):
+                    await hand.place.end(hand.session_id)
+            await hand.place.close()
+
+        self._soon(tell())
+
+    def _soon(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+
+def _anew(hand: Hand) -> Hand:
+    """For another team."""
+    return Hand(hand.place, hand.loaded, hand.session_id, hand.room, hand.speed)

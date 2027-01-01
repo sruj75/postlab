@@ -219,7 +219,7 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
 
         async def work():
             download = run.origin[0] if run.made_only_for_states and run.origin else None
-            source = download.here if download else await run.adapter_here()
+            source = download.here if download else await run.computer.weights_now()
             try:
                 path = await shelf.export(run, source, b["path"], b)
             finally:

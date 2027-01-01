@@ -27,8 +27,8 @@ BATCH = [theirs(*row) for row in ROWS * 8]
 @pytest.fixture
 def slow(monkeypatch):
     """Training takes long enough for help, and longer with more examples."""
-    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.network.helping.LOOK_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.network.helping.NO_HELP_FOR_S", 0.5)
     monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.001)
     forward = Relay.forward
 
@@ -157,7 +157,7 @@ def test_one_that_makes_it_slower_is_let_go(many, monkeypatch):
 
 
 def test_macs_that_train_write_answers_too(many, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)  # none comes only for that
+    monkeypatch.setattr("postlab.network.helping.HELP_FROM_S", 60)  # none comes only for that
     macs = many(3)
     client = trainer(macs)
     train_until(client, lambda: len(hands(macs)) == 3)
@@ -222,6 +222,8 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
 
     monkeypatch.setattr(Relay, "forward", slower)
     monkeypatch.setattr(sharing, "MOVE_EVERY_S", 0.0)
+    # On a busy computer one look can be wrong. The next has to come before the test is over.
+    monkeypatch.setattr("postlab.network.helping.TOO_SOON_S", 0.5)
     monkeypatch.setattr(
         models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
     )
@@ -403,7 +405,7 @@ def test_nobody_waits_for_a_mac_with_a_slow_connection(many, monkeypatch):
     macs = many(2)
     client = trainer(macs)
     met = []
-    train_until(client, lambda: macs.runs.active.sharing.no_use())
+    train_until(client, lambda: macs.runs.active.computer.sharing.no_use())
     met = hands(macs)
     train(client, 2)
     assert met == hands(macs) == ["mac-0"]

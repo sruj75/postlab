@@ -1,43 +1,28 @@
-"""All runs: which scripts they belong to, how they end, and who helps them (SPEC-gateway,
-SPEC-movable-runs)."""
+"""All runs: which scripts they belong to, and how they end (SPEC-gateway, SPEC-movable-runs)."""
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import secrets
 import shutil
-import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, Literal
 
 from postlab import _types as types
 from postlab import models, progress
-from postlab._client import RETRY_BUDGET_S, APIError
+from postlab._client import APIError
 from postlab._refused import Refused, in_short
-from postlab.network import Network
-from postlab.network import place as places
-from postlab.network.helping import Helper
-from postlab.network.keep import Keep
-from postlab.network.place import NOT_THERE_AGAIN, TOO_SMALL
-from postlab.network.sharing import MOVES, TOO_SOON_S
-from postlab.network.team import CANT_WRITE, Hand
+from postlab.network import CANT_WRITE, KEPT, Network
 from postlab.runs.journal import Journal, Numbers, Say
-from postlab.runs.run import KEPT, Run, shape
+from postlab.runs.run import Run, shape
 from postlab.runs.saved import Sampler, Saved, now
 from postlab.runs.script import Script
 from postlab.runs.shelf import Shelf, check_name, until
 
 KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 GONE_S = 35.0  # a script that's silent for so long is over, if another run waits for a Mac
-HELP_EVERY_S = 1.0  # between two looks for a Mac that could help a run with its answers
-HELP_FROM_S = 4.0  # when each Mac, with one more, would still write for so long
-NO_HELP_FOR_S = 15.0  # one that was busy, or gave way
-FULL = (
-    "This Mac's disk was full, so PostLab couldn't keep what the run needs to go on at another Mac."
-)
 STOPPED = "You stopped this run in PostLab."
 GAVE_WAY = "A run of yours needed the Mac."
 
@@ -47,7 +32,6 @@ SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler
 class Runs:
     def __init__(self, network: Network, jobs: Path, say: Say = lambda **_: None):
         self.network, self.jobs, self.say = network, jobs, say
-        self.getting_help = False
         self.script_over: Callable[[str], None] = lambda script_id: None
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
@@ -55,7 +39,7 @@ class Runs:
         self.saved: dict[str, Saved] = {}
         self.samplers: dict[str, Sampler] = {}
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
-        self._tasks: set[asyncio.Task] = set()  # runs that end, and helpers that come and go
+        self._tasks: set[asyncio.Task] = set()  # most of them: runs that end
         self._longest: dict[str, int] = {}  # by model
         self._one_asks = asyncio.Lock()
         for folder in jobs.glob("*/moving-*"):  # PostLab ended without a word
@@ -114,7 +98,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move, run.keep_it, run.saw = self.move, self.shelf.keep_run, self.network.saw
+        run.keep_it = self.shelf.keep_run
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -158,19 +142,11 @@ class Runs:
         if saved is not None:
             run.line, run.origin = saved.run.line, (saved, with_optimizer)
         self.going[run.id] = run
-        run.lost = lambda hand: self._lost(run, hand)
+        run.fails = lambda e: self._fails(run, e)
         run.gives_up = lambda quiet_s: self._gives_up(run, quiet_s)
         self.network.add(run.computer)
-        if not self.getting_help:
-            self.getting_help = True
-            self._soon(self._help_out())
         async with run.computer.order:
-            await self._whole(run, self._start(run))
-
-    async def _whole(self, run: Run, work: Coroutine[Any, Any, None]) -> None:
-        """Not stopped halfway: the Mac would go on loading the model, for nobody."""
-        run.starting = asyncio.create_task(work)
-        await asyncio.shield(run.starting)
+            await run.computer.whole(self._start(run))
 
     async def _start(self, run: Run) -> None:
         run.journal = Journal(
@@ -186,10 +162,9 @@ class Runs:
         )
         run.home = run.journal.folder
         run.numbers = Numbers(run.journal, run.says("step") or 0)
-        run.calls = Keep(run.journal.folder / f"moving-{run.id.replace(':', '-')}")
-        run.copied_at = time.monotonic()
-        host, _ = await self._or_finish(run, self._settle(run))
-        if run.script.only_asks and not run.computer.team.writers:
+        run.computer.start(run.journal.folder / f"moving-{run.id.replace(':', '-')}", run.origin)
+        host, _ = await self.network.settle(run.computer)
+        if run.script.only_asks and not run.computer.can_write:
             await self.finish(run, progress.Error(code="cant_write", message=CANT_WRITE))
             raise Refused(CANT_WRITE)
         run.keep()
@@ -203,37 +178,11 @@ class Runs:
         )
         run.journal.add(progress.Session(session_id=run.computer.session_id))
 
-    async def move(self, run: Run, e: APIError | None) -> None:
-        """Its Mac is gone, or lent (None). The caller has its ``order``."""
-        await self._whole(run, self._move(run, e))
-
-    async def _move(self, run: Run, e: APIError | None) -> None:
-        run.computer.lent = False
-        if e is not None:
-            self.network.gone(run.computer, e)
-        host, again = await self._or_finish(run, self._settle(run, moves=True))
-        run.journal.add(progress.Moved(step=run.numbers.step, again=again, host=host))
-        run.journal.add(progress.Session(session_id=run.computer.session_id))
-        run.keep()
-        run.bring_soon()
-
-    async def _or_finish(self, run: Run, work: Awaitable[Any]) -> Any:
-        try:
-            return await work
-        except (Refused, APIError) as e:
-            if run.ended is None:  # else it was stopped meanwhile: ``finish`` waits for us
-                code, message = (
-                    (e.code, e.message) if isinstance(e, APIError) else ("no_mac", str(e))
-                )
-                await self.finish(run, progress.Error(code=code, message=message))
-            raise
-
-    async def _settle(self, run: Run, moves: bool = False) -> tuple[progress.HostSummary, int]:
-        if not run.calls.whole:
-            raise Refused(FULL)
-        found = await self.network.settle(run.computer, moves)
-        run.numbers.clock.start(run.computer.team.worked)
-        return found
+    async def _fails(self, run: Run, e: Exception) -> None:
+        """It got no Mac, or no other one."""
+        if run.ended is None:  # else it was stopped meanwhile: ``finish`` waits for us
+            code, message = (e.code, e.message) if isinstance(e, APIError) else ("no_mac", str(e))
+            await self.finish(run, progress.Error(code=code, message=message))
 
     async def _gives_up(self, run: Run, quiet_s: float) -> bool:
         if (why := run.script.why_over()) or run.script.silent_for() > GONE_S:
@@ -244,40 +193,6 @@ class Runs:
             return True
         return False
 
-    def _lost(self, run: Run, hand: Hand) -> None:
-        """The others train the run without it."""
-        c = run.computer
-        if helper := c.helpers.get(hand.id):
-            helper.why_gone = helper.why_gone or hand.lost.code
-            return
-        self.network.free(hand)
-        own = [h for h in c.team.hands if h.id not in c.helpers]
-        for other in c.team.hands:
-            if c.team.cover(own):
-                break
-            if other in own or c.team.cover_more(own, other) == 0:
-                continue
-            # From now on the run is there, and nobody else's takes its place.
-            helper = c.helpers.pop(other.id)
-            run.answers and run.answers.leave(helper.writer)
-            self._soon(helper.stays())
-            own.append(other)
-        first, macs = c.team.hands[0], [h.id for h in own]
-        if set(macs) - {*c.macs}:
-            self._soon(self._said(run, own[-1], hand.lost.message))
-        c.macs, c.session_id = macs, first.session_id
-        run.is_at(first.place.name, first.id)
-
-    async def _said(self, run: Run, first: Hand, why: str) -> None:
-        """The run never stopped, but its page tells where it is now."""
-        step = run.numbers.step
-        with contextlib.suppress(APIError):
-            info = await first.place.info()
-            if run.ended is None and first.id in run.computer.macs:
-                run.journal.add(progress.Waiting(reason="moving", why=why))
-                host = progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb)
-                run.journal.add(progress.Moved(step=step, again=0, host=host))
-
     async def finish(
         self,
         run: Run,
@@ -287,22 +202,12 @@ class Runs:
         if run.ended is not None:
             await run.over.wait()
             return
-        run.ended = how.message if isinstance(how, progress.Error) else how.why
-        run.computer.stop(run.ended)
+        run.computer.stop(how.message if isinstance(how, progress.Error) else how.why)
         for of, task in self._answers.values():
             if of is run or (isinstance(of, Sampler) and of.at is run):
                 task.cancel()
-        if run.answers is not None:
-            run.answers.close()
-        for helper in list(run.computer.helpers.values()):
-            self._let_go(run, helper)
-        me = asyncio.current_task()
-        if run.starting is not None and run.starting is not me:
-            await asyncio.gather(run.starting, return_exceptions=True)
         try:
-            if run.computer.team is not None:
-                run.computer.team.be_patient(RETRY_BUDGET_S)
-                await run.computer.team.end()  # one that's gone already frees itself soon
+            await run.computer.end()
         finally:
             self.going.pop(run.id, None)
             self.network.remove(run.computer)
@@ -318,37 +223,18 @@ class Runs:
             run.numbers.written()
         run.journal.add(how)
         run.journal.close()
-        run.calls.close()
+        run.computer.close()
         run.keep()
         if not any(r.script is run.script for r in self.going.values()):
             self.script_over(run.script.id)
-        self._soon(self._last_states(run))
-
-    async def _last_states(self, run: Run) -> None:
-        """Those that aren't here yet. The Mac keeps them for a day, and has its next job."""
-        try:
-            if run.bringing is not None:
-                await asyncio.wait([run.bringing])
-            run.bring_soon()
-            await run.bringing
-        finally:
-            run.bringing.cancel()
-            if run.computer.team is not None:
-                await run.computer.team.close()
 
     async def _bring(self, run: Run, how: Any) -> Any:
         """The newest named weights to sample from, onto this Mac."""
         newest = next((s for s in reversed(run.states) if s.kind == "sampler_weights"), None)
         if newest is None:
             return how
-        folder, team = run.journal.folder, run.computer.team
         try:
-            if newest.here is not None:
-                event = await asyncio.to_thread(places.adapter_of, newest.here, folder)
-            elif team is not None and team.has(newest.on):
-                event = await team.bring(newest.on, folder, run.journal.add)
-            else:
-                raise OSError("The Mac that had it is gone.")
+            event, path = await run.computer.result(newest, run.journal.folder)
         except (APIError, OSError, ValueError) as e:
             if not isinstance(how, progress.Done):
                 return how
@@ -356,11 +242,8 @@ class Runs:
             return progress.Error(code="not_copied", message=why)
         run.journal.add(event)
         if isinstance(how, progress.Done):
-            how.sampler_path = newest.on.get(team.hands[0].id) if team is not None else None
+            how.sampler_path = path
         return how
-
-    def soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
-        return self._soon(work)
 
     def _soon(self, work: Coroutine[Any, Any, None]) -> asyncio.Task:
         task = asyncio.create_task(work)
@@ -400,104 +283,6 @@ class Runs:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await self.network.close()
-
-    # Other Macs that help with a run
-
-    async def _help_out(self) -> None:
-        """Idle Macs go to the run that has the most left to write, one after another."""
-        while True:
-            await asyncio.sleep(HELP_EVERY_S)
-            for run in self.going.values():
-                for mac, helper in list(run.computer.helpers.items()):
-                    if helper.why_gone and helper.why_gone != MOVES:
-                        ever = helper.why_gone in NOT_THERE_AGAIN | TOO_SMALL
-                        after = float("inf") if ever else time.monotonic() + NO_HELP_FOR_S
-                        run.no_help[mac] = after
-                    trains = (
-                        run.computer.team is not None and helper.hand in run.computer.team.hands
-                    )
-                    if helper.why_gone or not (trains or helper.may_train or helper.is_of_use):
-                        self._let_go(run, helper)
-            while (run := self._most_to_write()) is not None and await self._get_help(run):
-                pass
-            while (run := self._most_to_train()) is not None and await self._get_help(run, True):
-                pass
-
-    def _most_to_write(self) -> Run | None:
-        def for_each(run: Run) -> float:
-            """How long all of them would write, with one more."""
-            coming = [
-                h
-                for h in run.computer.helpers.values()
-                if h.layers is None and h.writer not in run.answers.writers
-            ]
-            there = len(run.answers.writers)
-            return run.answers.left_s() * there / (there + len(coming) + 1)
-
-        runs = [r for r in self.going.values() if r.answers is not None and r.ended is None]
-        most = max(runs, key=for_each, default=None)
-        return most if most is not None and for_each(most) >= HELP_FROM_S else None
-
-    def _most_to_train(self) -> Run | None:
-        """The one with the longest steps, if another Mac would make them faster."""
-        if any(r.computer.waits_for for r in self.going.values()):
-            return None
-        runs = [r for r in self.going.values() if r.computer.team is not None and r.ended is None]
-        for run in sorted(runs, key=lambda r: -r.computer.team.last.computing):
-            if run.sharing.wants_another(run.computer.team, self._coming(run), run.steps_left):
-                return run
-        return None
-
-    @staticmethod
-    def _coming(run: Run) -> list[Hand]:
-        """Macs that will probably take part soon."""
-        some = [h for h in run.computer.helpers.values() if h.may_train and not h.why_gone]
-        hands = [h.hand or Hand(h.place, h.layers) for h in some]
-        return [hand for hand in hands if hand not in run.computer.team.hands]
-
-    async def _get_help(self, run: Run, to_train: bool = False) -> bool:
-        now = time.monotonic()
-        no = {mac for mac, until in run.no_help.items() if until > now} | run.sharing.no_use()
-        for other in self.going.values():
-            no |= {*other.computer.macs, *other.computer.helpers}
-        need = run.need()
-        need.not_on = list(no)
-        place = self.network.helper(need, to_train)
-        if place is None:
-            return False
-        layers = None
-        if to_train and run.computer.team is not None:
-            coming, count = self._coming(run), run.computer.team.count
-            layers = run.sharing.layers_for(run.computer.team, coming, run.steps_left, place)
-            if layers is None:
-                run.sharing.not_soon(place.id, TOO_SOON_S)
-                await place.close()
-                return True  # another one may be faster, or have more room
-            layers = None if layers == (0, count) else layers
-        run.computer.helpers[place.id] = helper = Helper(run, place, layers)
-        self._soon(self._join(run, helper))
-        return True
-
-    async def _join(self, run: Run, helper: Helper) -> None:
-        try:
-            await helper.begin()
-        except (APIError, RuntimeError) as e:  # the second: it was let go meanwhile
-            helper.why_gone = getattr(e, "code", "closed")
-            return
-        if run.ended or run.computer.helpers.get(helper.place.id) is not helper:
-            await helper.end()
-            return
-        helper.writer.wrote_at = time.monotonic()
-        if run.answers is not None and helper.layers is None:
-            run.answers.join(helper.writer)
-
-    def _let_go(self, run: Run, helper: Helper) -> None:
-        run.computer.helpers.pop(helper.place.id, None)
-        if run.computer.team is not None and helper.hand is not None:
-            run.computer.team.not_coming(helper.hand)
-        if run.answers is not None:
-            run.answers.leave(helper.writer)
-        self._soon(helper.end()).set_name("finish")
 
     def _with(self, sampler: Sampler) -> Run | None:
         """A run whose Mac can answer: it has the same model."""
@@ -559,7 +344,6 @@ class Runs:
         script = Script("ask-" + secrets.token_hex(6), f"Asking {what}", {}, sampler.script.pid)
         script.only_asks = True
         run = Run(script, 0, sampler.base_model, lora)
-        run.move = self.move
         starting = self._soon(self.start(run))
         starting.add_done_callback(lambda t: t.cancelled() or t.exception())  # ``finish`` said why
         await asyncio.sleep(0)  # from now on the run has its ``order``, and a question waits for it

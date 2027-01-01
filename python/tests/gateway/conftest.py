@@ -36,7 +36,7 @@ class Gateway:
         self.network = Network(jobs.with_name("speeds.json"))
         self.network.find, self.network.rooms_gb = self.find, self.rooms_gb
         self.runs = Runs(self.network, jobs, lambda **event: self.events.append(event))
-        self.runs.getting_help = True  # no Mac helps
+        self.network.gets_help = False
         app = create_app(lambda: TOKEN, self.runs)
         self.recordings = app.state.recordings
         self.server = EngineServer(app=app)

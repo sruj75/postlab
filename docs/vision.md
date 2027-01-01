@@ -26,9 +26,9 @@ fits on none of them.
 
 **So the lab is already there. It only has to be connected.** That's PostLab: the underground way to do this work.
 
-## The crew
+## Your network
 
-In those films nobody does it alone. Your **crew** is the people whose laptops you can use, and who can use yours.
+In those films nobody does it alone. Your **network** is the people whose laptops you can use, and who can use yours.
 
 - **You choose them.** You send a link to people you know.
 - **Everybody owns their machine.** It's lent only while they're away, and they get it back at once.

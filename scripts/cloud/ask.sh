@@ -46,6 +46,8 @@ try_parts() { # the desktop folder, and where the logs go
 }
 
 if [[ $here == yes ]]; then
+  # Each has an empty home. Without this its app would say that the models have to be downloaded first.
+  export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
   try_parts desktop "$(mktemp -d)"
   exit
 fi
@@ -60,7 +62,7 @@ desktop="$PWD/desktop"
 if [[ -z "${MINE:-}" ]]; then
   if [[ ! -d "$folder/tree" ]]; then
     mkdir "$folder/tree"
-    git archive "$(gh run view "$run" --json headSha --jq .headSha)" desktop python scripts docs examples | tar -x -C "$folder/tree"
+    git archive "$(gh run view "$run" --json headSha --jq .headSha)" desktop python scripts docs examples spec | tar -x -C "$folder/tree"
   fi
   UV_PROJECT_ENVIRONMENT="$folder/tree/python/.venv" uv sync -q --frozen --all-extras --project "$folder/tree/python"
   unset POSTLAB_TEST_PYTHON

@@ -19,21 +19,6 @@ def imports(file: Path) -> set[str]:
 # What a part may use of the others. All may use what lies in postlab/ itself. The gateway hands
 # Network the Macs that the app says are there.
 MAY = {"gateway": {"runs", "network"}, "runs": {"network"}, "network": set()}
-# What still crosses a border, and goes as tasks/four-parts is done. Never add to it.
-STILL = {
-    ("runs/run.py", "network.answers"),
-    ("runs/run.py", "network.keep"),
-    ("runs/run.py", "network.place"),
-    ("runs/run.py", "network.sharing"),
-    ("runs/run.py", "network.team"),
-    ("runs/runs.py", "network.helping"),
-    ("runs/runs.py", "network.keep"),
-    ("runs/runs.py", "network.place"),
-    ("runs/runs.py", "network.sharing"),
-    ("runs/runs.py", "network.team"),
-    ("runs/shelf.py", "network.state_files"),
-    ("network/helping.py", "runs.run"),
-}
 
 
 def test_each_part_uses_only_the_next():
@@ -47,7 +32,7 @@ def test_each_part_uses_only_the_next():
                 # Of Network, only what its __init__.py offers.
                 if other not in may or (other == "network" and rest[0] in inside):
                     crossed.add((str(file.relative_to(SRC)), f"{other}.{rest[0]}"))
-    assert crossed == STILL
+    assert not crossed
 
 
 def test_only_the_tunnel_knows_iroh():

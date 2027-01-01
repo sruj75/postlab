@@ -15,6 +15,7 @@ from postlab import models, progress
 from postlab._client import APIError
 from postlab._refused import Refused
 from postlab.network.computer import Computer
+from postlab.network.helping import Help
 from postlab.network.pick import (
     PASSES,
     REFUSALS,
@@ -45,6 +46,10 @@ WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 SAME_MAC_S = 120.0  # a closed lid or a change of Wi-Fi is usually over by then
 LEFT_FOR_S = 31 * 60.0  # by then a Mac has freed itself of a run that left it
+FULL = (
+    "This Mac's disk was full, so PostLab couldn't keep what the run needs to go on at another Mac."
+)
+TO_THE_END = "to the end"
 LENT = "Its script is using this Mac for another run. It goes on here when it's called again."
 NO_LONGER_THERE = (
     "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
@@ -80,9 +85,11 @@ class Network:
         self.macs = Macs()
         self._changed = asyncio.Event()
         self._quitting = False
-        self._computers: list[Computer] = []  # of all runs that are going
+        self.computers: list[Computer] = []  # of all runs that are going
         self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
-        self._tasks: set[asyncio.Task] = set()  # Macs that runs left
+        self._tasks: set[asyncio.Task] = set()  # most of them: Macs that runs left
+        self.gets_help = True  # other Macs may join a run
+        self._help: asyncio.Task | None = None
 
     def hear(self, macs: Macs) -> None:
         """What the app says: all Macs there are now."""
@@ -94,6 +101,8 @@ class Network:
         self._wake()
 
     async def close(self) -> None:
+        ends = [task for task in self._tasks if task.get_name() == TO_THE_END]
+        await asyncio.gather(*ends, return_exceptions=True)
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -263,17 +272,31 @@ class Network:
     # Whose turn it is
 
     def add(self, c: Computer) -> None:
-        self._computers.append(c)
+        c.network = self
+        self.computers.append(c)
+        if self.gets_help and self._help is None:
+            self._help = self.soon(Help(self).go_on())
 
     def remove(self, c: Computer) -> None:
         """Its run is over, and its Macs are free."""
-        self._computers.remove(c)
+        self.computers.remove(c)
         self.speeds.keep()
 
     async def settle(self, c: Computer, moves: bool = False) -> tuple[progress.HostSummary, int]:
         """Gets the run a Mac, and brings it to where it was. Returns the steps done again."""
+        try:
+            found = await self._settle(c, moves)
+        except (Refused, APIError) as e:
+            await c.user.fails(e)
+            raise
+        c.user.begins(c.team.worked)
+        return found
+
+    async def _settle(self, c: Computer, moves: bool) -> tuple[progress.HostSummary, int]:
+        if not c.moving.calls.whole:
+            raise Refused(FULL)
         began, tried = time.monotonic(), {}
-        while c.over is None:
+        while c.ended is None:
             try:
                 team = await self._pick(c, tried)
             except Refused as e:
@@ -288,9 +311,12 @@ class Network:
             c.user.is_at(first.name, first.id)
             try:
                 info = await first.info()
-                await c.user.begin(team)
+                await c.moving.begin(team)
+                c.team, c.session_id = team, team.hands[0].session_id
+                if c.sharing.shape is not None:
+                    team.across_bytes = 2 * c.sharing.shape.width
                 team.be_patient(SAME_MAC_S)
-                again = await c.user.do_again()
+                again = await c.moving.do_again(team)
             except (APIError, Refused) as e:
                 self._leave(c, team)
                 code = getattr(e, "code", None)
@@ -301,21 +327,21 @@ class Network:
                 if code in NOT_THERE_AGAIN | TOO_SMALL:
                     c.not_there |= dict.fromkeys(who, e.message)
                 continue
-            if c.over is None:
+            if c.ended is None:
                 c.waits_for = None
                 return progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb), again
-        raise Refused(c.over)
+        raise Refused(c.ended)
 
     async def _pick(self, c: Computer, tried: dict[str, APIError]) -> Team:
-        only = c.user.only_on()
+        only = c.moving.only_on()
         async with self._picking:
             need = c.user.need()
-            need.taken = [mac for other in self._computers if other is not c for mac in other.macs]
+            need.taken = [mac for other in self.computers if other is not c for mac in other.macs]
             need.not_on = list(c.not_there)
             hands = await self.find(need, only, {mac: e.code for mac, e in tried.items()})
-            team = Team(hands, c.user.lost)
+            team = Team(hands, c.lost)
             macs = [hand.id for hand in team.hands]
-            never = next((c.not_there[mac] for mac in macs if mac in c.not_there), c.over)
+            never = next((c.not_there[mac] for mac in macs if mac in c.not_there), c.ended)
             if never or any(mac in tried for mac in macs):
                 await team.close()
                 if never:
@@ -329,7 +355,7 @@ class Network:
         why, wait_s = str(no), getattr(no, "wait_s", None)
         if wait_s is None and await self._make_room(c):
             return
-        waits = [other for other in self._computers if other.waits_for is not None or other is c]
+        waits = [other for other in self.computers if other.waits_for is not None or other is c]
         waits.sort(key=lambda other: -models.need_gb(other.user.base_model))
         if why != c.waits_for:
             c.waits_for = why
@@ -342,7 +368,7 @@ class Network:
     async def _make_room(self, c: Computer) -> bool:
         """Another run may be over without having said so. Or it's one that this script doesn't use
         now: a script that needs two would otherwise wait forever with one Mac."""
-        others = [other for other in self._computers if other is not c and other.over is None]
+        others = [other for other in self.computers if other is not c and other.ended is None]
         for other in others:
             if await other.user.gives_up(QUIET_S):
                 return True
@@ -357,8 +383,8 @@ class Network:
         if c.user.quiet_s is None or c.team is None or c.order.locked():
             return False
         async with c.order:
-            await c.user.keep_all()
-            if c.team is None or c.over:
+            await c.moving.keep_all()
+            if c.team is None or c.ended:
                 return False
             c.lent = True
             self._leave(c)
@@ -392,12 +418,14 @@ class Network:
                     await hand.place.end(hand.session_id)
             await hand.place.close()
 
-        self._soon(tell())
+        self.soon(tell())
 
-    def _soon(self, work: Coroutine[Any, Any, None]) -> None:
-        task = asyncio.create_task(work)
+    def soon(self, work: Coroutine[Any, Any, None], to_the_end: bool = False) -> asyncio.Task:
+        """``to_the_end``: also if PostLab quits meanwhile."""
+        task = asyncio.create_task(work, name=TO_THE_END if to_the_end else None)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
 
 def _anew(hand: Hand) -> Hand:

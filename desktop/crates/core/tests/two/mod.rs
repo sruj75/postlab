@@ -35,6 +35,13 @@ pub struct PostLab {
     port: Option<u16>,
 }
 
+/// The package's, as in the app: a Mac with another one gets no run.
+fn version() -> String {
+    let about = include_str!("../../../../../python/pyproject.toml");
+    let line = about.lines().find_map(|line| line.strip_prefix("version = ")).unwrap();
+    line.trim_matches('"').into()
+}
+
 /// The real engine, on battery exactly while a file says so.
 fn engine(unplugged: &Path) -> String {
     format!(
@@ -104,7 +111,7 @@ fn open_as(scripts: bool, tiny: bool) -> PostLab {
         keys: Arc::<MemorySecrets>::default(),
         setup: SetupConfig::NotNeeded,
         package: project.clone(),
-        version: "0.5.0".into(),
+        version: version(),
         link_page: "https://example.test/connect/".into(),
         device: Arc::new(|| Some("Srujan's Air".into())),
         engine: Arc::new(LocalEngine),

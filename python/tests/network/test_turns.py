@@ -1,6 +1,7 @@
 """Whose turn it is when there are fewer Macs than runs."""
 
 import asyncio
+import secrets
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,9 @@ class Place:
     async def info(self):
         return SimpleNamespace(chip="Apple M2", memory_gb=8)
 
+    async def create(self, _):
+        return SimpleNamespace(session_id="s", model_info={})
+
     async def end(self, _):
         pass
 
@@ -32,23 +36,12 @@ class User:
     """A run, as Network sees it."""
 
     def __init__(self, script, goes_on=None):
+        self.lora: dict = {}
         self.script, self.base_model, self.goes_on = script, "Qwen/Qwen3-0.6B", goes_on
         self.computer, self.quiet_s, self.over, self.told = Computer(self), None, False, []
 
     def need(self):
         return Need(self.base_model)
-
-    def only_on(self):
-        return None
-
-    async def begin(self, team):
-        self.computer.team = team
-
-    async def do_again(self):
-        return 0
-
-    async def keep_all(self):
-        self.told.append("kept")
 
     def belongs_with(self, other):
         return self.script == other.script
@@ -56,11 +49,14 @@ class User:
     def goes_on_from(self, other):
         return self.goes_on is other
 
+    async def fails(self, _):
+        pass
+
+    def begins(self, _):
+        pass
+
     async def gives_up(self, _):
         return False
-
-    def lost(self, hand):
-        raise AssertionError(hand)
 
     def tell(self, event):
         self.told.append(event.reason)
@@ -74,6 +70,7 @@ def one_mac(tmp_path, monkeypatch):
     """A Network with one Mac."""
     monkeypatch.setattr(network, "WAIT_S", 0.05)
     there = Network(tmp_path / "speeds.json")
+    there.gets_help = False
 
     async def find(need, _only, _said_no):
         if need.taken:
@@ -86,12 +83,14 @@ def one_mac(tmp_path, monkeypatch):
 
 async def settles(there, user):
     there.add(user.computer)
+    user.computer.start(there.speeds.file.with_name(secrets.token_hex(4)), None)
     await there.settle(user.computer)
     return user
 
 
 async def waits(there, user):
     there.add(user.computer)
+    user.computer.start(there.speeds.file.with_name(secrets.token_hex(4)), None)
     task = asyncio.create_task(there.settle(user.computer))
     await asyncio.sleep(0.2)
     assert user.computer.waits_for == "It's busy." and user.told == ["no_mac"]
@@ -105,7 +104,7 @@ def test_a_quiet_run_lends_its_mac_to_one_it_belongs_with(one_mac):
         first.quiet_s = network.QUIET_S + 1
         await second
         assert first.computer.lent and first.computer.macs == []
-        assert first.told == ["kept", "lent"]
+        assert first.told == ["lent"]
         await one_mac.close()
 
     asyncio.run(work())

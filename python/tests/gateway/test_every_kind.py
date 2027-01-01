@@ -28,8 +28,8 @@ STEPS = 8
 
 @pytest.fixture
 def eight(tmp_path, quickly, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 0.2)
+    monkeypatch.setattr("postlab.network.helping.LOOK_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.network.helping.HELP_FROM_S", 0.2)
     monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.001)
     macs, forward, pick = Many(tmp_path, 8), Relay.forward, sampling.Choice.pick
 

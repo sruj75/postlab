@@ -107,6 +107,12 @@ def need_gb(name: str) -> float:
     return next((m.need_gb for m in MODELS if name in (m.name, m.file)), 0.0)
 
 
+def weights_gb(name: str) -> float | None:
+    """The file's size, of which ``need_gb`` is worked out. None for one we don't know."""
+    need = need_gb(name)
+    return (need - 0.5) / 1.5 if need else None
+
+
 def shape_of(name: str) -> Shape | None:
     return next((SHAPES[m.name] for m in MODELS if name in (m.name, m.file)), None)
 

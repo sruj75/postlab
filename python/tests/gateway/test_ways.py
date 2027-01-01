@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from postlab.gateway.place import Place
-from postlab.gateway.team import Hand, Team
-from postlab.gateway.ways import Tried, step_takes
+from postlab.network.place import Place
+from postlab.network.team import Hand, Team
+from postlab.network.ways import Tried, step_takes
 
 from ..conftest import KEY
 

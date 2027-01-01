@@ -10,7 +10,7 @@ import tinker
 from postlab import _types as types
 from postlab._client import APIError
 from postlab._refused import Refused
-from postlab.gateway.answers import Answers, Asked, Writer
+from postlab.network.answers import Answers, Asked, Writer
 
 from .test_saving import PROMPT, trainer
 
@@ -221,7 +221,7 @@ def test_what_a_mac_that_leaves_had_goes_to_another():
 @pytest.mark.parametrize("own_speed", [1000.0, 1.0])
 def test_a_mac_whose_weights_are_called_off_keeps_nobody_waiting(monkeypatch, own_speed):
     """It looks fast and idle, so the others would leave everything to it."""
-    monkeypatch.setattr("postlab.gateway.answers.NOT_NOW_S", 0.01)
+    monkeypatch.setattr("postlab.network.answers.NOT_NOW_S", 0.01)
 
     async def work(answers):
         own, other = Mac(answers), Mac(answers)

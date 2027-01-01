@@ -20,7 +20,7 @@ import uvicorn
 from postlab.engine.app import create_app as engine
 from postlab.engine.guards import Guards, default_max_model_gb
 from postlab.gateway.api import create_app as gateway
-from postlab.gateway.place import Place
+from postlab.network.place import Place
 from postlab.runs.runs import Runs
 
 ENGINE, GATEWAY = 8795, 8796

@@ -9,8 +9,8 @@ from dataclasses import replace
 import pytest
 
 from postlab import models
-from postlab.gateway.plan import Mac, Work, _at_best_s, _covers, _ring_s, plan, step_s
-from postlab.gateway.sharing import Trust
+from postlab.network.plan import Mac, Work, _at_best_s, _covers, _ring_s, plan, step_s
+from postlab.network.sharing import Trust
 
 from ..conftest import SLOW
 
@@ -39,7 +39,7 @@ def test_a_big_batch_is_shared_and_faster_with_each_mac(monkeypatch):
     # Each further Mac has to make it end 10% sooner, and the fifth of these doesn't.
     gains = {n: plan([mac(str(i)) for i in range(n)], work()).gain for n in (1, 2, 4, 6, 10)}
     assert gains[1] == 1 < gains[2] < gains[4] < gains[6] and gains[6] > 3
-    monkeypatch.setattr("postlab.gateway.plan.SOONER", 0.98)
+    monkeypatch.setattr("postlab.network.plan.SOONER", 0.98)
     for count in (2, 5, 8):
         p = plan([mac(str(i)) for i in range(count)], work(), first="0")
         assert len(p.holds) == count and covers(p, 36)

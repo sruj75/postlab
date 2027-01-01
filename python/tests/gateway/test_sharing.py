@@ -6,8 +6,8 @@ import asyncio
 import pytest
 
 from postlab import _types as types
-from postlab.gateway import answers as sharing
-from postlab.gateway.answers import Answers, Gone, Writer
+from postlab.network import answers as sharing
+from postlab.network.answers import Answers, Gone, Writer
 
 from .test_answers import asked
 

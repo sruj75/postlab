@@ -190,13 +190,17 @@ python/src/postlab/gateway/
   __main__.py     → arguments, the app's commands on stdin, events on stdout
   api.py          → Tinker's routes and futures
   wire.py         → Tinker's protobuf ⇄ our types
-  place.py        → one engine on some Mac: calls, retries, the result's download
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
 python/src/postlab/runs/
   runs.py         → all runs: whose turn it is, and which Macs they get
   run.py          → one run: its Mac, call order, batch cutting, how it ends
   shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
   journal.py      → a run's folder and its numbers
+python/src/postlab/network/
+  place.py        → one engine on some Mac: calls, retries, the result's download
+  team.py         → several Macs that do one step together
+  sharing.py      → who joins a run, and with how much
+  answers.py      → several Macs that write answers
 python/tests/gateway/
 desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac, feeds Jobs
 ```

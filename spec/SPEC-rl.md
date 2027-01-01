@@ -114,7 +114,7 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 
 - `engine/losses.py`: each loss as one function. `engine/sampling.py`: many answers at once, the question worked through only once, as many as memory allows.
 - **An engine session for writing only:** the model and one replaceable adapter, no optimizer.
-- `gateway/answers.py`: hands out groups, collects them, repeats lost ones. `pick.rs`: chooses helpers.
+- `network/answers.py`: hands out groups, collects them, repeats lost ones. `pick.rs`: chooses helpers.
 
 ## Testing
 

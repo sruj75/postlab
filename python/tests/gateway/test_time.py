@@ -7,7 +7,7 @@ import pytest
 import tinker
 
 from postlab.engine.session import Session
-from postlab.gateway.place import Place
+from postlab.network.place import Place
 
 from .conftest import BASE
 from .test_training import ROWS, theirs

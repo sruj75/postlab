@@ -14,9 +14,9 @@ from dataclasses import dataclass, replace
 from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
-from postlab.gateway.place import Place
-from postlab.gateway.plan import SOONER, Mac, Plan, Work, plan, step_s, until_over
-from postlab.gateway.team import GROUPS_EACH, Hand, Team
+from postlab.network.place import Place
+from postlab.network.plan import SOONER, Mac, Plan, Work, plan, step_s, until_over
+from postlab.network.team import GROUPS_EACH, Hand, Team
 
 LINK = 10e6  # bytes a second, until it's measured
 STRIKES = 3  # steps in a row for which another plan was better: then it's changed

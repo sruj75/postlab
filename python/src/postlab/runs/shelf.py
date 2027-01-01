@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from postlab._refused import Refused
-from postlab.gateway.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
+from postlab.network.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
 from postlab.runs.saved import Saved, now
 
 if TYPE_CHECKING:

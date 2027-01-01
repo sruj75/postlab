@@ -18,12 +18,12 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._refused import Refused, in_short
-from postlab.gateway import place as places
-from postlab.gateway.helping import Helper
-from postlab.gateway.keep import Keep
-from postlab.gateway.place import LOST, Place
-from postlab.gateway.sharing import MOVES, TOO_SOON_S
-from postlab.gateway.team import CANT_WRITE, Hand, Team
+from postlab.network import place as places
+from postlab.network.helping import Helper
+from postlab.network.keep import Keep
+from postlab.network.place import LOST, Place
+from postlab.network.sharing import MOVES, TOO_SOON_S
+from postlab.network.team import CANT_WRITE, Hand, Team
 from postlab.runs.journal import Journal, Numbers, Say
 from postlab.runs.run import KEPT, Run, shape
 from postlab.runs.saved import Sampler, Saved, is_team, now

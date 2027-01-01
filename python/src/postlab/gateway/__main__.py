@@ -41,10 +41,10 @@ from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab._refused import Refused
 from postlab.gateway.api import create_app
-from postlab.gateway.place import Facts, Place
-from postlab.gateway.plan import Plan
-from postlab.gateway.sharing import Candidate, NotAll, could_hold, split
-from postlab.gateway.team import Hand
+from postlab.network.place import Facts, Place
+from postlab.network.plan import Plan
+from postlab.network.sharing import Candidate, NotAll, could_hold, split
+from postlab.network.team import Hand
 from postlab.runs.run import Run
 from postlab.runs.runs import NeedsOwnMac, NoMacNow, Runs, SomebodyWasFaster
 

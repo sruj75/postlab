@@ -15,9 +15,9 @@ from postlab import _types as types
 from postlab import models
 from postlab._client import APIError
 from postlab._refused import Refused
-from postlab.gateway.answers import Gone, NotNow, Writer
-from postlab.gateway.place import LORA_ALPHA, Place
-from postlab.gateway.team import Hand, Team
+from postlab.network.answers import Gone, NotNow, Writer
+from postlab.network.place import LORA_ALPHA, Place
+from postlab.network.team import Hand, Team
 
 if TYPE_CHECKING:
     from postlab.runs.run import Run

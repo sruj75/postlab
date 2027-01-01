@@ -171,7 +171,7 @@ def test_one_that_is_of_no_use_is_let_go(many, monkeypatch):
     macs = many(2)
     ask(trainer(macs).save_weights_and_get_sampling_client())
     until(lambda: macs.helping() == [1])
-    monkeypatch.setattr("postlab.gateway.helping.NOT_WANTED_S", 0.1)
+    monkeypatch.setattr("postlab.network.helping.NOT_WANTED_S", 0.1)
     until(lambda: macs.helping() == [])
 
 

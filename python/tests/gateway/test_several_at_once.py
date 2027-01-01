@@ -10,8 +10,8 @@ from postlab import _types as types
 from postlab._client import APIError
 from postlab.engine import errors
 from postlab.engine.hold import Hold
-from postlab.gateway.place import Place
-from postlab.gateway.sharing import NotAll, take_all
+from postlab.network.place import Place
+from postlab.network.sharing import NotAll, take_all
 from postlab.runs import runs
 
 from ..conftest import KEY
@@ -90,7 +90,7 @@ class NoNetwork:
 
 
 def test_two_people_who_want_the_same_four_macs_a_thousand_times(monkeypatch):
-    monkeypatch.setattr("postlab.gateway.place.httpx.AsyncClient", NoNetwork)
+    monkeypatch.setattr("postlab.network.place.httpx.AsyncClient", NoNetwork)
 
     async def go():
         most = 0

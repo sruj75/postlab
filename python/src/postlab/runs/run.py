@@ -19,13 +19,13 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab._refused import Refused, in_short
-from postlab.gateway import place as places
-from postlab.gateway.answers import Answers, NotNow, Writer
-from postlab.gateway.helping import Helper
-from postlab.gateway.keep import Keep
-from postlab.gateway.place import LORA_ALPHA, LOST, Place
-from postlab.gateway.sharing import Sharing
-from postlab.gateway.team import CANT_WRITE, Hand, Team
+from postlab.network import place as places
+from postlab.network.answers import Answers, NotNow, Writer
+from postlab.network.helping import Helper
+from postlab.network.keep import Keep
+from postlab.network.place import LORA_ALPHA, LOST, Place
+from postlab.network.sharing import Sharing
+from postlab.network.team import CANT_WRITE, Hand, Team
 from postlab.runs.journal import Journal, Numbers
 from postlab.runs.saved import Sampler, Saved, is_team, now
 from postlab.runs.script import Script

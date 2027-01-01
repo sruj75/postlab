@@ -214,7 +214,7 @@ def test_the_process_is_looked_for_again(gateway, tmp_path, monkeypatch):
 def test_a_script_that_went_silent(gateway, monkeypatch):
     tc = trainer(gateway)
     gateway.runs.runs[tc.model_id].script.pid = None  # not every system tells
-    monkeypatch.setattr(runs, "SILENT_S", 0.5)
+    monkeypatch.setattr("postlab.gateway.script.SILENT_S", 0.5)
     assert last(gateway)["why"] == "The script went silent for 5 minutes."
     with pytest.raises(tinker.RequestFailedError, match="went silent"):
         train(tc, 1)

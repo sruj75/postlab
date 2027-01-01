@@ -16,15 +16,20 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 
 from postlab import models
-from postlab.gateway.runs import Run, Runs, Saved
-from postlab.gateway.shelf import DOWNLOADS, check_name, now
-from postlab.gateway.wire import Refused
+from postlab._refused import Refused
+from postlab.gateway.run import Run
+from postlab.gateway.runs import Runs
+from postlab.gateway.saved import Saved, now
+from postlab.gateway.shelf import check_name
 
 FILES = "/files/"
 SIGNED_FOR_S = 3600
 GB = 10**9
 YOU = "you"
 TYPES = {"weights": "training", "sampler_weights": "sampler", "external_weights": "external"}
+# What the SDK's command line and the cookbook call the run that they make for a download. It gets
+# no Mac: the files are here.
+DOWNLOADS = ("tinker checkpoint download", "tinker_cookbook.weights.download")
 NO_PUBLISHING = (
     "PostLab doesn't publish saved states: they're on your Mac. Download one to pass it on."
 )

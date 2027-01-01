@@ -10,7 +10,7 @@ import time
 import pytest
 import tinker
 
-from postlab.gateway import runs as module
+from postlab.gateway import run as module
 from postlab.gateway.place import Place
 from postlab.gateway.runs import Runs
 

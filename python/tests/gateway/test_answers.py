@@ -9,8 +9,8 @@ import tinker
 
 from postlab import _types as types
 from postlab._client import APIError
+from postlab._refused import Refused
 from postlab.gateway.answers import Answers, Asked, Writer
-from postlab.gateway.wire import Refused
 
 from .test_saving import PROMPT, trainer
 

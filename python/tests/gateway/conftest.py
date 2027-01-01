@@ -31,7 +31,9 @@ class Gateway:
         self.engine, self.jobs = engine, jobs
         self.events = []
         self.runs = Runs(self.find_place, jobs, lambda **event: self.events.append(event))
-        self.server = EngineServer(app=create_app(lambda: TOKEN, self.runs, self.rooms_gb))
+        app = create_app(lambda: TOKEN, self.runs, self.rooms_gb)
+        self.recordings = app.state.recordings
+        self.server = EngineServer(app=app)
         self.url = self.server.url
 
     async def find_place(self, _run, _only, _refused):

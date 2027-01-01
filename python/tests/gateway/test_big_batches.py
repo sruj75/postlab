@@ -15,7 +15,8 @@ from postlab.gateway.batches import groups
 from postlab.gateway.journal import Journal, Numbers
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Script
+from postlab.gateway.run import Run
+from postlab.gateway.script import Script
 from postlab.gateway.team import Hand, Team
 
 from ..conftest import KEY, EngineServer

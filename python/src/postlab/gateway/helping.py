@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING, Any
 from postlab import _types as types
 from postlab import models
 from postlab._client import APIError
+from postlab._refused import Refused
 from postlab.gateway.answers import Gone, NotNow, Writer
 from postlab.gateway.place import LORA_ALPHA, Place
 from postlab.gateway.team import Hand, Team
-from postlab.gateway.wire import Refused
 
 if TYPE_CHECKING:
-    from postlab.gateway.runs import Run
+    from postlab.gateway.run import Run
 
 KEPT_WEIGHTS = 2  # on a helper, the newest: a script may still ask the ones from before
 PATIENCE_S = 10.0  # another Mac writes its answers meanwhile

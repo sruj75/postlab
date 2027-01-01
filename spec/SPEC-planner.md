@@ -137,8 +137,8 @@ in RL, where answers get longer or shorter as the model learns.
 | Writing with a model that's split, and so RL on one | Not yet, see SPEC-split-model |
 | Several runs on one loaded model | `shared-models` |
 | All weights | `full-training`, small models only |
-| Images and sound | `parity`, "later"; no plan yet |
-| Long examples (Modal: up to 256k tokens; we: 2,048) | `parity`, as far as memory allows |
+| Images and sound | `gateway`, "later"; no plan yet |
+| Long examples (Modal: up to 256k tokens; we: 2,048) | `gateway`, as far as memory allows |
 | Mixtures of experts, and models of 100 billion and more | Not on laptops |
 
 ## 4. Fair, on laptops that are all different

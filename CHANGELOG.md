@@ -12,7 +12,6 @@ Not released yet.
 - **Runs that go on.** When a Mac leaves, its run goes on at another one, with the same numbers.
 - **Learning from its own answers.** You say what a good answer is, and every idle Mac helps to write them.
 - **Each run live.** Its page shows the loss or your reward, which Mac does what, and where the time goes.
-- **Ask a saved model** from any program that speaks one of the two usual chat interfaces.
 - **When something goes wrong:** Help > Copy report, and [a page](https://github.com/sruj75/postlab/blob/main/docs/help.md) that goes by the sentence you see.
 - PostLab is open source now, under Apache 2.0.
 

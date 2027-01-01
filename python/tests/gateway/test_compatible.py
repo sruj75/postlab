@@ -1,4 +1,4 @@
-"""docs/tinker-parity.md is true: every call and setting of the library is there, with a test."""
+"""docs/tinker-compatible.md is true: each call and setting of the library is there, with a test."""
 
 import inspect
 import pickle
@@ -18,7 +18,7 @@ from .conftest import TOKEN
 from .test_saving import BATCH, PROMPT, train, trainer
 
 TESTS = Path(__file__).parents[1]
-PAGE = (TESTS.parents[1] / "docs" / "tinker-parity.md").read_text()
+PAGE = (TESTS.parents[1] / "docs" / "tinker-compatible.md").read_text()
 CLIENTS = [tinker.ServiceClient, tinker.TrainingClient, tinker.SamplingClient, RestClient]
 
 

@@ -10,8 +10,8 @@ import httpx
 import iroh
 import pytest
 
-from postlab.net import accept, endpoint
-from postlab.net.dial import Dialer
+from postlab.tunnel import accept, endpoint
+from postlab.tunnel.dial import Dialer
 
 from .conftest import eventually
 

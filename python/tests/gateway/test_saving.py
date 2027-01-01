@@ -66,7 +66,7 @@ def test_two_runs_take_turns_also_if_nobody_knows_whose_script_it_is(gateway, qu
     if unknown == 0:
         gateway.runs.runs[first.model_id].script.pid = None
     else:
-        gateway.runs.script = lambda name, about, pid, project: script(name, about, None, project)
+        gateway.runs.script = lambda name, about, pid: script(name, about, None)
     second = threading.Thread(target=lambda: made.append(trainer(gateway)), daemon=True)
     second.start()
     second.join(10 * SLOW)

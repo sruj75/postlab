@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 
 import iroh
 
-from postlab.net.people import People
-from postlab.net.tunnel import CHUNK, ERRORS, cut, pump
+from postlab.tunnel.people import People
+from postlab.tunnel.streams import CHUNK, ERRORS, cut, pump
 
 # Of those that anybody can open. With ``people``, that's until it's known which Mac it is: every
 # Mac that may use this one keeps one open, however many there are. One takes 0.17 MB and two files

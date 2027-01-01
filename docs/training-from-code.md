@@ -103,25 +103,30 @@ Two things put more on the run's page: `postlab.log(reward=0.4)` shows any numbe
 
 ## Asking a saved model
 
-Any program that speaks one of the two usual chat interfaces can ask a saved model, or an untrained one. Nothing has to be trained for it: an idle Mac of a connection answers, and is
-free again after 5 minutes without a question. A run of yours that needs the Mac gets it sooner.
+A script can ask a saved model, or an untrained one, without training anything. An idle Mac of a connection answers, and is free again after 5 minutes without a question. A run of yours
+that needs the Mac gets it sooner.
 
 ```python
 import os
 
-import openai  # start it with: postlab start my_questions.py
+import tinker  # start it with: postlab start my_questions.py
 
-client = openai.OpenAI(base_url=os.environ["TINKER_BASE_URL"] + "/v1", api_key=os.environ["TINKER_API_KEY"])
-answer = client.chat.completions.create(
-    model="tinker://…/sampler_weights/mine",  # what save_weights_for_sampler gave as .path, or a model's name
-    messages=[{"role": "user", "content": "Hello"}],
-)
+client = tinker.ServiceClient(base_url=os.environ["TINKER_BASE_URL"])
+model = client.create_sampling_client(model_path="tinker://…/sampler_weights/mine").result()  # or base_model="Qwen/Qwen3-0.6B"
+chat = [{"role": "user", "content": "Hello"}]
+tokenizer = model.get_tokenizer()
+asked = tokenizer.apply_chat_template(chat, add_generation_prompt=True, return_dict=False)
+params = tinker.SamplingParams(max_tokens=200)
+answer = model.sample(tinker.ModelInput.from_ints(asked), 1, params).result().sequences[0]
+print(tokenizer.decode(answer.tokens, skip_special_tokens=True))
 ```
 
-- It's `/v1/chat/completions` or `/v1/messages`, on this Mac only, whole or in pieces (`stream`). `/v1/models` lists what you can ask.
-- What it can't do is refused and never left out: pictures, `logprobs`, and tools in `/v1/messages`.
-- `postlab start PROGRAM` starts any program with `TINKER_BASE_URL` and `TINKER_API_KEY` set, a script or a command. So the SDK's own command works too, for looking after saved states:
-  `postlab start tinker checkpoint list`, and `info`, `download`, `set-ttl`, `delete`.
+The path is what `save_weights_for_sampler` gave as `.path`.
+
+## Looking after saved states
+
+`postlab start PROGRAM` starts any program with `TINKER_BASE_URL` and `TINKER_API_KEY` set, a script or a command. So the SDK's own command works too:
+`postlab start tinker checkpoint list`, and `info`, `download`, `set-ttl`, `delete`.
 
 ## Long examples
 
@@ -148,5 +153,5 @@ the run's page asks first: **Use this Mac too**. That needs **Share this Mac** t
 These answer at once with "PostLab doesn't support … yet":
 
 - Images, and top-k logprobs
-- One sampled answer over 4,096 tokens (a chat's answer can be longer)
+- One sampled answer over 4,096 tokens
 - Asking a model that has room on no single Mac. Training it works: several Macs hold a part each. [Which models we've tested](models.md)

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from postlab import __version__
 from postlab.engine import turns
 from postlab.engine.app import create_app
-from postlab.net.people import People
+from postlab.tunnel.people import People
 
 from .conftest import tiny_factory
 from .test_guards import api_routes

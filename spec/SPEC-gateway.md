@@ -1,7 +1,7 @@
 # Spec: gateway — V1 (0.6)
 
 Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md)). Tech stack, code style and
-everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md)
+everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-tunnel](SPEC-tunnel.md)
 and [SPEC-desktop](SPEC-desktop.md).
 
 **Changed, approved 2026-12-31:** "Connecting code": every script says `import tinker`.
@@ -63,17 +63,7 @@ my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.
 
 ### What a script can do
 
-| Supported | How |
-|---|---|
-| `create_lora_training_client`, `get_info`, `get_tokenizer`, `get_server_capabilities` | One run at a time |
-| `forward`, `forward_backward` with `cross_entropy`, `optim_step` (AdamW) | Overlapping calls run in the order they were made |
-| `forward_backward_custom` | The SDK runs the loss on the user's Mac: no code reaches the host |
-| `save_state`, `create_training_client_from_state` with or without the optimizer | Same Mac, for 24 hours, as today |
-| `save_weights_for_sampler`, `save_weights_and_get_sampling_client`, `sample`, `compute_logprobs` | Needed for held-out checks |
-| `user_metadata`, `display_name`, reading a run's details | The name is shown in the app |
-
-**Anything else answers at once** with "PostLab doesn't support … yet", and never seems to have worked. That includes
-the RL losses, Dimuon, images and top-k logprobs. Most of these come later: [SPEC-rl](SPEC-rl.md), [SPEC-parity](SPEC-parity.md).
+Everything that training needs: "What of Tinker works", below. **Anything else answers at once** with "PostLab doesn't support … yet", and never seems to have worked.
 
 ### The same numbers as on Tinker
 - Runs from the gateway use `lora_alpha` 32, not 20 × rank. The app's own jobs keep theirs.
@@ -113,6 +103,86 @@ stay there for 24 hours; **Finish** deletes them sooner.
 - **Numbers of your own,** such as a reward: `postlab.log(reward=0.4)` puts them on the page, at the last step. It uses one call that isn't in the SDK, `POST /api/v1/postlab/report`.
 - **Stop** ends the run, and the script gets an error saying so.
 
+## Tinker-compatible
+
+**A training script written for Tinker runs here, unchanged.** Something is built because a script needs it to train, not because Tinker has it. A user can look up every call and setting in
+[a table](../docs/tinker-compatible.md): each line names its test, and a test reads the page.
+
+**What we swap is only the server** (the user, 2026-12-31). Tinker is a client, the `tinker` library in a script, and a server that gets its calls. PostLab is another server: the same calls at the same
+addresses, and replies in the same format. So a script runs as it is, with another `TINKER_BASE_URL` and `TINKER_API_KEY`. The server is PostLab's gateway on the user's own Mac, and behind it their
+connections' Macs train together. Spindle also has users own the infrastructure and pick GPUs. PostLab doesn't: it chooses the Macs, and nobody is asked.
+
+| The script decides, as on Tinker | PostLab decides, and it's never a setting |
+|---|---|
+| Data, prompts, rewards, the whole training loop | Which Macs, how many, and how the model and the batch are divided |
+| Learning rate, LoRA rank, and the other settings of a call | The engine under it, and how much it does at once |
+| A built-in loss, or one of its own | Which models there are, and how long an example may be |
+| Temperature, most tokens, and the other sampling settings | Whose turn it is, and when a run moves. There are no prices |
+
+What's on the left works exactly as on Tinker. What's on the right is shown on the run's page, for reading only.
+
+### What of Tinker works
+
+| Tinker | On PostLab |
+|---|---|
+| Training with `cross_entropy`, AdamW, custom losses, saved states | Yes |
+| All RL losses, provenance, inflight sampling | Yes; `stable_reinforce` in an open version |
+| `sample` with many answers and calls at once, prompt and top-k probabilities | Yes |
+| Several target words per position (distillation) | Yes |
+| `create_custom_loss`, the loss sent as a calculation | Yes, worked out on the user's Mac: same gradients, one more pass |
+| List, find, label, delete and expire saved states | Yes |
+| Download an adapter | Yes, from the user's Mac |
+| Copy a saved state, or bring in an adapter from elsewhere | No: no training script needs it. It says so |
+| Run names, `user_metadata` | Yes, kept on the user's Mac |
+| Listing sessions, projects, traces | No: the app shows each run and where its time goes. Naming a project changes nothing |
+| The cookbook's own scripts | They run as own code, with models that fit. Not shown in the app: its two [examples](../examples) are ours |
+| The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac |
+| The cookbook's `weights`: download, join with the model, publish | Yes |
+| Console: runs, live metrics, saved states and the room they take, trying a saved model | Yes, in the app |
+| Trying a saved model over the OpenAI and Anthropic interfaces | No: `sample` does it, and the app's **Try it** |
+| The `tinker` command line | Yes, for the calls above |
+| Long examples | 2,048 tokens on every Mac, more where memory allows |
+| Publishing a checkpoint | No: it says so. Perhaps later, to your connections and not to the world |
+| Images and sound | Not yet: our models are text only |
+| Dimuon | **Can't be done:** Thinking Machines hasn't published how it works |
+| Models of a hundred billion parameters | **Can't be done** on laptops. See [SPEC-models](SPEC-models.md) |
+| Billing, audit log, organisations | Not applicable: nothing is billed. The calls say so. Usage is shown as Mac hours |
+| Permissions per project | A run and its saved states belong to one person; no projects ([SPEC-connections](SPEC-connections.md)) |
+| Tinker Serving, for products | Not planned: PostLab is for training |
+
+**Dimuon:** a script that asks for it gets an error naming AdamW as the alternative. PostLab never swaps it quietly, since its learning
+rate is 10–100 times higher.
+
+### Compared with Modal's Training
+
+| Modal | On PostLab |
+|---|---|
+| Spindle: your own code with the Tinker interface | The table above |
+| Spindle: a saved model over the OpenAI interface | No, see the table above |
+| Spindle: several runs share one loaded model | `shared-models`, to be specified |
+| Spindle: training all of a model's weights | `full-training`, to be specified; for small models only |
+| Any code on any machine | No: friends' Macs only run PostLab's own code |
+
+### Details that matter
+
+- **Long examples:** each Mac works out from its memory how long an example it can train per model (measured on Qwen 3 0.6B up to 4,096 tokens), and keeps to it. A script is told the limit through
+  `get_server_capabilities`; a longer example is refused, never cut.
+- **Saved states** live on the user's Mac ([SPEC-movable-runs](SPEC-movable-runs.md)), so finding and labelling them needs no Mac to be online.
+- **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a question.
+- **Expiry** deletes on the user's Mac and on hosts. The default stays "keep".
+
+- **A loss made with `create_custom_loss`** needs nothing of ours: the SDK sends it only if the server asks for it, and else works it out on the user's Mac. So a loss is never run on somebody else's.
+
+### How it's shown
+
+As https://github.com/modal-labs/spindle does it. Spindle has no licence, so nothing is copied from it. What it does, and we do too:
+
+- **A Tinker script runs as it is.** Only the address and the key change. Tests use the real SDK, never our own client.
+- **Versions of the SDK:** the oldest that we support, the one we name, and the newest. The newest may fail without stopping a release, but it's seen. Built: `scripts/tinker-versions.sh`. The oldest is 0.38 (November 2026): older ones load a saved state in another way, and are told to update.
+- **Reference runs:** the same script on PostLab and on a plain trainer without PostLab, with the same data and settings; and on one Mac and on several. Kept with what's needed to do it again: commit, SDK, model, Macs, numbers of each step, and what it doesn't show. One seed proves nothing yet.
+- **Three numbers for each:** the loss or reward, the seconds of a step, and how far the log-probabilities of training and of writing are apart.
+- **A saved state is proven,** not only saved: load it, do the same step again, compare.
+
 ## How it's built
 
 ```
@@ -121,6 +191,7 @@ python/src/postlab/gateway/
   api.py          → Tinker's routes and futures
   wire.py         → Tinker's protobuf ⇄ our types
   place.py        → one engine on some Mac: calls, retries, the result's download
+  shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
   runs.py         → one run: its Mac, call order, batch cutting, how it ends
   journal.py      → a run's folder and its numbers
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
@@ -150,7 +221,12 @@ npm --prefix desktop test
 - **The real SDK, always:** every supported call goes through `tinker` 0.43.0 to a real engine with the tiny model.
 - **Same maths:** a script gives the same losses through the gateway as directly on the engine; a batch of 32 cut up
   matches the uncut one within 1e-5 (float32); custom-loss gradients match plain autograd.
-- **Every row of "When something goes wrong"** has a test, and so does each unsupported method.
+- **Every row of "When something goes wrong"** has a test.
+- **A test goes through every public method of the SDK** and fails if one is neither supported nor on the refused list. So a new SDK
+  version can't add something we don't notice.
+- Each supported method against the real SDK and a tiny model. Each refused one gives its reason.
+- `create_custom_loss`: same gradients as the same loss as a function, with one or several target words per position.
+- The cookbook is our test of compatibility, not a feature: its scripts for the methods we offer are started with a small model.
 - **Privacy:** wrong key, another `Host` header, a request from a web page.
 - **Slow:** the cookbook's supervised loop with the real 0.6B.
 
@@ -162,11 +238,15 @@ npm --prefix desktop test
 3. With the cookbook's advised learning rate, held-out loss after 50 steps is lower than before training.
 4. A 30-second network cut mid-run changes no loss.
 5. The downloaded adapter loads in stock `peft` and gives the same tokens as the run's own `sample` at temperature 0.
+6. No SDK call hangs, or seems to work when it didn't.
+7. The cookbook's scripts for chat, maths RL, preferences, distillation, prompt distillation and rubric run on a small model without code changes.
+8. Everything marked "Yes" behaves the same whether a run uses one Mac or many.
+9. A script asks a saved model without training anything, and the Mac is given back.
 
 ## Boundaries
 
-- **Always:** require the key on every call; listen on `127.0.0.1` only; test against the exact `tinker` version we name.
-- **Ask first:** supporting another `tinker` version or another loss; anything sent outside the Macs.
+- **Always:** require the key on every call; listen on `127.0.0.1` only; test against the exact `tinker` version we name; keep the table true for it.
+- **Ask first:** supporting another `tinker` version or another loss; leaving out something listed as "Yes"; anything sent outside the Macs.
 - **Never:** run a user's code on a host; write a key to arguments or logs; pass on the SDK's own usage reports, which are accepted and thrown away; log examples.
 
 ## Out of scope (deferred)
@@ -174,4 +254,4 @@ npm --prefix desktop test
 - Several runs at once, moving a run to another Mac, and keeping full saved states on the user's Mac: `movable-runs`.
 - Splitting a model or sharing batches: their own modules.
 - Comparing runs: with `movable-runs`.
-- Custom metrics from the script and RL losses: `rl`. The `tinker` command line: `parity`.
+- Custom metrics from the script and RL losses: `rl`.

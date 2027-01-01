@@ -1,6 +1,6 @@
-# Spec: network over iroh
+# Spec: tunnel, from Mac to Mac over iroh
 
-Status: **approved** 2026-12-22, built for 0.3. Module id: `network` ([map](capability-map.md)). How people connect, who may in, how Macs know who's online and the messages between them are in
+Status: **approved** 2026-12-22, built for 0.3. Module id: `tunnel` ([map](capability-map.md)). How people connect, who may in, how Macs know who's online and the messages between them are in
 [SPEC-connections](SPEC-connections.md). This file is about the tunnel, losing the network, downloads that resume, and what it costs.
 
 ## Objective
@@ -91,18 +91,18 @@ Both ends on an M2 with 8 GB, in separate processes, `iroh==2.0.0`. This is why 
 ```
 uv run --project python python -m postlab.link                         # renter helper, JSON lines on stdin
 uv run --project python python -m postlab.engine --key-file K --identity-file I
-uv run --project python pytest python/tests/net -q                     # tunnel tests, no internet
+uv run --project python pytest python/tests/tunnel -q                     # tunnel tests, no internet
 uv run --project python pytest python/tests -q -m relay                # real public relay, by hand
 ```
 
 ## Structure
 
 ```
-python/src/postlab/net/   endpoint.py (bind, identity, relay setting) · tunnel.py (stream ⇄ socket)
+python/src/postlab/tunnel/   endpoint.py (bind, identity, relay setting) · streams.py (stream ⇄ socket) · internet.py (is there a way out?)
                           accept.py (host) · dial.py (renter) · people.py (who may in) · peers.py (who's online, messages)
 python/src/postlab/link.py            the helper process
 ```
-`net/` never imports PyTorch. iroh types never leave `net/`.
+`tunnel/` never imports PyTorch. iroh types never leave `tunnel/`.
 
 ## Testing
 

@@ -4,7 +4,7 @@
 
 Reads one JSON command per stdin line until that closes, and writes one JSON event per stdout line.
 
-Everybody we know (``net/peers.py``):
+Everybody we know (``tunnel/peers.py``):
 
     peers   macs: {"<id>": []}             all of them; whoever isn't on it is cut off
     say     id, state: {…} or null         what this one is told about this Mac
@@ -28,7 +28,7 @@ Strangers:
 
     stranger n, id, sealed                 somebody who isn't known left a message
 
-And for runs, one localhost port per host (SPEC-network): ``open`` with ``id`` and ``port``, and
+And for runs, one localhost port per host (SPEC-tunnel): ``open`` with ``id`` and ``port``, and
 ``close`` with ``id``. They're answered with ``link_open`` (``id``, ``port``), ``link_closed`` and
 ``link_error`` (``id``, ``message``). A command that makes no sense is a ``link_error`` without an
 ``id``.
@@ -46,8 +46,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from postlab._keys import read_identity
 from postlab._parent import watch_parent
-from postlab.net import endpoint, peers
-from postlab.net.dial import Dialer
+from postlab.tunnel import endpoint, peers
+from postlab.tunnel.dial import Dialer
 
 EndpointId = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 

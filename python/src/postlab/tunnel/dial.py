@@ -8,8 +8,8 @@ from collections.abc import Callable, Sequence
 
 import iroh
 
-from postlab.net import endpoint
-from postlab.net.tunnel import ERRORS, pump
+from postlab.tunnel import endpoint
+from postlab.tunnel.streams import ERRORS, pump
 
 
 async def watch_paths(conn: iroh.Connection, report: Callable[[str, int | None], None]) -> None:

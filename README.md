@@ -80,9 +80,9 @@ Both scripts are in [examples/](examples), and they're yours to change.
 
 ## Tinker-compatible
 
-- **Scripts run as they are.** Six of the Tinker cookbook's own training scripts [run unchanged](docs/tinker-parity.md#tinkers-cookbook): chat, maths, DPO, two kinds of distillation, and rubrics.
-- **The numbers are right.** Next to the same training with transformers, PEFT and PyTorch, the loss per token is [never more than 0.004 apart](docs/tinker-parity.md#the-same-numbers-as-without-postlab).
-- **Nothing is left out quietly.** [Every call is listed](docs/tinker-parity.md) with the test that shows it works. The few that can't work here say so.
+- **Scripts run as they are.** Six of the Tinker cookbook's own training scripts [run unchanged](docs/tinker-compatible.md#tinkers-cookbook): chat, maths, DPO, two kinds of distillation, and rubrics.
+- **The numbers are right.** Next to the same training with transformers, PEFT and PyTorch, the loss per token is [never more than 0.004 apart](docs/tinker-compatible.md#the-same-numbers-as-without-postlab).
+- **Nothing is left out quietly.** [Every call is listed](docs/tinker-compatible.md) with the test that shows it works. The few that can't work here say so.
 
 PostLab is independent: it isn't made or endorsed by Thinking Machines Lab, who make Tinker.
 

@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 
 import iroh
 
-from postlab.net.tunnel import ERRORS
+from postlab.tunnel.streams import ERRORS
 
 LOOK_S = 2.0
 

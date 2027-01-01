@@ -13,10 +13,10 @@ from postlab.engine.app import create_app
 from postlab.engine.mail import NoWay
 from postlab.gateway.place import Place
 from postlab.gateway.team import Hand, Team
-from postlab.net import endpoint
-from postlab.net.host import Host
-from postlab.net.people import People
-from postlab.net.ways import Ways
+from postlab.tunnel import endpoint
+from postlab.tunnel.host import Host
+from postlab.tunnel.people import People
+from postlab.tunnel.ways import Ways
 
 from ..conftest import KEY, EngineServer
 from ..gateway.conftest import tiny_copies
@@ -168,7 +168,7 @@ def test_without_a_direct_way_they_dont_train_together(owner, lent, monkeypatch)
 
         raise NoWay
 
-    monkeypatch.setattr("postlab.net.ways._direct", none)
+    monkeypatch.setattr("postlab.tunnel.ways._direct", none)
 
     async def go():
         with pytest.raises(APIError, match="can't reach each other directly") as e:
@@ -186,7 +186,7 @@ def test_a_relay_only_for_tests_and_only_once_no_direct_way_was_found(owner, len
         looked.append(conn)
         raise NoWay
 
-    monkeypatch.setattr("postlab.net.ways._direct", never)
+    monkeypatch.setattr("postlab.tunnel.ways._direct", never)
     to = types.Member(session_id="s", mac=b.id, addresses=b.heard["addresses"])
 
     async def reach():

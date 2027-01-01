@@ -59,7 +59,7 @@ the reason, "can't carry on: its saved state is gone".
 | `movable-runs` | Several runs, why one waits, where one moved; chosen runs over each other in one chart |
 | `rl` | Any number from `postlab.log`, reward and its spread, advantages, each answer with its trace, answers per second by Mac |
 | `shared-batches`, `split-model` | Each Mac's share, and which one the others wait for |
-| `parity` | Every call with its duration, saved states on this Mac and their room, chat with any of them |
+| `gateway` | Every call with its duration, saved states on this Mac and their room, **Try it** with any of them |
 
 The parts above are made to take these: a chart takes any number of lines, and "where the time went" any number of Macs.
 

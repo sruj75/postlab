@@ -20,7 +20,7 @@ engine = [
     "fastapi>=0.115",
     "kernels==0.19.3",  # the Metal 4-bit kernels bitsandbytes uses on macOS 26
     "peft==0.22.0",
-    "pyrage>=1.4,<2",  # an adapter that only the holder of a key can read (SPEC-parity)
+    "pyrage>=1.4,<2",  # an adapter that only the holder of a key can read (SPEC-gateway)
     "safetensors>=0.8",
     "torch==2.16.0",
     "transformers>=5.27,<6",
@@ -35,7 +35,7 @@ training = [
 dev = [
     "pytest>=8",
     "ruff>=0.6",
-    "tinker==0.43.0",  # tests: name parity, and the gateway's real client
+    "tinker==0.43.0",  # tests: the same names, and the gateway's real client
 ]
 
 [project.scripts]

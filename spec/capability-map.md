@@ -13,7 +13,7 @@ One map for all versions. What each release added is in git, and in the date on 
 2. **Not serving.** Asking a saved model stays, in the app and from a script, because it tests a checkpoint. Public inference is off until training is finished.
 3. **PostLab may change where and when the work runs, never the maths the script asked for.** Two exceptions, and the app says so: rounding between different chips, and the loss
    `stable_reinforce`, whose whole formula Tinker hasn't published, so we use an open version and name it.
-4. **A number is Tinker's or it's refused.** What we can't do gives an error with the reason, never a guess ([the table](../docs/tinker-parity.md)).
+4. **A number is Tinker's or it's refused.** What we can't do gives an error with the reason, never a guess ([the table](../docs/tinker-compatible.md)).
 5. **Nobody's code runs on a friend's Mac.** Only data and settings go there. Your script, your files, and any function that scores answers stay on your Mac.
 6. **No server of ours.** Macs talk to each other over iroh, directly or through its public relays. Whoever lends could read the examples; PostLab never writes them to a file there.
 7. **One engine for every machine:** PyTorch, with 4-bit models and LoRA. Mac first; Windows and Linux are the next project.
@@ -28,8 +28,7 @@ One map for all versions. What each release added is in git, and in the date on 
 | Module | Responsibility | Spec |
 |---|---|---|
 | `engine` | Trains and samples on the Mac that lends | [SPEC-engine](SPEC-engine.md) |
-| `gateway` | Scripts written for the Tinker SDK train through it, and the app shows them live | [SPEC-gateway](SPEC-gateway.md) |
-| `parity` | The rest of the Tinker SDK, and the table of what works | [SPEC-parity](SPEC-parity.md) |
+| `gateway` | Tinker-compatible: a training script written for Tinker trains through it, and the app shows it live | [SPEC-gateway](SPEC-gateway.md) |
 | `rl` | Tinker's RL, with answers written by many Macs | [SPEC-rl](SPEC-rl.md) |
 | `models` | Which models can be trained, under Tinker's own names | [SPEC-models](SPEC-models.md) |
 | `planner` | For each Mac, which layers it holds: none, some or all. One choice for size and speed, by what's free now | [SPEC-planner](SPEC-planner.md) |

@@ -12,7 +12,7 @@ asks to download it.
 The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
 PyTorch. The renter side (`gateway`, Try it and Finish) talks to it only through the HTTP API below.
 
-**Parity reference:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
+**Compared with:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
 `ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
 train_attn, train_unembed)`, `TrainingClient.forward_backward(data, loss_fn,
 loss_fn_config)`, `optim_step(adam_params=AdamParams(...))`, `save_state(name)`,
@@ -236,7 +236,7 @@ a Tinker concept exists: `forward_backward`, not `train_step`.
   response and applies gradients only once; save, then load from state, then
   `forward_backward` gives identical loss; the archive contains exactly the two adapter
   files; `DELETE` removes the session directory.
-- **Parity:** on the tiny model, `loss:sum / Σweights` equals transformers' own loss for
+- **The same numbers:** on the tiny model, `loss:sum / Σweights` equals transformers' own loss for
   the same batch within 1e-5.
 - **E2E (slow)**: the real Qwen 0.5B 4-bit model over localhost. Its answers equal those of stock
   transformers and peft.

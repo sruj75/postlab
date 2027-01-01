@@ -1,4 +1,4 @@
-"""Sampling: adapter on (model_path) or off (base_model), stock PEFT parity, stop reasons."""
+"""Sampling: adapter on (model_path) or off (base_model), the same as stock PEFT, stop reasons."""
 
 import pytest
 import torch

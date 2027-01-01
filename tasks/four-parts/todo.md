@@ -3,11 +3,11 @@
 Only for this change: [plan](plan.md), [spec](../../spec/SPEC-four-parts.md). Everything else that's open is in [the other list](../todo.md).
 In this order, before 0.7 is published. For every task: the tests, ruff, and `scripts/check-docs.py`.
 
-- [ ] **0. How it is now.** All tests, and the reference run for seed 0, on this Mac and this commit: what later ones are compared with
-- [ ] **1. No chat for other programs.** `chat.py` and its docs go, and `openai` and `anthropic` from the tests. Still tested: a script samples without training, its Mac is given back after 5 minutes, and a run gets it sooner
-- [ ] **2. No copying and uploading.** `copy_weights` and both upload calls are refused. Still tested: an adapter is downloaded and loads in PEFT
-- [ ] **3. No sessions and timelines.** `trace.py` and the calls for sessions go, and projects change nothing. Still tested: `tinker run list`, and `tinker checkpoint list`, `info`, `download`, `set-ttl` and `delete`
-- [ ] **4. "Tinker-compatible".** The word "parity" is gone from every file but the spec. The page and its test have new names, its spec is part of SPEC-gateway, and every link leads there
+- [x] **0. How it is now.** All tests, and the reference run for seed 0, on this Mac and this commit: what later ones are compared with
+- [x] **1. No chat for other programs.** `chat.py` and its docs go, and `openai` and `anthropic` from the tests. Still tested: a script samples without training, its Mac is given back after 5 minutes, and a run gets it sooner
+- [x] **2. No copying and uploading.** `copy_weights` and both upload calls are refused. Still tested: an adapter is downloaded and loads in PEFT
+- [x] **3. No sessions and timelines.** `trace.py` and the calls for sessions go, and projects change nothing. Still tested: `tinker run list`, and `tinker checkpoint list`, `info`, `download`, `set-ttl` and `delete`
+- [x] **4. "Tinker-compatible".** The word "parity" is gone from every file but the spec. The page and its test have new names, its spec is part of SPEC-gateway, and every link leads there
 - [ ] **5. `net/` is `tunnel/`.** Folder, tests, spec and module. Nothing else imports iroh, and a test checks it
 - [ ] **Checkpoint A**
 - [ ] **6. `runs/` begins.** `runs.py`, `shelf.py`, `journal.py` and `shown.py` move there. `Script` and `Saved` get a file that needs neither, so the circle is gone

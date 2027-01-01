@@ -179,10 +179,10 @@ def test_macs_that_train_write_answers_too(many, monkeypatch):
 class Small(Many):
     """The model fits none of the Macs."""
 
-    async def find_place(self, run, only, refused):
-        place = await super().find_place(run, only, refused)
+    async def find(self, need, only, said_no):
+        (hand,) = await super().find(need, only, said_no)
         free = [i for i in sorted(self.online) if self.engines[i].engine.session is None]
-        assert only is None and int(place.id[-1]) in free
+        assert only is None and int(hand.id[-1]) in free
         return [Hand(self.place(free[0]), (0, 1)), Hand(self.place(free[1]), (1, 2))]
 
 
@@ -225,15 +225,15 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
     monkeypatch.setattr(
         models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
     )
-    find = macs.find_helper
+    find = macs.helper
 
-    async def one_layer(*about):
-        place = await find(*about)
+    def one_layer(*about):
+        place = find(*about)
         if place is not None:
             place.facts.room_gb = 2.5
         return place
 
-    macs.runs.find_helper = one_layer
+    macs.network.helper = one_layer
 
     def helps_with(layers, *who):
         return any(h.layers == layers and h.id in who for h in macs.runs.active.team.hands)
@@ -363,16 +363,16 @@ def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
 
     monkeypatch.setattr(Relay, "forward", slowly)
     macs = many(2)
-    find = macs.find_helper
+    find = macs.helper
 
-    async def small(run, no, part):
+    def small(need, part):
         assert part  # it's asked for Macs that hold only a part of the model too
-        place = await find(run, no, part)
+        place = find(need, part)
         if place is not None:
             place.facts.room_gb = 2.5  # for one of the two layers
         return place
 
-    macs.runs.find_helper = small
+    macs.network.helper = small
     client = trainer(macs)
     losses = train_until(client, lambda: len(hands(macs)) == 2)
     path = client.save_state("here").result().path

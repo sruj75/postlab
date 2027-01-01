@@ -13,7 +13,7 @@ import re
 import secrets
 import shutil
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from math import isfinite
 from typing import Any, Literal
 
@@ -108,13 +108,10 @@ async def _pid_now(lsof: str, port: int) -> int | None:
     return None
 
 
-def create_app(
-    key: Callable[[], str], runs: Runs, rooms_gb: Callable[[], Awaitable[list[float]]]
-) -> FastAPI:
-    """``key`` is asked on every call: **New key…** replaces it. ``rooms_gb``: the
-    biggest model that each Mac online now takes."""
+def create_app(key: Callable[[], str], runs: Runs) -> FastAPI:
+    """``key`` is asked on every call: **New key…** replaces it."""
     recordings = Recordings(runs.jobs.with_name("recordings"))
-    runs.rooms_gb, runs.script_over = rooms_gb, recordings.forget
+    runs.script_over = recordings.forget
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -163,7 +160,7 @@ def create_app(
 
     @api.get("/get_server_capabilities")
     async def capabilities():
-        rooms = await rooms_gb()
+        rooms = await runs.network.rooms_gb()
         about = {"trainable": True, "sampleable": True}
         listed = [
             {

@@ -96,6 +96,7 @@ REFUSALS = {
     "unavailable": Cant.OFFLINE,
     "unauthorized": Cant.NOT_LET_IN,
 }
+SAID_NO = {*REFUSALS, "no_way"}
 
 
 @dataclass
@@ -103,7 +104,9 @@ class Need:
     """What the run needs of a Mac."""
 
     base_model: str
-    version: str  # our own PostLab's
+    version: str = ""  # our own PostLab's
+    run: str = ""  # its ID in the app
+    rank: int = 32
     taken: Collection[str] = ()  # Macs that have another run of ours
     not_on: Collection[str] = ()  # that said no to this run for good
     tokens: float | None = None  # about how many it has to train on

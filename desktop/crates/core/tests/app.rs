@@ -478,13 +478,6 @@ impl Window {
         self.friend_says(letter, serde_json::json!({"event": "state", "state": info}));
     }
 
-    fn has_more_room(&self, letter: char) {
-        self.says(letter, |mac| mac.max_model_gb = 12.0); // its name stays, which says 8 GB
-        wait_until("it's known", || {
-            shown!(self, Hosts).iter().any(|h| h.specs.as_ref().is_some_and(|specs| specs.max_model_gb == 12.0))
-        });
-    }
-
     fn is_gone(&self, letter: char) {
         self.friend_says(letter, serde_json::json!({"event": "peer", "there": false}));
     }
@@ -797,19 +790,8 @@ impl Window {
         recorded(&self.dir, ".gateway").lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
     }
 
-    /// Asks for a Mac for the run `j_run`, as the gateway does, and returns the answer.
-    fn script_asks(&self, ask: u32, only: Option<char>, refused: Option<&str>) -> serde_json::Value {
+    fn scripts_can_connect(&self) {
         wait_until("scripts can connect", || shown!(self, App).scripts.ready);
-        self.gateway_says(
-            &serde_json::json!({
-                "event": "need_mac", "ask": ask, "id": "j_run", "name": "my first", "base_model": "Qwen/Qwen3-0.6B",
-                "only": only.map(|letter| self.mac(letter)), "refused": refused,
-            })
-            .to_string(),
-        );
-        let answer = || self.gateway_heard().into_iter().find(|line| line["ask"] == ask);
-        wait_until("it's answered", || answer().is_some());
-        answer().unwrap()
     }
 
     /// The run `j_run` has the Mac with this letter, and this happened so far.
@@ -834,7 +816,7 @@ impl Window {
 
     /// The run is at its first step, on Asha's Mac.
     fn trains(&self) {
-        self.script_asks(1, None, None);
+        self.scripts_can_connect();
         self.run_goes('a', &[STARTED, SESSION, STEP]);
         wait_until("it's on screen", || self.job().is_some_and(|job| job.step == 1));
     }
@@ -843,87 +825,6 @@ impl Window {
 const STARTED: &str = r#"{"event":"started","job_id":"j_run","host":{"chip":"Apple M2","memory_gb":8.0}}"#;
 const SESSION: &str = r#"{"event":"session","session_id":"s_1"}"#;
 const STEP: &str = r#"{"event":"step","step":1,"loss":2.5,"tokens":100,"examples":4,"lr":0.0002,"elapsed_s":1.0}"#;
-
-#[test]
-fn a_script_gets_the_best_mac_and_the_next_when_that_one_refuses() {
-    let page = Window::with_friends(&[], &['a', 'b']);
-    page.has_more_room('b');
-    let first = page.script_asks(1, None, None);
-    assert_eq!((&first["cmd"], &first["name"]), (&"use".into(), &"Ben's Air".into()));
-    assert_eq!((&first["id"], &first["key"]), (&page.mac('b').into(), &"connected-so-no-key-needed".into()));
-    assert_eq!(page.script_asks(2, None, Some("busy"))["name"], "Asha's Air");
-    let last = page.script_asks(3, None, Some("on_battery"));
-    assert_eq!(last["cmd"], "none");
-    assert_eq!(last["why"], "No Mac could take this job. Ben's Air: busy with a job. Asha's Air: on battery.");
-}
-
-/// Its Mac says so a moment after the run was closed.
-#[test]
-fn a_script_gets_the_mac_that_its_last_run_has_just_left() {
-    let page = Window::with_friends(&[], &['a']);
-    page.says('a', |mac| (mac.busy, mac.yours) = (true, true));
-    wait_until("it's ours", || shown!(page, Hosts)[0].yours);
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(400));
-            page.says('a', |_| {});
-        });
-        assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Air");
-    });
-    // Somebody else's run isn't waited for.
-    page.says('a', |mac| mac.busy = true);
-    wait_until("it's busy", || shown!(page, Hosts)[0].status == "Training");
-    let start = Instant::now();
-    assert_eq!(page.script_asks(2, None, None)["cmd"], "none");
-    assert!(start.elapsed() < Duration::from_secs(1));
-}
-
-#[test]
-fn a_saved_state_is_used_on_the_mac_that_has_it() {
-    let page = Window::with_friends(&[], &['a', 'b']);
-    page.has_more_room('b');
-    assert_eq!(page.script_asks(1, Some('a'), None)["name"], "Asha's Air");
-    page.gateway_says(r#"{"event":"room","ask":9}"#);
-    wait_until("it knows the room", || {
-        page.gateway_heard()
-            .iter()
-            .any(|line| line["rooms_gb"].as_array().is_some_and(|rooms| rooms.contains(&12.0.into())))
-    });
-    let gone = page.script_asks(2, Some('c'), None);
-    assert_eq!(gone["why"], "The Mac that has this saved state isn't in PostLab any more.");
-}
-
-/// The Macs of its other runs are left out, and one that's only busy is worth waiting for.
-#[test]
-fn a_script_with_several_runs_waits_for_a_mac() {
-    let page = Window::with_friends(&[], &['a', 'b', 'c']);
-    page.says('b', |mac| mac.busy = true);
-    page.says('c', |mac| mac.max_model_gb = 0.5);
-    wait_until("they've said so", || {
-        let hosts = shown!(page, Hosts);
-        let small = |host: &&HostView| host.specs.as_ref().is_some_and(|specs| specs.max_model_gb == 0.5);
-        hosts.iter().any(|host| host.status == "Training") && hosts.iter().filter(small).count() == 1
-    });
-    let ask = |ask: u32, taken: &[String], not_on: &[String]| {
-        page.gateway_says(
-            &serde_json::json!({
-                "event": "need_mac", "ask": ask, "id": "j_2", "name": null, "base_model": MODELS[1].id,
-                "only": null, "refused": null, "taken": taken, "not_on": not_on,
-            })
-            .to_string(),
-        );
-        let answer = || page.gateway_heard().into_iter().find(|line| line["ask"] == ask);
-        wait_until("it's answered", || answer().is_some());
-        answer().unwrap()
-    };
-    assert_eq!(page.script_asks(1, None, None)["name"], "Asha's Air");
-    let busy = ask(2, &[page.mac('a')], &[]);
-    assert_eq!((&busy["cmd"], &busy["wait"]), (&"none".into(), &true.into()));
-    let why = busy["why"].as_str().unwrap();
-    assert!(why.contains("Asha's Air: has another run of yours. Ben's"), "{why}");
-    let never = ask(3, &[], &[page.mac('a'), page.mac('b')]);
-    assert_eq!((&never["cmd"], &never["wait"]), (&"none".into(), &false.into()));
-}
 
 /// Whatever changes, the gateway has the whole list.
 #[test]
@@ -953,62 +854,10 @@ fn the_gateway_hears_which_macs_there_are() {
     hears("it may be used", &|list| list["own_for"] == serde_json::json!(["j_3"]));
 }
 
-/// None of them has room for a 32B, so the run hears of all that could hold some of it.
-#[test]
-fn a_model_too_big_for_every_mac_is_offered_all_of_them() {
-    let page = Window::with_friends(&[], &['a', 'b', 'c']);
-    page.says('b', |mac| mac.busy = true);
-    let training = || shown!(page, Hosts).iter().any(|host| host.status == "Training");
-    wait_until("it's busy", training);
-    let ask = |ask: u32, base_model: &str, not_on: &[String]| {
-        page.gateway_says(
-            &serde_json::json!({
-                "event": "need_mac", "ask": ask, "id": "j_3", "name": null, "base_model": base_model,
-                "only": null, "refused": null, "taken": [], "not_on": not_on,
-            })
-            .to_string(),
-        );
-        let answer = || page.gateway_heard().into_iter().find(|line| line["ask"] == ask);
-        wait_until("it's answered", || answer().is_some());
-        answer().unwrap()
-    };
-    let big = "unsloth/Qwen3-32B-bnb-4bit";
-    let answer = ask(1, big, &[]);
-    assert_eq!((&answer["cmd"], &answer["wait"]), (&"none".into(), &false.into()));
-    let macs = answer["together"].as_array().unwrap();
-    assert_eq!(macs.iter().filter(|mac| mac["free"] == true).count(), 2);
-    assert!(macs.len() == 3 && macs.iter().all(|mac| mac["facts"]["room_gb"] == 6.0 && mac["key"].is_string()));
-    assert_eq!(ask(2, big, &[page.mac('a')])["together"].as_array().unwrap().len(), 2);
-    // This Mac could hold some too, once the user says so, and only for that run.
-    assert!(answer["own"].is_null(), "it isn't lent, so its engine isn't running");
-    page.app.set_sharing(true, true);
-    wait_until("this Mac is lent", || shown!(page, Share).title == "Ready for a job");
-    let own = ask(4, big, &[]);
-    assert_eq!((&own["own"]["name"], &own["own"]["free"]), (&"This Mac".into(), &true.into()));
-    assert_eq!((&own["own"]["facts"]["room_gb"], &own["own_allowed"]), (&6.0.into(), &false.into()));
-    page.app.use_this_mac("another run");
-    assert_eq!(ask(5, big, &[])["own_allowed"], false);
-    page.app.use_this_mac("j_3");
-    assert_eq!(ask(6, big, &[])["own_allowed"], true);
-    // It would fit each of them alone, but their owners' apps have the memory, and may keep it.
-    for mac in ['a', 'c'] {
-        page.says(mac, |mac| mac.room_gb = 1.0);
-    }
-    let mut number = 100;
-    wait_until("both are full", || {
-        number += 1;
-        let full = ask(number, MODELS[1].id, &[page.mac('b')]);
-        full["cmd"] == "none" && full["together"].as_array().unwrap().len() == 2 && full["wait"] == true
-    });
-    // Its Mac is only busy, so it isn't shared out.
-    let fits = ask(3, MODELS[1].id, &[page.mac('a'), page.mac('c')]);
-    assert_eq!((&fits["wait"], fits["together"].as_array().unwrap().len()), (&true.into(), 0));
-}
-
 #[test]
 fn a_run_from_code_opens_itself_and_can_be_stopped() {
     let page = Window::with_friends(&[], &['a']);
-    page.script_asks(1, None, None);
+    page.scripts_can_connect();
     page.run_goes('a', &[STARTED, SESSION, r#"{"event":"held_out","step":0,"loss":2.33,"tokens":604}"#, STEP]);
     wait_until("it's on screen", || page.job().is_some_and(|job| job.step == 1));
     let job = page.job().unwrap();
@@ -1071,7 +920,7 @@ fn a_run_without_a_mac_is_shown_with_its_name() {
 #[test]
 fn a_done_run_can_be_tried_and_its_mac_is_already_free() {
     let page = Window::with_friends(&[], &['a']);
-    page.script_asks(1, None, None);
+    page.scripts_can_connect();
     let done = r#"{"event":"done","session_id":"s_1","sampler_path":"postlab://s_1/sampler_weights/final","why":"The script ended."}"#;
     page.run_goes('a', &[STARTED, SESSION, STEP, done]);
     wait_until("it's done", || page.job().is_some_and(|job| job.done && job.result.is_some_and(|r| r.can_try)));
@@ -1083,7 +932,7 @@ fn a_done_run_can_be_tried_and_its_mac_is_already_free() {
 #[test]
 fn a_run_goes_with_its_gateway_and_frees_its_mac() {
     let page = Window::with_friends(&[], &['a']);
-    page.script_asks(1, None, None);
+    page.scripts_can_connect();
     page.run_goes('a', &[STARTED, SESSION, STEP]);
     wait_until("it's on screen", || page.job().is_some_and(|job| job.step == 1));
     page.gateway_says("crash");
@@ -1258,7 +1107,7 @@ fn two_people_connect_from_the_page() {
 #[test]
 fn a_running_run_is_named_with_the_person_whose_mac_it_is_on() {
     let page = Window::with_friends(&[], &['a', 'b']);
-    page.script_asks(1, None, None);
+    page.scripts_can_connect();
     page.run_goes('b', &[STARTED, SESSION, STEP]);
     wait_until("it's named", || {
         let people = shown!(page, Network).people;

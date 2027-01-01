@@ -168,24 +168,24 @@ class Numbers:
         self.checked()
         self._trained += one
 
-    def stepped(self, lr: float, worked: float | None = None) -> None:
+    def stepped(self, lr: float, worked: float | None = None) -> progress.Step:
         self.checked()
         self.written()
         self.step += 1
         t, self._trained = self._trained, _Sum()
         if (loss := t.mean()) is not None:
             self.first, self.last = self.first if self.first is not None else loss, loss
-        self.journal.add(
-            progress.Step(
-                step=self.step,
-                loss=loss,
-                tokens=t.tokens,
-                examples=t.examples,
-                lr=lr,
-                elapsed_s=self.journal.elapsed(),
-                **self.clock.step(worked),
-            )
+        step = progress.Step(
+            step=self.step,
+            loss=loss,
+            tokens=t.tokens,
+            examples=t.examples,
+            lr=lr,
+            elapsed_s=self.journal.elapsed(),
+            **self.clock.step(worked),
         )
+        self.journal.add(step)
+        return step
 
     def checked(self) -> None:
         """The checks so far were real ones: their loss is the held-out loss at this step."""

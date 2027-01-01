@@ -14,6 +14,7 @@ import pytest
 import tinker
 
 from postlab.network.place import Place
+from postlab.network.team import Hand
 from postlab.runs import runs
 
 from ..conftest import KEY, EngineServer
@@ -42,11 +43,11 @@ def last(gateway):
 def wire(gateway, monkeypatch):
     wire = Wire(gateway.engine.port)
 
-    async def find_place(*_):
+    async def find(*_):
         gateway.loop = asyncio.get_running_loop()
-        return Place(f"http://127.0.0.1:{wire.port}", KEY, "Asha's MacBook", "mac-1")
+        return [Hand(Place(f"http://127.0.0.1:{wire.port}", KEY, "Asha's MacBook", "mac-1"))]
 
-    monkeypatch.setattr(gateway.runs, "find_place", find_place)
+    monkeypatch.setattr(gateway.network, "find", find)
     yield wire
     wire.cut()
 
@@ -304,12 +305,12 @@ def test_a_mac_that_says_no_is_replaced_by_the_next(gateway, tmp_path, monkeypat
     other = EngineServer(tmp_path / "other")
     asked = []
 
-    async def find_place(run, only, refused):
-        asked.append((only, refused))
+    async def find(_need, only, said_no):
+        asked.append((only, *(said_no.values() or [None])))
         server = gateway.engine if len(asked) == 1 else other
-        return Place(server.url, KEY, f"Mac {len(asked)}", f"mac-{len(asked)}")
+        return [Hand(Place(server.url, KEY, f"Mac {len(asked)}", f"mac-{len(asked)}"))]
 
-    monkeypatch.setattr(gateway.runs, "find_place", find_place)
+    monkeypatch.setattr(gateway.network, "find", find)
     headers = {"Authorization": f"Bearer {KEY}"}
     body = {"base_model": "unsloth/tiny-bnb-4bit", "rank": 4}
     httpx.post(gateway.engine.url + "/v1/sessions", json=body, headers=headers).raise_for_status()

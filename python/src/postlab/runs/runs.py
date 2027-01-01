@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import random
 import secrets
 import shutil
 import time
@@ -18,10 +17,11 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import RETRY_BUDGET_S, APIError
 from postlab._refused import Refused, in_short
+from postlab.network import SAID_NO, Need, Network, NoMacNow
 from postlab.network import place as places
 from postlab.network.helping import Helper
 from postlab.network.keep import Keep
-from postlab.network.place import LOST, Place
+from postlab.network.place import LOST
 from postlab.network.sharing import MOVES, TOO_SOON_S
 from postlab.network.team import CANT_WRITE, Hand, Team
 from postlab.runs.journal import Journal, Numbers, Say
@@ -34,7 +34,6 @@ KEEP_ANSWERS = 1000  # the SDK asks again for one it didn't get
 GONE_S = 35.0  # a script that's silent for so long is over, if another run waits for a Mac
 SAME_MAC_S = 120.0  # a closed lid or a change of Wi-Fi is usually over by then
 WAIT_S = 2.0  # between two looks for a Mac
-AFTER_A_NO_S = 1.0, 6.0  # the same after one of several Macs said no: some moment in between
 WAIT_AT_MOST_S = 24 * 3600.0
 QUIET_S = 10.0  # then a run lends its Mac to another one of the same script
 HELP_EVERY_S = 1.0  # between two looks for a Mac that could help a run with its answers
@@ -45,18 +44,6 @@ FULL = (
     "This Mac's disk was full, so PostLab couldn't keep what the run needs to go on at another Mac."
 )
 LENT = "Its script is using this Mac for another run. It goes on here when it's called again."
-# A Mac that says no before the first step, in the engine's codes: another may say yes. The same
-# as the app's ``Cant::refusal`` for its own jobs.
-SAID_NO = {
-    "no_way",
-    "busy",
-    "on_battery",
-    "low_battery",
-    "not_available",
-    "insufficient_memory",
-    "unavailable",
-    "unauthorized",
-}
 NO_LONGER_THERE = (
     "The Mac no longer has this run in its memory. It frees it after 30 minutes without a call, "
     "or when PostLab is restarted there."
@@ -70,45 +57,11 @@ TOO_SMALL = {"insufficient_memory", "gpu_failed"}
 
 SAVED = {"weights": "save_weights", "sampler_weights": "save_weights_for_sampler"}
 
-# (run, the only Mac that will do or None, the last one's refusal or None) → a Mac, or several with
-# some layers each, ``NoMacNow`` if one may get free, or ``Refused``
-FindPlace = Callable[["Run", str | None, str | None], Awaitable[Place | list[Hand]]]
-# Not the Macs with these IDs. None: there's no other that's idle and fits.
-FindHelper = Callable[["Run", list[str], bool], Awaitable[Place | None]]
-
-
-class NoMacNow(Refused):
-    """None that can take the run, but one may later."""
-
-    reason: Literal["no_mac", "own_mac"] = "no_mac"
-    wait_s: float | None = None  # until the next look. None: as always
-
-
-class SomebodyWasFaster(NoMacNow):
-    """Of the Macs that the run needs at once, one was taken a moment before. Whoever took it may
-    want the others too, so they don't ask again at the same time."""
-
-    @property
-    def wait_s(self) -> float:
-        return random.uniform(*AFTER_A_NO_S)
-
-
-class NeedsOwnMac(NoMacNow):
-    """With the user's own Mac it could begin. They're asked first."""
-
-    reason = "own_mac"
-
 
 class Runs:
-    def __init__(
-        self,
-        find_place: FindPlace,
-        jobs: Path,
-        say: Say = lambda **_: None,
-        find_helper: FindHelper | None = None,
-    ):
-        self.find_place, self.jobs, self.say = find_place, jobs, say
-        self.find_helper, self._helping = find_helper, False
+    def __init__(self, network: Network, jobs: Path, say: Say = lambda **_: None):
+        self.network, self.jobs, self.say = network, jobs, say
+        self.getting_help = False
         self.script_over: Callable[[str], None] = lambda script_id: None
         self.scripts: dict[str, Script] = {}
         self.runs: dict[str, Run] = {}
@@ -117,7 +70,6 @@ class Runs:
         self.samplers: dict[str, Sampler] = {}
         self._answers: OrderedDict[str, tuple[Run | Sampler, asyncio.Task]] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # runs that end, and Macs that runs left
-        self.rooms_gb: Callable[[], Awaitable[list[float]]] = _no_macs
         self._longest: dict[str, int] = {}  # by model
         self._one_asks = asyncio.Lock()
         self._picking = asyncio.Lock()  # one run at a time, so that no two get the same Mac
@@ -177,7 +129,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move, run.keep_it = self.move, self.shelf.keep_run
+        run.move, run.keep_it, run.saw = self.move, self.shelf.keep_run, self.network.saw
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -221,8 +173,8 @@ class Runs:
         if saved is not None:
             run.line, run.origin = saved.run.line, (saved, with_optimizer)
         self.going[run.id] = run
-        if self.find_helper is not None and not self._helping:
-            self._helping = True
+        if not self.getting_help:
+            self.getting_help = True
             self._soon(self._help_out())
         async with run.order:
             await self._whole(run, self._start(run))
@@ -296,16 +248,16 @@ class Runs:
         """Gets the run a Mac, and brings it to where it was. Returns the steps done again."""
         if not run.calls.whole:
             raise Refused(FULL)
-        began, refused, tried = time.monotonic(), None, {}
+        began, tried = time.monotonic(), {}
         while run.ended is None:
             try:
-                team = await self._pick(run, refused, tried)
+                team = await self._pick(run, tried)
             except Refused as e:
                 # Once it waits, it's no reason to give up that every Mac is offline for a moment.
                 waits = moves or run.waits_for is not None or isinstance(e, NoMacNow)
                 if not waits or time.monotonic() - began > WAIT_AT_MOST_S:
                     raise
-                refused, tried = None, {}
+                tried = {}
                 await self._wait(
                     run, str(e), getattr(e, "reason", "no_mac"), getattr(e, "wait_s", None)
                 )
@@ -323,8 +275,7 @@ class Runs:
                 if code not in SAID_NO | LOST and not (moves and code == "gpu_failed"):
                     raise
                 who = team.to_blame or [first.id]
-                refused = code
-                tried |= dict.fromkeys(who, e.message)
+                tried |= dict.fromkeys(who, e)
                 if code in NOT_THERE_AGAIN | TOO_SMALL:
                     run.not_there |= dict.fromkeys(who, e.message)
                 continue
@@ -334,13 +285,14 @@ class Runs:
                 return progress.HostSummary(chip=info.chip, memory_gb=info.memory_gb), again
         raise Refused(run.ended)
 
-    async def _pick(self, run: Run, refused: str | None, tried: dict[str, str]) -> Team:
+    async def _pick(self, run: Run, tried: dict[str, APIError]) -> Team:
         only = None
         if run.origin is not None and run.calls.copy is None and run.origin[0].here is None:
             only = next((mac for mac in reversed(run.origin[0].on) if not is_team(mac)), None)
         async with self._picking:
-            found = await self.find_place(run, only, refused)
-            hands = found if isinstance(found, list) else [Hand(found)]
+            need = self._need(run, taken=self.taken(run), not_on=list(run.not_there))
+            said_no = {mac: e.code for mac, e in tried.items()}
+            hands = await self.network.find(need, only, said_no)
             team = Team(hands, lambda hand: self._gone(run, hand))
             macs = [hand.id for hand in team.hands]
             never = next((run.not_there[mac] for mac in macs if mac in run.not_there), run.ended)
@@ -348,9 +300,14 @@ class Runs:
                 await team.close()
                 if never:
                     raise Refused(never)
-                raise NoMacNow(next(tried[mac] for mac in macs if mac in tried))
+                raise NoMacNow(next(tried[mac].message for mac in macs if mac in tried))
             run.macs = macs
             return team
+
+    @staticmethod
+    def _need(run: Run, **about: Any) -> Need:
+        rank = run.lora.get("rank", 32)
+        return Need(run.base_model, run=run.journal.id, rank=rank, tokens=run.tokens_left, **about)
 
     def taken(self, run: Run) -> list[str]:
         """Macs that other runs of this user have."""
@@ -359,6 +316,7 @@ class Runs:
     def _leave(self, run: Run, team: Team | None = None) -> None:
         """Whenever those Macs can be reached again, they're told that they're free."""
         team = team or run.team
+        self.network.speeds.keep()
         run.team, run.macs, run.session_id = None, [], ""
         for hand in team.hands if team is not None else []:
             if helper := run.helpers.get(hand.id):
@@ -491,6 +449,7 @@ class Runs:
         finally:
             self.going.pop(run.id, None)
             run.over.set()
+        self.network.speeds.keep()
         how = await self._bring(run, how)
         if isinstance(how, progress.Done):
             how.first_loss, how.final_loss = run.numbers.first, run.numbers.last
@@ -641,11 +600,8 @@ class Runs:
         no = {mac for mac, until in run.no_help.items() if until > now} | run.sharing.no_use()
         for other in self.going.values():
             no |= {*other.macs, *other.helpers}
-        place = await self.find_helper(run, sorted(no), to_train)
+        place = self.network.helper(self._need(run, not_on=no), to_train)
         if place is None:
-            return False
-        if run.ended or place.id in no:
-            await place.close()
             return False
         layers = None
         if to_train and run.team is not None:
@@ -706,7 +662,7 @@ class Runs:
         the run, now or later. They're only asked about when it's longer than any so far."""
         if tokens <= max(self._longest.get(base_model, 0), models.ANYWHERE):
             return
-        limit = models.longest_everywhere(base_model, await self.rooms_gb())
+        limit = models.longest_everywhere(base_model, await self.network.rooms_gb())
         self._longest[base_model] = limit
         if tokens > limit:
             raise Refused(
@@ -791,10 +747,6 @@ class Runs:
         of, _ = self._answers[request_id]
         run = of if isinstance(of, Run) else of.at
         return (run.ended if run is not None else None) or "The run it sampled from has ended."
-
-
-async def _no_macs() -> list[float]:
-    return []
 
 
 def _anew(hand: Hand) -> Hand:

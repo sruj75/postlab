@@ -71,7 +71,8 @@ connection", and step 3 applies. Our own relay would change that; it's a separat
 - `runs/runs.py` holds many runs; `network/keep.py` keeps copies and calls in the run's folder.
 - **Engine:** its state can be downloaded (the resumable way adapters already are) and uploaded in pieces of at most 16 MB. An upload must be
   safetensors with exactly the names and shapes that model has, and counts toward the host's 24-hour cleanup.
-- **App:** `pick.rs` uses measured speeds; `jobs.rs` follows many runs instead of one.
+- `network/pick.py` uses measured speeds.
+- **App:** `jobs.rs` follows many runs instead of one.
 - The calls contain the examples. They stay on the user's Mac, readable only by that account, and are deleted when the run ends.
 
 ## Testing

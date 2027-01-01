@@ -1,23 +1,15 @@
 """Which Mac gets the run (SPEC-connections)."""
 
-import json
-from pathlib import Path
-
 import pytest
 
 from postlab import models
-from postlab.network.pick import PASSES, REFUSALS, Cant, Listed, Need, Says, best, to_help, why_not
+from postlab.network.pick import PASSES, REFUSALS, Cant, Need, best, to_help, why_not
 from postlab.network.pick import cant as why
 from postlab.network.speeds import Speeds
 
-# What a Mac says, as the app reads it.
-IDLE = Path(__file__).parents[3] / "desktop/crates/core/tests/fixtures/info_idle.json"
+from .conftest import mac
+
 SMALL, BIG = "Qwen/Qwen3-0.6B", "Qwen/Qwen3-1.7B"
-
-
-def mac(letter, online=True, **says):
-    says = Says(**({"stays": 0.8} | json.loads(IDLE.read_text()) | says)) if online else None
-    return Listed(id=letter, name=f"Mac {letter}", url="http://a", key="k", says=says)
 
 
 def need(base_model=models.MODELS[0].name, **about):

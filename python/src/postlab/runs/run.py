@@ -66,6 +66,7 @@ class Run:
         self.home: Path | None = None  # its saved states are in this folder
         self.made_only_for_states = False
         self.keep_it: Callable[[Run], None] = lambda _: None
+        self.saw: Callable[..., None] = lambda *_: None  # how fast its Macs were
         self.asked = now()
         self.team: Team | None = None
         self.step_tokens = 0  # in the last one
@@ -297,11 +298,12 @@ class Run:
             out = await self._there(lambda team: team.optim_step(params))
             self.calls.add("step", params.model_dump_json().encode())
             self.unstepped = False
-            self.numbers.stepped(params.learning_rate, self.team.worked)
+            step = self.numbers.stepped(params.learning_rate, self.team.worked)
             self.step_tokens = self.team.last.tokens
-            now = self.sharing.of_step(self.team, self.numbers.step, self.base_model)
-            if now is not None:
-                self.journal.add(now)
+            trained = self.sharing.of_step(self.team, self.numbers.step, self.base_model)
+            if trained is not None:
+                self.journal.add(trained)
+            self.saw(self.base_model, self.team.last.macs[0].hand.id, step, trained)
             await self._share()
             if time.monotonic() - self.copied_at >= COPY_EVERY_S:
                 await self.copy_now()

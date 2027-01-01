@@ -92,7 +92,7 @@ fn engine_lines() {
 }
 
 #[test]
-fn models_on_offer_and_whether_they_fit() {
+fn models_on_offer() {
     let listed: serde_json::Value = serde_json::from_str(&shared_fixture("models.json")).unwrap();
     let ours = MODELS.map(|m| {
         let tinkers = listed.as_array().unwrap().iter().find(|l| l["file"] == m.id).unwrap()["name"].as_str().unwrap();
@@ -101,16 +101,6 @@ fn models_on_offer_and_whether_they_fit() {
     });
     assert_eq!(serde_json::json!(ours), listed);
     assert_eq!(model_name("unsloth/Other-bnb-4bit"), "Other-bnb-4bit");
-    let host = host_info("info_idle.json");
-    for (limit, fits) in [
-        (12.0, 11), // a 16 GB Mac at 75%: the engine allows need <= limit
-        (6.0, 8),   // an 8 GB Mac
-        (2.1, 4),   // exactly the estimate still fits
-        (1.0, 0),
-    ] {
-        let host = postlab_core::hosts::HostInfo { max_model_gb: limit, ..host.clone() };
-        assert_eq!(MODELS.iter().filter(|m| m.fits(&host)).count(), fits, "{limit}");
-    }
 }
 
 #[test]

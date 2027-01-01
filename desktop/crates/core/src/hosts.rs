@@ -84,11 +84,6 @@ impl HostInfo {
         })
     }
 
-    /// What a job may have there now.
-    pub fn room(&self) -> f64 {
-        self.room_gb.min(self.max_model_gb)
-    }
-
     pub(crate) fn paused_for_battery(&self) -> bool {
         self.on_battery && self.only_on_power
     }

@@ -20,7 +20,7 @@ import uvicorn
 from postlab.engine.app import create_app as engine
 from postlab.engine.guards import Guards, default_max_model_gb
 from postlab.gateway.api import create_app as gateway
-from postlab.network.place import Place
+from postlab.network import Macs, Network
 from postlab.runs.runs import Runs
 
 ENGINE, GATEWAY = 8795, 8796
@@ -34,20 +34,28 @@ def serve(app, port):
         time.sleep(0.05)
 
 
+def this_mac(room_gb):
+    """As the app says it of somebody else's."""
+    yes, no = ("available",), ("busy", "on_battery", "only_on_power", "battery_low", "yours")
+    says = {**dict.fromkeys(yes, True), **dict.fromkeys(no, False), "version": "x", "stays": 1.0}
+    says |= {"max_model_gb": room_gb, "room_gb": room_gb}
+    url = f"http://127.0.0.1:{ENGINE}"
+    return {"id": "mac-1", "name": "this Mac", "url": url, "key": KEY, "says": says}
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         jobs = Path(folder) / "jobs"
         jobs.mkdir()
 
-        async def find_place(*_):
-            return Place(f"http://127.0.0.1:{ENGINE}", KEY, "this Mac", "mac-1")
-
-        async def room_gb():
-            return default_max_model_gb()
-
-        guards = Guards(max_model_gb=default_max_model_gb())
+        room_gb = default_max_model_gb()
+        network = Network(jobs.with_name("speeds.json"))
+        network.hear(
+            Macs.model_validate({"version": "x", "new": False, "macs": [this_mac(room_gb)]})
+        )
+        guards = Guards(max_model_gb=room_gb)
         serve(engine(KEY, sessions_dir=Path(folder) / "sessions", guards=guards), ENGINE)
-        serve(gateway(lambda: TOKEN, Runs(find_place, jobs), room_gb), GATEWAY)
+        serve(gateway(lambda: TOKEN, Runs(network, jobs)), GATEWAY)
         env = {
             **os.environ,
             "TINKER_BASE_URL": f"http://127.0.0.1:{GATEWAY}",

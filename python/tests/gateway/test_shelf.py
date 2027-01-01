@@ -14,7 +14,8 @@ from safetensors.numpy import load_file
 from tinker import types as tt
 
 from postlab.gateway.api import create_app
-from postlab.runs.runs import NoMacNow, Runs
+from postlab.network import NoMacNow
+from postlab.runs.runs import Runs
 
 from ..conftest import EngineServer
 from ..engine.conftest import tiny_factory
@@ -48,7 +49,7 @@ def alone(gateway):
     async def nobody(*_):
         raise NoMacNow("Nobody is there.")
 
-    gateway.runs.find_place = nobody
+    gateway.network.find = nobody
 
 
 def paths(response):
@@ -143,11 +144,8 @@ def test_a_later_postlab_still_has_them_without_any_mac(gateway):
     until(lambda: gone not in gateway.runs.saved)
     gateway.server.stop()
 
-    async def nobody(*_):
-        raise NoMacNow("Nobody is there.")
-
-    later = Runs(nobody, gateway.jobs)
-    server = EngineServer(app=create_app(lambda: TOKEN, later, gateway.rooms_gb))
+    later = Runs(gateway.network, gateway.jobs)
+    server = EngineServer(app=create_app(lambda: TOKEN, later))
     try:
         r = tinker.RestClient(base_url=server.url, api_key=TOKEN)
         (one,) = r.list_user_checkpoints().result().checkpoints

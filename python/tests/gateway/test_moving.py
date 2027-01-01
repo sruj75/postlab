@@ -150,7 +150,7 @@ def test_a_saved_state_goes_on_at_another_mac_after_a_restart(macs):
     until(lambda: not both.runs.going)
     both.leave(0)
 
-    later = Runs(both.find_place, both.jobs)
+    later = Runs(both.network, both.jobs)
     assert later.saved[path].here
     both.runs.__dict__.update(later.__dict__)
     again = both.client().create_training_client_from_state_with_optimizer(path).result()

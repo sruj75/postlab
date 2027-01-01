@@ -138,6 +138,8 @@ struct State {
     ready: bool,
     problem: Option<String>,
     input: Option<ProcessInput>,
+    /// The command that says which Macs there are.
+    macs: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -210,6 +212,19 @@ impl Gateway {
         self.send(&json!({"cmd": "stop", "id": id}));
     }
 
+    /// Which Macs there are now, all of them. It's only told when that's new.
+    pub fn tell_macs(&self, mut list: Value) {
+        list["cmd"] = "macs".into();
+        let mut state = self.0.state.locked();
+        if state.macs.as_ref() == Some(&list) {
+            return;
+        }
+        if let Some(input) = &state.input {
+            input.send(&list.to_string());
+        }
+        state.macs = Some(list);
+    }
+
     fn send(&self, command: &Value) {
         let input = self.0.state.locked().input.clone();
         if let Some(input) = input {
@@ -252,8 +267,14 @@ impl Gateway {
             Ok(child) => child,
             Err(e) => return Some(e.reason()),
         };
-        state.locked().input = Some(child.input.clone());
-        self.send(&json!({"cmd": "key", "key": key}));
+        {
+            let mut state = state.locked();
+            child.input.send(&json!({"cmd": "key", "key": key}).to_string());
+            if let Some(macs) = &state.macs {
+                child.input.send(&macs.to_string());
+            }
+            state.input = Some(child.input.clone());
+        }
         for line in &mut child {
             match serde_json::from_str(&line) {
                 Ok(Line::Ready {}) => {

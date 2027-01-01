@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -17,6 +18,8 @@ from postlab.gateway import __main__ as gateway
 from ..conftest import KEY, serve_engine
 from .conftest import BASE, TOKEN
 from .test_saving import train
+
+IDLE = Path(__file__).parents[3] / "desktop/crates/core/tests/fixtures/info_idle.json"
 
 
 class Helper:
@@ -201,6 +204,20 @@ def test_the_port_is_taken(tmp_path):
         helper = Helper(tmp_path / "jobs", "--port", str(port))
         assert helper.proc.wait(20) == 1
         assert f"Port {port} is already in use" in helper.proc.stderr.read()
+
+
+def test_it_knows_which_macs_there_are(tmp_path):
+    """As the app says it (desktop/crates/core/tests/app.rs)."""
+    helper = gateway.Helper(tmp_path)
+    says = json.loads(IDLE.read_text()) | {"stays": 0.8, "has_gb": {}, "something": "new"}
+    asha = {"id": "a", "name": "Asha's Air", "url": "http://127.0.0.1:1", "key": "k", "says": says}
+    ben = {"id": "b", "name": "Ben's", "url": None, "key": "", "says": None, "holds_ours": True}
+    own = {"id": "c", "url": "http://127.0.0.1:2", "key": "k", "free": True, "room_gb": 6.0}
+    about = {"version": "0.5.0", "new": False, "own": own, "own_for": ["j_3"]}
+    assert helper.macs.new and not helper.macs.macs
+    helper.handle(json.dumps({"cmd": "macs", "macs": [asha, ben], **about}))
+    there, gone = helper.macs.macs
+    assert (there.says.room, gone.says, helper.macs.own.room_gb) == (6.0, None, 6.0)
 
 
 def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):

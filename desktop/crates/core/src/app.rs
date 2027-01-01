@@ -1,7 +1,7 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use crate::applog;
@@ -55,6 +56,8 @@ const SEND_EVERY: Duration = Duration::from_millis(33);
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 /// And for a Mac to say that our last run there is over.
 const FREE_WITHIN: Duration = Duration::from_secs(3);
+/// Until every Mac that's there has been heard from.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// Enough for any screen, and a run can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
@@ -219,7 +222,7 @@ struct Inner {
     gateway: Gateway,
     sharing: Sharing,
     /// Runs of the user's own that may use this Mac too.
-    own_mac_for: Mutex<HashSet<String>>,
+    own_mac_for: Mutex<BTreeSet<String>>,
     login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
@@ -343,8 +346,13 @@ impl App {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
             let (mut sent, mut started) = (Vec::<Part>::new(), false);
-            let mut left = Vec::new();
-            for () in woken {
+            let (mut left, mut hears_more) = (Vec::new(), false);
+            loop {
+                // Nothing happens when the last Mac could have been heard from, so that's looked for.
+                let wait = if hears_more { LOOK_EVERY } else { Duration::MAX };
+                if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
                     started = true;
@@ -358,6 +366,8 @@ impl App {
                     let _ = app.0.tidy.try_send(()); // full: it's about to look anyway
                 }
                 left = now_left;
+                hears_more = app.0.links.is_new();
+                app.0.gateway.tell_macs(app.macs(hears_more));
                 let mut parts = app.parts();
                 parts.push(Part::Menu(app.menu_view()));
                 drop(app);
@@ -734,6 +744,29 @@ impl App {
 
     // Which Mac
 
+    /// All that there are, for the gateway: how to reach each, and what it said about itself.
+    /// `new`: more may be heard from in a moment.
+    fn macs(&self, new: bool) -> Value {
+        let Inner { hosts, jobs, sharing, version, own_mac_for, .. } = &*self.0;
+        let this_mac = sharing.snapshot().endpoint_id;
+        let mac = |host: SavedHost| {
+            let way = hosts.connection(&host.id);
+            json!({
+                "id": host.endpoint_id, "name": host.display_name(),
+                "url": way.as_ref().map(HostConnection::base_url), "key": way.map_or(String::new(), |way| way.key),
+                "says": hosts.status(&host.id).as_ref().and_then(HostStatus::info),
+                "this_mac": this_mac.as_ref() == Some(&host.endpoint_id),
+                "holds_ours": jobs.unfinished_job(&host.endpoint_id).is_some(),
+            })
+        };
+        let macs: Vec<Value> = hosts.all().into_iter().map(mac).collect();
+        let own = sharing.for_own_runs().map(|(way, free)| {
+            let room_gb = sharing.memory_cap_gb();
+            json!({"id": way.endpoint_id, "url": way.base_url(), "key": way.key, "free": free, "room_gb": room_gb})
+        });
+        json!({"version": version, "new": new, "macs": macs, "own": own, "own_for": *own_mac_for.locked()})
+    }
+
     fn candidates(&self) -> Vec<Candidate> {
         let candidate = |host: SavedHost| Candidate {
             status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Offline),
@@ -877,6 +910,7 @@ impl App {
     /// The run asked for this Mac too. It asks again by itself in a moment.
     pub fn use_this_mac(&self, run: &str) {
         self.0.own_mac_for.locked().insert(run.into());
+        (self.0.changed)();
     }
 
     fn is_online(&self, host: &SavedHost) -> bool {

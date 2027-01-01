@@ -7,7 +7,9 @@ Reads one JSON command per stdin line, and listens once it has the scripts' key:
 "key","id","name"}`` or ``{"cmd":"none","ask":1,"why","room_gb","wait"}`` answers ``need_mac``
 (``wait``: one may get free, so the run asks again in a moment), and
 ``{"cmd":"room","ask":1,"rooms_gb":[…]}`` answers ``room``: the biggest model that each Mac online
-now takes. ``{"cmd":"stop","id":"<job>"}`` stops a run.
+now takes. ``{"cmd":"macs","version","new","macs":[…],"own","own_for":[…]}`` says which Macs there
+are (``Macs`` in network/pick.py), again whenever that changes. ``{"cmd":"stop","id":"<job>"}``
+stops a run.
 
 Writes ``{"event":"ready","port"}``, and ``{"event":"need_mac","ask":1,"id":"<job>","name",
 "base_model","only":"<endpoint id>"|null,"refused":"<code>"|null,"taken":[…],"not_on":[…]}``:
@@ -41,6 +43,7 @@ from postlab._bind import bind
 from postlab._parent import watch_parent
 from postlab._refused import Refused
 from postlab.gateway.api import create_app
+from postlab.network import Macs
 from postlab.network.place import Facts, Place
 from postlab.network.plan import Plan
 from postlab.network.sharing import Candidate, NotAll, could_hold, split
@@ -99,12 +102,18 @@ class Room(_Command):
     rooms_gb: list[float]
 
 
+class WhichMacs(Macs):
+    cmd: Literal["macs"]
+
+
 class Stop(_Command):
     cmd: Literal["stop"]
     id: str
 
 
-Command = TypeAdapter(Annotated[Key | Use | NoMac | Room | Stop, Field(discriminator="cmd")])
+Command = TypeAdapter(
+    Annotated[Key | Use | NoMac | Room | WhichMacs | Stop, Field(discriminator="cmd")]
+)
 
 
 def say(**event: Any) -> None:
@@ -115,6 +124,7 @@ def say(**event: Any) -> None:
 class Helper:
     def __init__(self, jobs: Path):
         self.runs = Runs(self.find_place, jobs, say, self.find_helper)
+        self.macs = Macs()
         self.key = ""
         self.has_key = asyncio.Event()
         self.quitting = asyncio.Event()
@@ -209,6 +219,8 @@ class Helper:
         if isinstance(command, Key):
             self.key = command.key
             self.has_key.set()
+        elif isinstance(command, WhichMacs):
+            self.macs = command
         elif isinstance(command, Stop):
             self.runs.stop(command.id)
         elif (answer := self._asks.pop(command.ask, None)) is not None:

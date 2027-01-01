@@ -925,6 +925,34 @@ fn a_script_with_several_runs_waits_for_a_mac() {
     assert_eq!((&never["cmd"], &never["wait"]), (&"none".into(), &false.into()));
 }
 
+/// Whatever changes, the gateway has the whole list.
+#[test]
+fn the_gateway_hears_which_macs_there_are() {
+    let page = Window::with_friends(&[], &['a', 'b']);
+    let hears = |what: &str, is: &dyn Fn(&serde_json::Value) -> bool| {
+        let newest = || page.gateway_heard().into_iter().rfind(|line| line["cmd"] == "macs").filter(|list| is(list));
+        wait_until(what, || newest().is_some());
+        newest().unwrap()
+    };
+    let list = hears("both are there", &|list| list["macs"][1]["says"]["busy"] == false && list["new"] == false);
+    assert_eq!((&list["version"], &list["own"], &list["own_for"]), (&"0.5.0".into(), &().into(), &[(); 0].into()));
+    let asha = &list["macs"][0];
+    assert_eq!((&asha["id"], &asha["name"]), (&page.mac('a').into(), &"Asha's Air".into()));
+    assert!(asha["url"].as_str().unwrap().starts_with("http://127.0.0.1:"));
+    assert_eq!((&asha["this_mac"], &asha["holds_ours"]), (&false.into(), &false.into()));
+    page.says('b', |mac| (mac.busy, mac.room_gb) = (true, 3.5));
+    let busy = hears("Ben's is busy", &|list| list["macs"][1]["says"]["busy"] == true);
+    assert_eq!((&busy["macs"][1]["says"]["room_gb"], &busy["macs"][0]), (&3.5.into(), asha));
+    page.is_gone('a');
+    hears("Asha's is gone", &|list| list["macs"][0]["says"].is_null());
+    // This Mac could hold some of a model too, once the user says so, and only for that run.
+    page.app.set_sharing(true, true);
+    let own = hears("this Mac is lent", &|list| list["own"]["free"] == true);
+    assert!(own["own"]["room_gb"] == 6.0 && own["own"]["key"].is_string());
+    page.app.use_this_mac("j_3");
+    hears("it may be used", &|list| list["own_for"] == serde_json::json!(["j_3"]));
+}
+
 /// None of them has room for a 32B, so the run hears of all that could hold some of it.
 #[test]
 fn a_model_too_big_for_every_mac_is_offered_all_of_them() {

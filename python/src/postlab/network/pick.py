@@ -191,3 +191,23 @@ def _soonest(
     first = min((over for _, over in able), default=math.inf)
     even = [(mac.says.helped_h, over, mac) for mac, over in able if over <= first * SAME]
     return min(even, key=lambda one: one[:2])[2] if even else None
+
+
+class OwnMac(BaseModel):
+    """The user's own, while they lend it: else its engine isn't running."""
+
+    id: str
+    url: str
+    key: str
+    free: bool
+    room_gb: float
+
+
+class Macs(BaseModel):
+    """All that the app knows of. It says so again whenever something changes."""
+
+    version: str = ""  # our own PostLab's
+    new: bool = True  # more may be heard from in a moment
+    macs: list[Listed] = []
+    own: OwnMac | None = None
+    own_for: list[str] = []  # runs that may use it: the user said so

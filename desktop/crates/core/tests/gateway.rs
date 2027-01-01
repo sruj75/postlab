@@ -135,6 +135,22 @@ fn it_comes_back_with_the_same_key() {
     assert_eq!((f.gateway.problem(), f.desk.seen.lock().unwrap()[0].as_str()), (None, "gone"));
 }
 
+/// The same list is told once, and again to the next one.
+#[test]
+fn it_hears_which_macs_there_are() {
+    let f = start(&[]);
+    f.ready();
+    let list = |macs: &[&str]| serde_json::json!({"macs": macs});
+    f.gateway.tell_macs(list(&["a"]));
+    f.gateway.tell_macs(list(&["a"]));
+    f.gateway.tell_macs(list(&["a", "b"]));
+    wait_until("it has heard", || f.commands().len() == 3);
+    assert_eq!(f.commands()[1], serde_json::json!({"cmd": "macs", "macs": ["a"]}));
+    f.says("crash\n");
+    wait_until("it was started again", || f.commands().len() == 5);
+    assert_eq!(f.commands()[3..], [f.commands()[0].clone(), f.commands()[2].clone()]);
+}
+
 #[test]
 fn a_taken_port_is_said_and_tried_again() {
     let f = start(&[("FAKE_GATEWAY_TAKEN", "1")]);

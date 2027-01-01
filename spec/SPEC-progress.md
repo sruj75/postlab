@@ -5,7 +5,7 @@ Status: **approved** 2026-12-20. Module id: `progress`
 
 ## Objective
 
-Every run tells the app how it goes in one format, one JSON object per line. The [gateway](SPEC-gateway.md) writes it, for people's own scripts.
+Every run tells the app how it goes in one format, one JSON object per line. [Runs](SPEC-runs.md) writes it, for people's own scripts.
 This spec also has the two small programs in `postlab/app/` that the app starts itself:
 
 | Program | When |
@@ -20,8 +20,8 @@ This spec also has the two small programs in `postlab/app/` that the app starts 
 {"event":"session","session_id":"s_…"}   ← opened on the host; again after a resume, with the new one
 {"event":"step","step":7,"loss":1.84,"tokens":912,"lr":0.0001,"elapsed_s":3.1}
 {"event":"checkpoint","step":10,"path":"postlab://…/weights/step-10"}
-{"event":"waiting","reason":"no_mac","why":"…"}   ← for a Mac: `started` or `moved` follows. on_battery, low_battery and disk_full are only in older jobs
-{"event":"resumed","from_step":20}
+{"event":"waiting","reason":"no_mac","why":"…"}   ← for a Mac: `started` or `moved` follows. Also own_mac, lent and moving. on_battery, low_battery and disk_full are only in older jobs
+{"event":"resumed","from_step":20}   ← only in older jobs
 {"event":"download","done_bytes":35200000,"total_bytes":70400000}
 {"event":"adapter","dir":"…/adapter"}
 {"event":"compare","prompt":"…","base":"…","finetuned":"…"}   ← only in older jobs
@@ -30,7 +30,8 @@ This spec also has the two small programs in `postlab/app/` that the app starts 
 {"event":"cancelled","step":8}
 ```
 
-The gateway adds `held_out`, `numbers`, `wrote`, `trained` and `moved`. All events and fields are in `python/src/postlab/progress.py` and
+There are also `held_out` (a `forward` call), `numbers` (`postlab.log`), `wrote` (answers, and who wrote them), `trained` (which Macs did this step, and why), `moved` and `cant_move`. Network says what it
+knows of these as it happens, and `runs/journal.py` writes them down. All events and fields are in `python/src/postlab/progress.py` and
 `desktop/crates/core/src/events.rs`; both are tested with `spec/fixtures/progress.jsonl`. Every line also goes to `progress.jsonl` in the job's folder.
 
 **It stays backward compatible,** so old jobs open. A new field is fine; one that's renamed or removed also changes the app.

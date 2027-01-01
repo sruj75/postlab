@@ -42,7 +42,7 @@ Writing answers takes most of the time, so every idle Mac that has room for the 
 
 - Hold back a tenth of the examples, at most 100, and say how good the model is on them before and after.
 - Save as they go. If one is cut off, start it again with the same command: it goes on after its last state, with the same numbers as if nothing had happened.
-- `--help` lists the settings, such as `--model`, `--passes`, `--steps` and `--learning-rate`.
+- `--help` lists the settings, such as `--model`, `--steps` and `--learning-rate`.
 
 **Tried** with Qwen 3 0.6B (M2, 8 GB, 2026-12-31): `chat.py` on 160 short chats from `HuggingFaceH4/no_robots`, 40 steps: the held-back loss went from 3.50 to 2.31, and to the same 2.31 when it was killed on the
 way and started again.
@@ -150,8 +150,8 @@ the run's page asks first: **Use this Mac too**. That needs **Share this Mac** t
 
 ## What doesn't work yet
 
-These answer at once with "PostLab doesn't support … yet":
+These say so at once, and never seem to have worked:
 
-- Images, and top-k logprobs
+- Images and sound
 - One sampled answer over 4,096 tokens
 - Asking a model that has room on no single Mac. Training it works: several Macs hold a part each. [Which models we've tested](models.md)

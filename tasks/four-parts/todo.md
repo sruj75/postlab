@@ -22,10 +22,10 @@ In this order, before 0.7 is published. For every task: the tests, ruff, and `sc
 - [x] **13. A run's way back.** The copies of its state and the calls since are kept by Network
 - [x] **14. Moving.** A Mac leaves, and the run's call only takes longer. The list of what crosses a border is empty
 - [x] **Checkpoint D**
-- [ ] **15. Specs of Gateway and Runs.** From `gateway`, `movable-runs`, `progress` and `rl`, as they are now: several runs at once, and RL is there
-- [ ] **16. The spec of Network.** From `planner`, `shared-batches`, `split-model`, and their parts of the others. It names the files that exist, and says Network picks. Trials that were only calculated go where a measurement replaced them
-- [ ] **17. Tunnel, Engine, Models, Connections.** Shorter. What's in two of them is in one
-- [ ] **18. The app and releases.** Six specs of what the app does become one, `release` and `auto-update` become one, `desktop` is shorter
-- [ ] **19. The pages for users.** README, `training-from-code`, `help`, the Tinker-compatible page, `models`, `vision`, `two-mac`, `cloud-macs` and the backlog, line by line against the code. Known to be wrong: top-k logprobs do work
-- [ ] **20. The map and the rest.** The map and `CLAUDE.md` have the four parts and ten specs. `check-docs.py` also finds code files that don't exist. In [the other list](../todo.md) only the names of specs change. Fewer lines of code than at 0. SPEC-four-parts and this folder go
+- [x] **15. Gateway and Runs.** `gateway`, `movable-runs`, `progress`, `dashboard` and `rl` say how it is now: several runs at once, and RL is there. Runs has a short spec of its own
+- [x] **16. Network.** `planner`, `shared-batches` and `split-model` name the files that exist, and say that Network picks. It has a short spec of its own
+- [x] **17. Tunnel, Engine, Connections.** What the redesign made untrue is put right. `models` was right
+- [x] **18. The app.** `app-host`, `app-rent`, `app-shell` and `desktop`: a run moves instead of ending, and the app picks no Mac. `app-window`, `design`, `release` and `auto-update` were right
+- [x] **19. The pages for users.** README, `training-from-code`, `help` and the others in `docs/`, line by line against the code. Top-k logprobs do work
+- [x] **20. The map and the rest.** The map begins with the four parts. `check-docs.py` also finds code files that don't exist. Fewer lines of code than at 0
 - [ ] **Checkpoint E**

@@ -1,7 +1,7 @@
 # Spec: four parts — V1
 
-Status: **approved** 2027-01-01, with its [plan](../tasks/four-parts/plan.md), to be done before 0.7 is published. It changes how the code is laid out in
-[SPEC-gateway](SPEC-gateway.md), [SPEC-movable-runs](SPEC-movable-runs.md), [SPEC-planner](SPEC-planner.md) and [SPEC-tunnel](SPEC-tunnel.md), takes three things out, and leaves fewer and shorter specs.
+Status: **approved** 2027-01-01, with its [plan](../tasks/four-parts/plan.md), and built 2027-01-02. It changes how the code is laid out in
+[SPEC-gateway](SPEC-gateway.md), [SPEC-movable-runs](SPEC-movable-runs.md), [SPEC-planner](SPEC-planner.md) and [SPEC-tunnel](SPEC-tunnel.md), and takes three things out.
 
 ## Objective
 
@@ -93,25 +93,14 @@ Network picks. So `pick.rs` and `speeds.rs` leave the app, and their rules and w
 
 ## The documents
 
-There are 21 specs with 2,800 lines, one for each thing as it was built. To learn how a run finds its Macs, you read six of them, and some say what's no longer so: "one run at a time", or files that
-don't exist. Afterwards there are ten, and each says how it is now:
+**Every spec stays, and says how it is now.** (Changed by the user 2027-01-02. The plan was to put 21 specs into ten.) Each is read against the code, and what the redesign made untrue is put right where it is:
+"one run at a time", files that don't exist, or a run that ends when its Mac leaves.
 
-| Spec | Made from |
-|---|---|
-| Gateway | `gateway`, `parity`, the calls of `rl` |
-| Runs | `movable-runs` without the moving, `progress`, the runs in `gateway` |
-| Network | `planner`, `shared-batches`, `split-model`, the moving in `movable-runs`, the spreading in `rl`, "which Mac" and "many Macs" in `connections` |
-| Tunnel | Itself, and how Macs reach each other in `connections` |
-| Engine, Models, Connections | Themselves, shorter |
-| App: what it does, and its look | `app-shell`, `app-window`, `app-host`, `app-rent`, `dashboard`, `design` |
-| Desktop: how the app is built | Itself |
-| Release | `release`, `auto-update` |
-
-- **Goes:** how it came to be, plans that were carried out, questions that are answered, trials that a real measurement replaced, and what's said twice. Git has all of it.
+- **New are two short ones,** [SPEC-runs](SPEC-runs.md) and [SPEC-network](SPEC-network.md): what each of these parts does, what it may use, its files, and which specs have the details.
 - **Stays:** every decision and its reason, every rule and limit, measured numbers with the computer they're from, and every criterion, above all those that no real Mac has shown yet.
+- **The [map](capability-map.md)** begins with the four parts.
 - **The pages for users** in `docs/` and the README are read line by line against the code. What's wrong is put right.
 - **`check-docs.py` also looks for code files** that a document names. So a spec can't go on naming a file that's gone.
-- **This spec and its plan go at the very end.** What holds is then in the ten and in the [map](capability-map.md).
 
 ## Order
 
@@ -151,8 +140,8 @@ python3 scripts/check-docs.py
 3. The reference run has the same loss at every step as before, to the 4 digits that it keeps, on the same Mac.
 4. Only `network/` decides which Mac does what. The app has no code for it.
 5. The Python and Rust code together has no more lines than before, tests aside.
-6. Nobody finds the word "parity" in the repository, only in `git log`. Until the end, this file and its plan may have it.
-7. There are ten specs, and about half as many lines. Nothing that still holds is lost: the pull request lists each decision, measured number and open criterion, and where it is now.
+6. Nobody finds the word "parity" in the repository, only in `git log`. This file and its plan may have it.
+7. Every spec says how it is now, and none names a file that doesn't exist. Nothing that still holds is lost.
 8. Every command, sentence and limit in the pages for users is so in the code.
 
 ## Boundaries

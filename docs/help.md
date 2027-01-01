@@ -4,7 +4,7 @@ Look here for the sentence you see. If nothing here helps, [send a report](#send
 
 ## No Mac takes my run
 
-The run's page and your script say why, Mac by Mac: "No Mac could take this job. Apple M1 Pro, 16 GB: on battery." Most of these pass, and the run then starts by itself. Keep PostLab and the script open.
+The run's page and your script say why, Mac by Mac: "No Mac could take this job. Asha's MacBook: on battery." Most of these pass, and the run then starts by itself. Keep PostLab and the script open.
 
 | It says | What it means |
 |---|---|

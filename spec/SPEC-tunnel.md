@@ -1,7 +1,8 @@
 # Spec: tunnel, from Mac to Mac over iroh
 
 Status: **approved** 2026-12-22, built for 0.3. Module id: `tunnel` ([map](capability-map.md)). How people connect, who may in, how Macs know who's online and the messages between them are in
-[SPEC-connections](SPEC-connections.md). This file is about the tunnel, losing the network, downloads that resume, and what it costs.
+[SPEC-connections](SPEC-connections.md). This file is about the tunnel, losing the network, downloads that resume, and what it costs. The tunnel carries calls
+from Mac to Mac and knows nothing about training: [Network](SPEC-network.md) makes the calls, the [engine](SPEC-engine.md) answers them.
 
 ## Objective
 
@@ -100,9 +101,10 @@ uv run --project python pytest python/tests -q -m relay                # real pu
 ```
 python/src/postlab/tunnel/   endpoint.py (bind, identity, relay setting) · streams.py (stream ⇄ socket) · internet.py (is there a way out?)
                           accept.py (host) · dial.py (renter) · people.py (who may in) · peers.py (who's online, messages)
+                          host.py (the engine's side) · ways.py (the Macs of one run reach each other)
 python/src/postlab/link.py            the helper process
 ```
-`tunnel/` never imports PyTorch. iroh types never leave `tunnel/`.
+`tunnel/` never imports PyTorch. iroh types never leave `tunnel/`, and `test_borders.py` checks that nothing else imports iroh.
 
 ## Testing
 

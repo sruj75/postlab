@@ -1,6 +1,7 @@
 # Spec: gateway — V1 (0.6)
 
-Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md)). Tech stack, code style and
+Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md)). It's the first of the four parts: [SPEC-runs](SPEC-runs.md) keeps
+each run, and [SPEC-network](SPEC-network.md) finds its Macs. Tech stack, code style and
 everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-tunnel](SPEC-tunnel.md)
 and [SPEC-desktop](SPEC-desktop.md).
 
@@ -30,22 +31,23 @@ postlab start my_sft.py                    # address and key are filled in
 
 - The cookbook has no chat format for Qwen 2.5, the only family we list. It has one for Qwen 3.
 
-Not tried yet: two Macs, a relay, a model above 0.6B.
+Tried since, with two of GitHub's Macs that lend: a relay, several Macs on one run, and Qwen 3 1.7B split over both ([cloud-macs.md](../docs/cloud-macs.md)). Not yet: between two homes.
 
 ## How it fits together
 
 ```
-my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.0.1:p ══link, iroh══▶ engine on a friend's Mac
-           localhost:8791     │  ▲
-           events for the page│  │ which Macs are there
-                              ▼  │
-                             the app
+my_sft.py ──Tinker's API──▶ Gateway ▶ Runs ▶ Network ──our HTTP API──▶ 127.0.0.1:p ══link, iroh══▶ engine on a friend's Mac
+           localhost:8791              │        ▲
+                    events for the page│        │ which Macs are there
+                                       ▼        │
+                                        the app
 ```
 
-- **`python -m postlab.gateway`** is a new helper the app keeps running while PostLab is open, window or not.
+- **`python -m postlab.gateway`** is a helper the app keeps running while PostLab is open, window or not. Gateway, Runs and Network are parts of this one program, not three processes.
+- **This part only translates:** Tinker's calls into ours, and our answers into Tinker's. It doesn't know which Macs there are.
 - It's separate from `postlab.link`: it knows nothing about iroh, and if it stops, no connection drops.
 - **PostLab picks the Mac**, in `network/pick.py`. The app says over stdin which Macs are there, each with its localhost
-  address, and again whenever that changes. A Mac that refuses before the first step is replaced by the next one.
+  address, and again whenever that changes. A Mac that refuses is replaced by the next one.
 - **The engine stays simple:** it doesn't know about Tinker's API.
 
 ## Behavior
@@ -78,24 +80,24 @@ Everything that training needs: "What of Tinker works", below. **Anything else a
 
 ### Models
 - Tinker's names work: `Qwen/Qwen3-8B` trains `unsloth/Qwen3-8B-bnb-4bit`. The app says it's the 4-bit version.
-- This version adds Qwen 3 0.6B, 1.7B, 4B and 8B. The full list and its rules are in [SPEC-models](SPEC-models.md).
+- The full list and its rules are in [SPEC-models](SPEC-models.md).
 
 ### When something goes wrong
 
 | What happens | What the script and the app see |
 |---|---|
-| No Mac can take it | An error with the reason for each Mac. No queue |
-| A second run | "One run at a time for now", with the name of the other one. A script that goes on from its own saved state replaces its own run |
+| No Mac is free | The run waits, and the page says why for each Mac. An error only if none ever could |
+| A second run | It gets a Mac of its own, or waits for one. A script that goes on from its own saved state gets its old run's Mac at once |
 | The connection drops for under 60 s | Nothing: calls are retried, and none counts twice |
-| Longer, or the host unplugs or stops it | The run ends with the reason. The script can start again from its last saved state |
+| Longer, or the host unplugs or stops it | The run goes on at another Mac ([SPEC-movable-runs](SPEC-movable-runs.md)). The script's call only takes longer |
 | The script ends or crashes | The run ends within 2 seconds: the gateway knows the script's process |
-| The script goes silent, or its process can't be found | After 5 minutes without its heartbeat, the run ends. A new run that asks for the Mac ends it after 35 seconds already, so starting again is quick |
-| The user's own Mac sleeps | That time doesn't count. After up to 30 minutes the run goes on; by then the host has freed its memory, and the run ends. Its saved states are still there |
+| The script goes silent, or its process can't be found | After 5 minutes without its heartbeat, the run ends. If another run waits for the Mac, after 35 seconds already, so starting again is quick |
+| The user's own Mac sleeps | That time doesn't count. After up to 30 minutes the run goes on where it was. Later the host has freed its memory, and the run is brought back from its copy |
 | The SDK sends a call twice | It counts once: calls are told apart by their number |
 | PostLab is quit | It asks first, as it does for a job |
 
 When a run ends, the newest named sampler weights are copied to the user's Mac and the host's memory is freed. Its saved states
-stay there for 24 hours; **Finish** deletes them sooner.
+are on the user's Mac too, and stay there. The host keeps its own for 24 hours; **Finish** deletes them sooner.
 
 ### In the app
 - A run from code is on the **Jobs** page like any job, and opens itself when it starts. What its page shows is in [SPEC-dashboard](SPEC-dashboard.md).
@@ -189,24 +191,12 @@ As https://github.com/modal-labs/spindle does it. Spindle has no licence, so not
 python/src/postlab/gateway/
   __main__.py     → arguments, the app's commands on stdin, events on stdout
   api.py          → Tinker's routes and futures
+  shelf_api.py    → Tinker's calls for saved states: list, find, label, expire, download
   wire.py         → Tinker's protobuf ⇄ our types
+  recordings.py   → what was recorded while answers were written, for `stable_reinforce`
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
-python/src/postlab/runs/
-  runs.py         → all runs: which script each belongs to, and how it ends
-  run.py          → one run: its saved states, its numbers, and what its page shows
-  shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
-  journal.py      → a run's folder and its numbers
-python/src/postlab/network/
-  network.py      → which Macs are there, whose turn it is, and finding one for a run
-  computer.py     → all the Macs of one run: what it asks for a step and for answers
-  moving.py       → what a run needs to go on at another Mac, and its saved states' way here
-  helping.py      → a Mac that helps a run, and the search for one
-  pick.py         → the rules: which Mac can do it, and which is the fastest
-  speeds.py       → how fast each Mac really was
-  place.py        → one engine on some Mac: calls, retries, the result's download
-  team.py         → several Macs that do one step together
-  sharing.py      → who joins a run, and with how much
-  answers.py      → several Macs that write answers
+python/src/postlab/runs/      → see SPEC-runs
+python/src/postlab/network/   → see SPEC-network
 python/tests/gateway/
 desktop/crates/core/src/gateway.rs   → runs the helper, tells it which Macs are there, feeds Jobs
 ```
@@ -263,7 +253,7 @@ npm --prefix desktop test
 
 ## Out of scope (deferred)
 
-- Several runs at once, moving a run to another Mac, and keeping full saved states on the user's Mac: `movable-runs`.
-- Splitting a model or sharing batches: their own modules.
-- Comparing runs: with `movable-runs`.
-- Custom metrics from the script and RL losses: `rl`.
+- Comparing runs in one chart.
+- Images and sound.
+
+In specs of their own, and built: several runs at once and moving them (`movable-runs`), `split-model`, `shared-batches` and `rl`.

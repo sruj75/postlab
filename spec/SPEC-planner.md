@@ -3,6 +3,7 @@
 Status: **approved** 2026-12-30 ("i approve them for the same 0.7"), built. Written 2026-12-29. Module id: `planner` ([map](capability-map.md)). Builds on
 [SPEC-connections](SPEC-connections.md) and [SPEC-movable-runs](SPEC-movable-runs.md). It replaces the choice of Macs in
 [SPEC-shared-batches](SPEC-shared-batches.md) and [SPEC-split-model](SPEC-split-model.md); how those two move numbers between Macs stays.
+It's the heart of [Network](SPEC-network.md), the only part that picks a Mac. The app says which Macs there are, and decides nothing.
 
 ## Objective
 
@@ -58,13 +59,13 @@ Each laptop works out its own offer, and only it can. It answers with what it ca
 
 - **Memory:** what's free without pushing its owner's apps out, and never more than their limit. On a GPU with its own memory, that memory.
 - **Owner:** *away* (no keyboard or mouse for 5 minutes, nothing full-screen, no call), or *here*.
-- **Speed:** tokens per second for each model it has trained, from real steps, newest counting most. For a model it hasn't: worked out from those. For a new laptop: a
-  20-second test.
+- **Speed:** tokens per second for each model it has trained, from real steps, newest counting most. For a model it hasn't: worked out from those. For a new laptop:
+  by its memory, next to those that were measured. Before a model is split, each is timed for under a second.
 - **Links:** speed up and down to each laptop of the run, and direct or not. Measured on real transfers.
 - **Staying:** how often in the last 4 weeks it stayed another hour at this time of the week. It stays on that laptop; only the resulting chance is sent.
 - **On disk:** which layers of which models.
 
-"Idle" then means: lent out, owner away, on power or allowed on battery, cool, memory to spare. **The laptop has the last word**, also in the middle of a run.
+"Idle" then means: lent out, owner away, on power or allowed on battery, memory to spare. **The laptop has the last word**, also in the middle of a run.
 
 ## 2. Choosing
 
@@ -87,21 +88,21 @@ happens follows from the chance to stay: 80% an hour is once in 4½ hours.
 It takes the earliest finish, under these rules:
 1. Every block is held by somebody, within each laptop's offer.
 2. If one laptop can hold the model, more are used only if the run ends at least **1.25 times** as fast as on the best one alone. Each further laptop has to make it end at least
-   **10%** sooner. If none can hold it, the run starts on laptops that hold it together, and the 10% counts from there. With small steps, that often leaves one.
+   **10%** sooner. Once several do it, 1.1 times is enough for them to stay together, and one that takes part already needs only 2%, so that it doesn't come and go. If none can hold it, the run starts on laptops that hold it together, and the 10% counts from there. With small steps, that often leaves one.
 3. Between plans within 5%: the one where fewer blocks depend on a single laptop, then the one with laptops that helped least lately (hours in the last 7 days, said by each).
 4. Never through a relay, except a run on one laptop.
 5. Runs that wait come before speeding up runs that already go.
 
-**Laptops that wouldn't help are left free** for other runs. If that's because of the batch, the run's page says so: "This batch is too small for more laptops to help." The user decides
+**Laptops that wouldn't help are left free** for other runs. The run's page says why: "Another Mac wouldn't make it end 10% sooner." If that's because of the batch, it says that too: "With bigger batches it would." The user decides
 whether to change it.
 
-**Measure first.** A run times a few groups before it settles on a plan.
+**Measure first.** A run that one laptop can hold starts there, and is planned again after every step, by how fast it really was.
 
 **A split model has a limit on unfinished groups,** since each one takes memory on every laptop it has passed through.
 
 **Every kind of training uses this same choice;** see the next section.
 
-**A plan can always be explained** in one line on the run's page: "4 laptops. Two alone couldn't hold it; the other two save 40%."
+**A plan can always be explained** in one line on the run's page: "4 Macs. 2 could just hold the model, and the other 2 make a step 40% shorter."
 
 ## 3. Every kind of training, not only fine-tuning
 
@@ -123,7 +124,7 @@ never needs to know the method. A new method needs no new planner.
 | RL with a reward (GRPO, PPO and the others) | much writing, then learning | lets each laptop write, learn, or take turns, whichever ends the step sooner |
 | RL with tools, many turns | writing in short pieces, with waits for your code | fills the waits with other answers, or another of your runs on the same model |
 | Checks during a run | writing or scoring | gives them to laptops that aren't learning just then |
-| Trying many settings | many runs | one each; small ones on the same model share a laptop |
+| Trying many settings | many runs | one each. Small ones on the same model could share a laptop (`shared-models`, not built) |
 | All weights, not only LoRA | learning, with gradients as big as the model | doesn't hold a block twice: 0.6B would exchange 2.4 GB a step, 4 minutes at 10 MB/s |
 
 **PostLab learns what a run is made of by watching its first steps:** how many answers, how long, how many tokens are learned from, how long your code takes. It plans again when that changes, as
@@ -232,8 +233,23 @@ are twice as fast, every link carries 10 MB/s each way. One step has 51,200 toke
   letting that laptop go. So stopping for the owner costs a run little.
 - **RL,** 128 answers of 256 tokens with Qwen 3 0.6B, 8 Macs like the M2: 490 s a step on one, 355 if only writing is spread, 80 if training is too.
 
-**Not known, and it can change this spec:** real links between homes, whether free memory can be judged well enough, speeds of 4B and up, and how many laptops are really idle at once. The trial's search is also
-too slow for 8 laptops; it has to take under a second.
+**Not known, and it can change this spec:** real links between homes, whether free memory can be judged well enough, speeds of 4B and up, and how many laptops are really idle at once.
+
+## How it's built
+
+Almost all of it in `python/src/postlab/network/`, on the user's Mac:
+
+| File | What it decides |
+|---|---|
+| `network.py` | Which Macs are there, as the app says it, and whose turn it is among the user's own runs |
+| `pick.py`, `speeds.py` | Whether a Mac can take a run and where it would be over first; how fast each Mac and its links really were |
+| `plan.py` | Who holds which layers: one function, without a network |
+| `ways.py` | Which Macs a group goes through, and how long a step takes that way |
+| `sharing.py` | Plans again after every step, and how good the estimates were |
+| `team.py` | Hands each group to whoever would be done first |
+
+What a laptop offers comes from its own app (`spare.rs` and `habits.rs`, [SPEC-app-host](SPEC-app-host.md)) and its engine. `engine/hold.py` keeps it for a run that asks several, and `engine/turns.py` knows
+whose turn it is when several people wait.
 
 ## Still to come
 

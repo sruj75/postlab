@@ -13,7 +13,7 @@ Gateway → Runs → Network → Engine. Each task leaves PostLab working and is
 5. **Picking is written in Python next to the Rust one,** with the same cases, before the app lets go of it.
 6. **The riskiest code comes last:** what happens when a Mac leaves. By then everything around it is in its place.
 7. **The documents are cleaned up after the code,** so they're written once, about what's there. Until then each task only puts right what it makes wrong.
-   Each old spec is gone through with a list: every decision, rule, measured number and open criterion, and its new place. Only then is it deleted.
+   Every spec stays, and is put right where it is (changed by the user 2027-01-02).
 
 ```
 take out ─▶ names ─▶ folders ─▶ picking ─▶ helpers ─▶ moving ─▶ documents
@@ -32,7 +32,7 @@ At each: all tests, the Mac job too, and a pull request with what changed in pla
 | **B** | Folders | – |
 | **C** | Picking | The reference run for one seed. `scripts/cloud/ask.sh here`: three PostLabs on this Mac |
 | **D** | Moving | The same as A and C again. Two Macs of GitHub's, if the user says yes |
-| **E** | Documents | The list of what went where. Nothing in the code but comments and `check-docs.py` has changed since D |
+| **E** | Documents | Every spec says how it is now. Nothing in the code but comments and `check-docs.py` has changed since D |
 
 ## Risks
 
@@ -43,7 +43,7 @@ At each: all tests, the Mac job too, and a pull request with what changed in pla
 | The app's list of Macs is old when Network picks | Medium | The Mac itself has the last word, as today: it says no, and the next one is asked |
 | PostLab has only just started, and no Mac has been heard from | Medium | Network waits as long as the app does today: 20 seconds |
 | A test that depends on time fails on GitHub | Low | `--stuck-after` says what it waited for |
-| A decision or an open criterion gets lost when specs are put together | Medium | The list above, in the pull request, and the old specs in git |
+| A decision or an open criterion gets lost when specs are put right | Medium | Only what's untrue is changed, and the old text is in git |
 | Something in the cookbook needs what we take out | Low | Checked on 2027-01-01 by reading it. Checkpoint A runs it |
 
 ## Open questions

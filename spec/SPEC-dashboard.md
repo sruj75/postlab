@@ -1,7 +1,8 @@
 # Spec: dashboard — V1
 
 Status: **approved** 2026-12-28. Module id: `dashboard` ([map](capability-map.md)). Changes the pages of
-[SPEC-desktop](SPEC-desktop.md); its look and technology stay.
+[SPEC-desktop](SPEC-desktop.md); its look and technology stay. The lines behind the page are in
+[SPEC-progress](SPEC-progress.md), and [Runs](SPEC-runs.md) writes them.
 
 ## Objective
 
@@ -37,9 +38,9 @@ It also says that the Macs belong to other people, who could read your examples.
 | Part | Shows |
 |---|---|
 | Heading | The run's name, model ("4-bit version"), "From your code", state, time, **Stop** |
-| Curve | Loss per trained token; held-out loss as a second line; marks where it saved, was cut off, or carried on |
+| Curve | Loss per trained token, or the reward if the script logs one; held-out loss as a second line; marks where it saved, was cut off, or carried on |
 | Now | Step, loss, tokens per second, time per step, learning rate, examples per step |
-| Where the time went | For each step: training on the Mac, sending, waiting for your script |
+| Where the time went | For each step: writing answers, training on the Macs, sending, waiting for your script |
 | All numbers | Every number the run has, one small chart each, grouped, with a search |
 | The Mac | Today's card: chip, memory, connection, whose it is |
 | Saved states | Name, step, size, when it's deleted, **Copy path** |
@@ -49,24 +50,24 @@ It also says that the Macs belong to other people, who could read your examples.
 **"Where the time went" answers the first question of anyone whose run is slow:** is it the Mac, the network, or my own code? It says so in one sentence too,
 such as "Half of each step is waiting for your script".
 
-**States, each with its own words:** waiting for its first step, training, no connection, your Mac was asleep, stopped by the host, stopped by you, ended, failed with
-the reason, "can't carry on: its saved state is gone".
+**States, each with its own words:** waiting for its first step, waiting for a Mac and why, training, moving to another Mac, no connection, your Mac was asleep, stopped by the host, stopped by you, ended, failed with
+the reason.
 
-## What later releases add
+## What came with other modules
 
 | With | The app also shows |
 |---|---|
-| `movable-runs` | Several runs, why one waits, where one moved; chosen runs over each other in one chart |
-| `rl` | Any number from `postlab.log`, reward and its spread, advantages, each answer with its trace, answers per second by Mac |
-| `shared-batches`, `split-model` | Each Mac's share, and which one the others wait for |
-| `gateway` | Every call with its duration, saved states on this Mac and their room, **Try it** with any of them |
+| `movable-runs` | Several runs, why one waits, where one moved |
+| `rl` | Any number from `postlab.log`, some of each step's answers with how strongly they were rewarded or discouraged, tokens per second by Mac |
+| `shared-batches`, `split-model` | Each Mac's share or layers, the speed against one Mac alone, and which one the others wait for |
+| `gateway` | Saved states on this Mac |
 
-The parts above are made to take these: a chart takes any number of lines, and "where the time went" any number of Macs.
+Not built: chosen runs over each other in one chart.
 
 ## How it's built
 
 - The same way as today: `progress.jsonl` in the run's folder, read by `core/src/jobs.rs`, drawn by hand in SVG. New fields and events are optional, so old jobs open.
-- The gateway measures sending and waiting itself. The engine adds how long it computed to each answer, in a header older apps ignore.
+- `runs/journal.py` measures sending and waiting itself. The engine adds how long it computed to each answer, in a header older apps ignore.
 - A run of 10,000 steps stays smooth: the file keeps every step, the chart draws as many points as it has pixels.
 - **Not in the file or on the page:** the text of examples, and keys. What a model writes while it learns from its own answers is on the page, a few questions per step, and
   only in a file of its own on your Mac (`answers.jsonl`).

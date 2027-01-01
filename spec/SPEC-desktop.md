@@ -25,17 +25,19 @@ desktop/
   src-tauri/           window, tray, commands, capabilities
 ```
 
+The core has nothing that picks a Mac or divides work: it tells the gateway which Macs are there (`gateway.rs`), and [Network](SPEC-network.md) decides.
+
 ## How the parts talk
 
 - **Core ⇄ Python:** child processes, JSON lines, `0600` key files, `--parent-pid`, SIGTERM
   then SIGKILL after 5 s. The same fixtures in `spec/fixtures/` test Rust and Python.
-- **Interface ⇄ core:** about 25 typed commands, plus one `state` event per model. The core owns all
+- **Interface ⇄ core:** ten commands, plus one event for each part of what's shown. Everything that a button does is one command, `act`, with a typed action. The core owns all
   state; the page can reload mid-job and lose nothing. TypeScript types are generated from Rust.
 
 ```rust
-#[tauri::command]
-async fn start_job(core: State<'_, Core>, draft: JobDraft) -> Result<JobId, UserError> {
-    core.jobs.start(draft.validate()?).await   // UserError: a stable code plus words to act on
+#[tauri::command(async)]
+pub fn act(core: Core, action: Action) -> Result<(), String> {
+    core.act(action)   // the error is in words to act on
 }
 ```
 
@@ -67,7 +69,6 @@ list as an option.
 npm --prefix desktop run tauri dev      # dev mode, with POSTLAB_DEV_PYTHON_PROJECT as today
 cargo test --manifest-path desktop/Cargo.toml --workspace
 npm --prefix desktop test               # interface tests (Vitest)
-npm --prefix desktop run e2e            # drives the real app (WebdriverIO's Tauri service)
 scripts/build-app.sh && scripts/release.sh
 ```
 

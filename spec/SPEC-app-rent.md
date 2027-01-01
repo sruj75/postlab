@@ -1,7 +1,8 @@
 # Spec: app-rent — V1
 
 Status: **approved** 2026-12-20. Module id: `app-rent`. Depends on `app-shell`, and inherits its
-Tech Stack, Commands, Structure, Code Style and Boundaries. Uses [Try it and Finish](SPEC-progress.md).
+Tech Stack, Commands, Structure, Code Style and Boundaries. Uses [Try it and Finish](SPEC-progress.md). Everything about runs is decided in
+[Runs](SPEC-runs.md) and [Network](SPEC-network.md): the app says which Macs are there, and shows what comes back.
 Jobs come from scripts, through the [gateway](SPEC-gateway.md); what a run's page shows is in
 [SPEC-dashboard](SPEC-dashboard.md).
 
@@ -58,13 +59,12 @@ Where the pages are: [SPEC-app-window](SPEC-app-window.md).
 **Errors:** every `error` event is shown in plain language, with the code in small text.
 Examples: `insufficient_memory` → "The host doesn't have enough memory for this model.
 Try a smaller one." `on_battery` → "The host Mac was unplugged." `low_battery` → "The host Mac's battery got
-low." (From 0.4.1 those two show only with a 0.4.0 host. Otherwise the job says **Waiting**, why, and which
-step it will carry on from.)
+low." (Those two show only on older jobs. Now the run goes on at another Mac, or says **Waiting** and why.)
 
 **A host that can't be reached mid-job** (0.5): the job says **Waiting** and "Can't reach …" as soon as the app's own
 question to that host gets no answer, 10 to 15 seconds after the drop. The gateway only hears of it when iroh gives the
-connection up, after 30 seconds. Nothing is resumed: the job goes on where it was. It fails with `unavailable` when
-the 60 seconds of retries are over (SPEC-engine).
+connection up, after 30 seconds. Nothing is resumed: the job goes on where it was. If the host isn't back in 2 minutes, the run
+goes on at another Mac ([SPEC-movable-runs](SPEC-movable-runs.md)).
 
 ## Testing strategy
 
@@ -91,4 +91,4 @@ the 60 seconds of retries are over (SPEC-engine).
 - Writing training loops in the app (they're your scripts), notebooks.
 - Merging the adapter into a full model, GGUF export, and uploading to the Hugging Face
   Hub.
-- Several hosts per job, queues, and cost estimates.
+- Cost estimates.

@@ -1,6 +1,6 @@
 # Spec: app-shell — V1
 
-Status: **approved** 2026-12-20. Module id: `app-shell`. Launches the `engine`, the `gateway` and the programs of [`progress`](SPEC-progress.md) as child
+Status: **approved** 2026-12-20. Module id: `app-shell`. Launches the `engine`, the `gateway` (with Runs and Network in it), `link` and the programs of [`progress`](SPEC-progress.md) as child
 processes. How it's built (Rust, Tauri, structure, tests) is in [SPEC-desktop](SPEC-desktop.md); this is what it does.
 
 ## Objective

@@ -144,7 +144,7 @@ Replaces Hosts. One list of the Macs you're connected with, and **Invite people*
 
 ## Which Mac a run gets
 
-The planner decides ([SPEC-planner](SPEC-planner.md)), and a run that has started can move ([SPEC-movable-runs](SPEC-movable-runs.md)). If a Mac refuses, the next one is tried. If none is left, the
+[Network](SPEC-network.md) decides, by the rules in [SPEC-planner](SPEC-planner.md), and a run that has started can move ([SPEC-movable-runs](SPEC-movable-runs.md)). If a Mac refuses, the next one is tried. If none is left, the
 page says why for each.
 
 ## Who sees what
@@ -181,7 +181,7 @@ Built with `shared-batches` and `split-model` (`tunnel/ways.py`, `tunnel/people.
 ## How it's built
 
 - **IDs:** a person's ID is a key pair, kept in the Keychain. Each Mac has two more that last, for lending and for using others, since those are two
-  programs. Today the second is new at every start (`tunnel/dial.py`), so a host can't recognise it.
+  programs.
 - **A card** says which Mac is a person's, and what it's called. It's signed with the person's key and numbered; the highest number counts. The Mac has signed that it belongs
   there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
 - **An invitation** is a random secret, kept by the Mac that made it, with its end, its number of places, who has joined and whom it refuses. The link holds the person's ID, the ID of the Mac to reach, the secret and the name, all after the `#`, which browsers don't send.
@@ -202,7 +202,7 @@ Built with `shared-batches` and `split-model` (`tunnel/ways.py`, `tunnel/people.
 
 ### From Mac to Mac
 
-**Something that always listens.** Today only the engine does, and it stops with sharing off. So the small helper that already leads to others' Macs (`postlab.link`) listens as well, for as long as PostLab
+**Something that always listens.** The engine stops with sharing off. So the small helper that leads to others' Macs (`postlab.link`) listens as well, for as long as PostLab
 is open. It doesn't load PyTorch. The engine keeps doing runs, and only those.
 
 **Each pair of Macs keeps one connection open,** with both able to talk. Who's on it is what iroh has proven.
@@ -319,7 +319,9 @@ cargo test --manifest-path desktop/Cargo.toml --workspace
 ## Project structure
 
 ```
-desktop/crates/core/src/connections.rs   requests, cards, my connections; replaces group.rs and pairing.rs
+desktop/crates/core/src/connections.rs   invitations, my connections
+desktop/crates/core/src/card.rs          which Mac is whose, signed
+desktop/crates/core/src/mail.rs          messages that are kept until they're delivered
 desktop/crates/core/src/hosts.rs         each connection's Mac and its state
 desktop/crates/core/src/link.rs          the helper: who's there, their state, messages
 desktop/ui/src/pages/Network.tsx         inviting, and the Macs I'm connected with
@@ -343,7 +345,7 @@ page/index.html                          the page behind a link
 - **Disconnecting:** during a step, with the other Mac off, and both at once. Afterwards nothing gets through and no data is left.
 - **Cards:** forged, older than the one we have, or with somebody else's Mac on it.
 - **Privacy:** a run with a marked example; afterwards the mark is in no file or log of PostLab's on the host.
-- **Passes** (with the module that builds them): run out, for another run, from someone who isn't a connection, used to ask the engine for something else.
+- **Macs of one run that don't know each other:** for another run, after the run, from someone who wasn't named, used to ask the engine for something else.
 - **Many:** 100 connections, 20 of them coming and going, simulated on one computer.
 
 ## Success criteria
@@ -381,7 +383,7 @@ page/index.html                          the page behind a link
 | Stars and standing: who lends more goes first | Module `standing`, once people wait for Macs. Knowing whose run it is, built here, is what it needs |
 | Lending to some connections and not others | When somebody asks |
 | Moving a Mac's ID to a new Mac | Before we open to many people |
-| Stopping other programs on a host from looking into PostLab's memory | Looked into before `split-model` |
+| Stopping other programs on a host from looking into PostLab's memory | Was to be looked into before `split-model`, and hasn't been |
 | Profiles, a feed, search, suggested people, "6 connections" | Not planned: they need a service that knows who knows whom |
 
 ## Open questions

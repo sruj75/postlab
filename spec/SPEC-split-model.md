@@ -1,7 +1,7 @@
 # Spec: split-model — V1
 
 Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `split-model` ([map](capability-map.md)). Builds on
-[SPEC-movable-runs](SPEC-movable-runs.md) and [SPEC-models](SPEC-models.md).
+[SPEC-movable-runs](SPEC-movable-runs.md) and [SPEC-models](SPEC-models.md). It's part of [Network](SPEC-network.md), which is what the drawing below calls the gateway: the two are one program.
 
 ## Objective
 
@@ -14,6 +14,8 @@ page stay the same.
   **identical** to the whole model's. The model's few ordinary weights were in float16 for this; the engine has them in bfloat16 today.
 - 1.84 MB crossed the cut for 512 tokens, forward and back.
 - Our tunnel carries about 40 MB/s on one Mac, so the network will be the limit, not the tunnel.
+
+Tried since with two of GitHub's Macs (2027-01-02): Qwen 3 1.7B, which neither had room for, trained with layers 1–16 on one and 15–28 on the other.
 
 **Not known yet, and it decides this spec:** a real 14B on an 8 GB and a 16 GB Mac over Wi-Fi.
 
@@ -38,7 +40,7 @@ gateway ──tokens──▶ Mac A: layers 1–9 ⇄ Mac B: 10–22 ⇄ Mac C: 
 
 - **Two, five or more Macs, each talking to its neighbours directly.** They let each other in for that run only ([SPEC-connections](SPEC-connections.md)). Through the
   user's Mac, everything would travel twice and all of it over one connection.
-- **The gateway keeps the order and the saved copies,** as the coordinator does in Agora (2026), but doesn't carry the numbers.
+- **The gateway keeps the order and the saved copies,** as the coordinator does in Agora (2026), but doesn't carry the numbers. `network/keep.py` has the copies.
 - **Used when the model fits no single free Mac, or when splitting ends the run sooner** ([SPEC-planner](SPEC-planner.md) decides). Layers are shared
   out by measured speed, within each one's memory. The fewest Macs that hold a model, by our memory rule:
 
@@ -85,7 +87,9 @@ layers are shared out again; everyone returns to the last copy and repeats the c
 - **Engine, a session for some of the layers:** forward and back through its layers; it keeps a group's intermediate results until they're used.
   The ordinary session stays as it is.
 - `engine/part.py`: fetches and writes a small model file with only those layers. Renaming them while loading breaks the 4-bit loader (tried).
-- `gateway/split.py`: order, groups under way, clipping, overflow. `network/plan.py`: who holds which layers.
+- `engine/together.py` and `engine/mail.py`: what the Macs of a run say and send to each other.
+- `network/team.py`: order, groups under way, clipping, overflow. `network/ways.py`: which Macs a group goes through. `network/plan.py`: who holds which layers. `network/state_files.py`: one ordinary adapter
+  from all the parts.
 
 ## Testing
 

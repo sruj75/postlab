@@ -1,6 +1,7 @@
 # Spec: engine — V1
 
-Status: **approved** 2026-12-20. On PyTorch since 2026-12-24 (MLX before). Module id: `engine` ([map](capability-map.md)).
+Status: **approved** 2026-12-20. On PyTorch since 2026-12-24 (MLX before). Module id: `engine` ([map](capability-map.md)). It's the last of the four parts:
+it does the maths on one Mac, and doesn't know who decided what it does, and why.
 
 ## Objective
 
@@ -10,7 +11,7 @@ over HTTP. The weights never leave the host, except the LoRA adapter when the re
 asks to download it.
 
 The app (`app-shell`) launches the engine. It is the only part of PostLab that imports
-PyTorch. The renter side (`gateway`, Try it and Finish) talks to it only through the HTTP API below.
+PyTorch. The renter's side ([Network](SPEC-network.md), Try it and Finish) talks to it only through the HTTP API below.
 
 **Compared with:** Tinker SDK v0.43.0 (Apache-2.0), read from the wheel:
 `ServiceClient.create_lora_training_client(base_model, rank=32, seed, train_mlp,
@@ -43,17 +44,21 @@ detail.
 | `GET /health` | — | → `{ok: true, version}` (no auth) |
 | `GET /info` | `get_server_capabilities` | → `{chip, memory_gb, macos, engine, busy, on_battery, only_on_power, battery_low, max_model_gb, version, yours}`. `version` is PostLab's; `yours`: it's busy with a run of whoever asks (both added in 0.6). `engine` is what runs the model, for example `torch 2.16.0`. `only_on_power` (added at Checkpoint D): new jobs are refused while `on_battery`; when it's false the host takes jobs on battery too, unless `battery_low` (added after G3: on battery below 40%) |
 | `PUT /people` | – | `{macs: {Mac ID: person ID}}` → `{ok}`. Only from the app on the same Mac, with `--connections` (SPEC-connections): the whole list of who may use this Mac. Whoever is gone from it is cut off, their run stopped and their data deleted |
-| `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, seed?, train_mlp=true, train_attn=true, train_unembed=true}` → `{session_id, model_info}`. Returns `409` if another session is active |
+| `POST /sessions` | `create_lora_training_client` | `{base_model, rank=32, lora_alpha?, seed?, train_mlp=true, train_attn=true, train_unembed=true, helping=false, layers?}` → `{session_id, model_info}`. Returns `409` if another session is active, unless that one only helps: it makes way. `helping`: it works for a run on another Mac. `layers`: only these, for a split model |
 | `POST /sessions/from_state` | `create_training_client_from_state[_with_optimizer]` | `{path, with_optimizer=false}` → `{session_id, model_info}`. `409` if another session is active; a checkpoint of the active session itself replaces it (the old one is unloaded, its files kept) |
-| `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn: "cross_entropy", loss_fn_config?}` → `ForwardBackwardOutput` |
+| `POST /sessions/{sid}/forward_backward` | `forward_backward` | `{data: [Datum], loss_fn, loss_fn_config?}` → `ForwardBackwardOutput` |
 | `POST /sessions/{sid}/forward` | `forward` | same as above, with no gradients |
 | `POST /sessions/{sid}/optim_step` | `optim_step` | `{adam_params: AdamParams}` → `{metrics}` |
 | `POST /sessions/{sid}/save_state` | `save_state` | `{name}` → `{path: "postlab://<sid>/weights/<name>"}` (adapter and optimizer) |
 | `POST /sessions/{sid}/save_weights_for_sampler` | `save_weights_for_sampler` | `{name}` → `{path: "postlab://<sid>/sampler_weights/<name>"}` (adapter only) |
 | `POST /sample` | `SamplingClient.sample` | `{model_path? \| base_model?, prompt: ModelInput, num_samples, sampling_params}` → `SampleResponse` |
-| `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapter_model.safetensors` and `adapter_config.json` |
+| `POST /answers`, `DELETE /sessions/{sid}/answers/{name}` | many `sample` calls | Many answers to many prompts at once ([SPEC-rl](SPEC-rl.md)); one group isn't needed any more |
+| `GET /weights/archive?path=postlab://…` | cookbook `weights.download` | → `.tar.gz` containing `adapter_model.safetensors` and `adapter_config.json`. It goes on from the last byte somebody has (`Range`) |
+| `/states`, `/states/file`, `/states/piece`, `/states/done` | — | A saved state on its way from or to this Mac, file by file, and in pieces of 8 MB ([SPEC-movable-runs](SPEC-movable-runs.md)) |
+| `POST /measure` | — | → `{speed}`. How fast this Mac is now, in under a second, before a model is split |
+| `PUT /sessions/{sid}/team`, `…/mail/{name}`, `POST …/reach`, `…/part`, `…/settle`, `…/start_over`, `…/add_up`, `…/copy`, `…/stays` | — | A session that trains together with others: who they are, how fast the way to them is, a group through some layers, whether it counts, gradients in a ring, weights from another Mac ([SPEC-shared-batches](SPEC-shared-batches.md), [SPEC-split-model](SPEC-split-model.md)) |
 | `PUT /offer` | — | `{available, room_gb}` → `{ok}`. Only this Mac's app: what others can have of it now ([SPEC-app-host](SPEC-app-host.md)) |
-| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files (also works for a past session after a restart). `?reason=stopped_by_host` (Host mode's Stop job), `?reason=on_battery` (unplugged mid-job) or `?reason=low_battery` (the battery reached 30% mid-job): afterwards every call for that session gets `410 stopped_by_host`, `503 on_battery` or `503 low_battery` instead of a 404, so the renter is told. The battery ones only pause it (0.4.1): its files stay, `from_state` of its checkpoints works again once the host takes jobs, and the renter's own `DELETE` removes them. After `stopped_by_host` nothing is left to resume. The engine remembers the last 64 such sessions, in memory only |
+| `DELETE /sessions/{sid}` | — | → `{session_id}`. Ends the session if it's active, frees memory, deletes the session's files, or keeps its saved states (`keep_saved`). Also works for a past session after a restart. `?reason=stopped_by_host` (Host mode's Stop job), `?reason=on_battery` (unplugged mid-job) or `?reason=low_battery` (the battery reached 30% mid-job): afterwards every call for that session gets `410 stopped_by_host`, `503 on_battery` or `503 low_battery` instead of a 404, so the renter is told. The battery ones only pause it (0.4.1): its files stay, `from_state` of its checkpoints works again once the host takes jobs, and the renter's own `DELETE` removes them. After `stopped_by_host` nothing is left to resume. The engine remembers the last 64 such sessions, in memory only |
 
 **Wire types**, same field names as Tinker:
 - `ModelInput` = `{chunks: [{type: "encoded_text", tokens: [int]}]}`
@@ -67,6 +72,7 @@ detail.
 **Errors** use `{error: {code, message}}`. Codes are `401`, `404 session_not_found`,
 `404 checkpoint_not_found`, `409 busy`, `410 stopped_by_host`, `413 too_large`, `422 invalid_request`, `422 not_finite`, `500 gpu_failed`, `507 insufficient_memory`,
 `503 on_battery`, `503 low_battery` and `503 not_available` (0.7: its owner is back, or too little memory is free; it doesn't say which).
+Network deals with a few more by itself, and no run ends with them: `no_way`, `gave_way`, `not_needed`, `not_taken`, `not_connected`, `mailbox_full` and `disk_full`.
 
 **Kept for a run that needs several Macs** (0.7, SPEC-planner section 5): `PUT /v1/hold` with a `PostLab-Ticket` header keeps this Mac for 20 seconds. Until then
 anybody else, and any other ticket, gets `409 busy` for a hold, a measurement and a new session, and `/v1/info` says `busy`. The same ticket again starts the 20 seconds
@@ -84,15 +90,16 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
   download or load returns `422` naming the model. One thread reads the weights: with several, two can
   deadlock inside safetensors 0.8.0. 4-bit layers compute in float16 on a Mac, and in the model's own
   choice elsewhere.
-- **LoRA:** stock PEFT. `rank` is its `r`, and `scale` is 20, so `lora_alpha` is 20 × rank.
+- **LoRA:** stock PEFT. `rank` is its `r`, and `scale` is 20, so `lora_alpha` is 20 × rank,
+  unless the request says otherwise: for scripts it's always 32 ([SPEC-gateway](SPEC-gateway.md)). Starting weights depend only on the seed and the layer's name.
   `dropout` is 0.0, and both are reported in `model_info`. Tinker doesn't expose alpha
   or scale, so we don't either. LoRA is applied to every transformer block
   (`num_layers=-1`). `train_attn` and `train_mlp` select which modules get LoRA. `train_unembed` puts
   LoRA on `lm_head` when the model has one. When embeddings are tied, it's skipped and
   `model_info.unembed_lora=false` says so.
 - **`forward_backward`** adds gradients to the session's gradient buffer. Several calls
-  before one `optim_step` accumulate, the same as Tinker. The loss is cross-entropy over
-  `target_tokens`, weighted per token by `weights`. `loss:sum` = Σ weight × (−logprob).
+  before one `optim_step` accumulate, the same as Tinker. With `cross_entropy` the loss is over
+  `target_tokens`, weighted per token by `weights`: `loss:sum` = Σ weight × (−logprob). The losses for RL are in `engine/losses.py`, one function each ([SPEC-rl](SPEC-rl.md)).
   `logprobs` are per target token.
   On a Mac a gradient can now and then pass float16's limit (65504), which makes it NaN. The call is
   then computed again with the loss scaled down by 2^6, then 2^12, and the gradients scaled back. If
@@ -130,7 +137,7 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
   already in memory; no second copy is loaded. Sampling needs an active session (`404
   session_not_found` otherwise). `base_model` must be the loaded model, and a `model_path`
   checkpoint (either kind) must come from the same base model and LoRA shapes (`422`).
-  The session's own adapter, gradient buffer and optimizer are unchanged afterwards.
+  The session's own adapter, gradient buffer and optimizer are unchanged afterwards. Up to 64 answers are written at the same time, and a prompt is worked through once for all its answers.
   At temperature 0 it gives the same tokens as stock PEFT and transformers without a repetition
   penalty. Otherwise it applies the temperature, then `top_k`, then `top_p`. A sequence stops at `max_tokens` (default 1024, `stop_reason:
   "length"`), or at an EOS token of the tokenizer or the
@@ -139,8 +146,8 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
   the same samples. `sequence_id` is `q_<i>`. `logprobs` are those of the sampled tokens.
 - **GPU memory:** once the weights for sampling are saved, the memory PyTorch kept for training (about
   2 GB for the 0.5B model) goes back to the Mac. If the GPU fails, `500 gpu_failed` says so.
-- **Limits:** request body ≤ 32 MB. Each sequence ≤ `max_seq_len` (2048 by default).
-  `max_tokens` ≤ 1024. `num_samples` ≤ 8. A session idle for 30 minutes is unloaded, but
+- **Limits:** request body ≤ 32 MB. Each sequence ≤ what this Mac has memory for, at least 2,048 tokens ([SPEC-models](SPEC-models.md)).
+  `max_tokens` ≤ 4,096, `rank` ≤ 256. `num_samples` ≤ 8 for `/sample`, and 1,024 for each prompt of `/answers`. A session idle for 30 minutes is unloaded, but
   its checkpoints are kept (checked every minute; every request to the session counts as
   use). The renter resumes with `from_state`.
 - **Power:** with `--only-on-power`, a Mac on battery refuses new sessions and
@@ -152,7 +159,7 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
 - **Names** in `save_state` and the others must match `^[\w.-]{1,64}$`. Paths are
   resolved and must stay inside the session directory, which blocks path traversal.
 - **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on
-  renter input. Only `cross_entropy` is accepted in V1.
+  renter input. A loss of the script's own is worked out on the user's Mac.
 - **Listening address:** `127.0.0.1` only. Renters come in through the engine's iroh endpoint
   (`--identity-file`, SPEC-tunnel), which is encrypted end to end and forwards to that port.
   Without `--identity-file` nothing outside this Mac can reach the engine.
@@ -198,8 +205,14 @@ python/
       checkpoints.py          → save, load, archive, TTL cleanup, path safety
       guards.py               → allowlist, memory estimate, battery, host facts, addresses
       sampling.py             → generation with adapter on or off
+      losses.py, attention.py → the losses; long examples in little memory
+      part.py, part_file.py   → some of a model's layers, and a small file with only those
+      together.py, mail.py    → training with other Macs, and what they send each other
+      states.py               → saved states on their way here or away
+      hold.py, turns.py       → kept for a moment; whose turn it is
       device.py               → which GPU, its memory: the only file that knows Mac from NVIDIA
-    gateway/                  → see SPEC-gateway
+    gateway/, runs/, network/ → see SPEC-gateway, SPEC-runs, SPEC-network
+    tunnel/                   → see SPEC-tunnel
     app/                      → what the app starts itself: see SPEC-progress
     cli.py, skill/            → the `postlab` command, and what it teaches coding agents
   tests/
@@ -272,7 +285,7 @@ An M2 with 8 GB in normal use, 118 examples, batch 4, rank 32. It's why the engi
 
 ## Success criteria
 
-1. All fast tests pass in under 60 seconds on the 8GB dev Mac.
+1. All fast tests pass in under 60 seconds on the 8GB dev Mac. (Not so any more: they also test many Macs at once now, and take about 10 minutes.)
 2. On the tiny model, 20 steps of `forward_backward` + `optim_step` on one repeated batch
    bring `loss:sum` below 50% of its starting value.
 3. An adapter saved by the engine loads in stock `PeftModel.from_pretrained`,
@@ -287,9 +300,7 @@ An M2 with 8 GB in normal use, 118 examples, batch 4, rank 32. It's why the engi
 
 - Pipelining or overlapping `forward_backward` and `optim_step` ("clock cycles"): one
   ordered worker is enough for one renter.
-- Losses other than `cross_entropy`, and `forward_backward_custom`: V1 is supervised
-  fine-tuning only.
-- `save_weights_external` and encrypted export: the archive endpoint covers V1.
 - Hugging Face models that aren't already in 4 bits: four times the download, and time to convert.
 - Sessions with several models, or several renters at once.
+- `engine/app.py` is the longest file, and could be clearer.
 

@@ -1,5 +1,5 @@
-"""Do the documents lead somewhere? Every relative link in a .md, also its #heading,
-and every spec, script and document that a file names.
+"""Do the documents lead somewhere? Every relative link in a .md, also its #heading, every code file
+that it names, and every spec, script and document that any file names.
 
     python3 scripts/check-docs.py
 """
@@ -13,6 +13,9 @@ from pathlib import Path
 os.chdir(Path(__file__).parent.parent)
 NAMES_FILES = {".html", ".md", ".py", ".rs", ".sh", ".swift", ".toml", ".ts", ".tsx", ".yml"}
 NAMED = re.compile(r"(?:docs|tasks|scripts|spec)/[\w./-]+\.(?:md|py|sh|jsonl|json|swift)")
+
+CODE = re.compile(r"`([\w./-]+\.(?:py|rs|sh|swift|tsx?|yml))\b")  # its name alone is enough
+THEIRS = {"rl_loop.py"}  # the cookbook's
 
 
 def slug(heading):
@@ -41,12 +44,24 @@ def names(file, text):
             yield f"{file}: there's no {name}"
 
 
+def code(file, text):
+    if "four-parts" in str(file):  # it says which files went
+        return
+    for name in sorted(set(CODE.findall(text)) - THEIRS):
+        if not any(f"/{other}".endswith(f"/{name}") for other in files):
+            yield f"{file}: there's no {name}"
+
+
 listed = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
-files = map(Path, subprocess.check_output(listed, text=True).splitlines())
+files = [
+    f for f in map(Path, subprocess.check_output(listed, text=True).splitlines()) if f.exists()
+]
 wrong = []
 for file in files:
-    if file.suffix in NAMES_FILES and file.exists():
+    if file.suffix in NAMES_FILES:
         text = file.read_text("utf-8")
-        wrong += [*names(file, text), *(links(file, text) if file.suffix == ".md" else [])]
+        wrong += names(file, text)
+        if file.suffix == ".md":
+            wrong += [*links(file, text), *code(file, text)]
 print("\n".join(wrong) or "Every link and name leads somewhere")
 sys.exit(bool(wrong))

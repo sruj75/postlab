@@ -1,7 +1,8 @@
 # Spec: rl — V1
 
 Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `rl` ([map](capability-map.md)). Builds on [SPEC-connections](SPEC-connections.md) and
-[SPEC-movable-runs](SPEC-movable-runs.md). Replaces "only SFT".
+[SPEC-movable-runs](SPEC-movable-runs.md). Replaces "only SFT". The script's calls and the losses are the [Gateway](SPEC-gateway.md)'s, who writes the answers is
+[Network](SPEC-network.md)'s: a run asks for answers, and doesn't know who wrote them.
 
 ## Objective
 
@@ -13,7 +14,7 @@ learning from them. However many Macs are idle, the script is the same. tinker-c
 In RL much of the time goes into the model writing answers, and each answer is separate work. So Macs hardly have to talk:
 
 ```
-            ┌────────────── new adapter, passed from Mac to Mac ──────────────┐
+            ┌────────────── new adapter, through your Mac ────────────────────┐
             │                                                                 ▼
   TRAIN: Mac A (+ B, C … with shared-batches)              WRITE: every idle Mac, A B C D E …
             ▲                                                                 │
@@ -52,17 +53,18 @@ with the cookbook's default sizes:
 | Longest for one step | 42 min | 21 min | 8.5 min | 4.2 min | 2.1 min |
 
 After writing comes training on those answers. With many writers that becomes the slow half, so it's spread too, by
-[shared-batches](SPEC-shared-batches.md), which comes right after this.
+[shared-batches](SPEC-shared-batches.md).
 
 | Sending the new adapter to a Mac, rank 32, 16-bit | Direct, 4.3–10 MB/s | Through the free relay |
 |---|---|---|
 | Qwen 3 0.6B, 40 MB | 4–9 s | 12 min |
 | Qwen 3 4B, 125 MB | 13–29 s | 36 min |
 
-**It's passed along:** each Mac hands the adapter on while it's still receiving it. So ten Macs have it in about the time one needs. If one Mac sent it
-to all ten, a 4B would take 2 to 5 minutes, every step.
+**As built:** the adapter comes to your Mac once, and goes from there to each helper. To ten Macs, a 4B takes 2 to 5 minutes that way, every step.
 
-Not tried yet: a whole RL run, several real Macs, passing the adapter along.
+**Approved, and not built yet: passing it along.** Each Mac hands the adapter on while it's still receiving it. So ten Macs have it in about the time one needs.
+
+Tried since (2027-01-02): two of GitHub's Macs wrote the answers of one run together. Not tried yet: 30 steps on GSM8K, and Macs in several homes.
 
 ## What a script can do
 
@@ -86,7 +88,7 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 
 ## Spreading the answers
 
-- **The trainer** is picked as for any run. Every other idle Mac that can hold the model may write; its first download of the model
+- **The trainer** is picked as for any run ([SPEC-planner](SPEC-planner.md)). Every other idle Mac that can hold the model may write; its first download of the model
   happens in the background, and it joins when ready, at any point in the run.
 - **While answers are written, the trainer writes too.** While it trains, the others can already write for the next step, if the script allows
   it, as the cookbook's asynchronous mode does.
@@ -94,7 +96,7 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 - **A helper is used only if it saves time,** by measured speeds: writing its answers has to take longer than getting the adapter there. Over a
   relay that's rarely so.
 - **A helper gives way at once** when anybody's run is waiting for a Mac. Only the trainer keeps its place.
-- **Helpers of people who don't know each other** hand the adapter on, let in for this run only ([SPEC-connections](SPEC-connections.md)).
+- **Helpers of people who don't know each other** hand the adapter on once that's built, let in for this run only ([SPEC-connections](SPEC-connections.md)).
 - A helper that leaves loses only its unfinished answers, which another Mac writes again. The script notices nothing.
 - With one Mac, it does both in turn.
 - With several RL runs at once, idle Macs go where they save the most time.
@@ -114,7 +116,8 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 
 - `engine/losses.py`: each loss as one function. `engine/sampling.py`: many answers at once, the question worked through only once, as many as memory allows.
 - **An engine session for writing only:** the model and one replaceable adapter, no optimizer.
-- `network/answers.py`: hands out groups, collects them, repeats lost ones. `network/pick.py`: chooses helpers.
+- `network/answers.py`: hands out groups, collects them, repeats lost ones. `network/helping.py`: looks for a Mac that would help, and lets it go; `network/pick.py` has the rules.
+- `gateway/recordings.py`: what was recorded while an answer was written, found again by its `sequence_id`. `runs/shown.py`: the answers that the page shows.
 
 ## Testing
 
@@ -122,7 +125,7 @@ cancels to 0 and nothing is centered, so we don't do that (found 2026-12-30). Th
 - `stable_reinforce` against OpenRL's own numbers for the same input.
 - Answers in batches have the same tokens as one at a time at temperature 0, and probabilities within 1e-4 (float32).
 - 1, 3 and 8 engines with a tiny model, some slowed down, joining late or stopped halfway: the same set of answers for the same seed.
-- Passing the adapter along 8 engines, with one in the middle leaving.
+- Once it's built: passing the adapter along 8 engines, with one in the middle leaving.
 - The adapter used for an answer is never older than the script was promised.
 - **By hand:** a GSM8K run on all the real Macs we have.
 

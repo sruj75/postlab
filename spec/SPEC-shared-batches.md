@@ -1,7 +1,7 @@
 # Spec: shared-batches — V1
 
 Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `shared-batches` ([map](capability-map.md)). Builds on
-[SPEC-movable-runs](SPEC-movable-runs.md).
+[SPEC-movable-runs](SPEC-movable-runs.md). It's part of [Network](SPEC-network.md): the run that asks for a step doesn't know how many Macs did it.
 
 ## Objective
 
@@ -29,8 +29,7 @@ For Qwen 3 8B it's about 1.5 times as long. Rank 8 takes a quarter. All of this 
 
 ## How it works
 
-1. `gateway` already cuts a batch into small groups. Each Mac takes the next group when it's done with the last, so a faster Mac
-   does more. Nobody has to guess the split.
+1. Network cuts a batch into small groups. The next one goes to whoever would be done first, so a faster Mac does more. Nobody sets the split.
 2. At `optim_step`, the Macs add up their gradients in the ring and all end with the same sum. If the model is split too, the Macs that hold the same
    layers have a ring of their own.
 3. Every Mac takes the same step. They compare a fingerprint of their weights; if chips rounded differently, all take the
@@ -50,9 +49,9 @@ from measurements, not an estimate.
 
 ## How it's built
 
-`gateway/share.py` hands out groups and tells the Macs the order of the ring. `engine/ring.py` passes the pieces on, from Mac to Mac over iroh, which
-[SPEC-connections](SPEC-connections.md) allows, for that run only.
-`network/pick.py` decides whether extra Macs are worth it.
+On the user's Mac, in `network/`: `batches.py` cuts a batch and puts the results together again, `team.py` hands out the groups and tells the Macs the order of the ring, `plan.py` and `sharing.py` decide after every step
+whether extra Macs are worth it, and `helping.py` finds them. On every Mac that trains: `engine/together.py` adds up the gradients in the ring, and `engine/mail.py` passes the pieces on, from Mac to Mac over iroh,
+which [SPEC-connections](SPEC-connections.md) allows, for that run only.
 
 ## Testing
 

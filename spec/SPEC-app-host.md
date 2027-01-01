@@ -54,7 +54,7 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   `503 on_battery` (it checks the power source itself, per request). A running job is
   paused with `DELETE …?reason=on_battery` (0.4.1; it used to end): the engine runs it after the
   current step, frees the memory and keeps the job's saves. The renter gets `503 on_battery` on its
-  next call, waits, and carries on from its last save once this Mac is plugged in. Until then the
+  next call, and its run goes on at another Mac, or here once this Mac is plugged in ([SPEC-movable-runs](SPEC-movable-runs.md)). Until then the
   saves stay here, for 24 hours at most. Another friend's job may come first; the paused one waits. The request's timeout is 120 s, since a step on a big model can be long.
   A "Couldn't stop the job" notice goes away when that job ends.
   With "Only on power adapter" off, the Mac takes jobs on battery down to a fixed cutoff

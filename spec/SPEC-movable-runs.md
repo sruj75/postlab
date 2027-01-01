@@ -1,7 +1,8 @@
 # Spec: movable-runs — V1
 
 Status: **approved** 2026-12-30 ("implement the remaining specs"), built. Module id: `movable-runs` ([map](capability-map.md)). Builds on
-[SPEC-gateway](SPEC-gateway.md) and [SPEC-connections](SPEC-connections.md).
+[SPEC-gateway](SPEC-gateway.md) and [SPEC-connections](SPEC-connections.md). Several runs at once are kept by [Runs](SPEC-runs.md). Which Mac each gets, and moving it, is the work of
+[Network](SPEC-network.md): a run itself never learns that its Mac changed.
 
 ## Objective
 
@@ -16,9 +17,10 @@ same losses, both from a saved state and from the very beginning. Both were on o
 ## Several runs
 
 - Each run gets its own Mac. `create_lora_training_client` can be called many times, from one script or several.
-- **When no Mac is free, the run waits.** The SDK keeps waiting by itself and shows the reason we give: "Waiting for a Mac: 2 are
-  busy, 1 is on battery". The SDK shows a reason only after 15 minutes; the app shows it at once.
-- **Which Mac:** the fastest free one that has room, by its own measured speed. A Mac we haven't measured is judged by
+- **When no Mac is free, the run waits.** The SDK keeps waiting by itself and shows the reason we give, Mac by Mac: "Studio: on battery".
+  The SDK shows a reason only after 15 minutes; the app shows it at once.
+- **Which Mac:** the free one where the run would be over first: the download of what's missing, the training at that Mac's own measured speed, and what it costs if that Mac leaves.
+  If it's nearly even, the one that helped least lately. A Mac we haven't measured is judged by
   memory, never by the name of its chip. When several of your runs wait, the one needing the most memory goes first.
 - **When several people wait,** a Mac that gets free goes to the person who has used that Mac least in the last 7 days, with all their Macs counted together. Each Mac decides
   this itself, so nobody has to run a queue. A run that's going isn't interrupted for it.
@@ -31,7 +33,7 @@ same losses, both from a saved state and from the very beginning. Both were on o
 
 ## Moving a run
 
-The gateway keeps two things on the user's Mac for each run:
+Network keeps two things on the user's Mac for each run:
 
 - **A copy of its state:** the adapter and the optimizer's memory, at an exact step.
 - **Every call since that copy**, in order.
@@ -40,14 +42,14 @@ A new Mac gets the copy, then the calls again. That gives the same weights, what
 
 **When a Mac disappears:**
 1. For 2 minutes, wait for the same Mac. A closed lid or a Wi-Fi change is usually over by then.
-2. Then take another free one, from the newest copy.
+2. Then take another free one, or several, from the newest copy.
 3. With no copy, start from the beginning on another Mac: the same result, only later.
 4. With no other Mac, wait for any, up to 24 hours.
 
 If the user's own Mac sleeps, the script sleeps with it, and all its runs wait and then go on; a run whose host gave up on it after
 30 minutes is brought back from its copy. If a host's owner stopped the run, step 1 is skipped. The script sees none of this: its call just takes longer.
 
-**How often a copy is made:** in the background, while training goes on, and at most every 10 minutes.
+**How often a copy is made:** in the background, while training goes on, and every 10 minutes at most. None is made with less than 5 GB free on the user's disk.
 
 | Model, rank 32 | One copy | Direct, 4.3 MB/s | Direct, 10 MB/s | Through the free relay |
 |---|---|---|---|---|
@@ -55,7 +57,7 @@ If the user's own Mac sleeps, the script sleeps with it, and all its runs wait a
 | Qwen 3 4B | 0.75 GB | 3 min | 1.3 min | 3.6 h |
 | Qwen 3 8B | 1.1 GB | 4.3 min | 1.8 min | 5.3 h |
 
-Rank 8 is a quarter of this. When a copy would take over 30 minutes, none is made: the app says "Can't move: slow
+Rank 8 is a quarter of this. When a copy would take over 30 minutes, it's given up and tried again half an hour later: the app says "Can't move: slow
 connection", and step 3 applies. Our own relay would change that; it's a separate decision, since it costs money.
 
 **`save_state`** is copied to the user's Mac too, so a script can continue from it on any Mac, after any time.
@@ -68,10 +70,11 @@ connection", and step 3 applies. Our own relay would change that; it's a separat
 
 ## How it's built
 
-- `runs/runs.py` holds many runs; `network/moving.py` makes copies and brings them here, and `keep.py` has them in the run's folder.
-- **Engine:** its state can be downloaded (the resumable way adapters already are) and uploaded in pieces of at most 16 MB. An upload must be
+- `runs/runs.py` holds many runs. `network/network.py` knows whose turn it is, and when a quiet run lends its Mac.
+- `network/moving.py` makes copies, brings them here and moves a run. `network/keep.py` has the copy and the calls since in the run's folder.
+- **Engine:** its state can be downloaded (the resumable way adapters already are) and uploaded in pieces of 8 MB. An upload must be
   safetensors with exactly the names and shapes that model has, and counts toward the host's 24-hour cleanup.
-- `network/pick.py` uses measured speeds.
+- `network/pick.py` has the rules, and `network/speeds.py` the measured speeds. `engine/turns.py` decides between people.
 - **App:** `jobs.rs` follows many runs instead of one.
 - The calls contain the examples. They stay on the user's Mac, readable only by that account, and are deleted when the run ends.
 

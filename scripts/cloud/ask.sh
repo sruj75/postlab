@@ -62,7 +62,7 @@ desktop="$PWD/desktop"
 if [[ -z "${MINE:-}" ]]; then
   if [[ ! -d "$folder/tree" ]]; then
     mkdir "$folder/tree"
-    git archive "$(gh run view "$run" --json headSha --jq .headSha)" desktop python scripts docs examples | tar -x -C "$folder/tree"
+    git archive "$(gh run view "$run" --json headSha --jq .headSha)" desktop python scripts docs examples spec | tar -x -C "$folder/tree"
   fi
   UV_PROJECT_ENVIRONMENT="$folder/tree/python/.venv" uv sync -q --frozen --all-extras --project "$folder/tree/python"
   unset POSTLAB_TEST_PYTHON

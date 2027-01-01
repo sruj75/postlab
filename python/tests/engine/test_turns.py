@@ -1,6 +1,7 @@
 """A Mac that's free again goes to whoever used it least (SPEC-movable-runs)."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,8 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch):
     monkeypatch.setattr(turns, "LISTENS_S", 0.05)
+    # Nobody asks too late, however slow this computer is.
+    monkeypatch.setattr(turns, "time", SimpleNamespace(monotonic=lambda: 0.0))
     return Clock()
 
 

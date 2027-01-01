@@ -64,7 +64,7 @@ one it used. The Keychain has 3 identical identities.
 
 `.github/workflows/checks.yml` runs for every pull request, and for `main` after it. `main` takes a change only if **Checks** is green: the Python tests (on Linux, in parts), the
 pages' tests, the code's style, and the links in the documents. A Mac of GitHub's also runs the Rust tests, builds the app and starts it. GitHub has few Macs, so that one doesn't
-hold anything up: look at it all the same.
+hold anything up: look at it all the same. If it got no Mac at all, `again.yml` asks for one again, up to four times.
 
 Signing stays on the user's Mac, so the certificates and the update key never leave it.
 

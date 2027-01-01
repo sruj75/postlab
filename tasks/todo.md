@@ -25,9 +25,6 @@ Needs the friend's Mac and a 0.7 build. Every step is in [two-mac.md](../docs/tw
 - [ ] A test hung once on GitHub (2026-12-31), most likely one of `test_each_setting_of_…`: a second run waited for a Mac that the
   first never lent, which happens when a script's process isn't found. That's fixed, but nobody saw it fail there. If a check says
   `STUCK`, what everybody waited for is below it
-- [ ] `scripts/cloud/ask.sh here shares`, on a network where Macs find a direct way. On 2026-12-31 one of the two was only reached through
-  the relay each time, so the run stayed on one Mac, and its page didn't say why. The code of a day earlier did the same
-  On 2027-01-01 it failed 8 times of 8, before and after Network picks the Mac, once with no relay in sight when the run began: find out why
 - [ ] The look of the start page and a run's page, once more with the user: "not really but its good for now" (2026-12-30)
 
 ## Needs a yes first

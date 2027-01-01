@@ -46,6 +46,8 @@ try_parts() { # the desktop folder, and where the logs go
 }
 
 if [[ $here == yes ]]; then
+  # Each has an empty home. Without this its app would say that the models have to be downloaded first.
+  export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
   try_parts desktop "$(mktemp -d)"
   exit
 fi

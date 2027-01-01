@@ -1,4 +1,4 @@
-//! The menu bar item, a remote for the window, and the app's own menu (SPEC-app).
+//! The menu bar item, a remote for the window, and the app's own menu (SPEC-app-window).
 
 use std::path::PathBuf;
 use std::sync::Mutex;

@@ -1,4 +1,4 @@
-//! Child processes, their output line by line, and stopping them (SPEC-app: Programs it starts).
+//! Child processes, their output line by line, and stopping them (SPEC-app-shell: ProcessRunner).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};

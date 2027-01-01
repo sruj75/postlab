@@ -1,4 +1,4 @@
-"""From this Mac to the others that train a run with it (SPEC-tunnel: One run on many Macs).
+"""From this Mac to the others that train a run with it (SPEC-connections: One run on many Macs).
 
 They needn't be connected with each other. The run's owner is connected with all of them, and has
 told each who the others are."""

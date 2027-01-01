@@ -1,4 +1,4 @@
-"""A Mac that's free again goes to whoever used it least (SPEC-network)."""
+"""A Mac that's free again goes to whoever used it least (SPEC-movable-runs)."""
 
 import asyncio
 from types import SimpleNamespace

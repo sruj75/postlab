@@ -1,4 +1,4 @@
-"""A run's state leaves one Mac and goes on at another (SPEC-network)."""
+"""A run's state leaves one Mac and goes on at another (SPEC-movable-runs)."""
 
 import hashlib
 import json

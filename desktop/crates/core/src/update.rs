@@ -1,4 +1,4 @@
-//! When a new version may replace this one (SPEC-release). Looking for it, downloading it and
+//! When a new version may replace this one (SPEC-auto-update). Looking for it, downloading it and
 //! putting it in place are Tauri's, in `src-tauri/src/updates.rs`.
 
 /// Where the newest version is, as the window shows it.

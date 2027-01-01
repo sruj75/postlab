@@ -1,4 +1,4 @@
-"""Which Mac gets the run (SPEC-network)."""
+"""Which Mac gets the run (SPEC-connections)."""
 
 import pytest
 

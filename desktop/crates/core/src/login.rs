@@ -1,4 +1,4 @@
-//! Opening at login (SPEC-release): a LaunchAgent, which macOS runs when the user logs in.
+//! Opening at login (SPEC-auto-update): a LaunchAgent, which macOS runs when the user logs in.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};

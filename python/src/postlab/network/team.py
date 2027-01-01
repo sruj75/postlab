@@ -1,4 +1,4 @@
-"""The Macs that train one run together (SPEC-network). Often it's one.
+"""The Macs that train one run together (SPEC-shared-batches, SPEC-split-model). Often it's one.
 
 Which layers each has comes from ``plan.py``. The team hands out the groups of a batch, has the Macs
 add up their gradients, and has all of them take the same step. If a Mac leaves and the others have

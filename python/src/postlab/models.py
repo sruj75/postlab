@@ -43,7 +43,7 @@ MODELS = [
 
 @dataclass(frozen=True)
 class Shape:
-    """For sharing a model out (SPEC-network), as measured from its file."""
+    """For sharing a model out (SPEC-split-model), as measured from its file."""
 
     layers: int
     layer_gb: float

@@ -1,4 +1,4 @@
-"""Which Mac gets the next group (SPEC-network: a plan is tried out group by group)."""
+"""Which Mac gets the next group (SPEC-planner: a plan is tried out group by group)."""
 
 import random
 import time

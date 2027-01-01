@@ -1,5 +1,5 @@
-"""Training on answers with the cookbook's default loss (SPEC-gateway: RL): what was recorded while
-they were written is found again by their ``sequence_id``. And sampling while the weights change."""
+"""Training on answers with the cookbook's default loss (SPEC-rl): what was recorded while they were
+written is found again by their ``sequence_id``. And sampling while the weights change."""
 
 import numpy as np
 import pytest

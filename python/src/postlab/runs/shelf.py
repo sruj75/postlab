@@ -1,4 +1,4 @@
-"""What this user has saved (SPEC-runs): runs and their states, in one SQLite file on this Mac. A
+"""What this user has saved (SPEC-gateway): runs and their states, in one SQLite file on this Mac. A
 script can list, delete and download states, and no other Mac has to be there for it.
 
 The files are elsewhere: in the folder of the job that made them, or, if none did, beside this file.

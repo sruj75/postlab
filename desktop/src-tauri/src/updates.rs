@@ -1,5 +1,5 @@
 //! Looks for a new version, brings it here, and puts it in place when nothing is in the way
-//! (SPEC-release; the rules are in the core's `update.rs`). It needs neither Python nor the page.
+//! (SPEC-auto-update; the rules are in the core's `update.rs`). It needs neither Python nor the page.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};

@@ -1,5 +1,5 @@
 """Which Macs there are, whose turn it is, and which of them a run gets: one, several together, or
-one more to help (SPEC-network)."""
+one more to help (SPEC-connections, SPEC-planner)."""
 
 from __future__ import annotations
 

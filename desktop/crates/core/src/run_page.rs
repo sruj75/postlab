@@ -1,5 +1,5 @@
 //! What a job's page shows beyond the curve: every number it has, where the time went and
-//! what it saved (SPEC-app).
+//! what it saved (SPEC-dashboard).
 
 use std::collections::BTreeMap;
 use std::path::Path;

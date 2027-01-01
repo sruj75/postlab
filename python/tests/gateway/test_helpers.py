@@ -1,4 +1,4 @@
-"""Other Macs write answers for a run: the SDK, a gateway and several real engines."""
+"""Other Macs write answers for a run (SPEC-rl): the SDK, a gateway and several real engines."""
 
 import threading
 import time

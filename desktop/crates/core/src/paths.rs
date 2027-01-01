@@ -1,4 +1,4 @@
-//! Where PostLab keeps things on disk (SPEC-app). The same folders as 0.2.
+//! Where PostLab keeps things on disk (SPEC-app-shell). The same folders as 0.2.
 
 use std::path::{Path, PathBuf};
 

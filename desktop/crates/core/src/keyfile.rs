@@ -1,5 +1,5 @@
 //! Keys handed to child processes through a `0600` file, never in arguments or the environment
-//! (SPEC-app). Put the file in `Command::delete_after_exit`, so it goes when the child does.
+//! (SPEC-app-shell). Put the file in `Command::delete_after_exit`, so it goes when the child does.
 
 use std::fs;
 use std::io::{self, Write};

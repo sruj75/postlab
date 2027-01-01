@@ -1,4 +1,4 @@
-"""Progress protocol: one JSON object per stdout line, read by the macOS app (SPEC-runs)."""
+"""Progress protocol: one JSON object per stdout line, read by the macOS app (SPEC-progress)."""
 
 from __future__ import annotations
 

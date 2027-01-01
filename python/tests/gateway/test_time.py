@@ -1,4 +1,4 @@
-"""Where a step's time goes: is it the Mac, the network, or the script? (SPEC-app)"""
+"""Where a step's time goes: is it the Mac, the network, or the script? (SPEC-dashboard)"""
 
 import asyncio
 import time

@@ -1,4 +1,4 @@
-//! Base models on offer, and error codes in words a renter can act on (SPEC-app).
+//! Base models on offer, and error codes in words a renter can act on (SPEC-app-rent).
 
 /// `need_gb` is the engine's own estimate (weights × 1.5 + 0.5, `postlab.engine.guards`), measured from
 /// the Hub on 2026-12-24 and 26.

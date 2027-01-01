@@ -81,7 +81,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps PostLab, and sharing, running (SPEC-app).
+            // Closing the window keeps PostLab, and sharing, running (SPEC-app-window).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();

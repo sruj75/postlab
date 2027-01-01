@@ -45,6 +45,8 @@ def names(file, text):
 
 
 def code(file, text):
+    if "four-parts" in str(file):  # it says which files went
+        return
     for name in sorted(set(CODE.findall(text)) - THEIRS):
         if not any(f"/{other}".endswith(f"/{name}") for other in files):
             yield f"{file}: there's no {name}"

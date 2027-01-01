@@ -1,4 +1,4 @@
-"""Some of a model's layers in a row, for one that several Macs hold together (SPEC-network).
+"""Some of a model's layers in a row, for one that several Macs hold together (SPEC-split-model).
 
 A group of examples goes forward through the Macs, each doing its layers, and its gradients come
 back the same way. The numbers are the ones a single Mac would have.

@@ -1,4 +1,4 @@
-"""Many answers at once are the same as one at a time (SPEC-network)."""
+"""Many answers at once are the same as one at a time (SPEC-rl)."""
 
 import collections
 import math

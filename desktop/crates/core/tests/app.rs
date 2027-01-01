@@ -584,7 +584,7 @@ fn the_page_asks_in_json() {
 
 // Sharing
 
-/// SPEC-release: on stays on after a restart, and off stays off.
+/// SPEC-auto-update: on stays on after a restart, and off stays off.
 #[test]
 fn sharing_is_as_it_was_left() {
     let page = Window::new(&[]);

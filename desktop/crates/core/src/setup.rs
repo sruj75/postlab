@@ -1,4 +1,4 @@
-//! First-launch setup of Python (SPEC-app: Setup): the bundled `uv` installs Python
+//! First-launch setup of Python (SPEC-app-shell: Runtime setup): the bundled `uv` installs Python
 //! 3.11, makes an environment, installs the hashed lock plus the `postlab` wheel, and `stamp.json`
 //! says for which app. A missing or different stamp runs setup again from the start.
 

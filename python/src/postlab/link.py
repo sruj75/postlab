@@ -1,4 +1,4 @@
-"""The app's side of the network (SPEC-tunnel: Who's there). Runs as long as PostLab does.
+"""The app's side of the network (SPEC-connections: From Mac to Mac). Runs as long as PostLab does.
 
     python -m postlab.link [--identity-file <path>] [--relay public] [--parent-pid N]
 

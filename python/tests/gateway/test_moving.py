@@ -1,5 +1,5 @@
 """A run whose Mac goes away, with the same numbers as if nothing had happened, and several runs at
-once (SPEC-network)."""
+once (SPEC-movable-runs)."""
 
 import json
 import random

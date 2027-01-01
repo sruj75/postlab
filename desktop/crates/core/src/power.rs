@@ -1,4 +1,4 @@
-//! Sharing's guardrails (SPEC-app): keep the Mac awake during a job, and know when it runs on
+//! Sharing's guardrails (SPEC-app-host): keep the Mac awake during a job, and know when it runs on
 //! battery. The real ones are in `platform`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

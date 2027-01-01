@@ -1,4 +1,4 @@
-"""Runs that need several Macs at once get all of them, or none (SPEC-network)."""
+"""Runs that need several Macs at once get all of them, or none (SPEC-planner)."""
 
 import asyncio
 import random

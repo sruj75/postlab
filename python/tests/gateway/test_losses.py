@@ -1,4 +1,4 @@
-"""Tinker's losses, as a script asks for them (SPEC-gateway). What they compute is in the engine's
+"""Tinker's losses, as a script asks for them (SPEC-rl). What they compute is in the engine's
 tests; here it's that everything arrives there and comes back."""
 
 import json

@@ -1,5 +1,5 @@
 """A saved state in parts: some layers of it for one Mac, and one ordinary adapter from what all
-Macs have (SPEC-network). Only files: nothing is computed."""
+Macs have (SPEC-split-model). Only files: nothing is computed."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-//! What the one window shows first, and what quitting asks (SPEC-app).
+//! What the one window shows first, and what quitting asks (SPEC-app-window).
 
 use serde::Serialize;
 

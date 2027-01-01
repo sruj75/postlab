@@ -1,5 +1,5 @@
 """Who gets this Mac when it's free again and several people wait: whoever used it least in the last
-7 days, all their Macs counted together (SPEC-network). It decides by itself, so nobody runs a
+7 days, all their Macs counted together (SPEC-movable-runs). It decides by itself, so nobody runs a
 queue. Those who wait ask every few seconds, so for a moment it only listens.
 """
 

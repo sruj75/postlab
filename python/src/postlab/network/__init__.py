@@ -1,4 +1,4 @@
-"""Makes many Macs look like one: picks them, shares work, splits it, gets help (SPEC-network)."""
+"""Makes many Macs look like one: picks them, shares work, splits it, gets help (SPEC-planner)."""
 
 from postlab.network.computer import Computer
 from postlab.network.moving import KEPT

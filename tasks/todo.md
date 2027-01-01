@@ -6,7 +6,7 @@ One list for all versions. What's done is in git. A task leaves this list when i
 
 Needs the friend's Mac and a 0.7 build. Every step is in [two-mac.md](../docs/two-mac.md).
 
-- [ ] Between real homes: everyone connects by link, and a whole run on different networks (SPEC-connections 1–10, SPEC-gateway 1–6)
+- [ ] Between real homes: everyone connects by link, and a whole run on different networks (SPEC-connections 1–9, SPEC-tunnel 5, SPEC-gateway 1–6)
 - [ ] The network gone for 30 seconds in the middle of a run: it carries on. Done between this Mac and a VM; open between two homes
 - [ ] A real cord pulled out in the middle of a run, and plugged in again
 - [ ] A lid closed and opened again: Offline within 2 s, back within 5 s of having internet

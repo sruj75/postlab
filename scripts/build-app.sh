@@ -32,7 +32,7 @@ UPDATE_URL="${POSTLAB_UPDATE_URL:-}"
 UPDATE_PUBKEY="${POSTLAB_UPDATE_PUBKEY:-}"
 if [[ "$BUNDLE_ID" == com.srujan.postlab && -z "$UPDATE_URL" ]]; then
   UPDATE_URL="https://github.com/sruj75/postlab/releases/latest/download/latest.json"
-  UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-auto-update" >&2; exit 1; }
+  UPDATE_PUBKEY="$(cat "$REPO/desktop/update.pub")" || { echo "no desktop/update.pub: see SPEC-release" >&2; exit 1; }
 fi
 # What opens links. Another one for check builds, or a click could open the wrong PostLab.
 SCHEME=postlab
@@ -60,7 +60,7 @@ rm -rf "$PY" && mkdir -p "$PY"
 uv build --quiet --wheel --project "$REPO/python" -o "$PY"
 uv export --quiet --project "$REPO/python" --frozen --no-dev --extra engine --no-emit-project \
   --no-header --format requirements-txt -o "$PY/requirements.lock"
-# Every requirement must be an exact pin with a hash: no URLs, no ranges (SPEC-app-shell).
+# Every requirement must be an exact pin with a hash: no URLs, no ranges (SPEC-app).
 awk '
   function close_pin() { if (pin != "" && !hashed) { print "no hash: " pin; bad = 1 } }
   /^[A-Za-z0-9]/ {

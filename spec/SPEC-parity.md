@@ -29,8 +29,9 @@ What's on the left works exactly as on Tinker. What's on the right is shown on t
 | `sample` with many answers and calls at once, prompt and top-k probabilities | Yes | `rl` |
 | Several target words per position (distillation) | Yes | here |
 | `create_custom_loss`, the loss sent as a calculation | Yes, worked out on the user's Mac: same gradients, one more pass | here |
-| List, find, label, copy, delete and expire saved states | Yes | here |
-| Download, or bring in, an adapter | Yes, from and to the user's Mac | here |
+| List, find, label, delete and expire saved states | Yes | here |
+| Download an adapter | Yes, from the user's Mac | here |
+| Copy a saved state, or bring in an adapter from elsewhere | No: no training script needs it. It says so | — |
 | Sessions, projects, run names, `user_metadata`, traces | Yes, kept on the user's Mac | here |
 | The cookbook's own scripts | They run as own code, with models that fit. Not shown in the app: its two [examples](../examples) are ours | tested here |
 | The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac | tested here |

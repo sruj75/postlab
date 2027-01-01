@@ -1,19 +1,16 @@
 """What this user has saved (SPEC-parity): scripts, their runs and the states of those, in one
-SQLite file on this Mac. A script can list, copy, delete, download and bring in states, and no
-other Mac has to be there for it.
+SQLite file on this Mac. A script can list, delete and download states, and no other Mac has to be
+there for it.
 
 The files are elsewhere: in the folder of the job that made them, or, if none did, beside this file.
-They never change once they're whole, so a copy is only another name for the same file.
+They never change once they're whole, so an adapter for other programs is only a second name.
 """
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
 import json
 import os
 import re
-import secrets
 import shutil
 import sqlite3
 import sys
@@ -22,10 +19,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from safetensors import SafetensorError, safe_open
-
-from postlab import _types as types
-from postlab import models
 from postlab.gateway.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
 from postlab.gateway.wire import Refused
 
@@ -35,7 +28,6 @@ if TYPE_CHECKING:
 NAME = re.compile(r"[\w.-]{1,64}")
 SHORTEST_S, LONGEST_S = 3600, 10 * 365 * 24 * 3600
 MOST_RECIPIENTS = 10
-UPLOAD_FOR = timedelta(hours=1)
 ONLY_KEPT = "This run only holds saved states. Nothing is trained in it."
 # What the SDK's command line and the cookbook call the run that they make for a download. It gets
 # no Mac: the files are here.
@@ -87,9 +79,6 @@ class Shelf:
         """``folder``: PostLab's own, that of the jobs is in it."""
         self.runs, self.files = runs, folder / "saved"
         self.scripts: dict[str, Script] = {}  # also those from before PostLab was restarted
-        self._copied: dict[str, str] = {}  # what was asked twice is done once
-        self._uploads: dict[str, dict[str, Any]] = {}
-        self._brought: dict[str, str] = {}
         folder.mkdir(parents=True, exist_ok=True)
         file = folder / "shelf.sqlite"
         self._db = sqlite3.connect(file, isolation_level=None, check_same_thread=False)
@@ -98,7 +87,6 @@ class Shelf:
             self._db.execute(
                 f"CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY, about TEXT)"
             )
-        shutil.rmtree(self.files / "coming", ignore_errors=True)
 
     # Kept
 
@@ -159,45 +147,11 @@ class Shelf:
         saved.expires = until(seconds)
         self.keep_run(saved.run)
 
-    def _put(self, run: Run, saved: Saved) -> str:
-        saved.size = size_of(saved.here)
-        run.states = [s for s in run.states if s.path != saved.path] + [saved]
-        self.runs.saved[saved.path] = saved
-        self.keep_run(run)
-        return saved.path
-
-    def _run_for(
-        self, base_model: str, lora: dict[str, Any], project: str | None, where: Any = None
-    ) -> Run:
-        """One that nothing is trained in: a state always belongs to a run."""
-        script, number = where or (self.runs.script(None, None, project=project), 0)
-        run = self.runs.create(script.id, number, base_model, lora, None)
-        run.only_for_states(self.home_of(run), ONLY_KEPT)
-        return run
-
     def home_of(self, run: Run) -> Path:
         """For one that no job belongs to."""
         return self.files / run.id.replace(":", "-")
 
-    async def copy(self, b: dict[str, Any], key: str | None) -> str:
-        if key in self._copied:
-            return self._copied[key]
-        saved, expires = self.runs.state(b["source_path"]), until(b.get("ttl_seconds"))
-        here = await saved.run.state_here(saved)
-        where = None
-        if b.get("session_id"):
-            where = self.runs.script_of(b["session_id"]), b["model_seq_id"]
-        of = saved.run
-        run = self._run_for(of.base_model, of.lora, b.get("destination_project_id"), where)
-        run.line, run.metadata = of.line, of.metadata
-        copy = saved.copy_for(run, expires)
-        copy.here = link(here, run.folder_of(copy.kind, copy.name))
-        path = self._put(run, copy)
-        if key is not None:
-            self._copied[key] = path
-        return path
-
-    # Files for other programs, and from them
+    # Files for other programs
 
     async def export(self, run: Run, source: Path, name: str, b: dict[str, Any]) -> str:
         """An adapter as others read it, from a state that is here."""
@@ -215,8 +169,11 @@ class Shelf:
             plain.unlink()
         else:
             as_weights(link(source, folder, leave_out=(ADAM,)))
-        saved.here = folder
-        return self._put(run, saved)
+        saved.here, saved.size = folder, size_of(folder)
+        run.states = [s for s in run.states if s.path != saved.path] + [saved]
+        self.runs.saved[saved.path] = saved
+        self.keep_run(run)
+        return saved.path
 
     @staticmethod
     def _config(state: Path, base_model: str) -> bytes:
@@ -235,92 +192,6 @@ class Shelf:
         if name == CONFIG:
             return self._config(saved.here, saved.run.base_model)
         return saved.here / name
-
-    def begin_upload(self, b: dict[str, Any]) -> str:
-        lora = b.get("lora_config") or {}
-        try:
-            models.file_for(b["base_model"])
-        except ValueError as e:
-            raise Refused(str(e)) from None
-        upload = secrets.token_hex(8)
-        self._uploads[upload] = {
-            "base_model": b["base_model"],
-            "lora": {k: v for k, v in lora.items() if v is not None and k != "type"},
-            "project": b.get("destination_project_id"),
-            "expires": now() + UPLOAD_FOR,
-        }
-        return upload
-
-    def coming(self, upload: str, name: str) -> Path:
-        if upload not in self._uploads or name not in (CONFIG, WEIGHTS):
-            raise Refused("PostLab doesn't wait for this file.")
-        folder = self.files / "coming" / upload
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return folder / name
-
-    async def end_upload(self, upload: str) -> str:
-        from postlab.gateway.runs import Saved
-
-        if upload in self._brought:
-            return self._brought[upload]
-        if upload not in self._uploads:
-            raise Refused("PostLab doesn't know this upload. Begin again.")
-        about, folder = self._uploads[upload], self.files / "coming" / upload
-        request = await asyncio.to_thread(_check, folder, about["base_model"], about["lora"])
-        if upload in self._brought:  # asked twice at once
-            return self._brought[upload]
-        lora = request.model_dump(include={"rank", "train_mlp", "train_attn", "train_unembed"})
-        run = self._run_for(about["base_model"], lora, about["project"])
-        saved = Saved(run, "external_weights", "uploaded", None)
-        saved.here = run.folder_of(saved.kind, saved.name)
-        saved.here.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder.rename(saved.here)
-        del self._uploads[upload]
-        self._brought[upload] = self._put(run, saved)
-        return self._brought[upload]
-
-
-def _check(folder: Path, base_model: str, lora: dict[str, Any]) -> types.CreateSessionRequest:
-    """Files that someone else made: only what a Mac can go on from gets in."""
-    if missing := [name for name in (CONFIG, WEIGHTS) if not (folder / name).is_file()]:
-        raise Refused(f"{missing[0]} hasn't been uploaded.")
-    try:
-        config = json.loads((folder / CONFIG).read_text())
-        with safe_open(folder / WEIGHTS, "np") as f:
-            shapes = {n: tuple(f.get_slice(n).get_shape()) for n in f.keys()}  # noqa: SIM118
-    except (ValueError, SafetensorError):
-        raise Refused("PostLab reads only adapters in JSON and safetensors.") from None
-    if not isinstance(config, dict):
-        raise Refused(f"{CONFIG} isn't an adapter's.")
-    file, rank = models.file_for(base_model), lora.get("rank", 32)
-    if config.get("base_model_name_or_path") not in (base_model, file):
-        raise Refused(f"{CONFIG} is of {config.get('base_model_name_or_path')}, not {base_model}.")
-    if config.get("r") != rank:
-        raise Refused(f"{CONFIG} has rank {config.get('r')}, not {rank}.")
-    halves = {"lora_A": 0, "lora_B": 1}
-    for name, shape in shapes.items():
-        half = next((axis for word, axis in halves.items() if f".{word}." in name), None)
-        if half is None or len(shape) != 2 or shape[half] != rank:
-            raise Refused(f"{WEIGHTS}: {name} isn't part of an adapter with rank {rank}.")
-    if not shapes:
-        raise Refused(f"{WEIGHTS} is empty.")
-    (folder / CONFIG).write_text(json.dumps({**config, "base_model_name_or_path": file}, indent=2))
-    parts = ("train_mlp", "train_attn", "train_unembed")
-    request = types.CreateSessionRequest(
-        base_model=file,
-        rank=rank,
-        lora_alpha=config.get("lora_alpha"),
-        seed=lora.get("seed"),
-        **{part: lora[part] for part in parts if part in lora},
-    )
-    files = {}
-    for name in (CONFIG, WEIGHTS):
-        with (folder / name).open("rb") as f:
-            digest = hashlib.file_digest(f, "sha256").hexdigest()
-        files[name] = types.StateFile(bytes=(folder / name).stat().st_size, sha256=digest)
-    about = types.StateAbout(kind="sampler_weights", request=request, files=files)
-    (folder / ABOUT).write_text(about.model_dump_json())
-    return request
 
 
 def as_weights(folder: Path) -> None:

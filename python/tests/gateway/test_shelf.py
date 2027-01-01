@@ -1,22 +1,23 @@
-"""What was saved: found, copied, deleted, downloaded and brought in, with no Mac online."""
+"""What was saved: found, deleted and downloaded, with no Mac online."""
 
 import json
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
 import httpx
-import numpy as np
 import pyrage
 import pytest
 import tinker
-from safetensors.numpy import load_file, save_file
+import torch
+from peft import PeftModel
+from safetensors.numpy import load_file
 from tinker import types as tt
-from tinker.types import external_weights_upload as up
 
 from postlab.gateway.api import create_app
 from postlab.gateway.runs import NoMacNow, Runs
 
 from ..conftest import EngineServer
+from ..engine.conftest import tiny_factory
 from .conftest import BASE, TOKEN, until
 from .test_saving import BATCH, PROMPT, train, trainer
 
@@ -131,23 +132,6 @@ def test_sessions(gateway):
     assert [e["args"]["step"] for e in steps] == [1, 2] and all(e["dur"] > 0 for e in steps)
 
 
-def test_a_copy_outlives_what_it_was_made_of(gateway):
-    tc = trainer(gateway)
-    train(tc, 3)
-    path = here(gateway, tc.save_state("three").result().path)
-    copy = gateway.client(project_id="archive").copy_weights(path, ttl_seconds=3600).result()
-    assert copy != path and copy.endswith("/weights/three")
-    r = rest(gateway)
-    r.delete_checkpoint_from_tinker_path(path).result()
-    assert paths(r.list_user_checkpoints().result()) == [copy]
-    with pytest.raises(tinker.BadRequestError, match="no saved state"):
-        gateway.client().create_training_client_from_state(path).result()
-
-    goes_on = train(tc, 2)
-    again = gateway.client().create_training_client_from_state_with_optimizer(copy)
-    assert train(again.result(), 2) == pytest.approx(goes_on, abs=1e-5)
-
-
 def test_deleting_takes_the_files_too_here_and_there(gateway, tmp_path):
     tc = trainer(gateway)
     path = here(gateway, tc.save_state("a").result().path)
@@ -210,7 +194,7 @@ def fetch(r, path, folder):
     return folder
 
 
-def test_an_adapter_for_other_programs_and_back(gateway, tmp_path):
+def test_an_adapter_for_other_programs(gateway, tmp_path):
     tc = trainer(gateway)
     train(tc, 4)
     path = tc.save_weights_external("mine").result().path
@@ -225,58 +209,17 @@ def test_an_adapter_for_other_programs_and_back(gateway, tmp_path):
     config = json.loads((folder / "adapter_config.json").read_text())
     assert config["base_model_name_or_path"] == BASE and config["r"] == 4
     assert not list(gateway.runs.runs[tc.model_id].calls.folder.glob("external*"))
+    stock, x = tiny_factory()(BASE)[0], torch.tensor([[1, 5, 9]])
+    untrained = stock(input_ids=x).logits
+    assert not torch.allclose(
+        PeftModel.from_pretrained(stock, folder)(input_ids=x).logits, untrained
+    )
 
-    lora = tt.LoraConfig(rank=4)
-    began = r.external_weights_upload_start(BASE, lora).result()
-    with pytest.raises(tinker.BadRequestError, match="hasn't been uploaded"):
-        r.external_weights_upload_finish(began.upload_id).result()
-    for name, url in began.urls.items():
-        assert isinstance(url, up.UploadURL)
-        url.upload(folder / name)
-    brought = r.external_weights_upload_finish(began.upload_id).result().tinker_path
-    assert r.external_weights_upload_finish(began.upload_id).result().tinker_path == brought
-    again = gateway.client().create_training_client_from_state(brought).result()
+    again = gateway.client().create_training_client_from_state(path).result()
     after = again.forward(BATCH, "cross_entropy").result().metrics["loss:sum"]
     assert after == pytest.approx(before, abs=1e-4)
     with pytest.raises(tinker.BadRequestError, match="no optimizer state"):
-        gateway.client().create_training_client_from_state_with_optimizer(brought).result()
-
-
-def test_only_whole_adapters_of_that_model_come_in(gateway, tmp_path):
-    tc = trainer(gateway)
-    r = rest(gateway)
-    good = fetch(r, tc.save_weights_external("x").result().path, tmp_path / "good")
-
-    def bring(change, rank=4):
-        folder = tmp_path / "bad"
-        folder.mkdir(exist_ok=True)
-        for f in good.iterdir():
-            (folder / f.name).write_bytes(f.read_bytes())
-        change(folder)
-        began = r.external_weights_upload_start(BASE, tt.LoraConfig(rank=rank)).result()
-        for name, url in began.urls.items():
-            url.upload(folder / name)
-        r.external_weights_upload_finish(began.upload_id).result()
-
-    def other_model(folder):
-        config = json.loads((folder / "adapter_config.json").read_text())
-        config["base_model_name_or_path"] = "someone/else"
-        (folder / "adapter_config.json").write_text(json.dumps(config))
-
-    def not_an_adapter(folder):
-        save_file({"weight": np.zeros((4, 4))}, folder / "adapter_model.safetensors")
-
-    def nonsense(folder):
-        (folder / "adapter_model.safetensors").write_bytes(b"\x80\x04 a pickle, perhaps")
-
-    for change, rank, why in (
-        (other_model, 4, "someone/else"),
-        (not_an_adapter, 4, "isn't part of an adapter"),
-        (nonsense, 4, "only adapters in JSON and safetensors"),
-        (lambda _: None, 8, "rank 4, not 8"),
-    ):
-        with pytest.raises(tinker.BadRequestError, match=why):
-            bring(change, rank)
+        gateway.client().create_training_client_from_state_with_optimizer(path).result()
 
 
 def test_downloading_needs_no_mac(gateway, tmp_path):
@@ -338,6 +281,9 @@ def test_what_there_is_not_is_said(gateway):
         (lambda: r.unpublish_checkpoint_from_tinker_path(path), "doesn't publish"),
         (lambda: admin.get_billing_usage("2026-12-01T00:00Z", "2026-12-02T00:00Z"), "billed"),
         (lambda: admin.get_audit_log(), "audit log"),
+        (lambda: r.copy_weights(path, "p-1"), "doesn't support the call 'copy_weights'"),
+        (lambda: r.external_weights_upload_start(BASE, tt.LoraConfig(rank=4)), "doesn't support"),
+        (lambda: r.external_weights_upload_finish("x"), "doesn't support"),
     ):
         with pytest.raises(tinker.BadRequestError, match=why):
             ask().result()

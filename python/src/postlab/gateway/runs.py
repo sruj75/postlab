@@ -186,9 +186,6 @@ class Saved:
     def there(self) -> bool:
         return bool(self.on or self.here)
 
-    def copy_for(self, run: Run, expires: datetime | None) -> Saved:
-        return Saved(run, self.kind, self.name, self.metadata, expires=expires)
-
 
 @dataclass(eq=False)
 class Sampler:

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import shutil
@@ -233,11 +232,6 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     async def publish(run_id: str, kind: str, name: str):
         raise Refused(NO_PUBLISHING)
 
-    @api.post("/copy_weights")
-    async def copy_weights(request: Request):
-        key = request.headers.get("x-idempotency-key")
-        return {"tinker_path": await shelf.copy(await request.json(), key)}
-
     # Files
 
     @api.post("/save_weights_external")
@@ -268,21 +262,6 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
         }
         return {"urls": made, "expires": _in_an_hour()}
 
-    @api.post("/external_weights_upload_start")
-    async def upload_start(request: Request):
-        upload = shelf.begin_upload(await request.json())
-        names = ("adapter_config.json", "adapter_model.safetensors")
-        made = {
-            name: {"url": links.make(request, "PUT", f"upload/{upload}/{name}"), "headers": {}}
-            for name in names
-        }
-        return {"upload_id": upload, "urls_v2": made, "expires": _in_an_hour()}
-
-    @api.post("/external_weights_upload_finish")
-    async def upload_finish(request: Request):
-        upload = (await request.json())["upload_id"]
-        return {"tinker_path": await shelf.end_upload(upload)}
-
     @files.get("/{expires}/{signature}/{what:path}")
     async def file(expires: str, signature: str, what: str):
         links.check("GET", expires, signature, what)
@@ -295,15 +274,6 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
         if isinstance(content, Path):
             return FileResponse(content, media_type="application/octet-stream")
         return Response(content, media_type="application/json")
-
-    @files.put("/{expires}/{signature}/{what:path}")
-    async def put_file(expires: str, signature: str, what: str, request: Request):
-        links.check("PUT", expires, signature, what)
-        _, upload, name = what.split("/")
-        with shelf.coming(upload, name).open("wb") as f:
-            async for data in request.stream():
-                await asyncio.to_thread(f.write, data)
-        return Response(status_code=200)
 
     # Scripts
 

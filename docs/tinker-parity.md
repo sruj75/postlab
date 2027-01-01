@@ -20,7 +20,7 @@ Each also has its `_async` form.
 | `create_sampling_client` | Yes, with a saved model or an untrained one | `gateway/test_asking.py::test_a_script_samples_without_training` |
 | `create_custom_loss` | Yes, worked out on your Mac | `gateway/test_big_batches.py::test_a_loss_made_with_create_custom_loss_gives_the_same_gradients` |
 | `create_rest_client` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
-| `copy_weights` | Yes | `gateway/test_shelf.py::test_a_copy_outlives_what_it_was_made_of` |
+| `copy_weights` | No. It says so | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
 | `get_server_capabilities` | Yes: the models and the longest example that every Mac has room for | `gateway/test_training.py::test_an_example_may_be_as_long_as_every_mac_has_room_for` |
 | `close` | Yes | `gateway/test_trouble.py::test_the_script_closes_its_client` |
 | `get_telemetry` | Yes, and nothing is sent to anyone | `gateway/test_parity.py::test_calls_that_only_look` |
@@ -36,7 +36,7 @@ Each also has its `_async` form.
 | `save_state` | Yes | `gateway/test_saving.py::test_names` |
 | `save_weights_for_sampler`, `create_sampling_client` | Yes | `gateway/test_saving.py::test_sampling_from_the_state_it_names` |
 | `save_weights_and_get_sampling_client` | Yes | `gateway/test_saving.py::test_of_unnamed_samplers_the_newest_eight_work` |
-| `save_weights_external` | Yes: a file on your Mac | `gateway/test_shelf.py::test_an_adapter_for_other_programs_and_back` |
+| `save_weights_external` | Yes: a file on your Mac | `gateway/test_shelf.py::test_an_adapter_for_other_programs` |
 | `get_info`, `get_tokenizer` | Yes | `gateway/test_training.py::test_info` |
 | `get_telemetry` | Yes, and nothing is sent to anyone | `gateway/test_parity.py::test_calls_that_only_look` |
 | `get_console_url` | No: it's a link to Tinker's website. Runs are shown in the app | `gateway/test_parity.py::test_calls_that_only_look` |
@@ -58,8 +58,9 @@ Each also has its `_async` form.
 | `list_sessions`, `get_session`, `search_sessions`, `export_session_trace`, `assign_session_project` | Yes | `gateway/test_shelf.py::test_sessions` |
 | `delete_checkpoint`, `delete_checkpoint_from_tinker_path`, `get_current_checkpoint_storage_usage` | Yes, on every Mac that has it | `gateway/test_shelf.py::test_deleting_takes_the_files_too_here_and_there` |
 | `set_checkpoint_ttl_from_tinker_path` | Yes | `gateway/test_shelf.py::test_expiry` |
-| `copy_weights` | Yes | `gateway/test_shelf.py::test_a_copy_outlives_what_it_was_made_of` |
-| `get_external_weights_urls`, `external_weights_upload_start`, `external_weights_upload_finish` | Yes, from and to your own Mac | `gateway/test_shelf.py::test_an_adapter_for_other_programs_and_back` |
+| `copy_weights` | No. It says so | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
+| `get_external_weights_urls` | Yes, from your own Mac | `gateway/test_shelf.py::test_an_adapter_for_other_programs` |
+| `external_weights_upload_start`, `external_weights_upload_finish` | No: an adapter from elsewhere can't be brought in. It says so | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
 | `get_telemetry` | Yes, and nothing is sent to anyone | `gateway/test_parity.py::test_calls_that_only_look` |
 | `publish_checkpoint_from_tinker_path`, `unpublish_checkpoint_from_tinker_path` | No: PostLab doesn't publish. It says so | `gateway/test_parity.py::test_what_does_not_work_says_so` |
 | `get_audit_log` | No: there is none. It says so | `gateway/test_parity.py::test_what_does_not_work_says_so` |
@@ -82,8 +83,9 @@ Each also has its `_async` form.
 | A saved state | `name`, `overwrite`, `path`, `model_path`, `tinker_path` | Yes | `gateway/test_saving.py::test_names` |
 | A saved state | `ttl_seconds` | Yes. Without it, it's kept | `gateway/test_shelf.py::test_expiry` |
 | A saved state | `age_encryption_recipients` | Yes | `gateway/test_shelf.py::test_downloading_needs_no_mac` |
-| A saved state | `lora_config`, `upload_id`, `training_run_id`, `checkpoint_id`, `sampler_id` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
-| Labels | `user_metadata`, `project_id`, `destination_project_id`, `session_id`, `sampling_session_id` | Yes | `gateway/test_shelf.py::test_sessions` |
+| A saved state | `training_run_id`, `checkpoint_id`, `sampler_id` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
+| A saved state | `destination_project_id`, `lora_config`, `upload_id` | No: of copying and bringing in | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
+| Labels | `user_metadata`, `project_id`, `session_id`, `sampling_session_id` | Yes | `gateway/test_shelf.py::test_sessions` |
 | Lists | `limit`, `offset`, `request` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
 | Lists | `access_scope` | Changes nothing: everything here is yours | `gateway/test_parity.py::test_calls_that_only_look` |
 | Accounts | `event_type`, `day`, `starting_on`, `ending_before` | No: of the audit log and the bill, which don't exist | `gateway/test_parity.py::test_what_does_not_work_says_so` |

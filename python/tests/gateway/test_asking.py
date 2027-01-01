@@ -64,13 +64,13 @@ def test_the_mac_is_given_back(here, monkeypatch):
     path = learned(here)
     first = ask(here, model_path=path)
     assert here.engine.engine.session is not None
-    monkeypatch.setattr("postlab.gateway.script.SILENT_S", 0.3)
+    monkeypatch.setattr("postlab.runs.script.SILENT_S", 0.3)
     until(lambda: not here.runs.going and here.engine.engine.session is None)
     assert here.progress()[-1]["why"] == "Nobody asked it anything for 5 minutes."
     assert here.progress("wrote")
     abouts = [json.loads(f.read_text()) for f in here.jobs.glob("*/job.json")]
     assert [(a["name"], a["only_asks"]) for a in abouts if a["only_asks"]] == [("Asking six", True)]
-    monkeypatch.setattr("postlab.gateway.script.SILENT_S", 60)
+    monkeypatch.setattr("postlab.runs.script.SILENT_S", 60)
     assert ask(here, model_path=path) == first
     # It isn't a run of the user's.
     r = tinker.RestClient(base_url=here.url, api_key=TOKEN)
@@ -78,16 +78,16 @@ def test_the_mac_is_given_back(here, monkeypatch):
 
 
 def test_a_run_gets_the_mac_from_one_that_only_asks(here, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.2)
-    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
     ask(here, model_path=learned(here))
     assert len(train(trainer(here), 2)) == 2
     assert not any(run.script.only_asks for run in here.runs.going.values())
 
 
 def test_a_model_of_another_shape_gets_a_mac_that_is_set_up_for_it(here, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.2)
-    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
     path = learned(here)  # rank 4
     tc = trainer(here, rank=8)
     train(tc, 1)

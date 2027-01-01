@@ -20,7 +20,7 @@ from postlab.gateway.place import LORA_ALPHA, Place
 from postlab.gateway.team import Hand, Team
 
 if TYPE_CHECKING:
-    from postlab.gateway.run import Run
+    from postlab.runs.run import Run
 
 KEPT_WEIGHTS = 2  # on a helper, the newest: a script may still ask the ones from before
 PATIENCE_S = 10.0  # another Mac writes its answers meanwhile

@@ -456,7 +456,7 @@ fn a_run_from_code_is_followed() {
     assert_eq!((f.jobs.current(), f.phase("j_run")), (None, Phase::Cancelled));
 }
 
-/// As `gateway/runs.py` says it.
+/// As `runs/runs.py` says it.
 #[test]
 fn a_run_that_waits_moves_and_lends_its_mac() {
     let mut job = Job::new("j_run");

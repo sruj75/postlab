@@ -7,10 +7,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from postlab.gateway.script import Script
+from postlab.runs.script import Script
 
 if TYPE_CHECKING:
-    from postlab.gateway.run import Run
+    from postlab.runs.run import Run
 
 Kind = Literal["weights", "sampler_weights", "external_weights"]
 

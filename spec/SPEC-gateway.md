@@ -191,10 +191,12 @@ python/src/postlab/gateway/
   api.py          → Tinker's routes and futures
   wire.py         → Tinker's protobuf ⇄ our types
   place.py        → one engine on some Mac: calls, retries, the result's download
-  shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
-  runs.py         → one run: its Mac, call order, batch cutting, how it ends
-  journal.py      → a run's folder and its numbers
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
+python/src/postlab/runs/
+  runs.py         → all runs: whose turn it is, and which Macs they get
+  run.py          → one run: its Mac, call order, batch cutting, how it ends
+  shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
+  journal.py      → a run's folder and its numbers
 python/tests/gateway/
 desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac, feeds Jobs
 ```

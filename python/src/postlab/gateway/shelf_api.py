@@ -17,10 +17,10 @@ from fastapi.responses import FileResponse, Response
 
 from postlab import models
 from postlab._refused import Refused
-from postlab.gateway.run import Run
-from postlab.gateway.runs import Runs
-from postlab.gateway.saved import Saved, now
-from postlab.gateway.shelf import check_name
+from postlab.runs.run import Run
+from postlab.runs.runs import Runs
+from postlab.runs.saved import Saved, now
+from postlab.runs.shelf import check_name
 
 FILES = "/files/"
 SIGNED_FOR_S = 3600

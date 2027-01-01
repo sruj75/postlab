@@ -27,8 +27,8 @@ BATCH = [theirs(*row) for row in ROWS * 8]
 @pytest.fixture
 def slow(monkeypatch):
     """Training takes long enough for help, and longer with more examples."""
-    monkeypatch.setattr("postlab.gateway.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.gateway.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
     monkeypatch.setattr("postlab.gateway.plan.LATENCY_S", 0.001)
     forward = Relay.forward
 
@@ -157,7 +157,7 @@ def test_one_that_makes_it_slower_is_let_go(many, monkeypatch):
 
 
 def test_macs_that_train_write_answers_too(many, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.HELP_FROM_S", 60)  # none comes only for that
+    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)  # none comes only for that
     macs = many(3)
     client = trainer(macs)
     train_until(client, lambda: len(hands(macs)) == 3)

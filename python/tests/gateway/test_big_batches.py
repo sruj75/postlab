@@ -12,12 +12,12 @@ from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
 from postlab.engine.part import Relay
 from postlab.gateway.batches import groups
-from postlab.gateway.journal import Journal, Numbers
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import Place
-from postlab.gateway.run import Run
-from postlab.gateway.script import Script
 from postlab.gateway.team import Hand, Team
+from postlab.runs.journal import Journal, Numbers
+from postlab.runs.run import Run
+from postlab.runs.script import Script
 
 from ..conftest import KEY, EngineServer
 from ..engine.conftest import datum

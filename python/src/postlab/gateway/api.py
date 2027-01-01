@@ -27,10 +27,10 @@ from postlab._client import APIError
 from postlab._refused import Refused, in_short
 from postlab.gateway import wire
 from postlab.gateway.recordings import Recordings
-from postlab.gateway.runs import Runs
-from postlab.gateway.shelf import ONLY_KEPT
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
 from postlab.gateway.wire import not_yet
+from postlab.runs.runs import Runs
+from postlab.runs.shelf import ONLY_KEPT
 
 OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
 UPDATE = "pip install -U tinker"

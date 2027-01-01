@@ -46,8 +46,8 @@ def test_carrying_on_from_a_state_is_like_never_having_stopped(gateway):
 
 
 def test_a_script_with_two_runs_and_one_mac_uses_them_in_turn(gateway, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.2)
-    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.2)
+    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
     alone = train(trainer(gateway), 6)
     one, two = trainer(gateway), trainer(gateway, seed=2)
     assert train(one, 2) == pytest.approx(alone[:2], abs=1e-5)

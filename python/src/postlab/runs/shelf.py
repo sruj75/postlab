@@ -19,12 +19,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from postlab._refused import Refused
-from postlab.gateway.saved import Saved, now
 from postlab.gateway.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
+from postlab.runs.saved import Saved, now
 
 if TYPE_CHECKING:
-    from postlab.gateway.run import Run
-    from postlab.gateway.runs import Runs
+    from postlab.runs.run import Run
+    from postlab.runs.runs import Runs
 
 NAME = re.compile(r"[\w.-]{1,64}")
 SHORTEST_S, LONGEST_S = 3600, 10 * 365 * 24 * 3600

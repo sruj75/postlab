@@ -22,15 +22,15 @@ from postlab._refused import Refused, in_short
 from postlab.gateway import place as places
 from postlab.gateway.answers import Answers, NotNow, Writer
 from postlab.gateway.helping import Helper
-from postlab.gateway.journal import Journal, Numbers
 from postlab.gateway.keep import Keep
 from postlab.gateway.place import LORA_ALPHA, LOST, Place
-from postlab.gateway.saved import Sampler, Saved, is_team, now
-from postlab.gateway.script import Script
 from postlab.gateway.sharing import Sharing
-from postlab.gateway.shelf import size_of
-from postlab.gateway.shown import Shown
 from postlab.gateway.team import CANT_WRITE, Hand, Team
+from postlab.runs.journal import Journal, Numbers
+from postlab.runs.saved import Sampler, Saved, is_team, now
+from postlab.runs.script import Script
+from postlab.runs.shelf import size_of
+from postlab.runs.shown import Shown
 
 RESTARTED = "PostLab was restarted, which ended this run."
 LIVE_SAMPLERS = 8  # sampling clients made without a name: each is a file on the Mac

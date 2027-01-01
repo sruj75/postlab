@@ -14,7 +14,7 @@ from safetensors.numpy import load_file
 from tinker import types as tt
 
 from postlab.gateway.api import create_app
-from postlab.gateway.runs import NoMacNow, Runs
+from postlab.runs.runs import NoMacNow, Runs
 
 from ..conftest import EngineServer
 from ..engine.conftest import tiny_factory

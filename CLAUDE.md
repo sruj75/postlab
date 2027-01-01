@@ -5,7 +5,7 @@ Start with the [README](README.md), then the [capability map](spec/capability-ma
 
 ## Where things are
 
-- `python/src/postlab/engine` trains on the Mac that lends. `gateway` runs on yours: scripts talk to it. `tunnel` is the way between Macs, and the only place that may import iroh.
+- `python/src/postlab/engine` trains on the Mac that lends. `gateway` runs on yours: scripts talk to it. It passes their calls to `runs`. `tunnel` is the way between Macs, and the only place that may import iroh.
 - `desktop/crates/core` has all of the app's logic, without a window. `desktop/src-tauri` is only windows and menus, `desktop/ui` only draws what the core sends.
 - `examples/` has the two starter scripts. `python/src/postlab/skill` links to them, so a change there also changes what coding agents are taught.
 - `page/` is the page behind an invite link.

@@ -13,8 +13,8 @@ import httpx
 import pytest
 import tinker
 
-from postlab.gateway import runs
 from postlab.gateway.place import Place
+from postlab.runs import runs
 
 from ..conftest import KEY, EngineServer
 from .conftest import TOKEN, Wire, until
@@ -214,7 +214,7 @@ def test_the_process_is_looked_for_again(gateway, tmp_path, monkeypatch):
 def test_a_script_that_went_silent(gateway, monkeypatch):
     tc = trainer(gateway)
     gateway.runs.runs[tc.model_id].script.pid = None  # not every system tells
-    monkeypatch.setattr("postlab.gateway.script.SILENT_S", 0.5)
+    monkeypatch.setattr("postlab.runs.script.SILENT_S", 0.5)
     assert last(gateway)["why"] == "The script went silent for 5 minutes."
     with pytest.raises(tinker.RequestFailedError, match="went silent"):
         train(tc, 1)

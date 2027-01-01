@@ -21,7 +21,7 @@ from postlab.engine.app import create_app as engine
 from postlab.engine.guards import Guards, default_max_model_gb
 from postlab.gateway.api import create_app as gateway
 from postlab.gateway.place import Place
-from postlab.gateway.runs import Runs
+from postlab.runs.runs import Runs
 
 ENGINE, GATEWAY = 8795, 8796
 KEY, TOKEN = "k" * 30, "tml-postlab-check-0123456789"

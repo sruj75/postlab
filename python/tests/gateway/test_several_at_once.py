@@ -10,9 +10,9 @@ from postlab import _types as types
 from postlab._client import APIError
 from postlab.engine import errors
 from postlab.engine.hold import Hold
-from postlab.gateway import runs
 from postlab.gateway.place import Place
 from postlab.gateway.sharing import NotAll, take_all
+from postlab.runs import runs
 
 from ..conftest import KEY
 from .conftest import until

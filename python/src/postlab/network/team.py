@@ -23,11 +23,11 @@ from typing import Any
 from postlab import _types as types
 from postlab import progress
 from postlab._client import APIError
-from postlab.gateway import state_files
-from postlab.gateway.batches import Batch, groups
-from postlab.gateway.place import LOST, Place, adapter_of
-from postlab.gateway.plan import LATENCY_S
-from postlab.gateway.ways import FORWARD, Way, stretches_of, that_start
+from postlab.network import state_files
+from postlab.network.batches import Batch, groups
+from postlab.network.place import LOST, Place, adapter_of
+from postlab.network.plan import LATENCY_S
+from postlab.network.ways import FORWARD, Way, stretches_of, that_start
 
 SCALES = (1.0, 2.0**-6, 2.0**-12)  # the engine's, for numbers too large for 16 bits
 OTHERS_CAN_S = 20.0  # how long a Mac may be silent if the others have its layers too

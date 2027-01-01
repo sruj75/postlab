@@ -279,7 +279,7 @@ fn saved_states_have_our_name_and_the_newest_of_each() {
             (10, "postlab://r:train:0/sampler_weights/final".into(), true, until),
         ]
     );
-    // As `gateway/runs.py` names them.
+    // As `runs/runs.py` names them.
     let folder = TempDir::new();
     std::fs::create_dir_all(folder.join("states/r-train-0-weights-carry-on-0")).unwrap();
     let here: Vec<_> = run_page::saved(&run, Some(&folder.join(""))).into_iter().map(|s| s.here).collect();

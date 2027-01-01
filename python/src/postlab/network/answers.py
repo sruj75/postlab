@@ -21,7 +21,7 @@ from typing import Any
 
 from postlab import _types as types
 from postlab._client import APIError
-from postlab.gateway.wire import Refused
+from postlab._refused import Refused
 
 GATHER_S = 0.03  # a script sends its questions one by one, but right after another
 GATHER_AT_MOST_S = 0.3

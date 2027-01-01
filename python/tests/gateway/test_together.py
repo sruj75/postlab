@@ -8,11 +8,11 @@ import tinker
 
 from postlab import models
 from postlab.engine.part import Relay
-from postlab.gateway import sharing
-from postlab.gateway.place import Facts, Place
-from postlab.gateway.plan import Plan
-from postlab.gateway.sharing import Candidate, could_hold, split
-from postlab.gateway.team import Hand, Team
+from postlab.network import sharing
+from postlab.network.place import Facts, Place
+from postlab.network.plan import Plan
+from postlab.network.sharing import Candidate, could_hold, split
+from postlab.network.team import Hand, Team
 
 from ..conftest import SLOW
 from .conftest import BASE, until
@@ -27,9 +27,9 @@ BATCH = [theirs(*row) for row in ROWS * 8]
 @pytest.fixture
 def slow(monkeypatch):
     """Training takes long enough for help, and longer with more examples."""
-    monkeypatch.setattr("postlab.gateway.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.gateway.runs.NO_HELP_FOR_S", 0.5)
-    monkeypatch.setattr("postlab.gateway.plan.LATENCY_S", 0.001)
+    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.001)
     forward = Relay.forward
 
     def slowly(self, group, layers, data, *how):
@@ -90,7 +90,7 @@ def test_idle_macs_join_and_the_result_stays_the_same(many, gateway):
 
 
 def test_a_small_batch_is_not_worth_it(many, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.plan.LATENCY_S", 0.1)
+    monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.1)
     macs = many(2)
     train(trainer(macs), 6, BATCH[:3])
     time.sleep(0.2)
@@ -150,14 +150,14 @@ def test_one_that_makes_it_slower_is_let_go(many, monkeypatch):
     macs = many(2)
     client = trainer(macs)
     train_until(client, lambda: len(hands(macs)) == 2)
-    monkeypatch.setattr("postlab.gateway.plan.LATENCY_S", 5.0)
+    monkeypatch.setattr("postlab.network.plan.LATENCY_S", 5.0)
     train(client, sharing.STRIKES)
     assert hands(macs) == ["mac-0"]
     until(lambda: macs.busy() == [0])
 
 
 def test_macs_that_train_write_answers_too(many, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.HELP_FROM_S", 60)  # none comes only for that
+    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)  # none comes only for that
     macs = many(3)
     client = trainer(macs)
     train_until(client, lambda: len(hands(macs)) == 3)
@@ -328,7 +328,7 @@ def test_a_faster_mac_gets_more_layers():
 )
 def test_what_is_known_of_a_mac_decides_who_shares_a_model(facts, chosen, monkeypatch):
     """Two are enough: c, which has the most room, and one of the others. All are equally fast."""
-    monkeypatch.setattr("postlab.gateway.plan.SOONER", 0.3)
+    monkeypatch.setattr("postlab.network.plan.SOONER", 0.3)
 
     class Same(Place):
         async def measure(self):

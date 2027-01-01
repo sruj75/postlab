@@ -15,8 +15,8 @@ import tinker
 from postlab.engine.app import create_app as engine_app
 from postlab.engine.part import cut
 from postlab.gateway.api import create_app
-from postlab.gateway.place import Place
-from postlab.gateway.runs import NoMacNow, Runs
+from postlab.network.place import Place
+from postlab.runs.runs import NoMacNow, Runs
 
 from ..conftest import KEY, SLOW, EngineServer, hang_up
 from ..engine.conftest import tiny_factory
@@ -31,7 +31,9 @@ class Gateway:
         self.engine, self.jobs = engine, jobs
         self.events = []
         self.runs = Runs(self.find_place, jobs, lambda **event: self.events.append(event))
-        self.server = EngineServer(app=create_app(lambda: TOKEN, self.runs, self.rooms_gb))
+        app = create_app(lambda: TOKEN, self.runs, self.rooms_gb)
+        self.recordings = app.state.recordings
+        self.server = EngineServer(app=app)
         self.url = self.server.url
 
     async def find_place(self, _run, _only, _refused):
@@ -214,10 +216,10 @@ def until(what, seconds=10):
 @pytest.fixture
 def quickly(monkeypatch):
     """The same waits, only shorter."""
-    monkeypatch.setattr("postlab.gateway.runs.SAME_MAC_S", 0.3)
-    monkeypatch.setattr("postlab.gateway.runs.WAIT_S", 0.1)
-    monkeypatch.setattr("postlab.gateway.runs.QUIET_S", 0.5)
-    monkeypatch.setattr("postlab.gateway.place.RETRY_BUDGET_S", 0.3)
+    monkeypatch.setattr("postlab.runs.runs.SAME_MAC_S", 0.3)
+    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.5)
+    monkeypatch.setattr("postlab.network.place.RETRY_BUDGET_S", 0.3)
 
 
 @pytest.fixture

@@ -10,9 +10,9 @@ In this order, before 0.7 is published. For every task: the tests, ruff, and `sc
 - [x] **4. "Tinker-compatible".** The word "parity" is gone from every file but the spec. The page and its test have new names, its spec is part of SPEC-gateway, and every link leads there
 - [x] **5. `net/` is `tunnel/`.** Folder, tests, spec and module. Nothing else imports iroh, and a test checks it
 - [x] **Checkpoint A**
-- [ ] **6. `runs/` begins.** `runs.py`, `shelf.py`, `journal.py` and `shown.py` move there. `Script` and `Saved` get a file that needs neither, so the circle is gone
-- [ ] **7. `network/` begins.** `team`, `plan`, `ways`, `sharing`, `helping`, `answers`, `batches`, `place`, `keep` and `state_files` move there. A test reads the imports, with a list of what still crosses a border
-- [ ] **Checkpoint B**
+- [x] **6. `runs/` begins.** `runs.py`, `shelf.py`, `journal.py` and `shown.py` move there. `Script` and `Saved` get a file that needs neither, so the circle is gone
+- [x] **7. `network/` begins.** `team`, `plan`, `ways`, `sharing`, `helping`, `answers`, `batches`, `place`, `keep` and `state_files` move there. A test reads the imports, with a list of what still crosses a border
+- [x] **Checkpoint B**
 - [ ] **8. Picking in Python.** `pick.py` and `speeds.py`, with every case of the Rust tests and the same answers
 - [ ] **9. The app says which Macs are there.** It sends the whole list whenever it changes, and answers as before too
 - [ ] **10. Network picks.** From that list: a Mac, a helper, or several together. `need_mac`, `need_helper`, `room`, `pick.rs` and `speeds.rs` go. Scripts and the app say the same words when there's no Mac

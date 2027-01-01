@@ -160,7 +160,7 @@ def test_only_what_was_asked_for_is_recorded_and_only_for_its_script(tc, gateway
     with pytest.raises(tinker.TinkerError, match="record_stability_info=True"):
         tc.forward_backward([example(plain[0])], "stable_reinforce").result()
     recorded = written(tc.save_weights_and_get_sampling_client(record_stability_info=True).result())
-    gateway.runs.recordings._kept[recorded[0].sequence_id[:-2]].script = "somebody else's"
+    gateway.recordings._kept[recorded[0].sequence_id[:-2]].script = "somebody else's"
     with pytest.raises(tinker.TinkerError, match="nothing is recorded"):
         tc.forward_backward([example(recorded[0])], "stable_reinforce").result()
 
@@ -168,7 +168,7 @@ def test_only_what_was_asked_for_is_recorded_and_only_for_its_script(tc, gateway
 def test_a_recording_is_kept_for_a_day_after_its_last_use(tc, gateway, monkeypatch):
     sampler = tc.save_weights_and_get_sampling_client(record_stability_info=True).result()
     old, used = written(sampler), written(sampler, seed=2)
-    kept = gateway.runs.recordings._kept
+    kept = gateway.recordings._kept
     for one in kept.values():
         one.used -= 25 * 3600
     tc.forward_backward([example(used[0])], "stable_reinforce").result()  # that renews it
@@ -183,7 +183,7 @@ def test_a_recording_is_kept_for_a_day_after_its_last_use(tc, gateway, monkeypat
 
 
 def test_when_the_run_is_over_nothing_is_left(tc, answers, gateway):
-    folder = gateway.runs.recordings.folder
+    folder = gateway.recordings.folder
     assert len(list(folder.iterdir())) == 1
     gateway.stop_run()
     until(lambda: not list(folder.iterdir()))

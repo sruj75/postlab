@@ -24,7 +24,7 @@ const TOKENS: f64 = 100_000.0;
 /// What a home connection brings in a second, in GB.
 const DOWNLOAD_GB_S: f64 = 0.01;
 /// What it costs when the job's Mac leaves, in seconds: until it's given up, and what's done again
-/// (`NEW_TEAM_S` in postlab.gateway.plan).
+/// (`NEW_TEAM_S` in postlab.network.plan).
 const LEAVING: f64 = 420.0;
 /// Times as long: then it's about who helped least lately.
 const SAME: f64 = 1.05;

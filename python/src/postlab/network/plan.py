@@ -13,7 +13,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from postlab.gateway.ways import Layers, Tried, step_takes
+from postlab.network.ways import Layers, Tried, step_takes
 
 WORTH_IT = 1.25  # times as fast as on one Mac, or it stays on that one
 STILL_WORTH_IT = 1.1  # when several do it already

@@ -195,7 +195,7 @@ struct Shown {
     left_out: u32,
 }
 
-/// Some of the answers of one step, as `gateway/shown.py` keeps them, or of the newest there are.
+/// Some of the answers of one step, as `runs/shown.py` keeps them, or of the newest there are.
 pub fn answers(folder: &Path, step: Option<u32>) -> AnswersView {
     let text = std::fs::read_to_string(folder.join("answers.jsonl")).unwrap_or_default();
     let mut found: BTreeMap<u32, Vec<Shown>> = BTreeMap::new();

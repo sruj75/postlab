@@ -11,12 +11,13 @@ import torch
 from postlab import _types as types
 from postlab.engine.errors import APIError as EngineError
 from postlab.engine.part import Relay
-from postlab.gateway.batches import groups
-from postlab.gateway.journal import Journal, Numbers
-from postlab.gateway.keep import Keep
-from postlab.gateway.place import Place
-from postlab.gateway.runs import Run, Script
-from postlab.gateway.team import Hand, Team
+from postlab.network.batches import groups
+from postlab.network.keep import Keep
+from postlab.network.place import Place
+from postlab.network.team import Hand, Team
+from postlab.runs.journal import Journal, Numbers
+from postlab.runs.run import Run
+from postlab.runs.script import Script
 
 from ..conftest import KEY, EngineServer
 from ..engine.conftest import datum
@@ -125,7 +126,7 @@ class Cut(httpx.AsyncHTTPTransport):
 
 
 def test_a_cut_connection_counts_no_group_twice(mac, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.place.RETRY_BACKOFF_S", (0.01,))
+    monkeypatch.setattr("postlab.network.place.RETRY_BACKOFF_S", (0.01,))
     batch = many(40)
     transport = Cut()
     whole, cut = mac("whole"), mac("cut", transport)

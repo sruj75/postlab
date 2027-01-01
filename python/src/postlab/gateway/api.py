@@ -24,11 +24,13 @@ from pydantic import ValidationError
 from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
+from postlab._refused import Refused, in_short
 from postlab.gateway import wire
-from postlab.gateway.runs import Runs, in_short
-from postlab.gateway.shelf import ONLY_KEPT
+from postlab.gateway.recordings import Recordings
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
-from postlab.gateway.wire import Refused, not_yet
+from postlab.gateway.wire import not_yet
+from postlab.runs.runs import Runs
+from postlab.runs.shelf import ONLY_KEPT
 
 OLDEST = "0.38"  # tinker that works: earlier ones load a saved state in another way
 UPDATE = "pip install -U tinker"
@@ -111,7 +113,8 @@ def create_app(
 ) -> FastAPI:
     """``key`` is asked on every call: **New key…** replaces it. ``rooms_gb``: the
     biggest model that each Mac online now takes."""
-    runs.rooms_gb = rooms_gb
+    recordings = Recordings(runs.jobs.with_name("recordings"))
+    runs.rooms_gb, runs.script_over = rooms_gb, recordings.forget
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -121,6 +124,7 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(OnlyThisMac, key=key)
+    app.state.recordings = recordings
 
     @app.exception_handler(Refused)
     async def _refused(_: Request, e: Refused):
@@ -322,7 +326,7 @@ def create_app(
             out = await runs.sample(sampler, ask)
             if ask.record:
                 about = (sampler.script.id, request_id, ask.prompt, out.sequences)
-                await asyncio.to_thread(runs.recordings.keep, *about)
+                await asyncio.to_thread(recordings.keep, *about)
             return wire.write_sample(out, ask.prompt_targets)
 
         request_id = f"{sampler.id}:{b['seq_id']}"
@@ -347,7 +351,7 @@ def create_app(
         run = runs.run(r.model_id)
         if r.spans is not None and not runs.asked(run, r.seq_id):
             data = (run.script.id, r.ask.data, r.spans)
-            data = await asyncio.to_thread(runs.recordings.attach, *data)
+            data = await asyncio.to_thread(recordings.attach, *data)
             r.ask = r.ask.model_copy(update={"data": data})
 
         async def work():

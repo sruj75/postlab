@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 
 from postlab import _types as types
+from postlab._refused import Refused
 from postlab.gateway.proto import tinker_public_pb2 as pb
-from postlab.gateway.wire import Refused
 
 KEPT_S = 24 * 3600.0  # since it was last trained on
 MOST_BYTES = 4 * 2**30  # then the oldest go first

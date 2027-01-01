@@ -17,8 +17,8 @@ from postlab.engine.errors import APIError as EngineError
 from postlab.engine.mail import NoWay, Post
 from postlab.engine.part import Relay
 from postlab.engine.together import Together
-from postlab.gateway.place import LOST, Place
-from postlab.gateway.team import Hand, Team
+from postlab.network.place import LOST, Place
+from postlab.network.team import Hand, Team
 
 from ..conftest import KEY, SLOW, EngineServer
 from ..engine.conftest import datum
@@ -160,7 +160,7 @@ async def test_a_split_model_gets_the_weights_of_one_mac(macs, alone, layers, mo
         return forward(self, group, its, data, *how)
 
     monkeypatch.setattr(Relay, "forward", slowly)
-    monkeypatch.setattr("postlab.gateway.team.LATENCY_S", 0.001)
+    monkeypatch.setattr("postlab.network.team.LATENCY_S", 0.001)
     macs = macs(len(layers))
     team = await begin(macs, layers)
     assert await train(team, range(6)) == same(macs, alone, 6)

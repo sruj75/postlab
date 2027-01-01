@@ -12,7 +12,7 @@ import torch
 from postlab.engine import sampling
 from postlab.engine.guards import IS_MAC
 from postlab.engine.part import Relay
-from postlab.gateway.ways import FORWARD
+from postlab.network.ways import FORWARD
 
 from .test_helpers import Many
 from .test_saving import trainer
@@ -28,9 +28,9 @@ STEPS = 8
 
 @pytest.fixture
 def eight(tmp_path, quickly, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.gateway.runs.HELP_FROM_S", 0.2)
-    monkeypatch.setattr("postlab.gateway.plan.LATENCY_S", 0.001)
+    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 0.2)
+    monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.001)
     macs, forward, pick = Many(tmp_path, 8), Relay.forward, sampling.Choice.pick
 
     def trains(self, group, layers, data, *how):

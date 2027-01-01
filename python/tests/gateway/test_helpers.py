@@ -38,9 +38,9 @@ class Many(Macs):
 @pytest.fixture
 def slow(monkeypatch):
     """Writing takes long enough for help. Each engine counts what it writes."""
-    monkeypatch.setattr("postlab.gateway.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.gateway.runs.HELP_FROM_S", 0.2)
-    monkeypatch.setattr("postlab.gateway.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 0.2)
+    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
     pick = sampling.Choice.pick
 
     def slowly(self, logprobs, numbers):
@@ -160,7 +160,7 @@ def test_when_the_run_is_over_every_mac_is_free(many):
 
 
 def test_a_short_writing_gets_no_help(many, monkeypatch):
-    monkeypatch.setattr("postlab.gateway.runs.HELP_FROM_S", 60)
+    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)
     macs = many(2)
     ask(trainer(macs).save_weights_and_get_sampling_client())
     time.sleep(0.3)
@@ -171,7 +171,7 @@ def test_one_that_is_of_no_use_is_let_go(many, monkeypatch):
     macs = many(2)
     ask(trainer(macs).save_weights_and_get_sampling_client())
     until(lambda: macs.helping() == [1])
-    monkeypatch.setattr("postlab.gateway.helping.NOT_WANTED_S", 0.1)
+    monkeypatch.setattr("postlab.network.helping.NOT_WANTED_S", 0.1)
     until(lambda: macs.helping() == [])
 
 

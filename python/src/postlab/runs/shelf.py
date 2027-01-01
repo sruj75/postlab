@@ -14,29 +14,22 @@ import shutil
 import sqlite3
 import sys
 from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
-from postlab.gateway.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
-from postlab.gateway.wire import Refused
+from postlab._refused import Refused
+from postlab.network.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
+from postlab.runs.saved import Saved, now
 
 if TYPE_CHECKING:
-    from postlab.gateway.runs import Run, Runs, Saved
+    from postlab.runs.run import Run
+    from postlab.runs.runs import Runs
 
 NAME = re.compile(r"[\w.-]{1,64}")
 SHORTEST_S, LONGEST_S = 3600, 10 * 365 * 24 * 3600
 MOST_RECIPIENTS = 10
 ONLY_KEPT = "This run only holds saved states. Nothing is trained in it."
-# What the SDK's command line and the cookbook call the run that they make for a download. It gets
-# no Mac: the files are here.
-DOWNLOADS = ("tinker checkpoint download", "tinker_cookbook.weights.download")
-
-Kind = Literal["weights", "sampler_weights", "external_weights"]
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
 
 
 def check_name(name: str) -> None:
@@ -144,8 +137,6 @@ class Shelf:
 
     async def export(self, run: Run, source: Path, name: str, b: dict[str, Any]) -> str:
         """An adapter as others read it, from a state that is here."""
-        from postlab.gateway.runs import Saved
-
         locked = b.get("age_encryption_recipients") or []
         saved = Saved(run, "external_weights", name, None, expires=until(b.get("ttl_seconds")))
         folder = run.folder_of(saved.kind, name)

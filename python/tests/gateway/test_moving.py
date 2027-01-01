@@ -10,9 +10,9 @@ import time
 import pytest
 import tinker
 
-from postlab.gateway import runs as module
-from postlab.gateway.place import Place
-from postlab.gateway.runs import Runs
+from postlab.network.place import Place
+from postlab.runs import run as module
+from postlab.runs.runs import Runs
 
 from .conftest import BASE, until
 from .test_saving import ADAM, BATCH, PROMPT, train, trainer

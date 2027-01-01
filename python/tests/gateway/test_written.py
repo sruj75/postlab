@@ -8,8 +8,8 @@ import pytest
 import tinker
 from tokenizers import AddedToken, Tokenizer, decoders, models, pre_tokenizers
 
-from postlab.gateway import shown
-from postlab.gateway.journal import Clock
+from postlab.runs import shown
+from postlab.runs.journal import Clock
 
 from .conftest import until
 from .test_saving import ADAM, PROMPT, train, trainer

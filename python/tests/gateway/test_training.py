@@ -8,7 +8,7 @@ import tinker
 
 from postlab import _types as types
 from postlab import models
-from postlab.gateway.place import Place
+from postlab.network.place import Place
 
 from ..conftest import KEY, serve_engine
 from ..engine.conftest import datum

@@ -1019,7 +1019,7 @@ fn a_run_without_a_mac_is_shown_with_its_name() {
     let page = Window::with_friends(&[], &['a']);
     let folder = AppPaths::new(&page.dir.join("home")).rent_jobs().join("j_run");
     std::fs::create_dir_all(&folder).unwrap();
-    // As `gateway/journal.py` writes it before a Mac has the run.
+    // As `runs/journal.py` writes it before a Mac has the run.
     let about = r#"{"job_id":"j_run","source":"code","created_at":"2026-12-29T10:00:00Z","name":"My support bot","base_model":"Qwen/Qwen3-0.6B"}"#;
     std::fs::write(folder.join("job.json"), about).unwrap();
     std::fs::write(folder.join("progress.jsonl"), "").unwrap();

@@ -11,8 +11,8 @@ from postlab import _types as types
 from postlab._client import APIError
 from postlab.engine.app import create_app
 from postlab.engine.mail import NoWay
-from postlab.gateway.place import Place
-from postlab.gateway.team import Hand, Team
+from postlab.network.place import Place
+from postlab.network.team import Hand, Team
 from postlab.tunnel import endpoint
 from postlab.tunnel.host import Host
 from postlab.tunnel.people import People

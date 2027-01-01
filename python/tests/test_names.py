@@ -25,7 +25,8 @@ FORMAT = {
 }
 # The package that scripts import, only as code.
 PACKAGE = re.compile(r"^ *import tinker$|\btinker\.(?=[A-Z])|\bTINKER_BASE_URL\b", re.M)
-SEEN = ["__init__.py", "_connect.py", "_log.py", "cli.py", "models.py", "app/*.py", "gateway/*.py"]
+SEEN = ["__init__.py", "_connect.py", "_log.py", "_refused.py", "cli.py", "models.py"]
+SEEN += ["app/*.py", "gateway/*.py", "runs/*.py", "network/*.py"]
 
 
 def test_public_names():

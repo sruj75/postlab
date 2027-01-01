@@ -55,7 +55,7 @@ Each also has its `_async` form.
 | Tinker | On PostLab | Shown by |
 |---|---|---|
 | `list_checkpoints`, `list_user_checkpoints`, `search_checkpoints`, `list_training_runs`, `get_training_run`, `get_training_run_by_tinker_path`, `get_weights_info_by_tinker_path`, `get_sampler`, `get_server_capabilities` | Yes, also with no Mac there | `gateway/test_shelf.py::test_finding_what_was_saved` |
-| `list_sessions`, `get_session`, `search_sessions`, `export_session_trace`, `assign_session_project` | Yes | `gateway/test_shelf.py::test_sessions` |
+| `list_sessions`, `get_session`, `search_sessions`, `export_session_trace`, `assign_session_project` | No. It says so. The app shows each run and where its time goes | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
 | `delete_checkpoint`, `delete_checkpoint_from_tinker_path`, `get_current_checkpoint_storage_usage` | Yes, on every Mac that has it | `gateway/test_shelf.py::test_deleting_takes_the_files_too_here_and_there` |
 | `set_checkpoint_ttl_from_tinker_path` | Yes | `gateway/test_shelf.py::test_expiry` |
 | `copy_weights` | No. It says so | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
@@ -85,7 +85,8 @@ Each also has its `_async` form.
 | A saved state | `age_encryption_recipients` | Yes | `gateway/test_shelf.py::test_downloading_needs_no_mac` |
 | A saved state | `training_run_id`, `checkpoint_id`, `sampler_id` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
 | A saved state | `destination_project_id`, `lora_config`, `upload_id` | No: of copying and bringing in | `gateway/test_shelf.py::test_what_there_is_not_is_said` |
-| Labels | `user_metadata`, `project_id`, `session_id`, `sampling_session_id` | Yes | `gateway/test_shelf.py::test_sessions` |
+| Labels | `user_metadata`, `session_id`, `sampling_session_id` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
+| Labels | `project_id` | Changes nothing: PostLab has no projects | `gateway/test_shelf.py::test_naming_a_project_changes_nothing` |
 | Lists | `limit`, `offset`, `request` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
 | Lists | `access_scope` | Changes nothing: everything here is yours | `gateway/test_parity.py::test_calls_that_only_look` |
 | Accounts | `event_type`, `day`, `starting_on`, `ending_before` | No: of the audit log and the bill, which don't exist | `gateway/test_parity.py::test_what_does_not_work_says_so` |

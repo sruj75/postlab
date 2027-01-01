@@ -129,25 +129,8 @@ class Script:
     name: str | None
     metadata: dict[str, str]
     pid: int | None = None
-    project: str | None = None
-    created: datetime = field(default_factory=now)
-    said: str | None = None  # how it ended, in its own word
-    before: bool = False  # it's from before PostLab was restarted
     only_asks: bool = False  # it isn't one: somebody asks a model that no run is training
     seen: float = field(default_factory=time.monotonic)
-
-    def to_keep(self) -> dict[str, Any]:
-        kept = {"name": self.name, "metadata": self.metadata, "project": self.project}
-        return {**kept, "created": self.created.isoformat(), "said": self.said}
-
-    @classmethod
-    def kept(cls, id: str, about: dict[str, Any]) -> Script:
-        about["created"] = datetime.fromisoformat(about["created"])
-        return cls(id, before=True, **about)
-
-    @property
-    def goes_on(self) -> bool:
-        return not self.before and self.said is None and self.why_over() is None
 
     def is_there(self) -> None:
         self.seen = time.monotonic()
@@ -390,8 +373,10 @@ class Run:
         }
 
     @classmethod
-    def kept(cls, id: str, script: Script, d: dict[str, Any]) -> Run:
-        run = cls(script, int(id.rpartition(":")[2]), d["base_model"], d["lora"], d["metadata"])
+    def kept(cls, id: str, d: dict[str, Any]) -> Run:
+        script_id, _, number = id.rsplit(":", 2)
+        script = Script(script_id, None, {})
+        run = cls(script, int(number), d["base_model"], d["lora"], d["metadata"])
         run.home, run.made_only_for_states = Path(d["home"]), d["only_states"]
         run.line, run.ended = d["line"], RESTARTED
         run.asked = datetime.fromisoformat(d["asked"])
@@ -781,12 +766,8 @@ class Runs:
         for folder in jobs.glob("*/moving-*"):  # PostLab ended without a word
             shutil.rmtree(folder, ignore_errors=True)
         self.shelf = Shelf(jobs.parent, self)
-        for script_id, about in self.shelf.read("scripts"):
-            self.shelf.scripts[script_id] = Script.kept(script_id, about)
-        for run_id, about in self.shelf.read("runs"):
-            script_id = run_id.rsplit(":", 2)[0]
-            script = self.shelf.scripts.get(script_id) or Script(script_id, None, {}, before=True)
-            run = self.runs[run_id] = Run.kept(run_id, script, about)
+        for run_id, about in self.shelf.read():
+            run = self.runs[run_id] = Run.kept(run_id, about)
             run.keep_it = self.shelf.keep_run
             self.saved |= {s.path: s for s in run.states}
         self.shelf.tidy()
@@ -797,15 +778,10 @@ class Runs:
         return next(reversed(self.going.values()), None)
 
     def script(
-        self,
-        name: str | None,
-        metadata: dict[str, str] | None,
-        pid: int | None = None,
-        project: str | None = None,
+        self, name: str | None, metadata: dict[str, str] | None, pid: int | None = None
     ) -> Script:
-        script = Script("postlab-" + secrets.token_hex(6), name, metadata or {}, pid, project)
+        script = Script("postlab-" + secrets.token_hex(6), name, metadata or {}, pid)
         self.scripts[script.id] = script
-        self.shelf.keep_script(script)
         return script
 
     def run(self, run_id: str) -> Run:

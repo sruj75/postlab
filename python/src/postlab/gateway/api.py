@@ -184,8 +184,7 @@ def create_app(
                 f"later. Update it with: {UPDATE}"
             )
         pid = await _pid(request.client.port)
-        about = (b.get("display_name"), b.get("user_metadata"), pid, b.get("project_id"))
-        script = runs.script(*about)
+        script = runs.script(b.get("display_name"), b.get("user_metadata"), pid)
         return {"type": "create_session", "session_id": script.id}
 
     @api.post("/session_heartbeat")
@@ -197,12 +196,9 @@ def create_app(
         return {"type": "session_heartbeat"}
 
     @api.post("/sessions/{script_id}/finish")
-    async def finish(script_id: str, request: Request):
+    async def finish(script_id: str):
         """The script closed its ``ServiceClient``. Its calls so far still count."""
         script = runs.script_of(script_id)
-        b = await request.json()
-        script.said = (b.get("reason") or {}).get("type")
-        runs.shelf.keep_script(script)
         for run in list(runs.going.values()):
             if run.script is script:
                 if run.last is not None:

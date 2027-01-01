@@ -56,7 +56,7 @@ def paths(response):
 
 
 def test_finding_what_was_saved(gateway):
-    client = gateway.client(user_metadata={"team": "blue"}, project_id="p-1")
+    client = gateway.client(user_metadata={"team": "blue"})
     tc = client.create_lora_training_client(
         base_model=BASE, rank=4, seed=1, user_metadata={"try": "1"}
     ).result()
@@ -81,8 +81,7 @@ def test_finding_what_was_saved(gateway):
 
     assert search(user_metadata={"good": "yes"}) == [one]
     assert search(user_metadata={"good": "no"}) == [] == search(base_models=[])
-    assert search(checkpoint_type="sampler", base_models=[BASE], project_ids=["p-1"]) == [two]
-    assert search(project_ids=["p-2"]) == []
+    assert search(checkpoint_type="sampler", base_models=[BASE]) == [two]
     page = r.search_checkpoints(tt.CheckpointSearchRequest(limit=1)).result()
     assert paths(page) == [two]
     page = r.search_checkpoints(
@@ -94,42 +93,17 @@ def test_finding_what_was_saved(gateway):
     assert run.training_run_id == tc.model_id and run.user_metadata == {"try": "1"}
     assert run.last_checkpoint.tinker_path == one
     assert run.last_sampler_checkpoint.tinker_path == two
-    assert r.list_training_runs(project_id="p-2").result().training_runs == []
     assert r.get_training_run_by_tinker_path(two).result().lora_rank == 4
     assert r.get_weights_info_by_tinker_path(one).result().base_model == BASE
 
 
-def test_sessions(gateway):
-    a = gateway.client(user_metadata={"n": "a"}, display_name="Red fox")
-    b = gateway.client(user_metadata={"n": "b"})
-    tc = a.create_lora_training_client(base_model=BASE, rank=4).result()
-    train(tc, 2)
-    a_id, b_id = a.holder.get_session_id(), b.holder.get_session_id()
+def test_naming_a_project_changes_nothing(gateway):
+    tc = gateway.client(project_id="p-1").create_lora_training_client(BASE, rank=4).result()
+    path = here(gateway, tc.save_state("one").result().path)
     r = rest(gateway)
-    assert r.list_sessions().result().sessions == [b_id, a_id]
-    assert r.get_session(a_id).result().training_run_ids == [tc.model_id]
-
-    def search(**kw):
-        found = r.search_sessions(tt.SessionSearchRequest(**kw)).result().sessions
-        return [s.session_id for s in found]
-
-    assert search(display_name="fox red") == [a_id] == search(user_metadata={"n": "a"})
-    assert search(session_id=b_id) == [b_id]
-    active = [tt.ActiveSessionStatusQuery()]
-    assert search(statuses=active) == [b_id, a_id]
-    b.close("success").result()
-    assert search(statuses=active) == [a_id]
-    ended = [tt.ClientFinishedSessionStatusQuery(reasons=["success"])]
-    assert search(statuses=ended) == [b_id]
-
-    r.assign_session_project(a_id, "p-9").result()
-    assert search(project_ids=["p-9"]) == [a_id]
-
-    url = r.export_session_trace(a_id).result()
-    with urllib.request.urlopen(url) as f:
-        events = json.load(f)["traceEvents"]
-    steps = [e for e in events if e["ph"] == "X" and e["name"] == "Training"]
-    assert [e["args"]["step"] for e in steps] == [1, 2] and all(e["dur"] > 0 for e in steps)
+    assert len(r.list_training_runs(project_id="p-2").result().training_runs) == 1
+    found = r.search_checkpoints(tt.CheckpointSearchRequest(project_ids=["p-2"])).result()
+    assert paths(found) == [path]
 
 
 def test_deleting_takes_the_files_too_here_and_there(gateway, tmp_path):
@@ -165,7 +139,6 @@ def test_a_later_postlab_still_has_them_without_any_mac(gateway):
     train(tc, 2)
     kept = here(gateway, tc.save_state("kept", user_metadata={"a": "b"}).result().path)
     gone = here(gateway, tc.save_state("gone", ttl_seconds=3600).result().path)
-    session = tc.holder.get_session_id()
     gateway.runs.saved[gone].expires = datetime.now(UTC)
     until(lambda: gone not in gateway.runs.saved)
     gateway.server.stop()
@@ -180,9 +153,6 @@ def test_a_later_postlab_still_has_them_without_any_mac(gateway):
         (one,) = r.list_user_checkpoints().result().checkpoints
         assert (one.tinker_path, one.user_metadata) == (kept, {"a": "b"}) and one.size_bytes > 0
         assert r.get_training_run(tc.model_id).result().user_metadata == {"try": "1"}
-        assert session in r.list_sessions().result().sessions
-        found = r.search_sessions(tt.SessionSearchRequest(session_id=session)).result().sessions
-        assert found[0].checkpoints_count == 1 and found[0].status is None
     finally:
         server.stop()
 
@@ -281,6 +251,11 @@ def test_what_there_is_not_is_said(gateway):
         (lambda: r.unpublish_checkpoint_from_tinker_path(path), "doesn't publish"),
         (lambda: admin.get_billing_usage("2026-12-01T00:00Z", "2026-12-02T00:00Z"), "billed"),
         (lambda: admin.get_audit_log(), "audit log"),
+        (lambda: r.list_sessions(), "doesn't support the call 'sessions'"),
+        (lambda: r.get_session("x"), "doesn't support"),
+        (lambda: r.search_sessions(tt.SessionSearchRequest()), "doesn't support"),
+        (lambda: r.assign_session_project("x", "p-1"), "doesn't support"),
+        (lambda: r.export_session_trace("x"), "doesn't support"),
         (lambda: r.copy_weights(path, "p-1"), "doesn't support the call 'copy_weights'"),
         (lambda: r.external_weights_upload_start(BASE, tt.LoraConfig(rank=4)), "doesn't support"),
         (lambda: r.external_weights_upload_finish("x"), "doesn't support"),

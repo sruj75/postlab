@@ -1,5 +1,4 @@
-"""Tinker's calls for what's saved: scripts (it calls them sessions), runs and states. See
-``shelf.py``."""
+"""Tinker's calls for what's saved: runs and their states. See ``shelf.py``."""
 
 from __future__ import annotations
 
@@ -17,15 +16,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 
 from postlab import models
-from postlab.gateway import trace
-from postlab.gateway.runs import Run, Runs, Saved, Script
+from postlab.gateway.runs import Run, Runs, Saved
 from postlab.gateway.shelf import DOWNLOADS, check_name, now
 from postlab.gateway.wire import Refused
 
 FILES = "/files/"
 SIGNED_FOR_S = 3600
 GB = 10**9
-PROJECT = "default"
 YOU = "you"
 TYPES = {"weights": "training", "sampler_weights": "sampler", "external_weights": "external"}
 NO_PUBLISHING = (
@@ -86,33 +83,11 @@ def about_run(run: Run) -> dict[str, Any]:
     }
 
 
-def project_of(script: Script) -> str:
-    return script.project or PROJECT
-
-
 def page(found: list[Any], limit: int, offset: int) -> tuple[list[Any], dict[str, int]]:
     if limit < 0 or offset < 0:
         raise Refused("limit and offset can't be negative.")
     about = {"offset": offset, "limit": limit, "total_count": len(found)}
     return found[offset : offset + limit], about
-
-
-def status(script: Script) -> dict[str, Any] | None:
-    if script.said is not None:
-        return {"type": "client_finished", "reason": {"type": script.said}}
-    return {"type": "active"} if script.goes_on else None
-
-
-def _is_asked_for(script: Script, queries: list[dict[str, Any]] | None) -> bool:
-    if queries is None:
-        return True
-    is_ = status(script) or {"type": None}
-    for q in queries:
-        if q["type"] == is_["type"]:
-            reasons = q.get("reasons")
-            if reasons is None or is_["reason"]["type"] in reasons:
-                return True
-    return False
 
 
 def _is_mine(b: dict[str, Any]) -> bool:
@@ -124,17 +99,22 @@ def _has(metadata: dict[str, Any] | None, asked: dict[str, str] | None) -> bool:
     return all((metadata or {}).get(k) == v for k, v in (asked or {}).items())
 
 
-def _from(found: Iterable[tuple[datetime, str, Any]], b: dict[str, Any], id_name: str) -> Any:
+def _from(found: Iterable[Saved], b: dict[str, Any]) -> tuple[list[Saved], dict | None]:
     """One page, newest first, and where the next one begins."""
     limit, cursor = b.get("limit", 50), b.get("cursor")
-    ordered = sorted(found, key=lambda one: one[:2], reverse=True)
+    ordered = sorted(found, key=_age, reverse=True)
     if cursor:
-        last = datetime.fromisoformat(cursor["last_created_at"]), cursor[id_name]
-        ordered = [one for one in ordered if one[:2] < last]
+        last = datetime.fromisoformat(cursor["last_created_at"]), cursor["last_checkpoint_uuid"]
+        ordered = [s for s in ordered if _age(s) < last]
     shown, more = ordered[:limit], len(ordered) > limit
     if not more or not shown:
-        return [one[2] for one in shown], None
-    return [one[2] for one in shown], {"last_created_at": shown[-1][0], id_name: shown[-1][1]}
+        return shown, None
+    time, path = _age(shown[-1])
+    return shown, {"last_created_at": time, "last_checkpoint_uuid": path}
+
+
+def _age(saved: Saved) -> tuple[datetime, str]:
+    return saved.time, saved.path
 
 
 def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
@@ -146,11 +126,6 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
             raise Refused(f"PostLab doesn't know the run {run_id!r}.")
         return runs.runs[run_id]
 
-    def of_script(script_id: str) -> Script:
-        if script_id not in shelf.scripts:
-            raise Refused(f"PostLab doesn't know the session {script_id!r}.")
-        return shelf.scripts[script_id]
-
     def all_states() -> list[Saved]:
         """Newest first."""
         there = [s for s in runs.saved.values() if s.there]
@@ -159,13 +134,11 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     # Runs
 
     @api.get("/training_runs")
-    async def training_runs(limit: int = 20, offset: int = 0, project_id: str | None = None):
+    async def training_runs(limit: int = 20, offset: int = 0):
         found = [
             run
             for run in runs.runs.values()
-            if run.home is not None
-            and (run.states or not run.made_only_for_states)
-            and project_id in (None, project_of(run.script))
+            if run.home is not None and (run.states or not run.made_only_for_states)
         ]
         found.sort(key=lambda run: run.asked, reverse=True)
         shown, cursor = page(found, limit, offset)
@@ -204,16 +177,15 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     async def search_checkpoints(request: Request):
         b = await request.json()
         found = [
-            (s.time, s.path, checkpoint(s))
+            s
             for s in all_states()
             if _is_mine(b)
             and b.get("checkpoint_type") in (None, TYPES[s.kind])
             and (b.get("base_models") is None or s.run.base_model in b["base_models"])
-            and (b.get("project_ids") is None or project_of(s.run.script) in b["project_ids"])
             and _has(s.metadata, b.get("user_metadata"))
         ]
-        shown, cursor = _from(found, b, "last_checkpoint_uuid")
-        return {"checkpoints": shown, "next_cursor": cursor}
+        shown, cursor = _from(found, b)
+        return {"checkpoints": [checkpoint(s) for s in shown], "next_cursor": cursor}
 
     @api.delete("/training_runs/{run_id}/checkpoints/{kind}/{name}")
     async def delete(run_id: str, kind: str, name: str):
@@ -257,7 +229,7 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     async def urls(run_id: str, kind: str, name: str, request: Request):
         saved = shelf.saved(run_id, f"{kind}/{name}")
         made = {
-            file: links.make(request, "GET", f"state/{run_id}/{kind}/{name}/{file}")
+            file: links.make(request, "GET", f"{run_id}/{kind}/{name}/{file}")
             for file in shelf.files_of(saved)
         }
         return {"urls": made, "expires": _in_an_hour()}
@@ -265,102 +237,25 @@ def routes(runs: Runs, links: Links) -> tuple[APIRouter, APIRouter]:
     @files.get("/{expires}/{signature}/{what:path}")
     async def file(expires: str, signature: str, what: str):
         links.check("GET", expires, signature, what)
-        kind, _, rest = what.partition("/")
-        if kind == "trace":
-            text = trace.of([r for r in runs.runs.values() if r.script.id == rest])
-            return Response(text, media_type="application/json")
-        state, _, name = rest.rpartition("/")
+        state, _, name = what.rpartition("/")
         content = shelf.file(runs.state(f"tinker://{state}"), name)
         if isinstance(content, Path):
             return FileResponse(content, media_type="application/octet-stream")
         return Response(content, media_type="application/json")
 
-    # Scripts
-
-    @api.get("/sessions")
-    async def sessions(limit: int = 20, offset: int = 0):
-        found = sorted(shelf.scripts.values(), key=lambda s: s.created, reverse=True)
-        return {"sessions": [s.id for s in page(found, limit, offset)[0]]}
-
-    @api.post("/sessions/search")
-    async def search_sessions(request: Request):
-        b = await request.json()
-        found = [
-            (s.created, s.id, summary(s))
-            for s in shelf.scripts.values()
-            if _is_mine(b)
-            and _is_named(s, b)
-            and _is_asked_for(s, b.get("statuses"))
-            and (b.get("project_ids") is None or project_of(s) in b["project_ids"])
-            and _has(s.metadata, b.get("user_metadata"))
-        ]
-        shown, cursor = _from(found, b, "last_session_id")
-        return {"sessions": shown, "next_cursor": cursor}
-
-    def _is_named(s: Script, b: dict[str, Any]) -> bool:
-        id_, name = b.get("session_id"), b.get("display_name")
-        if id_ is None and name is None:
-            return True
-        words = (name or "").lower().split()
-        by_name = bool(words) and all(word in (s.name or "").lower() for word in words)
-        return s.id == id_ or by_name
-
-    def summary(script: Script) -> dict[str, Any]:
-        states = [s for s in runs.saved.values() if s.run.script is script and s.there]
-        return {
-            "session_id": script.id,
-            "created_at": script.created,
-            "owner": YOU,
-            "project_id": project_of(script),
-            "status": status(script),
-            "checkpoints_count": len(states),
-            "display_name": script.name,
-            "user_metadata": script.metadata,
-            "checkpoint_storage_bytes": sum(s.size or 0 for s in states),
-        }
-
-    @api.get("/sessions/{script_id}")
-    async def session(script_id: str):
-        script = of_script(script_id)
-        return {
-            "training_run_ids": [r.id for r in runs.runs.values() if r.script is script],
-            "sampler_ids": [s.id for s in runs.samplers.values() if s.script is script],
-            "user_metadata": script.metadata,
-            "display_name": script.name,
-        }
-
-    @api.put("/sessions/{script_id}/project")
-    async def project(script_id: str, request: Request):
-        script = of_script(script_id)
-        script.project = (await request.json())["project_id"]
-        shelf.keep_script(script)
-        return Response(status_code=204)
-
-    @api.get("/sessions/{script_id}/trace_export")
-    async def trace_export(script_id: str, request: Request):
-        of_script(script_id)
-        return {"status": "ready", "url": links.make(request, "GET", f"trace/{script_id}")}
-
     # The room it takes, and what there isn't
 
     @api.get("/billing/usage/checkpoints/current")
-    async def room_taken(project_id: str | None = None):
-        by_project: dict[str, list[int]] = {}
-        for s in all_states():
-            by_project.setdefault(project_of(s.run.script), []).append(s.size or 0)
-        return {
-            "data": [
-                {
-                    "project_id": name,
-                    "checkpoint_count": len(sizes),
-                    "size_bytes": sum(sizes),
-                    "size_gigabytes": sum(sizes) / GB,
-                    "estimated_monthly_cost_usd": 0.0,
-                }
-                for name, sizes in by_project.items()
-                if project_id in (None, name)
-            ]
+    async def room_taken():
+        sizes = [s.size or 0 for s in all_states()]
+        about = {
+            "project_id": "default",
+            "checkpoint_count": len(sizes),
+            "size_bytes": sum(sizes),
+            "size_gigabytes": sum(sizes) / GB,
+            "estimated_monthly_cost_usd": 0.0,
         }
+        return {"data": [about] if sizes else []}
 
     @api.get("/billing/usage/events")
     async def billing():

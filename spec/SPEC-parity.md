@@ -32,11 +32,12 @@ What's on the left works exactly as on Tinker. What's on the right is shown on t
 | List, find, label, delete and expire saved states | Yes | here |
 | Download an adapter | Yes, from the user's Mac | here |
 | Copy a saved state, or bring in an adapter from elsewhere | No: no training script needs it. It says so | — |
-| Sessions, projects, run names, `user_metadata`, traces | Yes, kept on the user's Mac | here |
+| Run names, `user_metadata` | Yes, kept on the user's Mac | here |
+| Listing sessions, projects, traces | No: the app shows each run and where its time goes. Naming a project changes nothing | — |
 | The cookbook's own scripts | They run as own code, with models that fit. Not shown in the app: its two [examples](../examples) are ours | tested here |
 | The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac | tested here |
 | The cookbook's `weights`: download, join with the model, publish | Yes, if our adapter files read the same as Tinker's; tested here | here |
-| Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
+| Console: runs, live metrics, saved states and the room they take, trying a saved model | Yes, in the app | `dashboard` |
 | Trying a saved model over the OpenAI and Anthropic interfaces | No: `sample` does it, and the app's **Try it** | — |
 | The `tinker` command line | Yes, for the calls above | here |
 | Long examples | 2,048 tokens on every Mac, more where memory allows | here |
@@ -71,7 +72,7 @@ rate is 10–100 times higher.
 
 ## How it's built
 
-`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
+`gateway/shelf.py` (saved states and labels; one SQLite file on the user's Mac). A loss made with `create_custom_loss` needs nothing of ours: the
 SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table for users is [docs/tinker-parity.md](../docs/tinker-parity.md), by call and by setting: each line names its test, and a test reads the page.
 
 ## Testing

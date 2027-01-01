@@ -1,6 +1,5 @@
-"""What this user has saved (SPEC-parity): scripts, their runs and the states of those, in one
-SQLite file on this Mac. A script can list, delete and download states, and no other Mac has to be
-there for it.
+"""What this user has saved (SPEC-parity): runs and their states, in one SQLite file on this Mac. A
+script can list, delete and download states, and no other Mac has to be there for it.
 
 The files are elsewhere: in the folder of the job that made them, or, if none did, beside this file.
 They never change once they're whole, so an adapter for other programs is only a second name.
@@ -23,7 +22,7 @@ from postlab.gateway.state_files import ABOUT, ADAM, CONFIG, WEIGHTS, about_of
 from postlab.gateway.wire import Refused
 
 if TYPE_CHECKING:
-    from postlab.gateway.runs import Run, Runs, Saved, Script
+    from postlab.gateway.runs import Run, Runs, Saved
 
 NAME = re.compile(r"[\w.-]{1,64}")
 SHORTEST_S, LONGEST_S = 3600, 10 * 365 * 24 * 3600
@@ -78,34 +77,24 @@ class Shelf:
     def __init__(self, folder: Path, runs: Runs):
         """``folder``: PostLab's own, that of the jobs is in it."""
         self.runs, self.files = runs, folder / "saved"
-        self.scripts: dict[str, Script] = {}  # also those from before PostLab was restarted
         folder.mkdir(parents=True, exist_ok=True)
         file = folder / "shelf.sqlite"
         self._db = sqlite3.connect(file, isolation_level=None, check_same_thread=False)
         os.chmod(file, 0o600)
-        for table in ("scripts", "runs"):
-            self._db.execute(
-                f"CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY, about TEXT)"
-            )
+        self._db.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, about TEXT)")
 
     # Kept
 
-    def _write(self, table: str, id_: str, about: dict[str, Any]) -> None:
-        try:
-            self._db.execute(f"REPLACE INTO {table} VALUES (?, ?)", (id_, json.dumps(about)))
-        except sqlite3.Error as e:  # a full disk: it's still in memory
-            print(f"not kept: {e}", file=sys.stderr, flush=True)
-
-    def read(self, table: str) -> list[tuple[str, dict[str, Any]]]:
-        rows = self._db.execute(f"SELECT id, about FROM {table} ORDER BY rowid").fetchall()
+    def read(self) -> list[tuple[str, dict[str, Any]]]:
+        rows = self._db.execute("SELECT id, about FROM runs ORDER BY rowid").fetchall()
         return [(id_, json.loads(about)) for id_, about in rows]
 
-    def keep_script(self, script: Script) -> None:
-        self.scripts[script.id] = script
-        self._write("scripts", script.id, script.to_keep())
-
     def keep_run(self, run: Run) -> None:
-        self._write("runs", run.id, run.to_keep())
+        try:
+            row = run.id, json.dumps(run.to_keep())
+            self._db.execute("REPLACE INTO runs VALUES (?, ?)", row)
+        except sqlite3.Error as e:  # a full disk: it's still in memory
+            print(f"not kept: {e}", file=sys.stderr, flush=True)
 
     def tidy(self) -> None:
         """Deletes what has expired, and forgets runs that were deleted in the app."""

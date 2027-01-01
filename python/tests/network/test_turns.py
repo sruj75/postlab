@@ -32,6 +32,7 @@ class User:
     """A run, as Network sees it."""
 
     def __init__(self, script, goes_on=None):
+        self.lora: dict = {}
         self.script, self.base_model, self.goes_on = script, "Qwen/Qwen3-0.6B", goes_on
         self.computer, self.quiet_s, self.over, self.told = Computer(self), None, False, []
 
@@ -59,9 +60,6 @@ class User:
     async def gives_up(self, _):
         return False
 
-    def lost(self, hand):
-        raise AssertionError(hand)
-
     def tell(self, event):
         self.told.append(event.reason)
 
@@ -74,6 +72,7 @@ def one_mac(tmp_path, monkeypatch):
     """A Network with one Mac."""
     monkeypatch.setattr(network, "WAIT_S", 0.05)
     there = Network(tmp_path / "speeds.json")
+    there.gets_help = False
 
     async def find(need, _only, _said_no):
         if need.taken:

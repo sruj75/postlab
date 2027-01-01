@@ -27,8 +27,8 @@ BATCH = [theirs(*row) for row in ROWS * 8]
 @pytest.fixture
 def slow(monkeypatch):
     """Training takes long enough for help, and longer with more examples."""
-    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.network.helping.LOOK_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.network.helping.NO_HELP_FOR_S", 0.5)
     monkeypatch.setattr("postlab.network.plan.LATENCY_S", 0.001)
     forward = Relay.forward
 
@@ -157,7 +157,7 @@ def test_one_that_makes_it_slower_is_let_go(many, monkeypatch):
 
 
 def test_macs_that_train_write_answers_too(many, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)  # none comes only for that
+    monkeypatch.setattr("postlab.network.helping.HELP_FROM_S", 60)  # none comes only for that
     macs = many(3)
     client = trainer(macs)
     train_until(client, lambda: len(hands(macs)) == 3)
@@ -403,7 +403,7 @@ def test_nobody_waits_for_a_mac_with_a_slow_connection(many, monkeypatch):
     macs = many(2)
     client = trainer(macs)
     met = []
-    train_until(client, lambda: macs.runs.active.sharing.no_use())
+    train_until(client, lambda: macs.runs.active.computer.sharing.no_use())
     met = hands(macs)
     train(client, 2)
     assert met == hands(macs) == ["mac-0"]

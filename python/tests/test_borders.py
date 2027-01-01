@@ -21,18 +21,13 @@ def imports(file: Path) -> set[str]:
 MAY = {"gateway": {"runs", "network"}, "runs": {"network"}, "network": set()}
 # What still crosses a border, and goes as tasks/four-parts is done. Never add to it.
 STILL = {
-    ("runs/run.py", "network.answers"),
     ("runs/run.py", "network.keep"),
     ("runs/run.py", "network.place"),
-    ("runs/run.py", "network.sharing"),
     ("runs/run.py", "network.team"),
-    ("runs/runs.py", "network.helping"),
     ("runs/runs.py", "network.keep"),
     ("runs/runs.py", "network.place"),
-    ("runs/runs.py", "network.sharing"),
     ("runs/runs.py", "network.team"),
     ("runs/shelf.py", "network.state_files"),
-    ("network/helping.py", "runs.run"),
 }
 
 

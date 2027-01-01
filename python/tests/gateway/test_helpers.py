@@ -17,7 +17,7 @@ class Many(Macs):
 
     def __init__(self, folder, count):
         super().__init__(folder, count)
-        self.network.helper, self.runs.getting_help = self.helper, False
+        self.network.helper, self.network.gets_help = self.helper, True
         self.may_help = set(range(count))
 
     def helper(self, need, part):
@@ -38,9 +38,9 @@ class Many(Macs):
 @pytest.fixture
 def slow(monkeypatch):
     """Writing takes long enough for help. Each engine counts what it writes."""
-    monkeypatch.setattr("postlab.runs.runs.HELP_EVERY_S", 0.05)
-    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 0.2)
-    monkeypatch.setattr("postlab.runs.runs.NO_HELP_FOR_S", 0.5)
+    monkeypatch.setattr("postlab.network.helping.LOOK_EVERY_S", 0.05)
+    monkeypatch.setattr("postlab.network.helping.HELP_FROM_S", 0.2)
+    monkeypatch.setattr("postlab.network.helping.NO_HELP_FOR_S", 0.5)
     pick = sampling.Choice.pick
 
     def slowly(self, logprobs, numbers):
@@ -160,7 +160,7 @@ def test_when_the_run_is_over_every_mac_is_free(many):
 
 
 def test_a_short_writing_gets_no_help(many, monkeypatch):
-    monkeypatch.setattr("postlab.runs.runs.HELP_FROM_S", 60)
+    monkeypatch.setattr("postlab.network.helping.HELP_FROM_S", 60)
     macs = many(2)
     ask(trainer(macs).save_weights_and_get_sampling_client())
     time.sleep(0.3)

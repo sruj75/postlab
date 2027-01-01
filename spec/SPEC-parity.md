@@ -36,7 +36,7 @@ What's on the left works exactly as on Tinker. What's on the right is shown on t
 | The cookbook's training loops, chat formats and benchmarks | Yes, unchanged: they run on the user's Mac | tested here |
 | The cookbook's `weights`: download, join with the model, publish | Yes, if our adapter files read the same as Tinker's; tested here | here |
 | Console: runs, live metrics, traces, session controls, saved states and the room they take, chat with a saved model | Yes, in the app | `dashboard` |
-| Trying a saved model over the OpenAI and Anthropic interfaces | Yes, on localhost | here |
+| Trying a saved model over the OpenAI and Anthropic interfaces | No: `sample` does it, and the app's **Try it** | — |
 | The `tinker` command line | Yes, for the calls above | here |
 | Long examples | 2,048 tokens on every Mac, more where memory allows | here |
 | Publishing a checkpoint | To your connections, not to the world | later |
@@ -55,7 +55,7 @@ rate is 10–100 times higher.
 | Modal | On PostLab |
 |---|---|
 | Spindle: your own code with the Tinker interface | The table above |
-| Spindle: a saved model over the OpenAI interface | The table above |
+| Spindle: a saved model over the OpenAI interface | No, see the table above |
 | Spindle: several runs share one loaded model | `shared-models`, to be specified |
 | Spindle: training all of a model's weights | `full-training`, to be specified; for small models only |
 | Any code on any machine | No: friends' Macs only run PostLab's own code |
@@ -65,12 +65,12 @@ rate is 10–100 times higher.
 - **Long examples:** each Mac works out from its memory how long an example it can train per model (measured on Qwen 3 0.6B up to 4,096 tokens), and keeps to it. A script is told the limit through
   `get_server_capabilities`; a longer example is refused, never cut.
 - **Saved states** live on the user's Mac once `movable-runs` is there, so finding and labelling them needs no Mac to be online.
-- **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a message.
+- **Trying a saved model** uses a connection's idle Mac, and gives it back after 5 minutes without a question.
 - **Expiry** deletes on the user's Mac and on hosts. The default stays "keep".
 
 ## How it's built
 
-`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/chat.py` (the two chat interfaces), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
+`gateway/shelf.py` (saved states, sessions, labels; one SQLite file on the user's Mac), `gateway/trace.py` (a script's timeline). A loss made with `create_custom_loss` needs nothing of ours: the
 SDK sends it only if the server asks for it, and else works it out on the user's Mac, so a loss is never run on somebody else's (found while building, 2026-12-30). The table for users is [docs/tinker-parity.md](../docs/tinker-parity.md), by call and by setting: each line names its test, and a test reads the page.
 
 ## Testing
@@ -96,7 +96,7 @@ The user, 2026-12-30: parity as in https://github.com/modal-labs/spindle, agains
 1. No SDK call hangs, or seems to work when it didn't.
 2. The cookbook's scripts for chat, maths RL, preferences, distillation, prompt distillation and rubric run on a small model without code changes.
 3. Everything marked "Yes" behaves the same whether a run uses one Mac or many.
-4. The OpenAI Python package chats with a saved model by changing its address, key and model name.
+4. A script asks a saved model without training anything, and the Mac is given back.
 
 ## Boundaries
 

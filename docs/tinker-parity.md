@@ -17,7 +17,7 @@ Each also has its `_async` form.
 |---|---|---|
 | `create_lora_training_client` | Yes | `gateway/test_training.py::test_twenty_steps_give_the_same_losses_as_the_engine` |
 | `create_training_client_from_state`, `create_training_client_from_state_with_optimizer` | Yes | `gateway/test_saving.py::test_carrying_on_from_a_state_is_like_never_having_stopped` |
-| `create_sampling_client` | Yes, with a saved model or an untrained one | `gateway/test_chat.py::test_a_script_samples_without_training` |
+| `create_sampling_client` | Yes, with a saved model or an untrained one | `gateway/test_asking.py::test_a_script_samples_without_training` |
 | `create_custom_loss` | Yes, worked out on your Mac | `gateway/test_big_batches.py::test_a_loss_made_with_create_custom_loss_gives_the_same_gradients` |
 | `create_rest_client` | Yes | `gateway/test_shelf.py::test_finding_what_was_saved` |
 | `copy_weights` | Yes | `gateway/test_shelf.py::test_a_copy_outlives_what_it_was_made_of` |

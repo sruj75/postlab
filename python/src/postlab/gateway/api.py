@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
-from postlab.gateway import chat, wire
+from postlab.gateway import wire
 from postlab.gateway.runs import Runs, in_short
 from postlab.gateway.shelf import ONLY_KEPT
 from postlab.gateway.shelf_api import FILES, Links, is_download, routes
@@ -56,8 +56,7 @@ class OnlyThisMac:
             return _refusal("Only programs on this Mac may call PostLab.", 403)
         if scope["path"].startswith(FILES):
             return None  # each address of a file has its own signature
-        bearer = headers.get(b"authorization", b"").removeprefix(b"Bearer ")
-        if not hmac.compare_digest(headers.get(b"x-api-key", bearer), self.key().encode()):
+        if not hmac.compare_digest(headers.get(b"x-api-key", b""), self.key().encode()):
             return _refusal("Wrong key. Start the script with: postlab start", 401)
         return None
 
@@ -409,7 +408,7 @@ def create_app(
         return result
 
     links = Links(secrets.token_bytes(32))
-    for router in (api, *routes(runs, links), chat.routes(runs)):
+    for router in (api, *routes(runs, links)):
         app.include_router(router)
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

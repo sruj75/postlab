@@ -10,7 +10,7 @@ One map for all versions. What each release added is in git, and in the date on 
 ## Decisions that hold
 
 1. **You train with your own script,** against Tinker's training interface. Two are there to begin with: [chat.py](../examples/chat.py) and [maths.py](../examples/maths.py).
-2. **Not serving.** Asking and chatting with a saved model stay, because they test a checkpoint. Public inference is off until training is finished.
+2. **Not serving.** Asking a saved model stays, in the app and from a script, because it tests a checkpoint. Public inference is off until training is finished.
 3. **PostLab may change where and when the work runs, never the maths the script asked for.** Two exceptions, and the app says so: rounding between different chips, and the loss
    `stable_reinforce`, whose whole formula Tinker hasn't published, so we use an open version and name it.
 4. **A number is Tinker's or it's refused.** What we can't do gives an error with the reason, never a guess ([the table](../docs/tinker-parity.md)).

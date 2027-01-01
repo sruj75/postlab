@@ -76,6 +76,7 @@ def test_a_copy_makes_the_way_short(macs, undisturbed, monkeypatch):
     tc = trainer(both)
     found = train(tc, 2)
     run = both.runs.active
+    until(lambda: run.numbers.step == 2 and run.is_quiet)  # ``train`` doesn't wait for that
     until(lambda: run.computer.moving.calls.copy and run.computer.moving.copy is None)
     files = list(run.computer.moving.calls.folder.rglob("calls-*"))
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
@@ -87,8 +88,7 @@ def test_a_copy_makes_the_way_short(macs, undisturbed, monkeypatch):
     assert moved["step"] == 2 and moved["again"] <= 1 and moved["host"]["chip"]
     assert tc.model_id == run.id
     both.stop_run()
-    until(lambda: not both.runs.going)
-    assert not run.computer.moving.calls.folder.exists()
+    until(lambda: not both.runs.going and not run.computer.moving.calls.folder.exists())
 
 
 @pytest.mark.parametrize("copies", [0.0, 600.0])

@@ -113,6 +113,8 @@ class Writer:
     writing: asyncio.Task | None = None
     dropped: bool = False  # its group: another Mac was faster
     wrote_at: float = field(default_factory=lambda: now())
+    pause_s: float = 0.0  # after it couldn't. Longer each time, until it writes again
+    back_at: float = 0.0
 
     def saw(self, tokens: float, seconds: float) -> None:
         lately = tokens / max(seconds, 1e-3)
@@ -130,11 +132,15 @@ class Writer:
         most = self.tokens / max(self.lasts, 1e-3)  # it would be done if it were faster than that
         return min(self.speed, most) if self.speed else min(others, most)
 
+    def pause(self) -> None:
+        self.pause_s = 2 * self.pause_s or NOT_NOW_S
+        self.back_at = now() + self.pause_s
+
     def rest(self) -> float:
-        """Seconds until it's done with its group. When it should have been long ago: as long again
-        as it's late."""
+        """Seconds until it's done with its group, or its pause. When it should have been long ago:
+        as long again as it's late."""
         if self.group is None:
-            return 0.0
+            return max(self.back_at - now(), 0.0)
         if self.speed is None:
             return max(self.lasts, 0.1)
         left = self.tokens / self.speed - (now() - self.began - self.brings)
@@ -205,21 +211,20 @@ class Answers:
                 continue
             try:
                 out = await self._write(writer, group)
-            except asyncio.CancelledError:
+                if out is not None:
+                    self._got(writer, group, out)
+            except (NotNow, asyncio.CancelledError):
                 self._back(group)
-                raise
+                if asyncio.current_task().cancelling():
+                    raise  # it leaves. Else only what it waited for was called off
+                writer.pause()
+                await asyncio.sleep(writer.pause_s)
             except Gone:
                 self._back(group)
                 self.writers.pop(writer, None)
                 return
-            except NotNow:
-                self._back(group)
-                await asyncio.sleep(NOT_NOW_S)
-            except (APIError, Refused, RuntimeError) as e:
+            except Exception as e:  # also a mistake of ours: else nobody would hear of it
                 self._failed(group, e)
-            else:
-                if out is not None:
-                    self._got(writer, group, out)
 
     async def _something(self) -> None:
         """Something to do. While others write, it may come from their being late."""
@@ -264,7 +269,7 @@ class Answers:
         if took is None:
             took = now() - writer.began - writer.brings
         writer.saw(tokens, took)
-        writer.wrote_at = now()
+        writer.wrote_at, writer.pause_s = now(), 0.0
         most = sum(asked.most * count for asked, _, count in group)
         self.usual = 0.5 * self.usual + 0.5 * tokens / max(most, 1)
         new = []

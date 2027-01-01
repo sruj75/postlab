@@ -11,7 +11,6 @@ from typing import Any
 
 from postlab import _types as types
 from postlab import progress
-from postlab._client import APIError
 from postlab.network import Computer, Need, is_team
 from postlab.runs.journal import Journal, Numbers
 from postlab.runs.saved import Sampler, Saved, now
@@ -43,33 +42,23 @@ class Run:
         self.keep_it: Callable[[Run], None] = lambda _: None
         self.asked = now()
         self.computer = Computer(self)
+        self.fails: Callable[[Exception], Awaitable[None]] | None = None
         self.gives_up: Callable[[float], Awaitable[bool]] | None = None
         self.step_tokens = 0  # in the last one
         self.journal: Journal | None = None
         self.numbers: Numbers | None = None
         self.states: list[Saved] = []
         self.origin: tuple[Saved, bool] | None = None  # what it started from, and Adam's memory?
-        self.starting: asyncio.Task | None = None  # or moving
         self.over = asyncio.Event()  # the Mac is free again
         self.last: asyncio.Task | None = None
         self.asking = 0  # questions to its Mac
         self.quiet_since = time.monotonic()  # when its last call was answered
         self.line = self.id  # shared by all runs that go on from one another's states
         self.newest: Sampler | None = None  # to sample from while the training goes on
-        # Moving
-        self.move: Callable[[Run, APIError | None], Awaitable[None]] | None = None
         # For its page
         self.loss = ""  # the one it learns with
         self.shown: Shown | None = None
         self._showing: asyncio.Task | None = None
-
-    async def moves(self, e: APIError) -> None:
-        await self.move(self, e)
-
-    async def awake(self) -> None:
-        """If it lent its Mac, it needs one again. The caller has ``order``."""
-        if self.computer.lent and not self.ended:
-            await self.move(self, None)
 
     def keep(self) -> None:
         """What a later PostLab needs to go on from this run's states: where they are."""
@@ -222,6 +211,14 @@ class Run:
                 time=saved.time.isoformat(),
             )
         )
+
+    def begins(self, worked: float | None) -> None:
+        self.numbers.clock.start(worked)
+
+    def moved(self, host: progress.HostSummary, again: int) -> None:
+        self.journal.add(progress.Moved(step=self.numbers.step, again=again, host=host))
+        self.journal.add(progress.Session(session_id=self.computer.session_id))
+        self.keep()
 
     def came(self, saved: Saved) -> None:
         saved.size = size_of(saved.here)

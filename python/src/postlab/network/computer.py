@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -37,11 +37,8 @@ class User(Protocol):
 
     def need(self) -> Need: ...
 
-    async def moves(self, e: APIError) -> None:
-        """Its Mac is gone. The caller has ``order``, here and below."""
-
-    async def awake(self) -> None:
-        """If it lent its Mac, it needs one again."""
+    async def fails(self, e: Exception) -> None:
+        """No Mac takes it, now or later. That ends it."""
 
     def belongs_with(self, other: Any) -> bool:
         """The same script has both, so if one waits for the other's Mac, it waits forever."""
@@ -55,6 +52,12 @@ class User(Protocol):
         """It's on this Mac now."""
 
     # For its page
+
+    def begins(self, worked: float | None) -> None:
+        """On its Macs, which have computed for so many seconds by then."""
+
+    def moved(self, host: progress.HostSummary, again: int) -> None:
+        """``again``: the steps that were done once more."""
 
     def stepped(self, lr: float, worked: float | None, tokens: int) -> progress.Step:
         """``worked``: seconds that its Macs have computed so far."""
@@ -89,6 +92,7 @@ class Computer:
         self.macs: list[str] = []  # the IDs of those that it can't do without
         self.session_id = ""  # on the first of them
         self.moving = Moving(self)
+        self._starting: asyncio.Task | None = None  # or moving
         self.sharing = Sharing(user.base_model)
         self.answers: Answers | None = None  # once some are asked for
         self.helpers: dict[str, Helper] = {}  # other Macs that work for it, by their ID
@@ -126,6 +130,8 @@ class Computer:
 
     async def end(self) -> None:
         """Its Macs are free. One that's gone already frees itself soon."""
+        if self._starting not in (None, asyncio.current_task()):
+            await asyncio.gather(self._starting, return_exceptions=True)
         if self.team is not None:
             self.team.be_patient(RETRY_BUDGET_S)
             await self.team.end()
@@ -149,18 +155,40 @@ class Computer:
         begins with, and whether with Adam's memory."""
         self.moving.start(folder, origin)
 
+    async def whole(self, work: Coroutine[Any, Any, None]) -> None:
+        """Not stopped halfway: the Mac would go on loading the model, for nobody. The caller has
+        ``order``, here and below."""
+        self._starting = asyncio.create_task(work)
+        await asyncio.shield(self._starting)
+
+    async def _go_on(self, e: APIError | None) -> None:
+        """At another Mac: its own is gone, or lent (None)."""
+
+        async def work() -> None:
+            self.lent = False
+            if e is not None:
+                self.network.gone(self, e)
+            self.user.moved(*await self.network.settle(self, moves=True))
+            self.moving.bring_soon()
+
+        await self.whole(work())
+
+    async def _awake(self) -> None:
+        """If it lent its Mac, it needs one again."""
+        if self.lent and not self.ended:
+            await self._go_on(None)
+
     async def _there(self, work: Callable[[Team], Awaitable[Any]]) -> Any:
-        """Does it on the run's Macs, or on the next one if they're gone. The caller has
-        ``order``."""
+        """Does it on the run's Macs, or on the next one if they're gone."""
         while True:
-            await self.user.awake()
+            await self._awake()
             team = self.there()
             try:
                 return await work(team)
             except APIError as e:
                 if e.code not in LOST or self.ended:
                     raise
-                await self.user.moves(e)
+                await self._go_on(e)
 
     async def forward_backward(
         self, ask: types.ForwardBackwardRequest, forward_only: bool
@@ -197,7 +225,7 @@ class Computer:
         except APIError as e:
             if e.code not in LOST:
                 raise
-            await self.user.moves(e)
+            await self._go_on(e)
 
     def lost(self, hand: Hand) -> None:
         """The others train the run without it."""
@@ -282,9 +310,6 @@ class Computer:
                 raise Refused("That Mac is too slow to bring the weights here.") from None
         return folder
 
-    def bring_soon(self) -> None:
-        self.moving.bring_soon()
-
     def forget(self, saved: Saved) -> None:
         """It was deleted."""
         if self.team is not None and self.ended is None:
@@ -328,7 +353,7 @@ class Computer:
         while True:
             if self.team is None and not self.ended:
                 async with self.order:  # it's moving
-                    await self.user.awake()
+                    await self._awake()
             team = self.there()
             hand = self._writes(team)
             place = hand.place
@@ -363,4 +388,4 @@ class Computer:
                     continue
                 async with self.order:  # the run's own calls notice by themselves
                     if self.team is team and not self.ended:
-                        await self.user.moves(e)
+                        await self._go_on(e)

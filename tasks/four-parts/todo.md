@@ -20,7 +20,7 @@ In this order, before 0.7 is published. For every task: the tests, ruff, and `sc
 - [x] **Checkpoint C**
 - [x] **12. Helpers.** Who else writes or trains is Network's. A run asks for answers and a step, and doesn't know who did them
 - [x] **13. A run's way back.** The copies of its state and the calls since are kept by Network
-- [ ] **14. Moving.** A Mac leaves, and the run's call only takes longer. The list of what crosses a border is empty
+- [x] **14. Moving.** A Mac leaves, and the run's call only takes longer. The list of what crosses a border is empty
 - [ ] **Checkpoint D**
 - [ ] **15. Specs of Gateway and Runs.** From `gateway`, `movable-runs`, `progress` and `rl`, as they are now: several runs at once, and RL is there
 - [ ] **16. The spec of Network.** From `planner`, `shared-batches`, `split-model`, and their parts of the others. It names the files that exist, and says Network picks. Trials that were only calculated go where a measurement replaced them

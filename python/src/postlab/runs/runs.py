@@ -6,7 +6,7 @@ import asyncio
 import secrets
 import shutil
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, Literal
 
@@ -98,7 +98,7 @@ class Runs:
         if lora.get("seed") is None:
             lora = {**lora, "seed": secrets.randbits(31)}
         run = Run(self.script_of(script_id), number, base_model, lora, metadata)
-        run.move, run.keep_it = self.move, self.shelf.keep_run
+        run.keep_it = self.shelf.keep_run
         return self.runs.setdefault(run.id, run)
 
     def state(self, path: str) -> Saved:
@@ -142,15 +142,11 @@ class Runs:
         if saved is not None:
             run.line, run.origin = saved.run.line, (saved, with_optimizer)
         self.going[run.id] = run
+        run.fails = lambda e: self._fails(run, e)
         run.gives_up = lambda quiet_s: self._gives_up(run, quiet_s)
         self.network.add(run.computer)
         async with run.computer.order:
-            await self._whole(run, self._start(run))
-
-    async def _whole(self, run: Run, work: Coroutine[Any, Any, None]) -> None:
-        """Not stopped halfway: the Mac would go on loading the model, for nobody."""
-        run.starting = asyncio.create_task(work)
-        await asyncio.shield(run.starting)
+            await run.computer.whole(self._start(run))
 
     async def _start(self, run: Run) -> None:
         run.journal = Journal(
@@ -167,7 +163,7 @@ class Runs:
         run.home = run.journal.folder
         run.numbers = Numbers(run.journal, run.says("step") or 0)
         run.computer.start(run.journal.folder / f"moving-{run.id.replace(':', '-')}", run.origin)
-        host, _ = await self._or_finish(run, self._settle(run))
+        host, _ = await self.network.settle(run.computer)
         if run.script.only_asks and not run.computer.can_write:
             await self.finish(run, progress.Error(code="cant_write", message=CANT_WRITE))
             raise Refused(CANT_WRITE)
@@ -182,35 +178,11 @@ class Runs:
         )
         run.journal.add(progress.Session(session_id=run.computer.session_id))
 
-    async def move(self, run: Run, e: APIError | None) -> None:
-        """Its Mac is gone, or lent (None). The caller has its ``order``."""
-        await self._whole(run, self._move(run, e))
-
-    async def _move(self, run: Run, e: APIError | None) -> None:
-        run.computer.lent = False
-        if e is not None:
-            self.network.gone(run.computer, e)
-        host, again = await self._or_finish(run, self._settle(run, moves=True))
-        run.journal.add(progress.Moved(step=run.numbers.step, again=again, host=host))
-        run.journal.add(progress.Session(session_id=run.computer.session_id))
-        run.keep()
-        run.computer.bring_soon()
-
-    async def _or_finish(self, run: Run, work: Awaitable[Any]) -> Any:
-        try:
-            return await work
-        except (Refused, APIError) as e:
-            if run.ended is None:  # else it was stopped meanwhile: ``finish`` waits for us
-                code, message = (
-                    (e.code, e.message) if isinstance(e, APIError) else ("no_mac", str(e))
-                )
-                await self.finish(run, progress.Error(code=code, message=message))
-            raise
-
-    async def _settle(self, run: Run, moves: bool = False) -> tuple[progress.HostSummary, int]:
-        found = await self.network.settle(run.computer, moves)
-        run.numbers.clock.start(run.computer.team.worked)
-        return found
+    async def _fails(self, run: Run, e: Exception) -> None:
+        """It got no Mac, or no other one."""
+        if run.ended is None:  # else it was stopped meanwhile: ``finish`` waits for us
+            code, message = (e.code, e.message) if isinstance(e, APIError) else ("no_mac", str(e))
+            await self.finish(run, progress.Error(code=code, message=message))
 
     async def _gives_up(self, run: Run, quiet_s: float) -> bool:
         if (why := run.script.why_over()) or run.script.silent_for() > GONE_S:
@@ -234,9 +206,6 @@ class Runs:
         for of, task in self._answers.values():
             if of is run or (isinstance(of, Sampler) and of.at is run):
                 task.cancel()
-        me = asyncio.current_task()
-        if run.starting is not None and run.starting is not me:
-            await asyncio.gather(run.starting, return_exceptions=True)
         try:
             await run.computer.end()
         finally:
@@ -375,7 +344,6 @@ class Runs:
         script = Script("ask-" + secrets.token_hex(6), f"Asking {what}", {}, sampler.script.pid)
         script.only_asks = True
         run = Run(script, 0, sampler.base_model, lora)
-        run.move = self.move
         starting = self._soon(self.start(run))
         starting.add_done_callback(lambda t: t.cancelled() or t.exception())  # ``finish`` said why
         await asyncio.sleep(0)  # from now on the run has its ``order``, and a question waits for it

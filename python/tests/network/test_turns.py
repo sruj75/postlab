@@ -49,6 +49,12 @@ class User:
     def goes_on_from(self, other):
         return self.goes_on is other
 
+    async def fails(self, _):
+        pass
+
+    def begins(self, _):
+        pass
+
     async def gives_up(self, _):
         return False
 

@@ -193,7 +193,7 @@ python/src/postlab/gateway/
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
 python/src/postlab/runs/
   runs.py         → all runs: which script each belongs to, and how it ends
-  run.py          → one run: its Mac, call order, batch cutting, how it ends
+  run.py          → one run: its saved states, its numbers, and what its page shows
   shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
   journal.py      → a run's folder and its numbers
 python/src/postlab/network/

@@ -284,6 +284,15 @@ class Network:
 
     async def settle(self, c: Computer, moves: bool = False) -> tuple[progress.HostSummary, int]:
         """Gets the run a Mac, and brings it to where it was. Returns the steps done again."""
+        try:
+            found = await self._settle(c, moves)
+        except (Refused, APIError) as e:
+            await c.user.fails(e)
+            raise
+        c.user.begins(c.team.worked)
+        return found
+
+    async def _settle(self, c: Computer, moves: bool) -> tuple[progress.HostSummary, int]:
         if not c.moving.calls.whole:
             raise Refused(FULL)
         began, tried = time.monotonic(), {}

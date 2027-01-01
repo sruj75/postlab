@@ -3,6 +3,8 @@
 **Goal:** training like on Tinker, on the Macs of people who know each other. You write the training script. PostLab finds the Macs, divides the work, carries on when one
 leaves, and shows the run live. PostLab is the network behind your script and the dashboard in front of it.
 
+Who it's for and where it goes later: the [vision](../docs/vision.md).
+
 One map for all versions. What each release added is in git, and in the date on each spec.
 
 ## Decisions that hold

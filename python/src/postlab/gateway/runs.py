@@ -1104,10 +1104,12 @@ class Runs:
                 await self.finish(other, progress.Done(why=GAVE_WAY))
                 return True
         for other in sorted(others, key=lambda r: r.quiet_since):
+            pids = {other.script.pid, run.script.pid}
             same = (
                 run.script.only_asks
                 or other.script is run.script
-                or (other.script.pid is not None and other.script.pid == run.script.pid)
+                or len(pids) == 1
+                or None in pids  # it may be the same script, which would wait forever
             )
             goes_on = run.origin is not None and run.origin[0].run is other
             quiet = _quiet_for(other) > (0 if goes_on else QUIET_S)

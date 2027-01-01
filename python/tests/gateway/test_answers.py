@@ -218,6 +218,47 @@ def test_what_a_mac_that_leaves_had_goes_to_another():
 # With the real SDK, gateway and engine
 
 
+@pytest.mark.parametrize("own_speed", [1000.0, 1.0])
+def test_a_mac_whose_weights_are_called_off_keeps_nobody_waiting(monkeypatch, own_speed):
+    """It looks fast and idle, so the others would leave everything to it."""
+    monkeypatch.setattr("postlab.gateway.answers.NOT_NOW_S", 0.01)
+
+    async def work(answers):
+        own, other = Mac(answers), Mac(answers)
+        own.writer.speed, other.writer.speed = own_speed, 1e6
+
+        async def write(sampler, asks, name):
+            weights = asyncio.create_task(asyncio.sleep(10))
+            weights.cancel()
+            await asyncio.shield(weights)
+
+        other.writer.write = write
+        assert len(ids(await answers.ask("w", asked(8, seed=1, max_tokens=4)))) == 8
+
+    run(work)
+
+
+def test_after_a_mistake_or_a_wrong_reply_the_next_question_is_answered():
+    async def work(answers):
+        mac = Mac(answers)
+        write = mac.writer.write
+
+        async def mistake(*_):
+            raise KeyError("x")
+
+        async def too_few(*_):
+            return types.AnswersResponse(answers=[])
+
+        for wrong, error in ((mistake, KeyError), (too_few, ValueError)):
+            mac.writer.write = wrong
+            with pytest.raises(error):
+                await answers.ask("w", asked(2, seed=1))
+        mac.writer.write = write
+        assert ids(await answers.ask("w", asked(2, seed=1))) == ["1/0", "1/1"]
+
+    run(work)
+
+
 def test_the_sdk_gets_every_probability_it_can_ask_for(gateway):
     sampler = trainer(gateway).save_weights_and_get_sampling_client()
     tokens = PROMPT.to_ints()

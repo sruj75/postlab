@@ -1,4 +1,4 @@
-"""Who writes which answers (SPEC-rl), with pretend Macs, and what the SDK gets back."""
+"""Who writes which answers (SPEC-network), with pretend Macs, and what the SDK gets back."""
 
 import asyncio
 import math

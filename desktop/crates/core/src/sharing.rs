@@ -1,4 +1,4 @@
-//! Sharing this Mac (SPEC-app-host): the "Share this Mac" switch runs the engine, and the engine's
+//! Sharing this Mac (SPEC-app): the "Share this Mac" switch runs the engine, and the engine's
 //! log lines say what job, if any, is running.
 
 use std::collections::BTreeMap;
@@ -65,7 +65,7 @@ pub trait EngineClient: Send + Sync {
     fn set_people(&self, people: &People, key: &str, port: u16) -> Result<(), String>;
 }
 
-/// (SPEC-planner: What a laptop offers)
+/// (SPEC-network: What a Mac offers)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Offer {
     /// Its owner is away.
@@ -148,7 +148,7 @@ pub enum Status {
     Error(String),
 }
 
-/// How each state reads, in the window and in the menu (SPEC-app-window).
+/// How each state reads, in the window and in the menu (SPEC-app).
 impl Status {
     pub fn title(&self) -> &'static str {
         match self {

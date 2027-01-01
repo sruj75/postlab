@@ -1,4 +1,4 @@
-//! Which of the models on offer are on this Mac already, so that a run can begin at once (SPEC-planner:
+//! Which of the models on offer are on this Mac already, so that a run can begin at once (SPEC-network:
 //! What a laptop offers).
 
 use std::collections::BTreeMap;

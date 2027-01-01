@@ -1,4 +1,4 @@
-"""``postlab.log``: a script's own numbers on its run's page (SPEC-rl)."""
+"""``postlab.log``: a script's own numbers on its run's page (SPEC-runs)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""A session that only writes answers for a run on another Mac (SPEC-rl). It's never in the way."""
+"""A session that only writes answers for a run on another Mac. It's never in the way."""
 
 import threading
 import time

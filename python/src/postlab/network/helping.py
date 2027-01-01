@@ -1,6 +1,6 @@
 """Another Mac that works for a run, and gives way as soon as anybody's run wants it. It writes
-answers (SPEC-rl), for which it gets the weights through this Mac. And it trains with the run's own
-Mac, if that makes the steps faster (SPEC-shared-batches). ``Help`` looks for such Macs."""
+answers, for which it gets the weights through this Mac. And it trains with the run's own Mac, if
+that makes the steps faster (SPEC-network). ``Help`` looks for such Macs."""
 
 from __future__ import annotations
 

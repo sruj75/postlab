@@ -1,4 +1,4 @@
-"""Answers shared by several Macs (SPEC-rl): how long it takes, against perfect sharing by speed.
+"""Answers shared by several Macs: how long it takes, against perfect sharing by speed.
 The Macs are pretend ones, on a clock that jumps ahead, so nothing here depends on this computer."""
 
 import asyncio

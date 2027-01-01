@@ -1,4 +1,4 @@
-"""One run: its saved states, its numbers, and what its page shows (SPEC-gateway)."""
+"""One run: its saved states, its numbers, and what its page shows (SPEC-runs)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-//! When this Mac tends to be free, and for how long (SPEC-planner: What a laptop offers). All of it stays
+//! When this Mac tends to be free, and for how long (SPEC-network: What a Mac offers). All of it stays
 //! here. Others only hear two numbers: how likely it's still free in an hour, and for how many hours it
 //! has worked for others lately.
 

@@ -1,4 +1,4 @@
-"""Finish: end a session on the host and delete its files there (SPEC-progress).
+"""Finish: end a session on the host and delete its files there (SPEC-runs).
 
     python -m postlab.app.finish --host URL --key-file KEY --session s_…
 

@@ -1,4 +1,4 @@
-"""A session that trains together with others on other Macs (SPEC-shared-batches, SPEC-split-model).
+"""A session that trains together with others on other Macs (SPEC-network).
 
 Each call says what to do, and with whom. Nothing is decided here: which Mac has which layers, which
 group goes where, and what happens if one leaves is up to the gateway of the run's owner.

@@ -1,4 +1,4 @@
-"""A saved state on its way to or from this Mac (SPEC-movable-runs).
+"""A saved state on its way to or from this Mac (SPEC-engine: Checkpoints).
 
 It leaves file by file. It comes in pieces, into a session folder of its own, and is only there
 once all of it is: whole, only numbers, and belonging together. Whether it fits the model shows when

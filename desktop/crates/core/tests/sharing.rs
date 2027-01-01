@@ -1,4 +1,4 @@
-//! Sharing this Mac against a fake engine (SPEC-app-host).
+//! Sharing this Mac against a fake engine (SPEC-app).
 
 mod common;
 

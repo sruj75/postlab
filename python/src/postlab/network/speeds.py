@@ -1,5 +1,5 @@
 """How fast each Mac trains each model, and sends to the others, measured on the user's own runs
-(SPEC-movable-runs, SPEC-planner). It stays on this Mac."""
+(SPEC-network). It stays on this Mac."""
 
 from __future__ import annotations
 

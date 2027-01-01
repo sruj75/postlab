@@ -1,4 +1,4 @@
-"""A model whose layers are in several sessions: the numbers of the whole one (SPEC-split-model)."""
+"""A model whose layers are in several sessions: the numbers of the whole one (SPEC-network)."""
 
 import math
 

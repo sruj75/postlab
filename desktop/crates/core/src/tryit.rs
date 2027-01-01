@@ -1,4 +1,4 @@
-//! Try it (SPEC-app-rent): keeps `postlab.app.tryit` running while the pane is open. Each
+//! Try it (SPEC-app): keeps `postlab.app.tryit` running while the pane is open. Each
 //! message is asked on its own, and the two answers are matched to it by `id`.
 
 use std::io;

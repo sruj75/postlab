@@ -1,6 +1,6 @@
-"""Hands out the answers that a script asks for (SPEC-rl). Many are written at the same time, so
-what is asked within a moment goes together. An answer depends on its seed and its number only, so
-it doesn't matter who writes it, or next to which others.
+"""Hands out the answers that a script asks for (SPEC-network). Many are written at the same time,
+so what is asked within a moment goes together. An answer depends on its seed and its number only,
+so it doesn't matter who writes it, or next to which others.
 
 With several Macs, each gets as much as lets all of them end together, by how fast they were lately
 and how long the weights take to get there. One that has nothing left to do writes again what the

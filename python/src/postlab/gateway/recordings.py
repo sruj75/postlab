@@ -1,4 +1,5 @@
-"""What was recorded while answers were written (SPEC-rl), for training with ``stable_reinforce``.
+"""What was recorded while answers were written, for training with ``stable_reinforce``
+(SPEC-gateway: RL).
 
 It stays on this Mac, by ``sequence_id``. A script names the answer behind each part of an example,
 and that is checked here: the wrong answer, or one that's no longer kept, is refused.

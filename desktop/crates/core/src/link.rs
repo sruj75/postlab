@@ -1,4 +1,4 @@
-//! Runs `postlab.link` as long as PostLab runs (SPEC-connections: From Mac to Mac). It keeps a
+//! Runs `postlab.link` as long as PostLab runs (SPEC-tunnel: Who's there). It keeps a
 //! connection to every Mac we know, and gives each host a localhost port, which jobs, Try it and
 //! Finish go through. If it dies it's started again and told everything again, with the same ports:
 //! a running job only sees a dropped connection, which it retries.

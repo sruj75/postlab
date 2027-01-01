@@ -1,5 +1,5 @@
 """A run's folder, the same as a job's: ``job.json``, ``progress.jsonl`` and later ``adapter/``
-(SPEC-gateway: How it's built). No keys go in it, and no examples but the few answers that the run's
+(SPEC-runs: What a run writes). No keys go in it, and no examples but the few answers that the run's
 page shows (``shown.py``).
 """
 

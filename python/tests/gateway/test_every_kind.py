@@ -1,4 +1,4 @@
-"""Every kind of training (SPEC-planner) on one Mac and on eight that aren't equally fast: the same
+"""Every kind of training (SPEC-network) on one Mac and on eight that aren't equally fast: the same
 result, and nobody told PostLab which kind it is."""
 
 import math
@@ -137,7 +137,7 @@ def test_the_same_on_one_mac_and_on_eight(eight, gateway, kind):
     assert last["alone_s"] > 1.7 * last["seconds"]
     if kind is slow_tool:  # it learned from few examples, which can't be divided evenly
         return
-    # SPEC-planner: 10 points, on Macs of their own. Here all eight and the test are one process.
+    # SPEC-network: 10 points, on Macs of their own. Here all eight and the test are one process.
     busy = [mac["seconds"] / last["seconds"] for mac in last["macs"]]
     # GitHub's computers do other people's work too, so they're less even.
     even, half = (0.4, 0.4) if IS_MAC else (0.5, 0.3)

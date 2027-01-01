@@ -1,5 +1,5 @@
 """Macs that train one run talk with each other directly, though their owners don't know each other
-(SPEC-connections: One run on many Macs). Real engines and iroh endpoints, without a relay."""
+(SPEC-tunnel: One run on many Macs). Real engines and iroh endpoints, without a relay."""
 
 import asyncio
 

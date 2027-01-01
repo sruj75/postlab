@@ -1,5 +1,5 @@
-"""Runs find Macs to train with by themselves (SPEC-shared-batches), and models that fit no Mac are
-shared out (SPEC-split-model): the SDK, a gateway and several real engines."""
+"""Runs find Macs to train with by themselves, and models that fit no Mac are
+shared out (SPEC-network): the SDK, a gateway and several real engines."""
 
 import time
 

@@ -1,4 +1,4 @@
-"""What a run's page shows of the answers a script has written (SPEC-rl: What you see)."""
+"""What a run's page shows of the answers a script has written (SPEC-runs: What its page shows)."""
 
 import json
 import time

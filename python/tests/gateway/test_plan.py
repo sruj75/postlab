@@ -18,7 +18,7 @@ MB = 1e6
 
 
 def work(tokens=128 * 512, groups=64) -> Work:
-    """Qwen 3 4B at rank 32, as in SPEC-shared-batches' table."""
+    """Qwen 3 4B at rank 32, as in SPEC-network's table."""
     return Work(36, 0.05, 0.725, True, 250 * MB, 5120, tokens, groups)
 
 

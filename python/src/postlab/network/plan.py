@@ -1,4 +1,4 @@
-"""Which Macs train a run, and which layers each of them has (SPEC-planner).
+"""Which Macs train a run, and which layers each of them has (SPEC-network).
 
 One function without a network. The model has to fit, and the script's batch is never changed. Then
 the run should be over as early as possible. Macs that all have every layer share the batches, Macs

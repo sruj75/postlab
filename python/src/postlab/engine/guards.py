@@ -229,7 +229,7 @@ class Guards:
     only_on_power: bool = False
     on_battery: Callable[[], bool] = on_battery
     battery_percent: Callable[[], int | None] = _no_battery
-    # What its owner's app says, again and again (SPEC-planner: What a laptop offers). For others:
+    # What its owner's app says, again and again (SPEC-network: What a Mac offers). For others:
     # the owner's own runs are the owner's choice.
     available: bool = True
     room_gb: float = math.inf  # that's free now

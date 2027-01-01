@@ -1,4 +1,4 @@
-"""A run's saved states, and who samples from them (SPEC-movable-runs)."""
+"""A run's saved states, and who samples from them (SPEC-runs)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""This Mac, kept for a moment for a run that needs several at once (SPEC-planner: Taking several at
-once). Its gateway gets a yes from all of them, or lets all go again. A yes runs out by itself, so
-a PostLab that crashed keeps nobody from using this Mac.
+"""This Mac, kept for a moment for a run that needs several at once (SPEC-network: Which Mac
+a run gets). Its gateway gets a yes from all of them, or lets all go again. A yes runs out by
+itself, so a PostLab that crashed keeps nobody from using this Mac.
 """
 
 from __future__ import annotations

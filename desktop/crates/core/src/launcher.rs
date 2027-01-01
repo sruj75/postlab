@@ -1,4 +1,4 @@
-//! The command that runs a `postlab` Python module (SPEC-app-shell).
+//! The command that runs a `postlab` Python module (SPEC-app).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

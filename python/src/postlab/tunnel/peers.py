@@ -1,5 +1,5 @@
 """One connection to each Mac we know: how it's doing, messages, and that it's still there
-(SPEC-connections: From Mac to Mac). And a door where strangers can leave one message.
+(SPEC-tunnel: Who's there). And a door where strangers can leave one message.
 
 The app decides who is known, what each of them is told and what a message means. This file only
 carries it. Between two that know each other goes one JSON object a line:

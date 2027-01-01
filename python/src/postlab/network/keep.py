@@ -1,4 +1,4 @@
-"""What a run needs to go on at another Mac (SPEC-movable-runs): a copy of its state, and every call
+"""What a run needs to go on at another Mac (SPEC-network): a copy of its state, and every call
 since, in order. The calls hold the examples, so the folder is readable only by this user, and it's
 deleted when the run ends.
 """

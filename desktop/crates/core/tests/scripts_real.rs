@@ -161,7 +161,7 @@ fn a_friends_mac_trains_your_scripts() {
     assert_same(&calm, &([before.0, after.0].concat(), [before.1, after.1].concat()), 1e-6);
 }
 
-/// (SPEC-movable-runs) Two friends. The one whose Mac has the run quits PostLab in the middle.
+/// (SPEC-network) Two friends. The one whose Mac has the run quits PostLab in the middle.
 #[test]
 #[ignore = "runs two real engines, and needs the internet and port 8791"]
 fn a_run_goes_on_at_another_friends_mac() {
@@ -202,7 +202,7 @@ fn a_script_learns_from_its_answers() {
     renter.app.shut_down();
 }
 
-/// (SPEC-shared-batches) Two friends, and one run of yours. Both use this Mac's GPU, so it gains nothing here.
+/// (SPEC-network) Two friends, and one run of yours. Both use this Mac's GPU, so it gains nothing here.
 #[test]
 #[ignore = "runs two real engines, and needs the internet and port 8791"]
 fn two_friends_macs_train_one_run() {

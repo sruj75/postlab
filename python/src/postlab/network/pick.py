@@ -1,4 +1,4 @@
-"""Which Mac gets a run, and why the others can't have it (SPEC-connections, SPEC-planner)."""
+"""Which Mac gets a run, and why the others can't have it (SPEC-network)."""
 
 from __future__ import annotations
 
@@ -154,11 +154,11 @@ def join_s(mac: Listed, base_model: str) -> float:
 
 
 def best(macs: list[Listed], need: Need, speeds: Speeds) -> Listed | None:
-    """The one where the run is over first, of those that can (SPEC-planner: Choosing): by their
-    speed on this user's own runs, and what they have to download. One that was never measured is
-    judged by its memory, next to those that were. If it's nearly even, the one that helped least
-    lately, and then the first. One that helps with a run is taken only if no other can: it makes
-    way, but that run gets slower."""
+    """The one where the run is over first, of those that can (SPEC-network: Which Mac a run gets):
+    by their speed on this user's own runs, and what they have to download. One that was never
+    measured is judged by its memory, next to those that were. If it's nearly even, the one that
+    helped least lately, and then the first. One that helps with a run is taken only if no other
+    can: it makes way, but that run gets slower."""
     idle = to_help(macs, need, speeds)
     return idle or _soonest(macs, need, speeds, lambda mac: cant(mac, need) is None)
 

@@ -1,5 +1,5 @@
 """The answers a script trains on, for its run's page: the question, what was written, and how
-strongly it was rewarded or discouraged. Read from what the script sends anyway (SPEC-rl).
+strongly it was rewarded or discouraged. Read from what the script sends anyway (SPEC-runs).
 
 They're in the run's folder on this Mac, in ``answers.jsonl``, and go nowhere else.
 """

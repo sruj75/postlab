@@ -268,7 +268,7 @@ idle: number, };
 export type NumberView = { name: string, points: Array<[number, number]>, };
 
 /**
- * The pages of the one window (SPEC-app-window), named as 0.2 saved them.
+ * The pages of the one window (SPEC-app), named as 0.2 saved them.
  */
 export type Page = "start" | "jobs" | "network" | "share";
 

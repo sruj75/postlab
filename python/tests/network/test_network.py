@@ -1,4 +1,4 @@
-"""Which Macs a run gets, from what the app says of them (SPEC-connections, SPEC-planner)."""
+"""Which Macs a run gets, from what the app says of them (SPEC-network)."""
 
 import asyncio
 import time

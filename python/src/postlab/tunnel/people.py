@@ -1,4 +1,4 @@
-"""Who may use this Mac, and who is calling right now (SPEC-connections: How it's built).
+"""Who may use this Mac, and who is calling right now (SPEC-tunnel: Calls).
 
 The app says which Macs belong to whom. iroh proves which Mac is calling, and ``accept.py`` notes
 the person behind each local connection it opens to the engine. So the engine knows who's asking

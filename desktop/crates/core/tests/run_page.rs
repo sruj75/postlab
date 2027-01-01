@@ -1,4 +1,4 @@
-//! What a job's page shows beyond the curve (SPEC-dashboard).
+//! What a job's page shows beyond the curve (SPEC-app).
 
 mod common;
 

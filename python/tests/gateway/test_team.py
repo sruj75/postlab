@@ -1,5 +1,5 @@
-"""Several Macs train one run, and it ends with the weights of one Mac (SPEC-shared-batches,
-SPEC-split-model). Real engines, each behind its own way there, which can be cut."""
+"""Several Macs train one run, and it ends with the weights of one Mac (SPEC-network).
+Real engines, each behind its own way there, which can be cut."""
 
 import asyncio
 import functools

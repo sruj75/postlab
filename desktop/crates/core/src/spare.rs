@@ -1,4 +1,4 @@
-//! Whether this Mac's owner is at it, and what its apps leave free (SPEC-planner: What a laptop offers).
+//! Whether this Mac's owner is at it, and what its apps leave free (SPEC-network: What a Mac offers).
 
 use std::time::{Duration, Instant};
 

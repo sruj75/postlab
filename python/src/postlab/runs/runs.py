@@ -1,4 +1,4 @@
-"""All runs: which scripts they belong to, and how they end (SPEC-gateway, SPEC-movable-runs)."""
+"""All runs: which scripts they belong to, and how they end (SPEC-runs)."""
 
 from __future__ import annotations
 

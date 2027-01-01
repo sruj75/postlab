@@ -1,5 +1,5 @@
 //! Runs from code as the gateway tells of them, and the list of past ones from their folders,
-//! older versions' too (SPEC-app-rent: Job view, Jobs).
+//! older versions' too (SPEC-app: Your runs).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -69,7 +69,7 @@ impl JobMeta {
     pub fn learns_with(&self) -> Option<&str> {
         match self.more.get("loss")?.as_str()? {
             "cross_entropy" => None,
-            // Its maker hasn't published all of it (SPEC-rl).
+            // Its maker hasn't published all of it (SPEC-gateway: RL).
             "stable_reinforce" => Some("PostLab's version of StableReinforce"),
             "importance_sampling" => Some("Importance sampling"),
             "ppo" => Some("PPO"),

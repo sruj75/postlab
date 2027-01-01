@@ -1,4 +1,4 @@
-"""A place to compute: one engine on some Mac, behind a localhost address (SPEC-gateway).
+"""A place to compute: one engine on some Mac, behind a localhost address (SPEC-network).
 
 The same rules as ``postlab._client``, without blocking: network errors and 5xx are tried again
 for a minute with one Idempotency-Key, so nothing counts twice.
@@ -64,7 +64,7 @@ class TooSlow(Exception):
 
 
 class Facts(BaseModel):
-    """What the app knows of a Mac, for the plan (SPEC-planner)."""
+    """What the app knows of a Mac, for the plan (SPEC-network)."""
 
     room_gb: float | None = None  # for layers
     speed: float | None = None  # tokens a second with this model, in runs before

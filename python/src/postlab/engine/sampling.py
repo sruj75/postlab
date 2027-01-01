@@ -1,4 +1,4 @@
-"""Writing answers with the session's one model, adapter on or off (SPEC-engine: Sampling, SPEC-rl).
+"""Writing answers with the session's one model, adapter on or off (SPEC-engine: Sampling).
 
 Many are written at the same time: on an M2, 32 of them are 9 times as fast as one after another.
 A question with several answers is worked through once.

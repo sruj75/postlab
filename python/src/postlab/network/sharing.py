@@ -1,6 +1,6 @@
 """Which Macs train a run together. For a model that one can hold it's worked out after every step,
-from how fast they really were (SPEC-shared-batches). For one that's too big, before the run begins:
-the Macs are timed, and get as many layers as they deserve (SPEC-split-model)."""
+from how fast they really were. For one that's too big, before the run begins: the Macs are timed,
+and get as many layers as they deserve (SPEC-network)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ A_STEP = 4096, 8  # tokens and groups, before anything is known about the script
 
 
 class Trust:
-    """How good the estimates of a run's steps are (SPEC-planner: When things change)."""
+    """How good the estimates of a run's steps are (SPEC-network: When things change)."""
 
     OFF, IN_A_ROW, CAREFUL = 0.25, 3, 0.8
     NEWEST = 0.3  # how much the last step counts

@@ -1,4 +1,4 @@
-"""What a run needs to go on at another Mac (SPEC-movable-runs): a copy of its state, made while the
+"""What a run needs to go on at another Mac (SPEC-network): a copy of its state, made while the
 training goes on, and every call since. Saved states come to this Mac the same way."""
 
 from __future__ import annotations

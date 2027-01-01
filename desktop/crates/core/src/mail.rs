@@ -1,4 +1,4 @@
-//! Carries `connections`' letters from Mac to Mac (SPEC-connections: From Mac to Mac). Each stays on
+//! Carries `connections`' letters from Mac to Mac (SPEC-tunnel: Who's there). Each stays on
 //! the list until the app over there has saved what's in it, and those to one Mac go one after
 //! another. What a message means is decided in `connections`.
 

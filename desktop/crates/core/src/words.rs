@@ -1,7 +1,5 @@
 //! Base models on offer, and error codes in words a renter can act on (SPEC-app-rent).
 
-use crate::hosts::HostInfo;
-
 /// `need_gb` is the engine's own estimate (weights × 1.5 + 0.5, `postlab.engine.guards`), measured from
 /// the Hub on 2026-12-24 and 26.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,11 +35,6 @@ impl ModelSuggestion {
     /// The file's size, of which `need_gb` is worked out.
     pub fn weights_gb(&self) -> f64 {
         (self.need_gb - 0.5) / 1.5
-    }
-
-    /// The engine refuses a model whose estimate is above the host's limit.
-    pub fn fits(&self, host: &HostInfo) -> bool {
-        self.need_gb <= host.max_model_gb
     }
 }
 

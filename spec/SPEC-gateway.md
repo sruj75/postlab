@@ -37,15 +37,15 @@ Not tried yet: two Macs, a relay, a model above 0.6B.
 ```
 my_sft.py ──Tinker's API──▶ gateway ──our HTTP API──▶ 127.0.0.1:p ══link, iroh══▶ engine on a friend's Mac
            localhost:8791     │  ▲
-                events, "I need a Mac"  │  "use this one"
+           events for the page│  │ which Macs are there
                               ▼  │
                              the app
 ```
 
 - **`python -m postlab.gateway`** is a new helper the app keeps running while PostLab is open, window or not.
 - It's separate from `postlab.link`: it knows nothing about iroh, and if it stops, no connection drops.
-- **The app picks the Mac**, with `pick.rs` as it is. The gateway asks for one over stdout, and gets its localhost
-  address over stdin. A Mac that refuses before the first step is replaced by the next one.
+- **PostLab picks the Mac**, in `network/pick.py`. The app says over stdin which Macs are there, each with its localhost
+  address, and again whenever that changes. A Mac that refuses before the first step is replaced by the next one.
 - **The engine stays simple:** it doesn't know about Tinker's API.
 
 ## Behavior
@@ -192,17 +192,21 @@ python/src/postlab/gateway/
   wire.py         → Tinker's protobuf ⇄ our types
   proto/          → Tinker's message format, copied from tinker 0.43.0 (Apache-2.0, notice kept)
 python/src/postlab/runs/
-  runs.py         → all runs: whose turn it is, and which Macs they get
+  runs.py         → all runs: which script each belongs to, how it ends, and who helps it
   run.py          → one run: its Mac, call order, batch cutting, how it ends
   shelf.py        → saved states and their labels, in one SQLite file on the user's Mac
   journal.py      → a run's folder and its numbers
 python/src/postlab/network/
+  network.py      → which Macs are there, whose turn it is, and finding one for a run
+  computer.py     → the Macs of one run, and why it waits for one
+  pick.py         → the rules: which Mac can do it, and which is the fastest
+  speeds.py       → how fast each Mac really was
   place.py        → one engine on some Mac: calls, retries, the result's download
   team.py         → several Macs that do one step together
   sharing.py      → who joins a run, and with how much
   answers.py      → several Macs that write answers
 python/tests/gateway/
-desktop/crates/core/src/gateway.rs   → runs the helper, answers it with a Mac, feeds Jobs
+desktop/crates/core/src/gateway.rs   → runs the helper, tells it which Macs are there, feeds Jobs
 ```
 
 - **Storage:** the same job folder, `job.json` and `progress.jsonl` as today. New fields are optional, so old jobs still open.

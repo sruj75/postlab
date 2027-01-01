@@ -8,11 +8,13 @@ import tinker
 
 from postlab import _types as types
 from postlab._client import APIError
+from postlab._refused import Refused
 from postlab.engine import errors
 from postlab.engine.hold import Hold
+from postlab.network import network
+from postlab.network.network import NoMacNow
 from postlab.network.place import Place
 from postlab.network.sharing import NotAll, take_all
-from postlab.runs import runs
 
 from ..conftest import KEY
 from .conftest import until
@@ -68,7 +70,7 @@ async def run(person, macs, tries):
         try:
             await take_all(places)
         except NotAll as e:
-            await asyncio.sleep(runs.SomebodyWasFaster(str(e)).wait_s * FAST)
+            await asyncio.sleep(network.SomebodyWasFaster(str(e)).wait_s * FAST)
             continue
         # Once all said yes, nothing comes between.
         await asyncio.gather(
@@ -120,17 +122,17 @@ def test_all_or_none(macs):
 
 
 def test_a_run_tries_again_after_another_was_faster(macs, monkeypatch):
-    monkeypatch.setattr(runs, "AFTER_A_NO_S", (0.2, 0.3))
+    monkeypatch.setattr(network, "AFTER_A_NO_S", (0.2, 0.3))
     one = macs(1)
-    find, asked = one.find_place, []
+    find, asked = one.find, []
 
     async def second_time(*about):
         asked.append(1)
         if len(asked) == 1:
-            raise runs.SomebodyWasFaster("The run needs 2 Macs at once. Mac 1: busy.")
+            raise network.SomebodyWasFaster("The run needs 2 Macs at once. Mac 1: busy.")
         return await find(*about)
 
-    one.runs.find_place = second_time
+    one.network.find = second_time
     client = trainer(one)
     train(client, 1)
     assert len(asked) == 2
@@ -140,18 +142,18 @@ def test_a_run_tries_again_after_another_was_faster(macs, monkeypatch):
 
 def test_a_run_that_waits_goes_on_waiting_when_every_mac_is_offline(macs):
     one = macs(1)
-    find, says = one.find_place, [runs.NoMacNow("It's full."), runs.Refused("It's offline.")] * 2
+    find, says = one.find, [NoMacNow("It's full."), Refused("It's offline.")] * 2
     said = []
 
-    async def find_place(*about):
+    async def now(*about):
         if says:
             said.append(str(says[0]))
             raise says.pop(0)
         return await find(*about)
 
-    one.runs.find_place = find_place
+    one.network.find = now
     train(trainer(one), 1)
     assert said == ["It's full.", "It's offline."] * 2
-    says = [runs.Refused("It's offline.")]  # nobody is there to begin with
+    says = [Refused("It's offline.")]  # nobody is there to begin with
     with pytest.raises(tinker.RequestFailedError, match="It's offline."):
         trainer(one)

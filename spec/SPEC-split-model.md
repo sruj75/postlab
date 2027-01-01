@@ -85,7 +85,7 @@ layers are shared out again; everyone returns to the last copy and repeats the c
 - **Engine, a session for some of the layers:** forward and back through its layers; it keeps a group's intermediate results until they're used.
   The ordinary session stays as it is.
 - `engine/part.py`: fetches and writes a small model file with only those layers. Renaming them while loading breaks the 4-bit loader (tried).
-- `gateway/split.py`: order, groups under way, clipping, overflow. `pick.rs`: who holds which layers.
+- `gateway/split.py`: order, groups under way, clipping, overflow. `network/plan.py`: who holds which layers.
 
 ## Testing
 

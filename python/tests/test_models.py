@@ -35,6 +35,12 @@ def test_a_no_says_why_and_what_works(name, why):
     assert "Qwen/Qwen3-0.6B" in str(e.value)
 
 
+def test_how_many_fit():
+    # A 16 GB Mac at 75%, one with 8 GB, exactly what the estimate says, and too little.
+    limits = {12.0: 11, 6.0: 8, 2.1: 4, 1.0: 0}
+    assert {gb: len(models.that_fit(gb)) for gb in limits} == limits
+
+
 def test_the_biggest_that_fits():
     assert models.instead_of("Qwen/Qwen3-8B", 6.0).endswith("is Qwen/Qwen3-4B-Instruct-2507.")
     assert models.instead_of("unsloth/Qwen3-8B-bnb-4bit", 1.2).endswith("Qwen2.5-0.5B-Instruct.")

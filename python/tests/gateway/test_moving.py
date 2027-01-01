@@ -98,7 +98,7 @@ def test_the_next_mac_leaves_too_while_the_run_gets_there(macs, undisturbed, cop
     three.leaves_at(0, "part", 4, "during")
     three.leaves_at(1, "optim_step" if copies else "from_state", 1, "after")
     assert everything(three) == pytest.approx(undisturbed, abs=1e-5)
-    assert three.runs.active.macs == ["mac-2"]
+    assert three.runs.active.computer.macs == ["mac-2"]
 
 
 def test_a_copy_that_doesnt_arrive_whole_changes_nothing(macs, undisturbed, monkeypatch):
@@ -150,12 +150,12 @@ def test_a_saved_state_goes_on_at_another_mac_after_a_restart(macs):
     until(lambda: not both.runs.going)
     both.leave(0)
 
-    later = Runs(both.find_place, both.jobs)
+    later = Runs(both.network, both.jobs)
     assert later.saved[path].here
     both.runs.__dict__.update(later.__dict__)
     again = both.client().create_training_client_from_state_with_optimizer(path).result()
     assert train(again, 2) == pytest.approx(expected, abs=1e-5)
-    assert both.runs.active.macs == ["mac-1"]
+    assert both.runs.active.computer.macs == ["mac-1"]
 
 
 def test_stopped_while_there_is_no_mac(macs):
@@ -164,7 +164,7 @@ def test_stopped_while_there_is_no_mac(macs):
     train(tc, 1)
     one.leave(0)
     late = tc.forward_backward(BATCH, "cross_entropy")
-    until(lambda: one.progress("waiting") and one.runs.active.waits_for)
+    until(lambda: one.progress("waiting") and one.runs.active.computer.waits_for)
     assert one.progress("waiting")[-1]["why"] == "Every Mac is busy or gone."
     one.stop_run()
     with pytest.raises(tinker.RequestFailedError, match="You stopped this run"):

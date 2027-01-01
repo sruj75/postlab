@@ -15,8 +15,11 @@ import tinker
 from postlab.engine.app import create_app as engine_app
 from postlab.engine.part import cut
 from postlab.gateway.api import create_app
+from postlab.network import Network
+from postlab.network.network import NoMacNow
 from postlab.network.place import Place
-from postlab.runs.runs import NoMacNow, Runs
+from postlab.network.team import Hand
+from postlab.runs.runs import Runs
 
 from ..conftest import KEY, SLOW, EngineServer, hang_up
 from ..engine.conftest import tiny_factory
@@ -30,15 +33,18 @@ class Gateway:
     def __init__(self, engine, jobs):
         self.engine, self.jobs = engine, jobs
         self.events = []
-        self.runs = Runs(self.find_place, jobs, lambda **event: self.events.append(event))
-        app = create_app(lambda: TOKEN, self.runs, self.rooms_gb)
+        self.network = Network(jobs.with_name("speeds.json"))
+        self.network.find, self.network.rooms_gb = self.find, self.rooms_gb
+        self.runs = Runs(self.network, jobs, lambda **event: self.events.append(event))
+        self.runs.getting_help = True  # no Mac helps
+        app = create_app(lambda: TOKEN, self.runs)
         self.recordings = app.state.recordings
         self.server = EngineServer(app=app)
         self.url = self.server.url
 
-    async def find_place(self, _run, _only, _refused):
+    async def find(self, _need, _only, _said_no):
         self.loop = asyncio.get_running_loop()
-        return Place(self.engine.url, KEY, "Asha's MacBook", "mac-1")
+        return [Hand(Place(self.engine.url, KEY, "Asha's MacBook", "mac-1"))]
 
     async def rooms_gb(self):
         return [2.0]
@@ -139,31 +145,29 @@ class Leaves:
 
 
 class Macs(Gateway):
-    """Several Macs that come and go. ``find_place`` picks as the app does."""
+    """Several Macs that come and go. ``find`` picks as Network does."""
 
     def __init__(self, folder, count):
         self.apps = [Leaves(folder / f"mac-{i}") for i in range(count)]
         self.engines = [EngineServer(app=app) for app in self.apps]
         self.online = set(range(count))
         self.wires = [Wire(e.port) for e in self.engines]
-        self.asked = []
         super().__init__(None, folder / "jobs")
 
-    async def find_place(self, run, only, refused):
+    async def find(self, need, only, _said_no):
         self.loop = asyncio.get_running_loop()
-        self.asked.append((run.name, only, refused))
-        no = {*self.runs.taken(run), *run.not_there}
+        no = {*need.taken, *need.not_on}
         helping = []
         for i in sorted(self.online):
             mac, engine = f"mac-{i}", self.engines[i].engine
             if only not in (None, mac) or mac in no or engine.loading:
                 continue
             if engine.session is None:
-                return self.place(i)
+                return [Hand(self.place(i))]
             if engine.session.request.helping:
                 helping.append(i)  # it gives way, but an idle one is better
         if helping:
-            return self.place(helping[0])
+            return [Hand(self.place(helping[0]))]
         raise NoMacNow("Every Mac is busy or gone.")
 
     def place(self, i):
@@ -216,9 +220,9 @@ def until(what, seconds=10):
 @pytest.fixture
 def quickly(monkeypatch):
     """The same waits, only shorter."""
-    monkeypatch.setattr("postlab.runs.runs.SAME_MAC_S", 0.3)
-    monkeypatch.setattr("postlab.runs.runs.WAIT_S", 0.1)
-    monkeypatch.setattr("postlab.runs.runs.QUIET_S", 0.5)
+    monkeypatch.setattr("postlab.network.network.SAME_MAC_S", 0.3)
+    monkeypatch.setattr("postlab.network.network.WAIT_S", 0.1)
+    monkeypatch.setattr("postlab.network.network.QUIET_S", 0.5)
     monkeypatch.setattr("postlab.network.place.RETRY_BUDGET_S", 0.3)
 
 

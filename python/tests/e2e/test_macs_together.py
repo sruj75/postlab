@@ -15,10 +15,11 @@ import numpy as np
 import pytest
 import tinker
 
+from postlab import models
 from postlab.tunnel import endpoint
 
 from ..conftest import KEY
-from ..gateway.test_helper import Helper
+from ..gateway.test_helper import Helper, there
 from ..tunnel.conftest import make_dialer  # noqa: F401  (a fixture)
 
 pytestmark = pytest.mark.slow
@@ -62,43 +63,18 @@ class Lent:
 
 
 @contextlib.contextmanager
-def postlab(tmp_path, dialer, max_gb, together):
-    """PostLab with these Macs. It's answered as the app would."""
+def postlab(tmp_path, dialer, max_gb):
+    """PostLab with these Macs. It hears of them as the app says it."""
     renter = str(endpoint.run(dialer.endpoint()).result(10).id())
     macs = [Lent(tmp_path / f"mac{i}", f"Mac {i}", renter, gb) for i, gb in enumerate(max_gb)]
     (tmp_path / "jobs").mkdir()
     helper = Helper(tmp_path / "jobs").ready()
-    urls = [mac.url(dialer) for mac in macs]
-    asked = []
-
-    def app():
-        for line in helper.proc.stdout:
-            helper.lines.append(line)
-            event = json.loads(line)
-            ask = {"ask": event.get("ask")}
-            if event["event"] == "need_mac" and not together:
-                helper.send(cmd="use", **ask, url=urls[0], key="none", id=macs[0].id, name="Mac 0")
-            elif event["event"] == "need_mac":
-                parts = [
-                    dict(url=u, key="none", id=m.id, name=m.name, room_gb=gb, free=True)
-                    for u, m, gb in zip(urls, macs, max_gb, strict=True)
-                ]
-                why = "No Mac has room for it."
-                helper.send(cmd="none", **ask, why=why, room_gb=max(max_gb), together=parts)
-            elif event["event"] == "need_helper":
-                asked.append(event)
-                rest = [i for i, m in enumerate(macs) if i and m.id not in event["not_on"]]
-                if rest:
-                    m = macs[rest[0]]
-                    helper.send(
-                        cmd="use", **ask, url=urls[rest[0]], key="none", id=m.id, name=m.name
-                    )
-                else:
-                    helper.send(cmd="none", **ask, why="No other.", room_gb=0)
-            elif event["event"] == "room":
-                helper.send(cmd="room", **ask, rooms_gb=list(max_gb))
-
-    threading.Thread(target=app, daemon=True).start()
+    has = {models.file_for(MODEL): models.weights_gb(MODEL)}  # both on this Mac's disk
+    about = [
+        (mac, {"max_model_gb": gb, "has_gb": has}) for mac, gb in zip(macs, max_gb, strict=True)
+    ]
+    helper.hears(*(there(m.name, m.url(dialer), id=m.id, **says) for m, says in about))
+    threading.Thread(target=lambda: helper.lines.extend(helper.proc.stdout), daemon=True).start()
     try:
         yield helper, macs
     finally:
@@ -144,9 +120,9 @@ def mail(mac):
 
 def test_the_same_numbers_as_on_one_mac(tmp_path, dialer):
     found = {}
-    for name, gb, together in [("alone", [3], False), ("split", [1.2, 1.2], True)]:
+    for name, gb in [("alone", [3]), ("split", [1.2, 1.2])]:
         (tmp_path / name).mkdir()
-        with postlab(tmp_path / name, dialer, gb, together) as (helper, macs):
+        with postlab(tmp_path / name, dialer, gb) as (helper, macs):
             found[name] = losses(helper, 4)
             print(name, found[name], [m.seen[-3:] for m in macs])
     assert found["alone"][-1] < found["alone"][0]
@@ -154,7 +130,7 @@ def test_the_same_numbers_as_on_one_mac(tmp_path, dialer):
 
 
 def test_another_mac_joins_and_does_a_share(tmp_path, dialer):
-    with postlab(tmp_path, dialer, [3, 3], False) as (helper, macs):
+    with postlab(tmp_path, dialer, [3, 3]) as (helper, macs):
         found = losses(helper, 5, examples=24, rank=2)  # small steps aren't worth sharing
         page = [json.loads(line) for line in helper.lines]
         there = sum("/part" in line for line in macs[1].seen)

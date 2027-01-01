@@ -69,7 +69,7 @@ class Mac:
 
     async def start(self, at_once):
         await self.run.begin(Team([Hand(self.place)]))
-        self.run.team.hands[0].room = at_once
+        self.run.computer.team.hands[0].room = at_once
         return self.run
 
     @property

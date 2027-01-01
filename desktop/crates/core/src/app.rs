@@ -1,21 +1,22 @@
 //! All of PostLab behind its window: the models put together, what the page may ask for, and what
 //! it's sent (`view`). The page holds nothing of its own, so it can be reloaded at any time.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use crate::applog;
 use crate::card::fitting_name;
 use crate::connections::{self, Connections, Opened, Taken, system_clock};
 use crate::events::ProgressEvent;
-use crate::gateway::{self, CouldShare, Desk, Facts, Found, Gateway, NeedHelper, NeedMac, NotFound};
+use crate::gateway::{self, Desk, Gateway};
 use crate::habits::Habits;
 use crate::helpers::{Changed, Helpers};
 use crate::hosts::{HostConnection, HostInfo, HostStatus, Hosts, PathKind, SavedHost};
@@ -28,7 +29,6 @@ use crate::login::LoginItem;
 use crate::mail::{Carrier, Mail};
 use crate::on_disk;
 use crate::paths::AppPaths;
-use crate::pick::{self, Candidate, Cant, Need};
 use crate::platform;
 use crate::power::{PowerSource, PowerState, SleepBlocker};
 use crate::process::ProcessRunner;
@@ -39,7 +39,6 @@ use crate::settings::{Page, Settings};
 use crate::setup::{self, Bundle, Layout, Setup, Stamp, Step};
 use crate::sharing::{EngineClient, ForConnections, LocalEngine, Parts as SharingParts, Reach, Sharing, Status};
 use crate::spare::{self, Spare};
-use crate::speeds::Speeds;
 use crate::sync::LockExt;
 use crate::tryit::{TryIt, TryItTarget};
 use crate::update::{InTheWay, Now, Update};
@@ -51,10 +50,8 @@ use crate::words::model_name;
 const AGAIN_AFTER: Duration = Duration::from_secs(15);
 /// Changes this close together are sent as one.
 const SEND_EVERY: Duration = Duration::from_millis(33);
-/// How long a script waits for the first Macs to be heard from, when PostLab has only just started.
-const CONNECT_WITHIN: Duration = Duration::from_secs(20);
-/// And for a Mac to say that our last run there is over.
-const FREE_WITHIN: Duration = Duration::from_secs(3);
+/// Until every Mac that's there has been heard from.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// Enough for any screen, and a run can have 10,000 steps.
 const MOST_POINTS: usize = 1000;
 
@@ -214,12 +211,11 @@ struct Inner {
     mail: Arc<Mail>,
     link_page: String,
     jobs: Jobs,
-    speeds: Speeds,
     hugging_face: PathBuf,
     gateway: Gateway,
     sharing: Sharing,
     /// Runs of the user's own that may use this Mac too.
-    own_mac_for: Mutex<HashSet<String>>,
+    own_mac_for: Mutex<BTreeSet<String>>,
     login: Option<LoginItem>,
     ui: Mutex<Ui>,
     changed: Changed,
@@ -308,7 +304,6 @@ impl App {
             connections,
             mail,
             link_page: config.link_page,
-            speeds: Speeds::new(paths.support.join("speeds.json")),
             hugging_face: on_disk::hugging_face(&paths.home),
             jobs: Jobs::new(helpers.clone(), paths.rent_jobs(), changed.clone()),
             own_mac_for: Mutex::default(),
@@ -343,13 +338,18 @@ impl App {
         let weak = Arc::downgrade(&self.0);
         thread::spawn(move || {
             let (mut sent, mut started) = (Vec::<Part>::new(), false);
-            let mut left = Vec::new();
-            for () in woken {
+            let (mut left, mut hears_more) = (Vec::new(), false);
+            loop {
+                // Nothing happens when the last Mac could have been heard from, so that's looked for.
+                let wait = if hears_more { LOOK_EVERY } else { Duration::MAX };
+                if woken.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
                 let Some(app) = weak.upgrade().map(Self) else { return };
                 if !started && app.is_ready() {
                     started = true;
                     app.0.links.start();
-                    app.0.gateway.start(Arc::new(ForScripts { app: weak.clone(), searches: Mutex::default() }));
+                    app.0.gateway.start(Arc::new(ForScripts { app: weak.clone() }));
                 }
                 app.resume();
                 app.follow_connections();
@@ -358,6 +358,8 @@ impl App {
                     let _ = app.0.tidy.try_send(()); // full: it's about to look anyway
                 }
                 left = now_left;
+                hears_more = app.0.links.is_new();
+                app.0.gateway.tell_macs(app.macs(hears_more));
                 let mut parts = app.parts();
                 parts.push(Part::Menu(app.menu_view()));
                 drop(app);
@@ -734,196 +736,44 @@ impl App {
 
     // Which Mac
 
-    fn candidates(&self) -> Vec<Candidate> {
-        let candidate = |host: SavedHost| Candidate {
-            status: self.0.hosts.status(&host.id).unwrap_or(HostStatus::Offline),
-            holds_ours: self.0.jobs.unfinished_job(&host.endpoint_id).is_some(),
-            host,
+    /// All that there are, for the gateway: how to reach each, and what it said about itself.
+    /// `new`: more may be heard from in a moment.
+    fn macs(&self, new: bool) -> Value {
+        let Inner { hosts, jobs, sharing, version, own_mac_for, .. } = &*self.0;
+        let this_mac = sharing.snapshot().endpoint_id;
+        let mac = |host: SavedHost| {
+            let way = hosts.connection(&host.id);
+            json!({
+                "id": host.endpoint_id, "name": host.display_name(),
+                "url": way.as_ref().map(HostConnection::base_url), "key": way.map_or(String::new(), |way| way.key),
+                "says": hosts.status(&host.id).as_ref().and_then(HostStatus::info),
+                "this_mac": this_mac.as_ref() == Some(&host.endpoint_id),
+                "holds_ours": jobs.unfinished_job(&host.endpoint_id).is_some(),
+            })
         };
-        self.0.hosts.all().into_iter().map(candidate).collect()
-    }
-
-    fn with_need<T>(&self, base_model: &str, then: impl FnOnce(&Need) -> T) -> T {
-        let own = self.0.sharing.snapshot().endpoint_id;
-        let version = &self.0.version;
-        then(&Need { base_model, version, own_endpoint: own.as_deref(), taken: &[], not_on: &[], tokens: None })
-    }
-
-    /// The best of those that haven't refused yet.
-    fn next_mac(&self, search: &mut Search, run: &NeedMac) -> Result<(HostConnection, String), String> {
-        let NeedMac { base_model, taken, not_on, tokens, .. } = run;
-        let mut left = self.candidates();
-        left.retain(|c| search.refused.iter().all(|(id, _)| *id != c.host.id));
-        loop {
-            let best = self.with_need(base_model, |need| {
-                pick::best(&left, &Need { taken, not_on, tokens: *tokens, ..*need }, &self.0.speeds)
-                    .map(|c| c.host.clone())
-            });
-            let Some(host) = best else { break };
-            if let Some(connection) = self.0.hosts.connection(&host.id) {
-                let name = host.display_name();
-                search.now = Some(host);
-                return Ok((connection, name));
-            }
-            left.retain(|c| c.host.id != host.id); // its link has just gone
-        }
-        let others = self.with_need(base_model, |need| why_not(&left, &Need { taken, not_on, ..*need }));
-        let all: Vec<_> = search.refused.iter().map(|(_, note)| note.clone()).chain(others).collect();
-        Err(match all.as_slice() {
-            [] => "No other Mac is online.".into(),
-            all => format!("No Mac could take this job. {}.", all.join(". ")),
-        })
+        let macs: Vec<Value> = hosts.all().into_iter().map(mac).collect();
+        let own = sharing.for_own_runs().map(|(way, free)| {
+            let room_gb = sharing.memory_cap_gb();
+            json!({"id": way.endpoint_id, "url": way.base_url(), "key": way.key, "free": free, "room_gb": room_gb})
+        });
+        json!({"version": version, "new": new, "macs": macs, "own": own, "own_for": *own_mac_for.locked()})
     }
 
     // Scripts
 
-    /// Tries again for a while if a Mac may still say that it's free: PostLab has only just started,
-    /// or our last run there has only just ended.
-    fn heard<T>(&self, mut find: impl FnMut() -> Result<T, String>) -> Result<T, String> {
-        let start = Instant::now();
-        let ours = |c: &Candidate| !c.holds_ours && c.status.info().is_some_and(|mac| mac.busy && mac.yours);
-        loop {
-            let found = find();
-            let wait = if self.0.links.is_new() {
-                CONNECT_WITHIN
-            } else if self.candidates().iter().any(ours) {
-                FREE_WITHIN
-            } else {
-                Duration::ZERO
-            };
-            if found.is_ok() || start.elapsed() >= wait {
-                return found;
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    /// With what a planner has to know of it.
-    fn found(&self, host: HostConnection, name: String, base_model: &str) -> Found {
-        let candidates = self.candidates();
-        let mac = candidates.iter().find(|c| c.host.endpoint_id == host.endpoint_id);
-        let info = mac.and_then(|mac| mac.status.info());
-        let facts = Facts {
-            room_gb: info.map(HostInfo::room),
-            speed: self.0.speeds.of(&host.endpoint_id, base_model),
-            link: self.0.speeds.link(&host.endpoint_id),
-            join_s: mac.map(|mac| mac.join_s(base_model)),
-            stays: info.map(|info| info.stays),
-            helped: info.map(|info| info.helped_h),
-        };
-        Found { host, name, facts }
-    }
-
-    /// An idle Mac that can help with that run, the fastest first.
-    fn helper(&self, need: &NeedHelper) -> Option<Found> {
-        let mut left = self.candidates();
-        loop {
-            let best = self.with_need(&need.base_model, |all| {
-                let idle = Need { not_on: &need.not_on, tokens: need.tokens, ..*all };
-                pick::to_help(&left, &idle, &self.0.speeds, need.part).map(|c| c.host.clone())
-            })?;
-            if let Some(host) = self.0.hosts.connection(&best.id) {
-                return Some(self.found(host, best.display_name(), &need.base_model));
-            }
-            left.retain(|c| c.host.id != best.id); // its link has just gone
-        }
-    }
-
-    /// The biggest model that each Mac online now takes, even if it's busy.
-    fn rooms_gb(&self) -> Vec<f64> {
-        self.with_need("", |need| {
-            let others = self.candidates().into_iter().filter(|c| c.cant(need) != Some(Cant::ThisMac));
-            others.filter_map(|c| Some(c.status.info()?.max_model_gb)).collect()
-        })
-    }
-
-    /// A Mac that could take it is only busy, or on battery for now.
-    fn may_get_free(&self, run: &NeedMac) -> bool {
-        self.with_need(&run.base_model, |need| {
-            let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
-            self.candidates().iter().any(|c| c.cant(&need).is_none_or(Cant::passes))
-        })
-    }
-
-    /// Macs that could hold some layers of a model that fits none of them now. A model that would fit a
-    /// busy one waits for it. But one whose owner's apps need the memory may never have it free.
-    fn together(&self, run: &NeedMac) -> Vec<CouldShare> {
-        self.with_need(&run.base_model, |need| {
-            let need = Need { taken: &run.taken, not_on: &run.not_on, ..*need };
-            let candidates = self.candidates();
-            let soon = |cant: Cant| cant.passes() && cant != Cant::TooFull;
-            if candidates.iter().any(|c| c.cant(&need).is_none_or(soon)) {
-                return Vec::new();
-            }
-            let part = |c: &Candidate| {
-                let cant = c.cant_take_part(&need);
-                let host = self.0.hosts.connection(&c.host.id)?;
-                let mac = self.found(host, c.host.display_name(), &run.base_model);
-                cant.is_none_or(Cant::passes).then_some(CouldShare { mac, free: cant.is_none() })
-            };
-            candidates.iter().filter_map(part).collect()
-        })
-    }
-
-    /// This Mac's room for some layers of the user's own run, and whether they said yes.
-    fn own_share(&self, run: &str) -> Option<(CouldShare, bool)> {
-        let (host, free) = self.0.sharing.for_own_runs()?;
-        let facts = Facts { room_gb: Some(self.0.sharing.memory_cap_gb()), ..Facts::default() };
-        let mac = Found { host, name: "This Mac".into(), facts };
-        let allowed = self.0.own_mac_for.locked().contains(run);
-        Some((CouldShare { mac, free }, allowed))
-    }
-
     /// The run asked for this Mac too. It asks again by itself in a moment.
     pub fn use_this_mac(&self, run: &str) {
         self.0.own_mac_for.locked().insert(run.into());
+        (self.0.changed)();
     }
 
     fn is_online(&self, host: &SavedHost) -> bool {
         matches!(self.0.hosts.status(&host.id), Some(HostStatus::Online(_)))
     }
 
-    /// The Mac that has a run's saved states, whatever it's doing: it says itself if it's busy.
-    fn this_mac(&self, endpoint_id: &str) -> Result<Found, String> {
-        self.heard(|| {
-            let host = self.0.hosts.with_endpoint_id(endpoint_id);
-            let host = host.ok_or("The Mac that has this saved state isn't in PostLab any more.")?;
-            let name = host.display_name();
-            let connection = self.0.hosts.connection(&host.id).filter(|_| self.is_online(&host));
-            let connection = connection.ok_or(format!("This saved state is on {name}, which is offline."))?;
-            Ok(Found { host: connection, name, facts: Facts::default() })
-        })
-    }
-
     /// Scripts with the old key are refused from now on.
     pub fn new_script_key(&self) -> Result<(), String> {
         self.0.gateway.new_key().map_err(|e| format!("Couldn't keep the new key: {e}"))
-    }
-
-    /// How fast its Macs are, for choosing the next time.
-    fn measure(&self, id: &str, event: &ProgressEvent) {
-        let speeds = &self.0.speeds;
-        let Some(meta) = self.0.jobs.meta(id) else { return };
-        let step = match event {
-            ProgressEvent::Step(step) => step,
-            ProgressEvent::Trained(trained) => {
-                for mac in &trained.macs {
-                    let Some(id) = &mac.id else { continue };
-                    if let (Some(tokens), Some(seconds)) = (trained.tokens, mac.seconds) {
-                        speeds.saw(id, &meta.base_model, tokens as f64 * mac.share, seconds);
-                    }
-                    speeds.saw_link(id, mac.bytes_per_s.unwrap_or(0.0));
-                }
-                return;
-            }
-            _ => return speeds.keep(),
-        };
-        if self.0.jobs.job(id).is_some_and(|job| run_page::team(&job).is_some()) {
-            return; // the step was several Macs' work
-        }
-        if let (Some(mac), Some(seconds)) = (&meta.host_id, step.mac_s) {
-            speeds.saw(mac, &meta.base_model, step.tokens as f64, seconds);
-        }
     }
 
     // Jobs
@@ -1188,7 +1038,7 @@ impl App {
                 .asking
                 .as_ref()
                 .map(|asking| AskingView { name: asking.name.clone(), problem: asking.link.clone().err() }),
-            idle: self.candidates().iter().filter(|c| c.status.can_take_jobs()).count() as u32,
+            idle: hosts.all().iter().filter(|h| hosts.status(&h.id).is_some_and(|s| s.can_take_jobs())).count() as u32,
         }
     }
 
@@ -1482,30 +1332,9 @@ impl App {
     }
 }
 
-/// One job's way from Mac to Mac.
-#[derive(Default)]
-struct Search {
-    now: Option<SavedHost>,
-    /// Each Mac's ID, and what it said.
-    refused: Vec<(String, String)>,
-}
-
-impl Search {
-    /// The Mac it's at said no. Returns that in words.
-    fn refused(&mut self, code: &str) -> String {
-        let why = Cant::refusal(code).unwrap_or(Cant::Offline).words();
-        let Some(host) = self.now.take() else { return why.into() };
-        let note = format!("{}: {why}", host.display_name());
-        self.refused.push((host.id, note.clone()));
-        note
-    }
-}
-
-/// What the gateway asks of the app. Weak, so that it doesn't keep it.
+/// What the gateway tells the app. Weak, so that it doesn't keep it.
 struct ForScripts {
     app: Weak<Inner>,
-    /// By run.
-    searches: Mutex<HashMap<String, Search>>,
 }
 
 impl ForScripts {
@@ -1514,49 +1343,7 @@ impl ForScripts {
     }
 }
 
-impl ForScripts {
-    fn find(&self, need: &NeedMac) -> Result<Found, String> {
-        let app = self.app().ok_or("PostLab was quit.")?;
-        if let Some(endpoint_id) = &need.only {
-            return app.this_mac(endpoint_id);
-        }
-        let mut search = self.searches.locked().remove(&need.id).unwrap_or_default();
-        if let Some(code) = &need.refused {
-            search.refused(code);
-        }
-        let (host, name) = app.heard(|| app.next_mac(&mut search, need))?;
-        self.searches.locked().insert(need.id.clone(), search);
-        Ok(app.found(host, name, &need.base_model))
-    }
-}
-
 impl Desk for ForScripts {
-    fn find_mac(&self, need: &NeedMac) -> Result<Found, NotFound> {
-        self.find(need).map_err(|why| {
-            let app = self.app();
-            let wait = need.only.is_none() && app.as_ref().is_some_and(|app| app.may_get_free(need));
-            let together = app.as_ref().filter(|_| need.only.is_none()).map(|app| app.together(need));
-            let own = app.as_ref().filter(|_| together.as_ref().is_some_and(|macs| !macs.is_empty()));
-            let own = own.and_then(|app| app.own_share(&need.id));
-            NotFound {
-                why,
-                room_gb: app.map_or(0.0, |app| app.rooms_gb().into_iter().fold(0.0, f64::max)),
-                wait,
-                together: together.unwrap_or_default(),
-                own,
-            }
-        })
-    }
-
-    fn find_helper(&self, need: &NeedHelper) -> Option<Found> {
-        self.app()?.helper(need)
-    }
-
-    fn rooms_gb(&self) -> Vec<f64> {
-        let Some(app) = self.app() else { return Vec::new() };
-        app.heard(|| Some(app.rooms_gb()).filter(|rooms| !rooms.is_empty()).ok_or_else(String::new)).unwrap_or_default()
-    }
-
     fn run(&self, id: &str) {
         if let Some(app) = self.app()
             && app.0.jobs.run_changed(id)
@@ -1567,24 +1354,15 @@ impl Desk for ForScripts {
 
     fn progress(&self, id: &str, event: ProgressEvent) {
         if let Some(app) = self.app() {
-            app.measure(id, &event);
             app.0.jobs.run_event(id, event);
         }
-        // It has its Mac, or never will.
-        self.searches.locked().remove(id);
     }
 
     fn gone(&self) {
-        self.searches.locked().clear();
         if let Some(app) = self.app() {
             app.0.jobs.runs_gone();
         }
     }
-}
-
-/// For each that can't take the job.
-fn why_not(candidates: &[Candidate], need: &Need) -> Vec<String> {
-    candidates.iter().filter_map(|c| Some(c.why_not(c.cant(need).filter(|cant| *cant != Cant::ThisMac)?))).collect()
 }
 
 fn setup_view(setup: &Setup) -> SetupView {

@@ -13,17 +13,17 @@ from .test_saving import PROMPT, train, trainer
 
 
 class Many(Macs):
-    """``find_helper`` picks as the app does."""
+    """``helper`` picks as Network does."""
 
     def __init__(self, folder, count):
         super().__init__(folder, count)
-        self.runs.find_helper = self.find_helper
+        self.network.helper, self.runs.getting_help = self.helper, False
         self.may_help = set(range(count))
 
-    async def find_helper(self, run, no, part):
+    def helper(self, need, part):
         for i in sorted(self.online & self.may_help):
             engine = self.engines[i].engine
-            if f"mac-{i}" not in no and not engine.loading and engine.session is None:
+            if f"mac-{i}" not in need.not_on and not engine.loading and engine.session is None:
                 return self.place(i)
         return None
 
@@ -110,7 +110,7 @@ def test_a_run_gets_the_mac_that_helps(many):
     asking = []
     writing = threading.Thread(target=lambda: asking.append(ask(sampler)))
     writing.start()
-    until(lambda: macs.runs.active.helpers["mac-1"].writer.group)
+    until(lambda: macs.runs.active.computer.helpers["mac-1"].writer.group)
     other = trainer(macs)
     train(other, 1)  # it has the Mac now
     assert macs.helping() == []
@@ -127,7 +127,7 @@ def test_helpers_come_and_go_in_the_middle(many):
     asking = []
     writing = threading.Thread(target=lambda: asking.append(ask(sampler, questions=16)))
     writing.start()
-    until(lambda: macs.runs.active.helpers["mac-1"].writer.group)
+    until(lambda: macs.runs.active.computer.helpers["mac-1"].writer.group)
     macs.leave(1)  # its lid is closed
     macs.may_help = {2, 3}
     writing.join(30)

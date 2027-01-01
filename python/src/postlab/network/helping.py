@@ -175,7 +175,7 @@ class Helper:
         """As far as anybody knows by now."""
         if self.hand is None:
             return True
-        team, since = self.run.team, time.monotonic() - self.ready_at
+        team, since = self.run.computer.team, time.monotonic() - self.ready_at
         if team is None or not team.last.examples or since > NOT_WANTED_S:
             return False
         return not self.no_way and self.place.id not in self.run.sharing.no_use()

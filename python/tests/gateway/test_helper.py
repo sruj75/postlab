@@ -1,20 +1,17 @@
 """``python -m postlab.gateway``: the app's helper process, driven the way the app drives it."""
 
-import asyncio
 import json
 import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 
 import httpx
 import pytest
 import tinker
 
-from postlab.gateway import __main__ as gateway
-
 from ..conftest import KEY, serve_engine
+from ..network.conftest import mac
 from .conftest import BASE, TOKEN
 from .test_saving import train
 
@@ -47,8 +44,9 @@ class Helper:
         self.url = f"http://127.0.0.1:{self.next('ready')['port']}"
         return self
 
-    def use(self, ask, url, name="Asha's MacBook", id="mac-1"):
-        self.send(cmd="use", ask=ask["ask"], url=url, key=KEY, id=id, name=name)
+    def hears(self, *macs):
+        """Which Macs there are, as the app says it (desktop/crates/core/tests/app.rs)."""
+        self.send(cmd="macs", version="0.5.0", new=False, macs=macs, own=None, own_for=[])
 
     def client(self, **kw):
         return tinker.ServiceClient(base_url=self.url, api_key=TOKEN, **kw)
@@ -73,8 +71,13 @@ def start(tmp_path):
         h.proc.wait(5)
 
 
+def there(name, url=None, online=True, id=None, **says):
+    one = mac(id or name, online, **says).model_dump()
+    return one | {"name": name, "url": url, "key": KEY}
+
+
 def create(helper, **kw):
-    """The call waits until the app has answered, so it's made on the side."""
+    """The call waits until the run has a Mac, so it's made on the side."""
     return helper.client(**kw).create_lora_training_client(base_model=BASE, rank=4, seed=1)
 
 
@@ -83,13 +86,17 @@ def busy(url):
     return httpx.get(f"{url}/v1/info", headers=headers).json()["busy"]
 
 
-def test_asks_for_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_url, tmp_path):
+def waits(helper):
+    """Why the run has no Mac yet."""
+    while (said := helper.next("progress")["progress"])["event"] != "waiting":
+        pass
+    return said
+
+
+def test_gets_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_url, tmp_path):
     one = start()
     making = create(one, display_name="my first")
-    ask = one.next("need_mac")
-    assert (ask["name"], ask["base_model"]) == ("my first", BASE)
-    assert ask["only"] is None and ask["refused"] is None
-    one.use(ask, engine_url)
+    one.hears(there("Asha's MacBook", engine_url))
     tc = making.result()
     train(tc, 2)
     path = tc.save_state("two").result().path
@@ -100,47 +107,42 @@ def test_asks_for_a_mac_and_goes_on_from_a_state_after_a_restart(start, engine_u
     assert KEY not in "".join(one.lines) and KEY not in one.proc.stderr.read()
 
     two = start()
-    making = two.client().create_training_client_from_state_with_optimizer(path)
-    ask = two.next("need_mac")
-    assert ask["only"] is None  # the state is here
-    two.use(ask, engine_url)
-    assert train(making.result(), 2) == pytest.approx(expected, abs=1e-5)
+    two.hears(there("Ravi's iMac", engine_url))  # not the one that had it: the state is here
+    tc = two.client().create_training_client_from_state_with_optimizer(path).result()
+    assert train(tc, 2) == pytest.approx(expected, abs=1e-5)
 
 
-def test_no_mac_and_the_script_gets_every_reason(start):
+def test_no_mac_and_the_script_gets_every_reason(start, engine_url):
     helper = start()
-    making = create(helper)
-    why = "No Mac can take this run. Asha's MacBook: on battery. Ravi's iMac: busy with a job."
-    helper.send(cmd="none", ask=helper.next("need_mac")["ask"], why=why, room_gb=12.0)
-    with pytest.raises(tinker.RequestFailedError, match="on battery.*busy with a job"):
-        making.result()
+    old = there("Asha's MacBook", engine_url, version="0.1")
+    helper.hears(old, there("Ravi's iMac", online=False))
+    with pytest.raises(tinker.RequestFailedError, match="another version.*offline"):
+        create(helper).result()
     assert helper.next("progress")["progress"] == {
         "event": "error",
         "code": "no_mac",
-        "message": why,
+        "message": "No Mac could take this job. Asha's MacBook: has another version of PostLab. "
+        "Ravi's iMac: offline.",
     }
 
 
 def test_every_mac_is_busy_and_the_run_waits(start, engine_url):
     helper = start()
+    helper.hears(there("Asha's MacBook", engine_url, busy=True))
     making = create(helper, display_name="patient")
-    why = "Asha's MacBook: busy with a job."
-    ask = helper.next("need_mac")
-    helper.send(cmd="none", ask=ask["ask"], why=why, room_gb=12.0, wait=True)
-    waiting = {"event": "waiting", "reason": "no_mac", "why": why}
-    assert helper.next("progress")["progress"] == waiting
-    helper.use(helper.next("need_mac"), engine_url)
+    why = "No Mac could take this job. Asha's MacBook: busy with a job."
+    assert waits(helper) == {"event": "waiting", "reason": "no_mac", "why": why}
+    helper.hears(there("Asha's MacBook", engine_url))
     train(making.result(), 1)
     second = create(helper)
-    assert helper.next("need_mac")["taken"] == ["mac-1"]
+    assert waits(helper)["why"].endswith("Asha's MacBook: has another run of yours.")
     del second
 
 
-def test_a_model_too_big_for_every_mac_names_the_biggest_that_fits(start):
+def test_a_model_too_big_for_every_mac_names_the_biggest_that_fits(start, engine_url):
     helper = start()
+    helper.hears(there("Asha's MacBook", engine_url))
     making = helper.client().create_lora_training_client(base_model="Qwen/Qwen3-14B")
-    why = "No Mac could take this job. Asha's MacBook: not enough memory for this model."
-    helper.send(cmd="none", ask=helper.next("need_mac")["ask"], why=why, room_gb=6.0)
     with pytest.raises(tinker.RequestFailedError, match="online now is Qwen/Qwen3-4B-Instruct"):
         making.result()
 
@@ -150,7 +152,7 @@ def test_the_models_listed_are_those_that_fit_a_mac_online_now(start):
     client = helper.client()
     with ThreadPoolExecutor() as side:
         asking = side.submit(client.get_server_capabilities)
-        helper.send(cmd="room", ask=helper.next("room")["ask"], rooms_gb=[1.5, 1.2])
+        helper.hears(there("a", max_model_gb=1.5), there("b", max_model_gb=1.2))
         listed = asking.result(10).supported_models
     names = [m.model_name for m in listed]
     assert names == ["Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen3-0.6B"]
@@ -159,9 +161,8 @@ def test_the_models_listed_are_those_that_fit_a_mac_online_now(start):
 def test_stopped_while_waiting_for_a_mac(start, engine_url):
     helper = start()
     making = create(helper)
-    ask = helper.next("need_mac")
-    helper.send(cmd="stop", id=ask["id"])
-    helper.use(ask, engine_url)  # the app had just found one
+    helper.send(cmd="stop", id=helper.next("run")["id"])
+    helper.hears(there("Asha's MacBook", engine_url))  # one has just come
     with pytest.raises(tinker.RequestFailedError, match="You stopped this run"):
         making.result()
     assert helper.next("progress")["progress"]["event"] == "cancelled"
@@ -171,7 +172,7 @@ def test_stopped_while_waiting_for_a_mac(start, engine_url):
 def test_quit_while_waiting_for_a_mac(start):
     helper = start()
     create(helper)
-    helper.next("need_mac")
+    helper.next("run")
     helper.quit()
 
 
@@ -189,7 +190,7 @@ def test_a_new_key_ends_the_old_one(start):
 
 def test_a_bad_command_changes_nothing_and_shows_no_key(start):
     helper = start()
-    helper.send(cmd="use", ask="x", key=KEY)
+    helper.send(cmd="macs", macs="x", key=KEY)
     helper.quit()
     said = helper.proc.stderr.read()
     assert "bad command" in said and KEY not in said
@@ -204,127 +205,13 @@ def test_the_port_is_taken(tmp_path):
 
 
 def test_two_macs_and_the_first_says_no(start, tmp_path, engine_url):
+    """It's busy since a moment ago, and the app doesn't know yet."""
     with serve_engine(tmp_path / "other") as other:
         body = {"base_model": BASE, "rank": 4}
         headers = {"Authorization": f"Bearer {KEY}"}
         httpx.post(f"{engine_url}/v1/sessions", json=body, headers=headers).raise_for_status()
         helper = start()
-        making = create(helper)
-        helper.use(helper.next("need_mac"), engine_url)
-        ask = helper.next("need_mac")
-        assert ask["refused"] == "busy"
-        helper.use(ask, other, "Ravi's iMac", "mac-2")
-        train(making.result(), 1)
-
-
-def test_it_asks_the_app_for_an_idle_mac(tmp_path, capsys):
-    """In the words that the app knows (desktop/crates/core/tests/gateway.rs)."""
-    run = SimpleNamespace(base_model=BASE, journal=SimpleNamespace(id="j_1"), tokens_left=5e4)
-
-    async def go():
-        helper = gateway.Helper(tmp_path)
-        found = []
-        for reply in (
-            {"cmd": "none", "why": "No other Mac is idle.", "room_gb": 0.0, "wait": False},
-            {
-                "cmd": "use",
-                "url": "http://127.0.0.1:1",
-                "key": KEY,
-                "id": "b",
-                "name": "Mini",
-                "facts": {"room_gb": 5.3, "speed": 97.0, "stays": None},
-            },
-        ):
-            asking = asyncio.create_task(helper.find_helper(run, ["a"], True))
-            await asyncio.sleep(0)
-            asked = json.loads(capsys.readouterr().out)
-            helper.handle(json.dumps({"ask": asked.pop("ask"), **reply}))
-            assert asked == {
-                "event": "need_helper",
-                "id": "j_1",
-                "base_model": BASE,
-                "not_on": ["a"],
-                "part": True,
-                "tokens": 5e4,
-            }
-            found.append(await asking)
-        assert found[0] is None and (found[1].id, found[1].name) == ("b", "Mini")
-        assert (found[1].facts.room_gb, found[1].facts.speed) == (5.3, 97.0)
-
-    asyncio.run(go())
-
-
-def test_the_users_own_mac_only_if_it_must_be_and_they_agree(tmp_path, monkeypatch):
-    """Qwen 3 8B takes about 9 GB, and more if it's shared out."""
-    run = SimpleNamespace(base_model="Qwen/Qwen3-8B", lora={"rank": 8})
-    took = []
-
-    async def split(_model, _rank, macs):
-        took.append([mac.place.id for mac in macs])
-        return ["hands"]
-
-    monkeypatch.setattr(gateway, "split", split)
-
-    def ask(rooms, own=None, allowed=False, free=True, wait=False):
-        def part(name, room):
-            about = {"id": name, "name": name, "facts": {"room_gb": room}, "free": free}
-            return gateway.Part(url="http://a", key="k", **about)
-
-        answer = gateway.NoMac(
-            cmd="none",
-            ask=1,
-            why="No.",
-            room_gb=max(rooms),
-            together=[part(f"m{i}", room) for i, room in enumerate(rooms)],
-            own=None if own is None else part("own", own),
-            own_allowed=allowed,
-            wait=wait,
-        )
-        helper = gateway.Helper(tmp_path)
-        return asyncio.run(helper._together(run, answer))
-
-    with pytest.raises(gateway.NeedsOwnMac, match="It will be slow to use meanwhile"):
-        ask([5.2], own=5.2)
-    ask([5.2], own=5.2, allowed=True)
-    ask([5.2, 5.2], own=5.2, allowed=True)
-    assert took == [["m0", "own"], ["m0", "m1"]]  # not when the others can without it
-    with pytest.raises(gateway.Refused, match="all Macs together have room") as e:
-        ask([2.0], own=2.0)
-    assert not isinstance(e.value, gateway.NoMacNow)
-    with pytest.raises(gateway.NoMacNow, match="some are busy"):
-        ask([5.2], own=5.2, allowed=True, free=False)
-    # One of them could hold it, once its owner's apps need less: nobody is asked for more then.
-    took.clear()
-    ask([5.2, 5.2], wait=True)
-    assert took == [["m0", "m1"]]
-    for more in ({}, {"own": 5.2}):
-        with pytest.raises(gateway.NoMacNow, match="^No.$"):
-            ask([5.2], wait=True, **more)
-
-
-def test_a_run_that_waits_for_memory_may_be_split_meanwhile(tmp_path, monkeypatch):
-    """Two Macs that could each hold it if their owners' apps needed less, and may never."""
-    run = SimpleNamespace(
-        base_model=BASE, name=None, not_there=[], tokens_left=5e4, lora={"rank": 8},
-        journal=SimpleNamespace(id="j_1"),
-    )  # fmt: skip
-    helper = gateway.Helper(tmp_path)
-    helper.runs = SimpleNamespace(taken=lambda _: [])
-    split = []
-
-    async def asked(*_, **__):
-        return answer
-
-    async def together(_run, its):
-        split.append(its)
-        return ["hands"]
-
-    monkeypatch.setattr(helper, "_ask", asked)
-    monkeypatch.setattr(helper, "_together", together)
-    about = {"cmd": "none", "ask": 1, "why": "No.", "room_gb": 5.2, "wait": True}
-    answer = gateway.NoMac(**about)
-    with pytest.raises(gateway.NoMacNow):
-        asyncio.run(helper.find_place(run, None, None))
-    facts = {"id": "m", "name": "m", "facts": {"room_gb": 3.0}, "free": True}
-    answer = gateway.NoMac(**about, together=[gateway.Part(url="http://a", key="k", **facts)] * 2)
-    assert asyncio.run(helper.find_place(run, None, None)) == ["hands"] and split == [answer]
+        helper.hears(there("Asha's MacBook", engine_url), there("Ravi's iMac", other))
+        train(create(helper).result(), 1)
+        about = json.loads(next(helper.jobs.glob("*/job.json")).read_text())
+        assert about["host_name"] == "Ravi's iMac"

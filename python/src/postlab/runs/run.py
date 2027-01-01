@@ -19,9 +19,9 @@ from postlab import _types as types
 from postlab import models, progress
 from postlab._client import APIError
 from postlab._refused import Refused, in_short
+from postlab.network import Computer, Need
 from postlab.network import place as places
 from postlab.network.answers import Answers, NotNow, Writer
-from postlab.network.helping import Helper
 from postlab.network.keep import Keep
 from postlab.network.place import LORA_ALPHA, LOST, Place
 from postlab.network.sharing import Sharing
@@ -66,11 +66,12 @@ class Run:
         self.home: Path | None = None  # its saved states are in this folder
         self.made_only_for_states = False
         self.keep_it: Callable[[Run], None] = lambda _: None
+        self.saw: Callable[..., None] = lambda *_: None  # how fast its Macs were
         self.asked = now()
-        self.team: Team | None = None
+        self.computer = Computer(self)
+        self.lost: Callable[[Hand], None] | None = None  # one of its Macs
+        self.gives_up: Callable[[float], Awaitable[bool]] | None = None
         self.step_tokens = 0  # in the last one
-        self.macs: list[str] = []  # the IDs of those that it can't do without
-        self.session_id = ""  # on the first of them
         self.journal: Journal | None = None
         self.numbers: Numbers | None = None
         self.states: list[Saved] = []
@@ -82,16 +83,11 @@ class Run:
         self.quiet_since = time.monotonic()  # when its last call was answered
         self.line = self.id  # shared by all runs that go on from one another's states
         self.ended: str | None = None
-        self.ending = asyncio.Event()  # the same, to wait for
         self.live: deque[Sampler] = deque()
         self.newest: Sampler | None = None  # to sample from while the training goes on
         # Moving
         self.move: Callable[[Run, APIError | None], Awaitable[None]] | None = None
-        self.order = asyncio.Lock()  # one call of the run at a time, and none while it moves
-        self.waits_for: str | None = None  # why it has no Mac now
-        self.lent = False  # its Mac, to another run
         self.unstepped = False  # gradients that no step has used yet
-        self.not_there: dict[str, str] = {}  # Macs that won't do for it, and what they said
         self.calls: Keep | None = None
         self.copied_at = time.monotonic()
         self.copy: tuple[int, dict[str, str], Team] | None = None  # made there, and not here yet
@@ -99,7 +95,6 @@ class Run:
         self.bringing: asyncio.Task | None = None
         # Writing
         self.answers: Answers | None = None  # once some are asked for
-        self.helpers: dict[str, Helper] = {}  # other Macs that write for it, by their ID
         self.no_help: dict[str, float] = {}  # Macs that can't for now, and until when
         self.sharing = Sharing(base_model)
         self._coming: dict[Sampler, asyncio.Task[Path]] = {}  # weights, on their way to this Mac
@@ -121,7 +116,7 @@ class Run:
                 base_model=models.file_for(self.base_model), lora_alpha=LORA_ALPHA, **self.lora
             )
             await team.create(req)
-        self.team, self.session_id = team, team.hands[0].session_id
+        self.computer.team, self.computer.session_id = team, team.hands[0].session_id
         if self.sharing.shape is not None:
             team.across_bytes = 2 * self.sharing.shape.width
 
@@ -146,7 +141,7 @@ class Run:
 
     async def do_again(self) -> int:
         """Every call since that moment. Returns how many steps were among them."""
-        steps, team = 0, self.team
+        steps, team = 0, self.computer.team
         for kind, body in self.calls.since():
             if self.ended:
                 raise Refused(self.ended)
@@ -199,7 +194,7 @@ class Run:
 
     async def _awake(self) -> None:
         """If it lent its Mac, it needs one again. The caller has ``order``."""
-        if self.lent and not self.ended:
+        if self.computer.lent and not self.ended:
             await self.move(self, None)
 
     def keep(self) -> None:
@@ -265,7 +260,7 @@ class Run:
     async def forward_backward(
         self, ask: types.ForwardBackwardRequest, forward_only: bool
     ) -> types.ForwardBackwardOutput:
-        async with self.order:
+        async with self.computer.order:
             out = await self._there(lambda team: team.batch(ask, forward_only))
             if not forward_only:
                 self.calls.add("train", ask.model_dump_json().encode())
@@ -293,15 +288,16 @@ class Run:
             self._showing = asyncio.create_task(work())  # the script doesn't wait for it
 
     async def optim_step(self, params: types.AdamParams) -> types.OptimStepResponse:
-        async with self.order:
+        async with self.computer.order:
             out = await self._there(lambda team: team.optim_step(params))
             self.calls.add("step", params.model_dump_json().encode())
             self.unstepped = False
-            self.numbers.stepped(params.learning_rate, self.team.worked)
-            self.step_tokens = self.team.last.tokens
-            now = self.sharing.of_step(self.team, self.numbers.step, self.base_model)
-            if now is not None:
-                self.journal.add(now)
+            step = self.numbers.stepped(params.learning_rate, self.computer.team.worked)
+            self.step_tokens = self.computer.team.last.tokens
+            trained = self.sharing.of_step(self.computer.team, self.numbers.step, self.base_model)
+            if trained is not None:
+                self.journal.add(trained)
+            self.saw(self.base_model, self.computer.team.last.macs[0].hand.id, step, trained)
             await self._share()
             if time.monotonic() - self.copied_at >= COPY_EVERY_S:
                 await self.copy_now()
@@ -309,8 +305,8 @@ class Run:
 
     async def _share(self) -> None:
         """Between two steps, the Macs that take part may change."""
-        team = self.team
-        there = [h for h in self.helpers.values() if h.hand is not None and not h.why_gone]
+        team = self.computer.team
+        there = [h for h in self.computer.helpers.values() if h.hand is not None and not h.why_gone]
         new = [h for h in there if h.hand not in team.hands and h.may_train]
         try:
             ready = [h.hand for h in new if h.meets(team)]
@@ -345,7 +341,7 @@ class Run:
         self.calls.add("save", json.dumps({"kind": saved.kind, "name": saved.name}).encode())
 
     async def save(self, saved: Saved) -> None:
-        async with self.order:
+        async with self.computer.order:
             await self._save_there(saved)
             self.states = [s for s in self.states if s.path != saved.path] + [saved]
             self.keep()
@@ -368,7 +364,7 @@ class Run:
             on = await team.save("sampler_weights", "postlab-external")
             await team.fetch_state(on, folder)
 
-        async with self.order:
+        async with self.computer.order:
             try:
                 await self._there(work)
             except places.TooSlow:
@@ -377,7 +373,7 @@ class Run:
 
     async def save_live(self, sampler: Sampler) -> None:
         """Unnamed weights to sample from. Only the newest few stay on the Mac."""
-        async with self.order:
+        async with self.computer.order:
             if len(self.live) == LIVE_SAMPLERS:
                 self._drop_oldest()
             taken = {s.saved.name for s in self.live}
@@ -388,7 +384,7 @@ class Run:
             self.live.append(sampler)
             if sampler.newest:
                 self.newest = sampler
-        for helper in self.helpers.values() if self.answers is not None else ():
+        for helper in self.computer.helpers.values() if self.answers is not None else ():
             if helper.writer in self.answers.writers and helper.is_of_use:
                 helper.bring(sampler)
 
@@ -429,7 +425,7 @@ class Run:
         if self.answers is None:
             self.answers = Answers(lambda sampler: sampler.now, self._wrote)
             self.answers.join(Writer(self._write, self._drop))
-            for helper in self.helpers.values():  # they train already
+            for helper in self.computer.helpers.values():  # they train already
                 if helper.hand is not None and helper.layers is None:
                     self.answers.join(helper.writer)
         self.asking += 1
@@ -442,8 +438,8 @@ class Run:
     def _wrote(
         self, writer: Writer, used: list[types.SampledSequence], tokens: int, seconds: float
     ) -> None:
-        helper = next((h for h in self.helpers.values() if h.writer is writer), None)
-        mac = helper.place.name if helper else self.team.name if self.team else ""
+        helper = next((h for h in self.computer.helpers.values() if h.writer is writer), None)
+        mac = helper.place.name if helper else self.computer.team.name if self.computer.team else ""
         one = self.numbers.wrote(mac, used, tokens, seconds)
         if helper is not None and helper.took_s:
             one.weights_s = round(helper.took_s, 1)
@@ -464,8 +460,8 @@ class Run:
     ) -> types.AnswersResponse:
         """On the first Mac that trains the run."""
         while True:
-            if self.team is None and not self.ended:
-                async with self.order:  # it's moving
+            if self.computer.team is None and not self.ended:
+                async with self.computer.order:  # it's moving
                     await self._awake()
             team = self._team()
             hand = self._writes(team)
@@ -488,7 +484,7 @@ class Run:
             except (APIError, RuntimeError) as e:  # the second: that way was closed meanwhile
                 if self.ended:
                     raise
-                if self.team is not team:
+                if self.computer.team is not team:
                     continue
                 code = getattr(e, "code", None)
                 if code == "checkpoint_not_found" and sampler.saved and sampler.saved.here:
@@ -499,8 +495,8 @@ class Run:
                 hand.lost = e
                 if team.whole:  # the others go on with the training too
                     continue
-                async with self.order:  # the run's own calls notice by themselves
-                    if self.team is team and not self.ended:
+                async with self.computer.order:  # the run's own calls notice by themselves
+                    if self.computer.team is team and not self.ended:
                         await self.move(self, e)
 
     # Copies, while the training goes on
@@ -512,7 +508,7 @@ class Run:
             return
         if shutil.disk_usage(self.journal.folder).free < KEEP_FREE:
             return
-        self.copied_at, team = now, self.team
+        self.copied_at, team = now, self.computer.team
         with contextlib.suppress(APIError):  # the next call says why
             on = await team.save("weights", "postlab-copy")
             self.copy = self.calls.mark(), on, team
@@ -525,7 +521,7 @@ class Run:
     async def _bring_all(self) -> None:
         """Saved states first: once a copy is here, no call from before it is done again, so what
         that saved must be here too."""
-        while (team := self.team) is not None:
+        while (team := self.computer.team) is not None:
             saved = next((s for s in self.states if not s.here and team.has(s.on)), None)
             if self.ended and (saved is None or saved.kind != "weights"):
                 break  # the newest to sample from came as the result
@@ -576,7 +572,7 @@ class Run:
             if not team.has(on):
                 return
             await team.fetch_state(on, folder)
-            if team is self.team and not self.ended:  # else it's of no use any more
+            if team is self.computer.team and not self.ended:  # else it's of no use any more
                 self.calls.copied(mark, folder)
         finally:
             self.copy = None
@@ -584,6 +580,45 @@ class Run:
     @property
     def name(self) -> str:
         return self.script.name or self.id
+
+    # What Network asks
+
+    def need(self) -> Need:
+        rank = self.lora.get("rank", 32)
+        return Need(self.base_model, run=self.journal.id, rank=rank, tokens=self.tokens_left)
+
+    def only_on(self) -> str | None:
+        if self.origin is None or self.calls.copy is not None or self.origin[0].here is not None:
+            return None
+        return next((mac for mac in reversed(self.origin[0].on) if not is_team(mac)), None)
+
+    async def keep_all(self) -> None:
+        if any(self.calls.since()):
+            await self.copy_now()
+            if self.bringing is not None:
+                await asyncio.wait([self.bringing])
+
+    @property
+    def quiet_s(self) -> float | None:
+        return time.monotonic() - self.quiet_since if self.is_quiet else None
+
+    def belongs_with(self, other: Run) -> bool:
+        pids = {other.script.pid, self.script.pid}
+        return (
+            self.script.only_asks
+            or other.script is self.script
+            or len(pids) == 1
+            or None in pids  # it may be the same script, which would wait forever
+        )
+
+    def goes_on_from(self, other: Run) -> bool:
+        return self.origin is not None and self.origin[0].run is other
+
+    def tell(self, event: Any) -> None:
+        self.journal.add(event)
+
+    def is_at(self, mac: str, mac_id: str) -> None:
+        self.journal.about(host_name=mac, host_id=mac_id)
 
     @property
     def is_quiet(self) -> bool:
@@ -595,9 +630,9 @@ class Run:
     def _team(self) -> Team:
         if self.ended:
             raise Refused(self.ended)
-        if self.team is None:
+        if self.computer.team is None:
             raise Refused("This run never started. See the error of the call that made it.")
-        return self.team
+        return self.computer.team
 
 
 def shape(run: Run) -> tuple[Any, ...]:

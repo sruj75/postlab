@@ -196,7 +196,7 @@ Built with `shared-batches` and `split-model` (`tunnel/ways.py`, `tunnel/people.
   is then only for programs on the same Mac. (In 0.5 everybody shares one key, and the engine can't tell people apart.)
 - **Signing and sealing:** `ed25519-dalek` and `crypto_box`. An ID is enough to seal a message for its owner, so there's no second key to hand around.
 - **Every session and saved state belongs to a person.** For anybody else it doesn't exist, also with the right ID.
-- **How `pick.rs` picks a Mac doesn't change.** It goes by the live state; a Mac that got busy in between refuses, and the next one is asked.
+- **How `network/pick.py` picks a Mac has nothing to do with who it belongs to.** It goes by the live state; a Mac that got busy in between refuses, and the next one is asked.
 - **Any number of open connections from Macs we know (`accept.py`)**. Only those that haven't shown yet which Mac they are count, up to 320, and then the oldest of them goes. Measured with 300: 50 MB more
   memory, 2% of one core. Each takes two open files, and macOS gives an app 256, so the engine and `link` ask for 10,240.
 

@@ -61,7 +61,7 @@ def train(client, steps, batch=BATCH):
 
 
 def hands(macs):
-    return sorted(hand.id for hand in macs.runs.active.team.hands)
+    return sorted(hand.id for hand in macs.runs.active.computer.team.hands)
 
 
 def train_until(client, what, batch=BATCH):
@@ -127,7 +127,7 @@ def test_the_runs_own_mac_leaves_and_another_one_is_it_now(many, gateway):
     until(lambda: macs.progress("moved"))
     (moved,) = macs.progress("moved")
     assert moved["again"] == 0 and moved["step"] in (len(losses) - 2, len(losses) - 1)
-    assert macs.runs.active.macs == ["mac-1"] and macs.helping() == [2]
+    assert macs.runs.active.computer.macs == ["mac-1"] and macs.helping() == [2]
     assert ask(sampler, 2, 2) == whole
     alone = trainer(gateway)
     assert losses == pytest.approx(train(alone, len(losses)), abs=1e-4)
@@ -142,8 +142,8 @@ def test_a_run_that_waits_for_a_mac_gets_one_that_helps(many):
     other = trainer(macs)  # there's no idle one
     train(client, 2)
     train(other, 1)
-    assert [h.id for h in first.team.hands] == ["mac-0"]
-    assert macs.runs.active.macs == ["mac-1"] and macs.helping() == []
+    assert [h.id for h in first.computer.team.hands] == ["mac-0"]
+    assert macs.runs.active.computer.macs == ["mac-1"] and macs.helping() == []
 
 
 def test_one_that_makes_it_slower_is_let_go(many, monkeypatch):
@@ -179,10 +179,10 @@ def test_macs_that_train_write_answers_too(many, monkeypatch):
 class Small(Many):
     """The model fits none of the Macs."""
 
-    async def find_place(self, run, only, refused):
-        place = await super().find_place(run, only, refused)
+    async def find(self, need, only, said_no):
+        (hand,) = await super().find(need, only, said_no)
         free = [i for i in sorted(self.online) if self.engines[i].engine.session is None]
-        assert only is None and int(place.id[-1]) in free
+        assert only is None and int(hand.id[-1]) in free
         return [Hand(self.place(free[0]), (0, 1)), Hand(self.place(free[1]), (1, 2))]
 
 
@@ -199,11 +199,11 @@ def test_more_macs_join_a_split_model(tmp_path, quickly, slow, gateway, monkeypa
         losses += train(client, 3)
         said = macs.progress("trained")[-1]
         assert [mac["layers"] for mac in said["macs"]][:2] == [[0, 1], [1, 2]]
-        assert macs.helping() == [2] and len(macs.runs.active.macs) == 2
+        assert macs.helping() == [2] and len(macs.runs.active.computer.macs) == 2
         assert losses == pytest.approx(train(trainer(gateway), len(losses)), abs=1e-4)
         macs.leave(0)  # the third has its layers too, so the run goes on
         losses += train(client, 2)
-        assert not macs.progress("resumed") and "mac-0" not in macs.runs.active.macs
+        assert not macs.progress("resumed") and "mac-0" not in macs.runs.active.computer.macs
     finally:
         macs.close()
 
@@ -225,18 +225,18 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
     monkeypatch.setattr(
         models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
     )
-    find = macs.find_helper
+    find = macs.helper
 
-    async def one_layer(*about):
-        place = await find(*about)
+    def one_layer(*about):
+        place = find(*about)
         if place is not None:
             place.facts.room_gb = 2.5
         return place
 
-    macs.runs.find_helper = one_layer
+    macs.network.helper = one_layer
 
     def helps_with(layers, *who):
-        return any(h.layers == layers and h.id in who for h in macs.runs.active.team.hands)
+        return any(h.layers == layers and h.id in who for h in macs.runs.active.computer.team.hands)
 
     try:
         client = trainer(macs)
@@ -260,7 +260,10 @@ def test_a_split_model_trains_saves_moves_and_goes_on(tmp_path, quickly, slow, g
         losses += train(client, 1)
         macs.leave(1)
         losses += train(client, 2)
-        assert len(macs.runs.active.macs) == 2 and "mac-1" not in macs.runs.active.macs
+        assert (
+            len(macs.runs.active.computer.macs) == 2
+            and "mac-1" not in macs.runs.active.computer.macs
+        )
         assert len(macs.progress("moved")) == 1
         said = macs.progress("trained")[-1]
         assert [mac["layers"] for mac in said["macs"]] == [[0, 1], [1, 2]]
@@ -363,16 +366,16 @@ def test_a_mac_with_room_for_some_of_the_layers_helps_one_that_has_them_all(
 
     monkeypatch.setattr(Relay, "forward", slowly)
     macs = many(2)
-    find = macs.find_helper
+    find = macs.helper
 
-    async def small(run, no, part):
+    def small(need, part):
         assert part  # it's asked for Macs that hold only a part of the model too
-        place = await find(run, no, part)
+        place = find(need, part)
         if place is not None:
             place.facts.room_gb = 2.5  # for one of the two layers
         return place
 
-    macs.runs.find_helper = small
+    macs.network.helper = small
     client = trainer(macs)
     losses = train_until(client, lambda: len(hands(macs)) == 2)
     path = client.save_state("here").result().path
@@ -416,12 +419,12 @@ def test_layers_change_hands_and_one_gets_them_all_to_write(many, gateway, monke
     path = client.save_state("before").result().path
     parts = Plan(holds={"mac-0": (0, 1), "mac-1": (1, 2)})
     monkeypatch.setattr(sharing, "plan", lambda *_: parts)
-    losses += train_until(client, lambda: not macs.runs.active.team.whole)
+    losses += train_until(client, lambda: not macs.runs.active.computer.team.whole)
     monkeypatch.setattr(sharing, "plan", lambda *_: None)
     losses += train(client, 2)
     assert [mac["layers"] for mac in macs.progress("trained")[-1]["macs"]] == [[0, 1], [1, 2]]
     assert len(ask(client.save_weights_and_get_sampling_client(), 2, 2)) == 2
-    assert macs.runs.active.team.whole
+    assert macs.runs.active.computer.team.whole
     losses += train(client, 2)
     alone = trainer(gateway)
     before = train(alone, len(losses))

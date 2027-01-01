@@ -7,9 +7,9 @@ import time
 import iroh
 import pytest
 
-from postlab.net import endpoint, network, peers
-from postlab.net.dial import Dialer
-from postlab.net.peers import Peers
+from postlab.tunnel import endpoint, internet, peers
+from postlab.tunnel.dial import Dialer
+from postlab.tunnel.peers import Peers
 
 from .conftest import eventually
 
@@ -365,8 +365,8 @@ def test_asleep_it_says_goodbye_and_awake_it_contacts_everybody(two):
 
 def test_on_a_new_network_whoever_is_off_is_contacted_at_once(make_mac, monkeypatch):
     path = ["10.0.0.5"]
-    monkeypatch.setattr(network, "LOOK_S", 0.02)
-    monkeypatch.setattr(network, "routes", lambda: tuple(path))
+    monkeypatch.setattr(internet, "LOOK_S", 0.02)
+    monkeypatch.setattr(internet, "routes", lambda: tuple(path))
     a, b, c = make_mac(), make_mac(), make_mac()
     a.knows(b, c)
     b.knows(a)

@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from postlab.net import endpoint
-from postlab.net.accept import Acceptor
-from postlab.net.dial import Dialer
+from postlab.tunnel import endpoint
+from postlab.tunnel.accept import Acceptor
+from postlab.tunnel.dial import Dialer
 
 from ..conftest import SLOW
 

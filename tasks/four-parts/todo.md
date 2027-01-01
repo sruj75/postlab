@@ -8,7 +8,7 @@ In this order, before 0.7 is published. For every task: the tests, ruff, and `sc
 - [x] **2. No copying and uploading.** `copy_weights` and both upload calls are refused. Still tested: an adapter is downloaded and loads in PEFT
 - [x] **3. No sessions and timelines.** `trace.py` and the calls for sessions go, and projects change nothing. Still tested: `tinker run list`, and `tinker checkpoint list`, `info`, `download`, `set-ttl` and `delete`
 - [x] **4. "Tinker-compatible".** The word "parity" is gone from every file but the spec. The page and its test have new names, its spec is part of SPEC-gateway, and every link leads there
-- [ ] **5. `net/` is `tunnel/`.** Folder, tests, spec and module. Nothing else imports iroh, and a test checks it
+- [x] **5. `net/` is `tunnel/`.** Folder, tests, spec and module. Nothing else imports iroh, and a test checks it
 - [ ] **Checkpoint A**
 - [ ] **6. `runs/` begins.** `runs.py`, `shelf.py`, `journal.py` and `shown.py` move there. `Script` and `Saved` get a file that needs neither, so the circle is gone
 - [ ] **7. `network/` begins.** `team`, `plan`, `ways`, `sharing`, `helping`, `answers`, `batches`, `place`, `keep` and `state_files` move there. A test reads the imports, with a list of what still crosses a border

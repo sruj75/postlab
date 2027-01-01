@@ -144,9 +144,9 @@ class Tunnel:
     """A host endpoint in front of ``port`` and a renter's localhost port that leads to it."""
 
     def __init__(self, port):
-        from postlab.net import dial, endpoint
+        from postlab.tunnel import dial, endpoint
 
-        from .net.conftest import Host
+        from .tunnel.conftest import Host
 
         self.run, self.host, self.dialer = endpoint.run, Host(port), dial.Dialer(relay="off")
         self.port = self.run(self.dialer.open(self.host.id, addresses=self.host.addresses)).result(

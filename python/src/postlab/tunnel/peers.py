@@ -32,9 +32,9 @@ from typing import Any
 
 import iroh
 
-from postlab.net import network
-from postlab.net.dial import Dialer, watch_paths
-from postlab.net.tunnel import ERRORS
+from postlab.tunnel import internet
+from postlab.tunnel.dial import Dialer, watch_paths
+from postlab.tunnel.streams import ERRORS
 
 PEOPLE = b"postlab/people/1"
 INVITE = b"postlab/invite/1"
@@ -379,8 +379,8 @@ class Peers:
     async def _follow(self, ep: iroh.Endpoint) -> None:
         """On a new network iroh moves the connections, and those it can't move are soon missed.
         Whoever wasn't there may be in reach now."""
-        before = network.routes()
-        async for routes in network.watch(ep):
+        before = internet.routes()
+        async for routes in internet.watch(ep):
             if routes and routes != before and not self._asleep:
                 for known in self._known.values():
                     if known.dial and not known.said_hello:

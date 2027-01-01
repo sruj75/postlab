@@ -1,4 +1,4 @@
-"""Adapter downloads continue where they stopped (SPEC-network): over a slow relay a drop used
+"""Adapter downloads continue where they stopped (SPEC-tunnel): over a slow relay a drop used
 to cost the whole job, because the retry budget counted from the start of the request."""
 
 import hashlib

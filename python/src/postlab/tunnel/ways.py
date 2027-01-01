@@ -12,9 +12,9 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from postlab.engine.mail import NoWay
-from postlab.net import endpoint
-from postlab.net.dial import Dialer
-from postlab.net.tunnel import ERRORS
+from postlab.tunnel import endpoint
+from postlab.tunnel.dial import Dialer
+from postlab.tunnel.streams import ERRORS
 
 if TYPE_CHECKING:
     import iroh

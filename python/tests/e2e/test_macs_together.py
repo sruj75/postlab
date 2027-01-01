@@ -15,11 +15,11 @@ import numpy as np
 import pytest
 import tinker
 
-from postlab.net import endpoint
+from postlab.tunnel import endpoint
 
 from ..conftest import KEY
 from ..gateway.test_helper import Helper
-from ..net.conftest import make_dialer  # noqa: F401  (a fixture)
+from ..tunnel.conftest import make_dialer  # noqa: F401  (a fixture)
 
 pytestmark = pytest.mark.slow
 MODEL = "Qwen/Qwen3-0.6B"

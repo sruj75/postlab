@@ -28,7 +28,7 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   `python -m postlab.engine --key-file … --port 8790 --max-model-gb <cap>
   --identity-file … [--only-on-power] --parent-pid <pid>`. `--only-on-power` is passed when
   "Only on power adapter" is on. Off stops it, and any running session is ended.
-- **Whether others can reach this Mac** (SPEC-network), from the engine's `network` lines: "Reachable from
+- **Whether others can reach this Mac** (SPEC-tunnel), from the engine's `network` lines: "Reachable from
   anywhere", "Connecting…", or, after 15 s without a relay, "No internet connection". Without
   a job that's also the page's title then, instead of "Ready for a job".
 - **Current job:** base model, step count, tokens processed, time elapsed, and memory in
@@ -42,7 +42,7 @@ the endpoint ID others know it by. Since 0.6 the key is only for programs on thi
   - memory cap slider, 25–90%, default 75%;
   - "Only on power adapter" toggle, on by default. Off, it says "On battery, a job stops at
     30% and jobs start again from 40%.";
-  - (0.3 removed "Allow LAN": see SPEC-network.)
+  - (0.3 removed "Allow LAN": see SPEC-tunnel.)
 
 **Guardrails:**
 - **Keep awake:** while a session is active, the app holds an IOKit

@@ -13,8 +13,8 @@ import iroh
 import pytest
 import uvicorn
 
-from postlab.net import accept, endpoint
-from postlab.net.people import People
+from postlab.tunnel import accept, endpoint
+from postlab.tunnel.people import People
 
 from .conftest import eventually
 
@@ -203,7 +203,7 @@ def test_whoever_doesnt_say_who_they_are_makes_room_for_the_next(people, monkeyp
 
 def test_enough_open_files_for_all_of_them():
     code = (
-        "import resource as r; from postlab.net import endpoint; "
+        "import resource as r; from postlab.tunnel import endpoint; "
         "r.setrlimit(r.RLIMIT_NOFILE, (256, r.getrlimit(r.RLIMIT_NOFILE)[1])); "
         "endpoint.allow_many_files(); print(r.getrlimit(r.RLIMIT_NOFILE)[0])"
     )

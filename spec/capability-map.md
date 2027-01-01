@@ -35,7 +35,7 @@ One map for all versions. What each release added is in git, and in the date on 
 | `movable-runs` | Several runs at once; a run goes on elsewhere when its Mac leaves | [SPEC-movable-runs](SPEC-movable-runs.md) |
 | `shared-batches` | One run made faster by Macs that share each batch | [SPEC-shared-batches](SPEC-shared-batches.md) |
 | `split-model` | One model over several Macs, each with some of the layers | [SPEC-split-model](SPEC-split-model.md) |
-| `network` | The encrypted way from Mac to Mac | [SPEC-network](SPEC-network.md) |
+| `tunnel` | The encrypted way from Mac to Mac | [SPEC-tunnel](SPEC-tunnel.md) |
 | `connections` | People connect by a link, use each other's idle Macs, and see at once who's online | [SPEC-connections](SPEC-connections.md) |
 | `desktop` | How the app is built: a Rust core and a web interface | [SPEC-desktop](SPEC-desktop.md) |
 | `app-shell`, `app-window`, `app-host`, `app-rent` | What the app does: setup, the window, lending this Mac, your jobs | [shell](SPEC-app-shell.md) · [window](SPEC-app-window.md) · [host](SPEC-app-host.md) · [rent](SPEC-app-rent.md) |

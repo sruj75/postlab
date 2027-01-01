@@ -197,7 +197,7 @@ pub enum EngineEvent {
     Ready {
         port: u16,
     },
-    /// Who this Mac is to renters, and whether they can reach it (SPEC-network).
+    /// Who this Mac is to renters, and whether they can reach it (SPEC-tunnel).
     Network {
         endpoint_id: String,
         online: bool,

@@ -8,11 +8,11 @@ from collections.abc import Callable
 
 import iroh
 
-from postlab.net import endpoint, network
-from postlab.net.accept import Acceptor
-from postlab.net.people import People
-from postlab.net.tunnel import ERRORS
-from postlab.net.ways import Ways
+from postlab.tunnel import endpoint, internet
+from postlab.tunnel.accept import Acceptor
+from postlab.tunnel.people import People
+from postlab.tunnel.streams import ERRORS
+from postlab.tunnel.ways import Ways
 
 RETRY_S = 5.0
 OnNetwork = Callable[..., None]  # on_network(endpoint_id=, online=, relay=, addresses=)
@@ -68,7 +68,7 @@ class Host:
 
     async def _watch_relay(self, ep: iroh.Endpoint) -> None:
         said: list[str | None] = []
-        there = bool(network.routes())
+        there = bool(internet.routes())
 
         def check() -> None:
             # iroh can go on calling its relay connected for a minute after the network is gone.
@@ -84,7 +84,7 @@ class Host:
 
         async def look() -> None:
             nonlocal there
-            async for routes in network.watch(ep):
+            async for routes in internet.watch(ep):
                 there = bool(routes)
                 check()
 

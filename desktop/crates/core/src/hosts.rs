@@ -128,7 +128,7 @@ impl HostStatus {
     }
 }
 
-/// A Mac as the rest of the app reaches it: a localhost port that leads there (SPEC-network).
+/// A Mac as the rest of the app reaches it: a localhost port that leads there (SPEC-tunnel).
 /// `key` only matters to an engine on this Mac: a connection's knows who's calling.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HostConnection {

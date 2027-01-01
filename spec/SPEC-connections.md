@@ -2,7 +2,7 @@
 
 Status: **approved** 2026-12-29, part of 0.6. Module id: `connections` ([map](capability-map.md)). Changed the same day, after the user had tried it: an invite link connects by itself, with no numbers and no
 Accept, and the first page asks nothing. Changed on 2026-12-31: one link is for many people, and there's no limit to how many you connect with. Replaces the earlier draft `networks` and the one list for everybody of 0.5. Tech stack and code style as in
-[SPEC-desktop](SPEC-desktop.md), [SPEC-network](SPEC-network.md) and [SPEC-engine](SPEC-engine.md).
+[SPEC-desktop](SPEC-desktop.md), [SPEC-tunnel](SPEC-tunnel.md) and [SPEC-engine](SPEC-engine.md).
 
 ## Objective
 
@@ -176,12 +176,12 @@ Rahul and Priya are both connected with you, but not with each other. When a run
 - A Mac never calls an address because a request says so, only a Mac by its ID.
 - They see each other's Mac ID and internet address, not names. **Share this Mac** says this can happen.
 
-Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). One run on one Mac doesn't need it. **Changed 12-30:** the first plan was a signed pass, renewed every hour.
+Built with `shared-batches` and `split-model` (`tunnel/ways.py`, `tunnel/people.py`). One run on one Mac doesn't need it. **Changed 12-30:** the first plan was a signed pass, renewed every hour.
 
 ## How it's built
 
 - **IDs:** a person's ID is a key pair, kept in the Keychain. Each Mac has two more that last, for lending and for using others, since those are two
-  programs. Today the second is new at every start (`net/dial.py`), so a host can't recognise it.
+  programs. Today the second is new at every start (`tunnel/dial.py`), so a host can't recognise it.
 - **A card** says which Mac is a person's, and what it's called. It's signed with the person's key and numbered; the highest number counts. The Mac has signed that it belongs
   there, so nobody can put somebody else's Mac on their card. Connections keep each other's card.
 - **An invitation** is a random secret, kept by the Mac that made it, with its end, its number of places, who has joined and whom it refuses. The link holds the person's ID, the ID of the Mac to reach, the secret and the name, all after the `#`, which browsers don't send.
@@ -189,10 +189,10 @@ Built with `shared-batches` and `split-model` (`net/ways.py`, `net/people.py`). 
   who it was.
 - **Never more than it's for, also when two press at once:** only your Mac decides, one after the other. The same person asking again, because the answer got lost, gets the same answer.
 - **Each Mac keeps its own list of connections.** There's no shared list, no owner, and nothing to agree on between more than two people.
-- **`net/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
+- **`tunnel/accept.py`** looks up the caller's ID, which iroh has checked, and closes the connection before the first request if it isn't on a card we hold.
 - **The app reads the cards, the engine doesn't.** The app gives it a list, Mac ID to person ID (`PUT /v1/people`). Until then nobody is let in, and
   whoever is taken off it is cut off at once.
-- **No keys between people.** The network side and the engine are one program, so it tells the engine who each connection belongs to (`net/people.py`). The engine's key
+- **No keys between people.** The network side and the engine are one program, so it tells the engine who each connection belongs to (`tunnel/people.py`). The engine's key
   is then only for programs on the same Mac. (In 0.5 everybody shares one key, and the engine can't tell people apart.)
 - **Signing and sealing:** `ed25519-dalek` and `crypto_box`. An ID is enough to seal a message for its owner, so there's no second key to hand around.
 - **Every session and saved state belongs to a person.** For anybody else it doesn't exist, also with the right ID.
@@ -229,7 +229,7 @@ is open. It doesn't load PyTorch. The engine keeps doing runs, and only those.
 **Strangers** reach one thing: they can hand over one message of at most 4 KB, and only an open invitation makes it count. The secret is checked first. At most 5 at a time, each with 10 seconds, and
 never in the place of somebody we know.
 
-**What they say to each other** (`net/peers.py`), so that both sides can be built and tested apart:
+**What they say to each other** (`tunnel/peers.py`), so that both sides can be built and tested apart:
 
 | | |
 |---|---|
@@ -310,7 +310,7 @@ Not tried: the same between two real homes. Only at the end, with the friend's M
 ## Commands
 
 ```
-(cd python && uv run --all-extras pytest tests/net tests/engine -q)
+(cd python && uv run --all-extras pytest tests/tunnel tests/engine -q)
 cargo test --manifest-path desktop/Cargo.toml --workspace
 (cd desktop && npm test)
 (cd page && npm test)
@@ -323,8 +323,8 @@ desktop/crates/core/src/connections.rs   requests, cards, my connections; replac
 desktop/crates/core/src/hosts.rs         each connection's Mac and its state
 desktop/crates/core/src/link.rs          the helper: who's there, their state, messages
 desktop/ui/src/pages/Network.tsx         inviting, and the Macs I'm connected with
-python/src/postlab/net/peers.py          one connection for each Mac: state, "still here", messages, strangers
-python/src/postlab/net/accept.py         who may in, and who they are
+python/src/postlab/tunnel/peers.py          one connection for each Mac: state, "still here", messages, strangers
+python/src/postlab/tunnel/accept.py         who may in, and who they are
 python/src/postlab/engine/app.py         sessions that belong to a person
 page/index.html                          the page behind a link
 ```

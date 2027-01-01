@@ -1,7 +1,7 @@
 # Spec: four parts — V1
 
 Status: **approved** 2027-01-01, with its [plan](../tasks/four-parts/plan.md), to be done before 0.7 is published. It changes how the code is laid out in
-[SPEC-gateway](SPEC-gateway.md), [SPEC-movable-runs](SPEC-movable-runs.md), [SPEC-planner](SPEC-planner.md) and [SPEC-network](SPEC-network.md), takes three things out, and leaves fewer and shorter specs.
+[SPEC-gateway](SPEC-gateway.md), [SPEC-movable-runs](SPEC-movable-runs.md), [SPEC-planner](SPEC-planner.md) and [SPEC-tunnel](SPEC-tunnel.md), takes three things out, and leaves fewer and shorter specs.
 
 ## Objective
 
@@ -101,7 +101,7 @@ don't exist. Afterwards there are ten, and each says how it is now:
 | Gateway | `gateway`, `parity`, the calls of `rl` |
 | Runs | `movable-runs` without the moving, `progress`, the runs in `gateway` |
 | Network | `planner`, `shared-batches`, `split-model`, the moving in `movable-runs`, the spreading in `rl`, "which Mac" and "many Macs" in `connections` |
-| Tunnel | Today's `network`, and how Macs reach each other in `connections` |
+| Tunnel | Itself, and how Macs reach each other in `connections` |
 | Engine, Models, Connections | Themselves, shorter |
 | App: what it does, and its look | `app-shell`, `app-window`, `app-host`, `app-rent`, `dashboard`, `design` |
 | Desktop: how the app is built | Itself |

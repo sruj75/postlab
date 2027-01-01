@@ -6,7 +6,7 @@
 Listens on 127.0.0.1 only. Prints ``{"event":"engine_ready","port":N,"addresses":[...]}`` on
 stdout once it accepts connections. ``--port 0`` picks a free port.
 
-``--identity-file`` also makes it reachable over iroh (SPEC-network), and prints
+``--identity-file`` also makes it reachable over iroh (SPEC-tunnel), and prints
 ``{"event":"network","endpoint_id":...,"online":...,"relay":...,"addresses":[...]}`` at the start
 and whenever that changes. With ``--connections`` only the Macs that ``PUT /v1/people`` names may
 use it over iroh, so nobody can until that was called.
@@ -31,7 +31,7 @@ from postlab.engine.app import create_app, log
 from postlab.engine.checkpoints import default_root
 from postlab.engine.session import download
 from postlab.engine.turns import Turns
-from postlab.net.people import People
+from postlab.tunnel.people import People
 
 
 class _Server(uvicorn.Server):
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> None:
     people = People() if args.connections else None
     ways = None
     if identity is not None:
-        from postlab.net.ways import Ways  # imports iroh
+        from postlab.tunnel.ways import Ways  # imports iroh
 
         ways = Ways()
     root = default_root()
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> None:
     config = uvicorn.Config(app, log_level="warning", access_log=False)
     host = None
     if identity is not None:
-        from postlab.net.host import Host  # imports iroh
+        from postlab.tunnel.host import Host  # imports iroh
 
         host = Host(
             identity,

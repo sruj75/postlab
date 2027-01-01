@@ -1,7 +1,7 @@
 # Spec: gateway — V1 (0.6)
 
 Status: **approved** 2026-12-28. Module id: `gateway` ([map](capability-map.md)). Tech stack, code style and
-everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-network](SPEC-network.md)
+everything not named here come from [SPEC-engine](SPEC-engine.md), [SPEC-tunnel](SPEC-tunnel.md)
 and [SPEC-desktop](SPEC-desktop.md).
 
 **Changed, approved 2026-12-31:** "Connecting code": every script says `import tinker`.

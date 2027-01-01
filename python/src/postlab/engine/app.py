@@ -38,7 +38,7 @@ from postlab.engine.mail import REACH, CalledOff, Post, Ways
 from postlab.engine.session import ModelFactory, Session, load_model
 from postlab.engine.together import Together
 from postlab.engine.turns import Turns
-from postlab.net.people import People
+from postlab.tunnel.people import People
 
 
 def log(**fields: Any) -> None:

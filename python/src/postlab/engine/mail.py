@@ -113,7 +113,7 @@ class Mailbox:
 
 
 class Ways(Protocol):
-    """How this Mac reaches the others: ``postlab.net.ways``."""
+    """How this Mac reaches the others: ``postlab.tunnel.ways``."""
 
     async def url(self, to: types.Member) -> str: ...
     def addresses(self) -> list[str]: ...

@@ -13,8 +13,8 @@ import httpx
 import iroh
 import pytest
 
-from postlab.net import endpoint
-from postlab.net.people import People
+from postlab.tunnel import endpoint
+from postlab.tunnel.people import People
 
 
 class Link:

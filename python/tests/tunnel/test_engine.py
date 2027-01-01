@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from postlab._keys import read_identity
-from postlab.net import endpoint, host, network
+from postlab.tunnel import endpoint, host, internet
 
 from .conftest import eventually
 
@@ -193,9 +193,9 @@ def test_losing_the_network_is_said_even_while_iroh_calls_its_relay_connected(
         changes.append(1)
 
     monkeypatch.setattr(host.iroh.Endpoint, "network_change", network_change)
-    monkeypatch.setattr(network, "LOOK_S", 0.02)
+    monkeypatch.setattr(internet, "LOOK_S", 0.02)
     path = ["10.0.0.5"]
-    monkeypatch.setattr(network, "routes", lambda: tuple(path))
+    monkeypatch.setattr(internet, "routes", lambda: tuple(path))
     seen = []
     h = host.Host(
         endpoint.new_identity(),
@@ -214,7 +214,7 @@ def test_losing_the_network_is_said_even_while_iroh_calls_its_relay_connected(
 
 
 def test_routes_are_this_macs_own_addresses():
-    for address in network.routes():
+    for address in internet.routes():
         assert not ipaddress.ip_address(address).is_loopback
         assert not ipaddress.ip_address(address).is_link_local
 

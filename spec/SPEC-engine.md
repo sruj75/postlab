@@ -154,7 +154,7 @@ anew. It ends with the session that carries the ticket, with `DELETE /v1/hold`, 
 - **No code from the renter:** the engine never runs `eval`, `pickle` or custom losses on
   renter input. Only `cross_entropy` is accepted in V1.
 - **Listening address:** `127.0.0.1` only. Renters come in through the engine's iroh endpoint
-  (`--identity-file`, SPEC-network), which is encrypted end to end and forwards to that port.
+  (`--identity-file`, SPEC-tunnel), which is encrypted end to end and forwards to that port.
   Without `--identity-file` nothing outside this Mac can reach the engine.
 - **Progress:** each request writes one structured JSON log line (route, status, ms) to
   stdout. Each `optim_step` also writes `{"event":"train_step", session, step, tokens,

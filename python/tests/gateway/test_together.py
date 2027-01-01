@@ -222,6 +222,8 @@ def test_a_mac_moves_to_the_layers_where_it_is_of_more_use(
 
     monkeypatch.setattr(Relay, "forward", slower)
     monkeypatch.setattr(sharing, "MOVE_EVERY_S", 0.0)
+    # On a busy computer one look can be wrong. The next has to come before the test is over.
+    monkeypatch.setattr("postlab.network.helping.TOO_SOON_S", 0.5)
     monkeypatch.setattr(
         models, "shape_of", lambda name: models.Shape(2, 1.0, 0.1, True, 8, 16, 512)
     )

@@ -141,7 +141,7 @@ npm --prefix desktop test                                    # interface
 
 | Folder | What it is |
 |---|---|
-| `python/` | The engine that trains (PyTorch), the gateway that scripts talk to, the `postlab` command, and the network link |
+| `python/` | The `postlab` command and the four parts behind it: the gateway that scripts talk to, the runs, the network that finds Macs and divides the work, and the engine that trains (PyTorch) |
 | `examples/` | Two whole scripts to begin with |
 | `desktop/` | The macOS app (Tauri): `crates/core` holds the logic, `src-tauri` the window and menus, `ui` the pages (React) |
 | `page/` | The page behind an invitation. One file that contacts nothing |
